@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "organization": "Example Corp",
+  "settings": {
+    "providerInstances.opencode": {
+      "value": {
+        "driver": "opencode",
+        "enabled": true,
+        "config": {}
+      },
+      "locked": true
+    },
+    "textGenerationModelSelection.instanceId": {
+      "value": "opencode",
+      "locked": false
+    },
+    "textGenerationModelSelection.model": {
+      "value": "openrouter/deepseek/deepseek-v4.1-flash",
+      "locked": false
+    },
+    "textGenerationModelSelection.options": {
+      "value": [],
+      "locked": false
+    }
+  },
+  "limits": {
+    "connect": false,
+    "telemetry": false,
+    "webhookTasks": false,
+    "previewTunnel": false,
+    "linkedEnvironments": false,
+    "providers": {
+      "allowedDrivers": [
+        "opencode",
+        "claudeAgent",
+        "codex"
+      ]
+    },
+    "updates": {
+      "mode": "off"
+    }
+  }
+}

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width" />
+<title>Asistente</title>
+<style>
+  :root { color-scheme: light dark; font: 17px/1.5 system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 42rem; min-height: 100dvh; display: flex; flex-direction: column; padding: 0 1rem; box-sizing: border-box; }
+  #log { flex: 1; padding: 2rem 0; display: flex; flex-direction: column; gap: 1rem; }
+  #log p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #log .me { align-self: end; background: color-mix(in srgb, currentColor 10%, transparent); padding: .5rem .9rem; border-radius: 1.1rem; }
+  form { position: sticky; bottom: 0; padding: 1rem 0; background: Canvas; }
+  input { width: 100%; box-sizing: border-box; font: inherit; padding: .8rem 1.1rem; border-radius: 1.5rem; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); background: transparent; }
+</style>
+<main id="log" aria-live="polite"></main>
+<form><input name="text" aria-label="Mensaje" placeholder="Escribe aquí" autocomplete="off" autofocus required /></form>
+<script type="module">
+  const log = document.querySelector("#log");
+  const form = document.querySelector("form");
+  let threadId;
+  const add = (text, who) => {
+    const p = document.createElement("p");
+    p.className = who;
+    p.textContent = text;
+    log.append(p);
+    p.scrollIntoView();
+    return p;
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const text = form.text.value;
+    form.reset();
+    form.text.disabled = true;
+    add(text, "me");
+    const answer = add("…", "bot");
+    let full = "";
+    try {
+      const reply = await fetch("/api/message", { method: "POST", body: JSON.stringify({ text, threadId }) });
+      if (reply.status === 401) return location.reload();
+      let rest = "";
+      for await (const chunk of reply.body.pipeThrough(new TextDecoderStream())) {
+        const lines = (rest + chunk).split("\n");
+        rest = lines.pop();
+        for (const line of lines) {
+          const item = JSON.parse(line);
+          if (item.text) answer.textContent = full += item.text;
+          if (item.threadId) threadId = item.threadId;
+          if (item.error) throw 0;
+        }
+      }
+    } catch {
+      answer.textContent = `${full}\nAlgo falló. Prueba otra vez.`.trim();
+    } finally {
+      form.text.disabled = false;
+      form.text.focus();
+    }
+  };
+</script>
+</html>

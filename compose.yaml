@@ -1,0 +1,68 @@
+name: t3poc
+
+x-person: &person
+  image: t3poc-person:${T3_VERSION:-0.1.17}
+  build: { context: person, args: { T3_VERSION: "${T3_VERSION:-0.1.17}" } }
+  init: true
+  command: ["/start.sh"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 2g
+  pids_limit: 512
+
+services:
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    command: ["dex", "serve", "/etc/dex/dex.yaml"]
+    environment: [OIDC_CLIENT_SECRET, TEST_PASSWORD_HASH]
+    volumes: ["./dex.yaml:/etc/dex/dex.yaml:ro"]
+    ports: ["127.0.0.1:45556:45556"]
+    networks: { front: { aliases: [dex.localhost] } }
+
+  gateway:
+    build: gateway
+    init: true
+    depends_on: [dex]
+    environment:
+      OPENROUTER_API_KEY:
+      OIDC_CLIENT_SECRET:
+      LLM_TOKEN_ANA:
+      LLM_TOKEN_BRUNO:
+      SPEND_LIMIT_USD: "${SPEND_LIMIT_USD:-1}"
+    ports: ["127.0.0.1:48080:8080", "127.0.0.1:48081:8081"]
+    volumes: ["handoff-ana:/handoff/ana:ro", "handoff-bruno:/handoff/bruno:ro"]
+    networks: [front, ana, bruno]
+
+  ana:
+    <<: *person
+    environment: { OPENROUTER_API_KEY: "${LLM_TOKEN_ANA}" }
+    volumes:
+      - home-ana:/home/node
+      - handoff-ana:/handoff
+      - ./person/start.sh:/start.sh:ro
+      - ./company/opencode:/etc/opencode:ro
+      - ${POLICY_DIR:-./company/t3}:/etc/t3code:ro
+    networks: [ana]
+
+  bruno:
+    <<: *person
+    environment: { OPENROUTER_API_KEY: "${LLM_TOKEN_BRUNO}" }
+    volumes:
+      - home-bruno:/home/node
+      - handoff-bruno:/handoff
+      - ./person/start.sh:/start.sh:ro
+      - ./company/opencode:/etc/opencode:ro
+      - ${POLICY_DIR:-./company/t3}:/etc/t3code:ro
+    networks: [bruno]
+
+# One private network per person, with no route out. The gateway is the only neighbour.
+networks:
+  front:
+  ana: { internal: true }
+  bruno: { internal: true }
+
+volumes:
+  home-ana:
+  home-bruno:
+  handoff-ana:
+  handoff-bruno:

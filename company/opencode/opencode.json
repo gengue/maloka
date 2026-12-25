@@ -1,0 +1,8 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "openrouter/deepseek/deepseek-v4.1-flash",
+  "autoupdate": false,
+  "providers": {
+    "openrouter": { "settings": { "baseURL": "http://gateway:8090/api/v1" } }
+  }
+}

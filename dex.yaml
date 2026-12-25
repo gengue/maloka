@@ -1,0 +1,15 @@
+# Test identity provider with two invented people. Not for production.
+issuer: http://dex.localhost:45556
+storage: { type: memory }
+web: { http: 0.0.0.0:45556 }
+oauth2: { skipApprovalScreen: true }
+enablePasswordDB: true
+staticClients:
+  - id: gateway
+    name: Gateway
+    secretEnv: OIDC_CLIENT_SECRET
+    redirectURIs: ["http://localhost:48080/callback"]
+staticPasswords:
+  - { email: ana@example.test, username: ana, userID: "1001", hashFromEnv: TEST_PASSWORD_HASH }
+  - { email: bruno@example.test, username: bruno, userID: "1002", hashFromEnv: TEST_PASSWORD_HASH }
+  - { email: intruso@example.test, username: intruso, userID: "1003", hashFromEnv: TEST_PASSWORD_HASH }
