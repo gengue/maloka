@@ -1,15 +1,16 @@
 # Test identity provider with two invented people. Not for production.
-issuer: http://dex.localhost:45556
+issuer: http://dex.localhost:{{ getenv "DEX_PORT" }}
 storage: { type: memory }
-web: { http: 0.0.0.0:45556 }
+web: { http: 0.0.0.0:{{ getenv "DEX_PORT" }} }
 oauth2: { skipApprovalScreen: true }
 enablePasswordDB: true
 staticClients:
-  - id: gateway
-    name: Gateway
+  - id: platform
+    name: Workspace
     secretEnv: OIDC_CLIENT_SECRET
-    redirectURIs: ["http://localhost:48080/callback"]
+    redirectURIs: ["http://localhost:{{ getenv "PORT" }}/callback"]
 staticPasswords:
   - { email: ana@example.test, username: ana, userID: "1001", hashFromEnv: TEST_PASSWORD_HASH }
   - { email: bruno@example.test, username: bruno, userID: "1002", hashFromEnv: TEST_PASSWORD_HASH }
-  - { email: intruso@example.test, username: intruso, userID: "1003", hashFromEnv: TEST_PASSWORD_HASH }
+  - { email: carla@example.test, username: carla, userID: "1003", hashFromEnv: TEST_PASSWORD_HASH }
+  - { email: intruso@other.test, username: intruso, userID: "1004", hashFromEnv: TEST_PASSWORD_HASH }

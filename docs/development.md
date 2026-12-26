@@ -1,0 +1,45 @@
+# Working on it
+
+Needs Docker, Go and Node 24.
+
+    scripts/source.sh        # once: T3 Code's source in .t3-source, with our patch and pages in it
+    scripts/dev.sh           # checks, builds and starts a second setup at http://localhost:48190 (about two minutes)
+    scripts/dev.sh server    # the same without the web (seconds)
+    scripts/test-server.sh   # the server's own tests
+    scripts/test.sh          # every suite, on what dev.sh built (about 20 minutes)
+    scripts/test.sh 1-basic 5-company 6-web   # some of them
+
+The second setup is separate from the one at 48180: other names, ports and data. `PREFIX=next scripts/reset.sh` removes it.
+
+## The web
+
+Change it in `.t3-source/apps/web/src`: our pages are in `company/`, and T3 Code's own files can be changed too. Then
+`scripts/save-web.sh` brings everything back to `apps/web`. Keep changes to T3 Code's files few and small, because each new version of it
+has to take them again.
+
+| `src/company/` | |
+| --- | --- |
+| `chat` | The sidebar, a new chat, where it runs, its details and the screen |
+| `catalog` | Skills and bots |
+| `automations` | Automations and webhooks |
+| `files` | Files and sharing |
+| `admin` | Everything only administrators see |
+| `account` | My account, team spaces and the first choice between simple and advanced |
+| `shared` | What the others use: calls to the server, who is signed in, small parts, faces |
+
+## The server
+
+One package, with files named after their subject: `connector_*.go` for integrations, `program_*.go` for apps that keep running,
+`channel_*.go` for Google Chat, ClickUp and email, `catalog*.go` for skills, bots and automations. `routes.go` has every address and is the
+best place to start. `internal/` has what does not depend on the rest: `t3` (T3 Code's protocol), `docker` and `richtext`.
+
+After changing `db/queries.sql` or adding a file to `db/migrations`, run `sqlc generate` in `apps/server`. A migration that has been released
+is never changed.
+
+## A newer T3 Code
+
+1. Put the new tag in `compose.yaml` (`T3_VERSION`). The scripts read it from there.
+2. Remove `.t3-source` and run `scripts/source.sh`. If the patch no longer applies, apply it there with `git apply --3way`, fix it and run
+   `scripts/save-web.sh`.
+3. Check `apps/server/internal/t3`, the only Go code that knows T3 Code's internal protocol.
+4. `scripts/images.sh screen`, put the new image in `ENVIRONMENT_IMAGES`, and run the tests.

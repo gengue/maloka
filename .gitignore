@@ -1,3 +1,10 @@
 .env
+.env.*
 node_modules/
-results/
+# T3 Code's own source, from scripts/source.sh
+.t3-source/
+# What scripts/dev.sh and scripts/test.sh leave
+.dev/
+# The desktop app
+apps/desktop/.run/
+apps/desktop/dist/

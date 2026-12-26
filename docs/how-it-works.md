@@ -1,0 +1,62 @@
+# How it works
+
+- **Sign-in**: any OpenID Connect provider. Only verified addresses of `ALLOWED_DOMAINS` get in. Everyone starts as a member.
+- **Roles**, given in Admin, People. Nobody sees other people's conversations with any of them.
+  - Member: uses the assistant and what is shared with them, and proposes bots, skills and changes to the instructions.
+  - Content editor: also the instructions, the company's files, the home screen, and what people propose. Sees no spending, people's settings or keys.
+  - Admin: also people, teams, connections, models, limits, spending and the activity log.
+  - Owner: also decides who is an admin or an owner, and deletes the data of who left. There is always one. `OWNER_EMAILS` are owners.
+  - Team lead, for one team and on top of any of these: brings people in and takes them out, writes the team's instructions, publishes its bots
+    and skills, and sees what the team spends together, in whole dollars and only from three people on.
+- **Environment**: a container, a volume and a private network per person. It turns off after `IDLE_MINUTES` without use and turns on when
+  the person returns. One with automations stays on.
+- **Models**: the environment only has a pass. The control plane swaps it for the real key, checks the model and the limits, and writes down the cost.
+- **Internet**: only through the control plane, which refuses private addresses.
+- **Interface**: each person chooses simple or advanced the first time. Advanced is T3 Code as it is; simple hides projects, git and terminals. The switch
+  is always in the sidebar.
+- **Team spaces**: an account of its own that several people use, with its own environment, skills, integrations and limits. Members read, chat
+  or own it. T3 Code itself refuses changes from those who only read, and taking someone out closes what they have open. T3 Code does not know
+  who writes, so in a space each message starts with its author's name.
+- **Teams**: groups of people, put together by an administrator in Admin, Teams, or by who leads them in My account. Bots, skills and links shared with a team follow whoever joins or leaves it.
+- **Sharing**: a copy of a file or a chat behind a link, for chosen teams and people or the whole company, and for anyone if `PUBLIC_LINKS` is `yes`.
+- **Apps**: programs the assistant writes that keep running behind a link, with a server, SQLite and what else they need. Each has a container, a volume
+  and a private network of its own, and an address of its own, so neither it nor its page reaches the product, its author's files or another app. The control
+  plane checks each visitor and tells the app who it is. Its author allows, one by one, the sites and integrations it asks for, AI and staying on. Once
+  others can open it, only integrations of the whole company work in it. It sleeps after `IDLE_MINUTES` and wakes with the next visit. A version that does
+  not start leaves the earlier one and its data as they were; there is a copy of the data for each of the last seven days. When its author leaves it stops,
+  until an administrator gives it to someone else or deletes it. `apps/server/apps.md` is what assistants read about them.
+- **Memory**: `~/work/.memory.md`. The agent writes it, every new chat has it, and the person can correct it in the web.
+- **Catalog**: skills, bots and automations for the company or a group, each with the skills it needs. People add what they want; what an
+  administrator gives to everyone needs no adding. Members propose, editors and administrators publish or ask for changes, every version is kept. It is mounted
+  read-only where OpenCode, Codex and Claude Code each look for administrators' files. Skills can come from a zip or from GitHub.
+- **What every chat knows**: the company's text, that of the person's teams (people can suggest changes to both), the company's folder (`/company`, read-only), what `PROFILE_URL` answers about the person when they
+  sign in, and what they write about themselves.
+- **Integrations**: MCP servers an administrator adds, open, with the company's key, or with each person's key or sign-in. Agents reach them
+  through the control plane, which adds the key; it never enters an environment. An environment starts again when its integrations change, once
+  its agent has finished.
+  An API works the same way: skills and scripts call it through the control plane, without its key. People and team spaces can add their own
+  integrations; those only reach the internet, never the server's own network.
+  `apps/server/connectors/*.yaml` are the ones an administrator only has to set up, with the steps to follow. `CONNECTIONS_DIR` adds those a company starts
+  with. One file can describe several servers that share a sign-in, like Google's (`parts`). That is only for systems whose renewal key stays the
+  same after it is used.
+- **People**: they appear when they sign in, or before, when an administrator adds their addresses to put them in teams and give them limits.
+- **Chat apps**: mention the assistant in Google Chat or ClickUp. In rooms and tasks a team space's assistant answers, and the chat is in that
+  space; in a direct message in Google Chat, the person's own does. Only people who signed in once are answered. What was written is not kept
+  outside the chat.
+- **Notices**: people can ask for a message when an automation finishes, in Google Chat once they wrote to the assistant there, or by email.
+- **Public API**: with a key from "My account" or a team space, in the advanced view.
+- **Feedback**: people send it from "My account", and administrators read it in Reviews.
+- **Versions**: `ENVIRONMENT_IMAGES` lists the versions, the default first. An administrator can put one person on another version. T3 Code's data
+  is copied before each change, and going back restores the copy: conversations made in between are set aside in `~/.t3-copies`.
+- **Leaving**: an administrator removes someone's access, and can then delete their data. Anyone can download all their files.
+- **Privacy**: administrators see spending and actions, not conversations. Whoever controls the server can still read its disks.
+
+## Before real use
+
+- The control plane has the Docker socket, so whoever takes it over controls the server. Give it a server of its own.
+- Install gVisor and set `ENVIRONMENT_RUNTIME=runsc` on that server. A normal container shares the server's kernel with the agent. With gVisor an environment takes 10 to 20 seconds to start instead of about 3, and its answers feel a little slower.
+- Serve it over HTTPS.
+- Calls already in progress can go slightly over a limit.
+- A tab left open keeps that person's environment on.
+- Back up the Postgres volume, the `*-home-*` and `*-data-*` volumes, and the shared volume: it has the code of apps and the daily copies of their data.
+- An app over its 1 GB is turned off within 15 seconds, not at once: Docker sets no limit on a volume. Put Docker's data on a disk with room to spare.

@@ -1,0 +1,23 @@
+# The control plane with the web in it.
+FROM node:24-slim AS web
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 && rm -r /var/lib/apt/lists/* && corepack enable
+ARG T3_VERSION
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN git clone -q --depth 1 --branch "v${T3_VERSION}" https://github.com/pingdotgg/t3code /t3
+# Apart from the build, so changing our pages does not download everything again.
+RUN cd /t3 && pnpm install --frozen-lockfile --filter '@t3tools/web...'
+COPY apps/web /ours
+RUN /ours/build.sh /t3 /web
+
+FROM golang:1.27-alpine AS server
+WORKDIR /src
+COPY apps/server/go.mod apps/server/go.sum ./
+RUN go mod download
+COPY apps/server ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /platform .
+
+FROM alpine:3.23
+RUN apk add --no-cache ca-certificates mailcap
+COPY --from=server /platform /platform
+COPY --from=web /web /web
+ENTRYPOINT ["/platform"]

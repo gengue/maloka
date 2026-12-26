@@ -1,0 +1,10 @@
+.env*
+.git
+.t3-source
+.dev
+**/node_modules
+**/dist
+**/.run
+tests
+brand
+docs
