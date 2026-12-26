@@ -1,0 +1,497 @@
+import { type LucideIcon, PlusIcon, SearchIcon, UsersIcon, XIcon } from "lucide-react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useState } from "react";
+
+import { Button } from "../../components/ui/button";
+import { DraftInput } from "../../components/ui/draft-input";
+import { Input } from "../../components/ui/input";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select";
+import { SidebarInset } from "../../components/ui/sidebar";
+import { Switch } from "../../components/ui/switch";
+import { toastManager } from "../../components/ui/toast";
+import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
+import { WorkspacePageContainer } from "../../components/WorkspacePageContainer";
+import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
+import { cn } from "../../lib/utils";
+import { api, type Colleague, type People, type Team } from "./api";
+
+export function Page({
+  title,
+  icon,
+  hue,
+  about,
+  actions,
+  wide = false,
+  children,
+}: {
+  title: string;
+  icon?: LucideIcon;
+  hue?: number;
+  /** What the page is for, in one sentence. */
+  about?: string | undefined;
+  actions?: ReactNode;
+  wide?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden" role="main">
+      <WorkspacePageHeader>
+        <span className="flex-1" />
+        {actions}
+      </WorkspacePageHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <WorkspacePageContainer width={wide ? "wide" : "readable"} className="pt-2">
+          <div className="flex items-center gap-4 pb-2">
+            {icon ? (
+              <Tile
+                icon={icon}
+                name={title}
+                {...(hue === undefined ? {} : { hue })}
+                className="size-12 rounded-2xl"
+              />
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate font-semibold text-2xl tracking-tight">{title}</h1>
+              {about ? <p className="text-balance text-muted-foreground text-sm">{about}</p> : null}
+            </div>
+          </div>
+          {children}
+        </WorkspacePageContainer>
+      </div>
+    </SidebarInset>
+  );
+}
+
+const HUES: Record<string, number> = {
+  "Bots and skills": 285,
+  Automations: 52,
+  Files: 232,
+  Admin: 165,
+  "My account": 352,
+};
+
+/** An icon on its own color. The color says which part of the product it is. */
+export const Tile = ({
+  icon: Icon,
+  name,
+  hue = HUES[name] ?? 285,
+  className,
+}: {
+  icon: LucideIcon;
+  name: string;
+  hue?: number;
+  className?: string;
+}) => (
+  <span
+    aria-hidden
+    className={cn(
+      "company-tile flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-1/2",
+      className,
+    )}
+    style={{ "--hue": hue } as CSSProperties}
+  >
+    <Icon />
+  </span>
+);
+
+export function Section({
+  title,
+  about,
+  children,
+}: {
+  title: string;
+  /** What it does, where the name does not say it. */
+  about?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-3">
+      <div>
+        <h2 className="font-semibold text-sm">{title}</h2>
+        {about ? <p className="text-muted-foreground text-sm">{about}</p> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export const List = ({ children }: { children: ReactNode }) => (
+  <ul className="company-card divide-y rounded-2xl border bg-card">{children}</ul>
+);
+
+export const Row = ({ children }: { children: ReactNode }) => (
+  <li className="flex min-h-13 flex-wrap items-center gap-3 px-4 py-2 text-sm">{children}</li>
+);
+
+export const Note = ({ children }: { children: ReactNode }) => (
+  <p className="py-6 text-center text-muted-foreground text-sm">{children}</p>
+);
+
+/** What a page is for, while there is nothing in it. */
+export const Empty = ({
+  icon: Icon,
+  title,
+  children,
+  actions,
+}: {
+  icon: LucideIcon;
+  title: string;
+  children: ReactNode;
+  actions?: ReactNode;
+}) => (
+  <div className="company-empty flex flex-col items-center gap-2 rounded-2xl px-6 py-12 text-center">
+    <Tile icon={Icon} name={title} className="mb-1 size-12 rounded-2xl" />
+    <p className="font-semibold">{title}</p>
+    <p className="max-w-sm text-balance text-muted-foreground text-sm">{children}</p>
+    {actions ? <div className="mt-2 flex flex-wrap justify-center gap-2">{actions}</div> : null}
+  </div>
+);
+
+export function Labeled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the control is a child
+    <label className="flex flex-col gap-1.5 font-medium text-sm">
+      {label}
+      {children}
+    </label>
+  );
+}
+
+export function Tabs<T extends string>({
+  value,
+  options,
+  labels = {},
+  onChange,
+}: {
+  value: T;
+  options: readonly T[];
+  labels?: Partial<Record<T, string>>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <ToggleGroup
+      value={[value]}
+      onValueChange={(next) => next[0] && onChange(next[0] as T)}
+      size="sm"
+      variant="outline"
+    >
+      {options.map((option) => (
+        <Toggle key={option} value={option}>
+          {labels[option] ?? option}
+        </Toggle>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+export function Choice({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly (readonly [value: string, label: string])[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Select value={value} onValueChange={(next) => next !== null && onChange(next)}>
+      <SelectTrigger aria-label={label}>
+        <SelectValue>{options.find(([key]) => key === value)?.[1] ?? label}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {options.map(([key, name]) => (
+          <SelectItem key={key} value={key}>
+            {name}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
+
+export const Search = ({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (text: string) => void;
+}) => (
+  <div className="relative min-w-0 flex-1">
+    <SearchIcon className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-3 z-1 size-4 text-muted-foreground" />
+    <Input
+      type="search"
+      className="*:pl-9"
+      aria-label={label}
+      placeholder={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  </div>
+);
+
+const PAGE = 50;
+
+/** The first of a long list, and the button for more. It starts over when what was asked changes. */
+export function useSome<T>(all: T[], asked = "", page = PAGE): [T[], ReactNode] {
+  const [shown, setShown] = useState({ asked, many: page });
+  const many = shown.asked === asked ? shown.many : page;
+  return [
+    all.slice(0, many),
+    all.length > many ? (
+      <Button
+        key="more"
+        className="self-center"
+        size="sm"
+        variant="outline"
+        onClick={() => setShown({ asked, many: many + Math.max(page, PAGE) })}
+      >
+        Show more ({all.length - many})
+      </Button>
+    ) : null,
+  ];
+}
+
+export function Check({
+  label,
+  on,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  on: boolean;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is a child
+    <label className="flex cursor-pointer items-center gap-3">
+      <Switch checked={on} disabled={disabled} onCheckedChange={onChange} />
+      {label}
+    </label>
+  );
+}
+
+export function Amount({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number | null;
+  onChange: (usd: number | null) => void;
+}) {
+  return (
+    // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the input is a child
+    <label className="flex items-center justify-between gap-3">
+      {label}
+      <span className="flex items-center gap-2">
+        $
+        <DraftInput
+          type="number"
+          min={0}
+          step="0.01"
+          className="w-32"
+          placeholder="No limit"
+          value={value?.toString() ?? ""}
+          onCommit={(text) => onChange(text.trim() === "" ? null : Number(text))}
+        />
+      </span>
+    </label>
+  );
+}
+
+export const monthly = (data: People, kind: string, refId: number) =>
+  data.limits.find((one) => one.kind === kind && one.refId === refId && one.period === "month")
+    ?.usd ?? null;
+
+/** What the company's server says at this address, and a way to ask again. */
+export function useApi<T>(path: string): [T | undefined, () => Promise<void>] {
+  const [data, setData] = useState<T>();
+  const load = useCallback(() => api<T>(path).then(setData, failed), [path]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads from the company's server when the page opens
+  useEffect(() => void load(), [load]);
+  return [data, load];
+}
+
+export function failed(error: unknown): void {
+  toastManager.add({
+    type: "error",
+    title: error instanceof Error ? error.message : String(error),
+  });
+}
+
+export function done(title: string): void {
+  toastManager.add({ type: "success", title: title });
+}
+
+/** Asks for files without showing the browser's own control. */
+export function PickFiles({
+  label,
+  accept,
+  folder,
+  onPick,
+}: {
+  label: ReactNode;
+  accept?: string;
+  folder?: boolean;
+  onPick: (files: File[]) => void;
+}) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      onClick={() => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.multiple = accept === undefined;
+        if (accept) input.accept = accept;
+        input.webkitdirectory = folder === true;
+        input.onchange = () => onPick([...(input.files ?? [])]);
+        input.click();
+      }}
+    >
+      {label}
+    </Button>
+  );
+}
+
+export async function copy(text: string): Promise<void> {
+  await navigator.clipboard.writeText(text);
+  done("Copied");
+}
+
+export const count = (people: number) => (people === 1 ? "1 person" : `${people} people`);
+
+/** Finds teams and colleagues. The teams are in sight before one writes. */
+export function FindPeople({
+  teams = [],
+  without,
+  onAdd,
+}: {
+  teams?: Team[];
+  without: string[];
+  onAdd: (who: { email: string; name: string; groupId: number }) => void;
+}) {
+  const [everyone] = useApi<Colleague[]>("colleagues");
+  const [text, setText] = useState("");
+  const words = text.trim().toLowerCase();
+  const label = teams.length > 0 ? "Add a team or a person" : "Add people by name or email";
+  const found = [
+    ...teams
+      .filter((team) => team.name.toLowerCase().includes(words))
+      .map((team) => ({
+        key: `team:${team.id}`,
+        detail: count(team.people),
+        who: { email: "", name: team.name, groupId: team.id },
+      })),
+    ...(words === "" ? [] : (everyone ?? []))
+      .filter(
+        (one) =>
+          !without.includes(one.email) && `${one.name} ${one.email}`.toLowerCase().includes(words),
+      )
+      .map((one) => ({ key: one.email, detail: one.email, who: { ...one, groupId: 0 } })),
+  ].slice(0, 20);
+  return (
+    <div className="flex flex-col gap-2">
+      <Input
+        type="search"
+        aria-label={label}
+        placeholder={label}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+      {found.length > 0 ? (
+        <ul className="max-h-44 overflow-y-auto rounded-xl border bg-card p-1">
+          {found.map(({ key, detail, who }) => (
+            <li key={key}>
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm hover:bg-accent"
+                onClick={() => {
+                  onAdd(who);
+                  setText("");
+                }}
+              >
+                {who.groupId ? <UsersIcon className="size-4 text-muted-foreground" /> : null}
+                <span className="min-w-0 flex-1 truncate">{who.name || who.email}</span>
+                <span className="truncate text-muted-foreground text-xs">{detail}</span>
+                <PlusIcon className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : words ? (
+        <Note>Nobody found.</Note>
+      ) : null}
+    </div>
+  );
+}
+
+/** Chooses colleagues, and teams if they are given. A team is written as team:<number>. */
+export function PickPeople({
+  value,
+  onChange,
+  teams = [],
+  without = [],
+}: {
+  value: string[];
+  onChange: (people: string[]) => void;
+  teams?: Team[];
+  without?: string[];
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      {value.length > 0 ? (
+        <ul className="flex flex-wrap gap-1.5">
+          {value.map((one) => (
+            <li key={one}>
+              <Button
+                size="xs"
+                variant="secondary"
+                aria-label={`Remove ${nameOf(one, teams)}`}
+                onClick={() => onChange(value.filter((other) => other !== one))}
+              >
+                {nameOf(one, teams)}
+                <XIcon />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <FindPeople
+        teams={teams.filter((team) => !value.includes(`team:${team.id}`))}
+        without={[...value, ...without]}
+        onAdd={({ email, groupId }) => onChange([...value, groupId ? `team:${groupId}` : email])}
+      />
+    </div>
+  );
+}
+
+export const nameOf = (one: string, teams: Team[] = []) =>
+  one.startsWith("team:")
+    ? (teams.find((team) => `team:${team.id}` === one)?.name ?? "A team that is gone")
+    : one;
+
+/** What shares a sign-in is one thing to connect. By name. */
+export function families<T extends { id: number; title: string; family: string }>(
+  all: T[],
+): [string, [T, ...T[]]][] {
+  const found = new Map<string, [T, ...T[]]>();
+  for (const one of all) {
+    const name = one.family || one.title;
+    const there = found.get(name);
+    if (there) there.push(one);
+    else found.set(name, [one]);
+  }
+  return [...found];
+}

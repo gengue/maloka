@@ -1,0 +1,220 @@
+/* The simple view. Every color comes from the theme chosen in the settings: this only lays it out. */
+/* The assistant has the color of the theme, which can be dark. */
+.company-face.theme .eyes .line {
+  stroke: var(--primary-foreground);
+}
+.company-face.theme .eyes {
+  fill: var(--primary-foreground);
+}
+.company-face .eyes .white {
+  fill: #fff;
+}
+.company-face .eyes .line {
+  fill: none;
+  stroke: #17181c;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+}
+.company-face .eyes {
+  fill: #17181c;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.company-emoji {
+  container-type: size;
+  line-height: 1;
+}
+/* A part of the product has a hue, a bot has the color of its face. */
+.company-tile {
+  color: oklch(0.52 0.16 var(--hue));
+  background: oklch(0.93 0.05 var(--hue));
+
+  .dark & {
+    color: oklch(0.84 0.12 var(--hue));
+    background: oklch(0.36 0.07 var(--hue));
+  }
+}
+.company-tint {
+  background:
+    radial-gradient(
+      circle at 30% 0%,
+      color-mix(in oklab, var(--tint) 42%, transparent),
+      transparent 70%
+    ),
+    color-mix(in oklab, var(--tint) 16%, var(--card));
+}
+.company-empty {
+  background: color-mix(in oklab, var(--foreground) 3%, transparent);
+}
+.company-space {
+  color: var(--primary);
+  background: color-mix(in oklab, var(--primary) 14%, transparent);
+}
+.company-search {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+
+  &:hover {
+    background: color-mix(in oklab, var(--foreground) 9%, transparent);
+  }
+}
+.company-place {
+  display: flex;
+  width: 100%;
+  cursor: pointer;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  border-radius: 0.875rem;
+  padding: 0.25rem 0;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--sidebar-muted-foreground);
+
+  &:hover {
+    color: var(--sidebar-foreground);
+
+    & > span:first-child:not(.company-space) {
+      background: color-mix(in oklab, var(--foreground) 7%, transparent);
+    }
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+  }
+  &[aria-current="page"] {
+    color: var(--sidebar-foreground);
+
+    & > span:first-child {
+      color: var(--primary-foreground);
+      background: var(--primary);
+    }
+  }
+}
+/* The model has its name. In a chat's details the order is ours. */
+html[data-mode="simple"]
+  :is([data-chat-provider-model-picker-icon], [data-thread-details-block-id] > button) {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .company-face.busy {
+    animation: company-bob 1.4s ease-in-out infinite;
+  }
+  :is(button, a, li):hover > .company-face .eyes,
+  .company-crew .company-face .eyes,
+  .company-face.busy .eyes {
+    animation: company-blink 4.2s infinite;
+  }
+  .company-crew > :nth-child(2n) .eyes {
+    animation-delay: -1.7s;
+  }
+  .company-crew > * {
+    animation: company-arrive 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
+  }
+  .company-crew > :nth-child(2n) {
+    animation-delay: 0.08s;
+  }
+  .company-lift {
+    transition:
+      translate 0.15s,
+      box-shadow 0.15s;
+
+    &:hover {
+      translate: 0 -2px;
+      box-shadow: 0 6px 18px -8px color-mix(in oklab, var(--foreground) 28%, transparent);
+    }
+  }
+}
+@keyframes company-arrive {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+@keyframes company-bob {
+  50% {
+    transform: translateY(-6%);
+  }
+}
+@keyframes company-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+
+html[data-mode="simple"] {
+  --company-page: var(--sidebar);
+
+  /* The light of the theme behind a new chat. */
+  & [data-slot="sidebar-inset"]:has([data-company-home]) {
+    background:
+      radial-gradient(
+        60rem 34rem at 50% 8%,
+        color-mix(in oklab, var(--primary) 20%, transparent),
+        transparent 72%
+      ),
+      var(--background);
+  }
+  & .bg-background:not([data-slot="sidebar-inset"]):has([data-company-home]) {
+    background: transparent;
+  }
+  /* A choice of the person: T3 Code's plain colors, where one's own messages take the accent. */
+  &:not([data-theme-id]),
+  &[data-theme-id=""] {
+    --message-surface: color-mix(in oklab, var(--primary) 16%, var(--background));
+  }
+  & [data-app-sidebar] {
+    --sidebar-border: transparent;
+  }
+  & [data-slot="sidebar-container"] {
+    border-color: transparent;
+  }
+  & body,
+  & [data-slot="sidebar-wrapper"] {
+    background: var(--company-page);
+  }
+
+  @media (width >= 48rem) {
+    /* The page stands in a frame, and the controls T3 Code pins to the window go with it. */
+    & .fixed[data-workspace-titlebar-controls] {
+      margin-top: 0.5rem;
+    }
+    & [data-slot="sidebar-inset"] {
+      height: calc(100dvh - 1rem) !important;
+      margin: 0.5rem 0.5rem 0.5rem 0;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 1.25rem;
+      box-shadow: 0 8px 30px -18px color-mix(in oklab, var(--foreground) 30%, transparent);
+    }
+    & [data-app-sidebar][data-state="collapsed"] ~ [data-slot="sidebar-inset"] {
+      margin-left: 0.5rem;
+    }
+  }
+}
+
+/* Maloka's mark closes its two doors for a moment, as if it blinked. */
+.maloka-logo .lids {
+  transform: scaleY(0);
+  transform-box: fill-box;
+  transform-origin: top;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .maloka-logo:hover .lids,
+  .maloka-logo.busy .lids {
+    animation: maloka-blink 2.4s infinite;
+  }
+}
+@keyframes maloka-blink {
+  0%,
+  8%,
+  100% {
+    transform: scaleY(0);
+  }
+  4% {
+    transform: scaleY(1);
+  }
+}

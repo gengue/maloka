@@ -1,0 +1,284 @@
+// The company's part of the server. Everything under /company is ours, the rest is T3 Code's.
+
+export type Group = { id: number; name: string; models: string[]; editor: boolean };
+export type Me = {
+  product: string;
+  name: string;
+  email: string;
+  /** What this person may do: owners also administer, and administrators also edit content. */
+  owner: boolean;
+  admin: boolean;
+  content: boolean;
+  mode: "simple" | "advanced" | null;
+  about: string;
+  profile: string;
+  groups: Group[];
+  limits: { kind: string; period: string; used: number }[];
+  models: string[];
+  /** The team space this page is in, if any. */
+  space: { id: number; name: string; role: Role } | null;
+  spaces: { id: number; name: string; role: Role }[];
+  prompts: Prompt[] | null;
+  announcement: { id: string; text: string };
+  /** Proposals this person can decide on. */
+  waiting: number;
+  publicLinks: boolean;
+  /** Whether this person is told when an automation here finishes, and which way. */
+  notices: { on: boolean; how: string; first: string };
+  /** Whether the assistant has a screen that one can watch. */
+  screen: boolean;
+};
+export type Channel = {
+  id: number;
+  kind: "google" | "clickup" | "email";
+  title: string;
+  address: string;
+  membersOnly: boolean;
+  space: string;
+  bot: string;
+  /** 1970 if nothing was ever written. */
+  lastAt: string;
+  /** The last problem. */
+  note: string;
+};
+export type Key = {
+  id: number;
+  name: string;
+  author: string;
+  createdAt: string;
+  usedAt: string | null;
+};
+export type FeedbackEntry = { id: number; text: string; at: string; name: string; email: string };
+export type Role = "viewer" | "editor" | "owner";
+export type Prompt = { title: string; text: string };
+/** People an administrator, or the company's records, put together. */
+export type Team = { id: number; name: string; people: number };
+export type LedTeam = {
+  id: number;
+  name: string;
+  members: { email: string; name: string; lead: boolean }[];
+  /** Together, in whole dollars. Null while the team is too small to tell without saying who. */
+  spent: number | null;
+};
+export type Colleague = { email: string; name: string };
+export type Space = {
+  id: number;
+  name: string;
+  about: string;
+  role: Role;
+  members: { id: number; email: string; name: string; role: Role }[];
+};
+export type Audience = "private" | "people" | "company" | "anyone";
+export type Shared = {
+  id: string;
+  kind: "file" | "chat" | "page" | "app";
+  source: string;
+  title: string;
+  access: Audience;
+  people: string[];
+  updatedAt: string;
+};
+export type Shares = {
+  mine: Shared[];
+  others: { id: string; kind: Shared["kind"]; title: string; author: string; updatedAt: string }[];
+  /** Apps of one's own that wait for an answer, or are off. */
+  needs: Record<string, "allow" | "off">;
+};
+/** An app: what it asks for, what it was allowed, and what one can go back to. */
+export type Program = {
+  hosts: Asked[];
+  integrations: Asked[];
+  ai: boolean;
+  aiAllowed: boolean;
+  alwaysOn: boolean;
+  alwaysOnAllowed: boolean;
+  off: boolean;
+  note: string;
+  version: number;
+  versions: { version: number; at: string }[];
+  copies: { name: string; at: string }[];
+};
+type Asked = { name: string; title: string; allowed: boolean; private: boolean };
+/** An app as administrators see it. */
+export type RunningApp = {
+  id: number;
+  title: string;
+  owner: string;
+  ownerEmail: string;
+  gone: boolean;
+  access: Audience;
+  off: boolean;
+  note: string;
+  on: boolean;
+  reaches: string[];
+  ai: boolean;
+  alwaysOn: boolean;
+};
+export type Offer = { id: string; name: string; input: number; output: number };
+export type Schedule =
+  | { type: "interval"; everyMs: number }
+  | { type: "fixed_time"; timeOfDay: string; weekdays?: number[] };
+export type Kind = "context" | "skill" | "routine" | "bot";
+export type Content = {
+  groupId: number | null;
+  kind: Kind;
+  slug: string;
+  title: string;
+  description: string;
+  body: string;
+  files: Record<string, string>;
+  needs: string[];
+  schedule: Schedule | null;
+  /** What only a bot has. */
+  settings: { icon?: string; starters?: string[] };
+};
+export type Item = Content & {
+  id: number;
+  everyone: boolean;
+  revision: number;
+  people: number;
+  mine: boolean;
+  canPublish: boolean;
+  /** Only the people it is shared with see it. */
+  private: boolean;
+  role: "own" | "edit" | "use" | "";
+  /** Those it is shared with. */
+  teams: string[];
+  /** A team one is in has it, without adding it. */
+  given: boolean;
+};
+export type Proposal = Content & {
+  id: number;
+  itemId: number;
+  author: string;
+  state: "proposed" | "rejected";
+  note: string;
+  canPublish: boolean;
+};
+export type Catalog = { items: Item[]; proposals: Proposal[]; groups: Group[] };
+export type Revision = Content & { id: number; state: string; createdAt: string; author: string };
+export type Found = Pick<Content, "slug" | "title" | "description" | "body" | "files"> & {
+  skipped: number;
+};
+export type Person = {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+  space: boolean;
+  disabled: boolean;
+  image: string | null;
+  screen: boolean;
+  monthUsd: number;
+  groups: number[];
+  editorOf: number[];
+  /** 1970 if they never used it. */
+  lastAt: string;
+};
+export type Limit = { kind: string; refId: number; period: string; usd: number };
+export type People = {
+  people: Person[];
+  groups: Group[];
+  limits: Limit[];
+  running: number[];
+  images: string[];
+  models: string[];
+};
+export type Usage = {
+  days: { day: string; usd: number; people: number }[];
+  people: { email: string; name: string; usd: number; calls: number }[];
+  groups: { name: string; usd: number; calls: number }[];
+  models: { model: string; usd: number; calls: number }[];
+};
+export type Entry = { id: number; at: string; actor: string; action: string; target: string };
+export type Access = "open" | "company" | "key" | "account" | "shared";
+/** What a definition file, or a known integration, fills in. */
+export type Known = {
+  title: string;
+  about: string;
+  kind: Connector["kind"];
+  url: string;
+  access: Access;
+  header?: string;
+  env?: string;
+  spec?: string;
+  help?: string;
+  entry: SignInAt;
+  /** The address is an example: every company has its own. */
+  ownAddress?: boolean;
+  /** What to do there first. {callback} is our address. */
+  steps?: string[];
+  /** Several servers with one sign-in. */
+  parts?: Part[];
+  /** This company starts with it. */
+  chosen?: boolean;
+};
+export type Part = { title: string; about: string; url: string; scopes: string[]; off?: boolean };
+export type SignInAt = Partial<
+  Record<"issuer" | "authorize" | "token" | "revoke" | "clientId" | "clientSecret", string>
+> & { scopes?: string[] | null };
+export type Hook = { id: number; title: string; usedAt: string };
+export type Connector = {
+  id: number;
+  groupId: number | null;
+  kind: "mcp" | "api" | "cli";
+  /** Added by this person or team space, not by the company. */
+  mine?: boolean;
+  title: string;
+  url?: string;
+  access: Access;
+  ready: boolean;
+  people: number;
+  about: string;
+  /** Those with the same one share a sign-in. */
+  family: string;
+};
+export type CompanyFile = { path: string; size: number; updatedAt: string };
+
+const SPACE = "company:space";
+
+/** The team space this tab is in. Each tab has its own, so two can be open side by side. */
+export const currentSpace = () => sessionStorage.getItem(SPACE);
+
+/** Loads the app again in a team space, or in one's own without one. */
+export function enter(space: number | null, page = "/"): void {
+  if (space === null) sessionStorage.removeItem(SPACE);
+  else sessionStorage.setItem(SPACE, String(space));
+  location.assign(page);
+}
+
+/** Tells what stays on screen that something was saved. */
+export const CHANGED = "company:changed";
+
+export async function api<T = void>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const raw = body instanceof Blob;
+  const space = currentSpace();
+  const response = await fetch(`/company/${path}`, {
+    method,
+    headers: {
+      ...(space === null ? {} : { "x-space": space }),
+      ...(body === undefined
+        ? {}
+        : { "content-type": raw ? "application/octet-stream" : "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
+  });
+  if (response.status === 401) {
+    location.assign("/login");
+    return new Promise(() => {});
+  }
+  if (response.ok && method !== "GET") dispatchEvent(new Event(CHANGED));
+  if (response.status === 204) return undefined as T;
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Refused(value.error ?? "Something failed.", response.status);
+  return value;
+}
+
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}

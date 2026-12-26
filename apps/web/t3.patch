@@ -1,0 +1,2503 @@
+diff --git a/apps/web/index.html b/apps/web/index.html
+index 1a4a0e5f..a163c81d 100644
+--- a/apps/web/index.html
++++ b/apps/web/index.html
+@@ -8,8 +8,19 @@
+     />
+     <meta name="theme-color" content="#000000" />
+     <link rel="icon" href="/favicon.ico" sizes="48x48" />
++    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+     <link rel="manifest" href="/manifest.webmanifest" />
++    <script data-default-theme>
++      // Whoever has not chosen a theme gets Maloka's, light or dark as their system.
++      try {
++        if (localStorage.getItem("t3code:theme") === null) {
++          localStorage.setItem("t3code:theme", "maloka");
++          if (localStorage.getItem("t3code:theme-appearance-mode") === null)
++            localStorage.setItem("t3code:theme-appearance-mode", "system");
++        }
++      } catch {}
++    </script>
+     <script>
+       (() => {
+         const LIGHT_BACKGROUND = "#ffffff";
+@@ -52,6 +63,76 @@
+         // Keep this small boot-time copy in sync with the built-in palettes so
+         // the selected theme is visible before the app has mounted.
+         const BUILT_IN_THEME_PALETTES = {
++          maloka: {
++            light: {
++              background: "#ffffff",
++              foreground: "#10291d",
++              accent: "#ee6c3f",
++              chrome: "#dcebc6",
++            },
++            dark: {
++              background: "#0f1f17",
++              foreground: "#f4f3e6",
++              accent: "#ff9f45",
++              chrome: "#08130d",
++            },
++          },
++          "passion-fruit": {
++            light: {
++              background: "#ffffff",
++              foreground: "#2b1029",
++              accent: "#ffb91a",
++              chrome: "#ffefb0",
++            },
++            dark: {
++              background: "#24111f",
++              foreground: "#fbf4ea",
++              accent: "#ffc41f",
++              chrome: "#180a15",
++            },
++          },
++          "soft-passion-fruit": {
++            light: {
++              background: "#ffffff",
++              foreground: "#2b1029",
++              accent: "#ffc41f",
++              chrome: "#f5f3f5",
++            },
++            dark: {
++              background: "#1f1b1f",
++              foreground: "#f7f4f7",
++              accent: "#ffc41f",
++              chrome: "#151215",
++            },
++          },
++          guava: {
++            light: {
++              background: "#ffffff",
++              foreground: "#33101a",
++              accent: "#ff7d86",
++              chrome: "#ffe1e0",
++            },
++            dark: {
++              background: "#291018",
++              foreground: "#fdf1f3",
++              accent: "#ff7d86",
++              chrome: "#1d0a10",
++            },
++          },
++          river: {
++            light: {
++              background: "#ffffff",
++              foreground: "#0f1a45",
++              accent: "#ff9f7a",
++              chrome: "#d9e6ff",
++            },
++            dark: {
++              background: "#111941",
++              foreground: "#f2f5ff",
++              accent: "#ff9f7a",
++              chrome: "#0a1030",
++            },
++          },
+           "t3-chat": {
+             light: {
+               background: "oklch(0.982446 0.010114 325.653)",
+@@ -133,6 +214,11 @@
+           "system",
+           "light",
+           "dark",
++          "maloka",
++          "passion-fruit",
++          "soft-passion-fruit",
++          "guava",
++          "river",
+           "t3-chat",
+           "grove",
+           "ocean",
+@@ -741,7 +827,7 @@
+     <div id="root">
+       <div id="boot-shell">
+         <div id="boot-shell-card" aria-label="T3 Code splash screen">
+-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
++          <img id="boot-shell-logo" src="/favicon.svg" alt="T3 Code" />
+           <div id="boot-shell-progress" hidden>
+             <p id="boot-shell-progress-title">Finishing update</p>
+             <div id="boot-shell-progress-track" aria-hidden="true">
+diff --git a/apps/web/src/bootstrap.ts b/apps/web/src/bootstrap.ts
+index bb68a57a..8ceab232 100644
+--- a/apps/web/src/bootstrap.ts
++++ b/apps/web/src/bootstrap.ts
+@@ -1,3 +1,4 @@
++import { start } from "./company/shared/me";
+ import { showBootError } from "./lib/bootError";
+ import { chunkLoadState, handleChunkLoadErrors } from "./lib/chunkReloadGuard";
+ 
+@@ -11,7 +12,8 @@ for (const name of ["dispose", "asyncDispose"] as const) {
+ }
+ 
+ // Shared dev chunks need the React refresh preamble first. Catch failures before React mounts.
+-export const boot = import("./main")
++export const boot = start()
++  .then(() => import("./main"))
+   .then(({ startup }) => startup)
+   .catch((error: unknown) => {
+     if (!chunkLoadState.reloadScheduled) showBootError(error);
+diff --git a/apps/web/src/branding.ts b/apps/web/src/branding.ts
+index 2857c743..f3b44db4 100644
+--- a/apps/web/src/branding.ts
++++ b/apps/web/src/branding.ts
+@@ -1,9 +1,6 @@
+ import type { DesktopAppBranding } from "@t3tools/contracts/ipc";
+-import {
+-  formatAppDisplayName,
+-  resolveHostedAppChannelLabel,
+-  resolveWebAppStageLabel,
+-} from "./branding.logic";
++import { me } from "./company/shared/me";
++import { resolveHostedAppChannelLabel, resolveWebAppStageLabel } from "./branding.logic";
+ 
+ function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
+   if (typeof window === "undefined") {
+@@ -19,16 +16,14 @@ const hostedAppChannel = import.meta.env.VITE_HOSTED_APP_CHANNEL?.trim().toLower
+ export const HOSTED_APP_CHANNEL =
+   hostedAppChannel === "latest" || hostedAppChannel === "nightly" ? hostedAppChannel : null;
+ export const HOSTED_APP_CHANNEL_LABEL = resolveHostedAppChannelLabel(HOSTED_APP_CHANNEL);
+-export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? "T3 Code";
++export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? me.product;
+ export const APP_STAGE_LABEL =
+   injectedDesktopAppBranding?.stageLabel ??
+   resolveWebAppStageLabel({
+     hostedAppChannel: HOSTED_APP_CHANNEL,
+     development: import.meta.env.DEV,
+   });
+-export const APP_DISPLAY_NAME =
+-  injectedDesktopAppBranding?.displayName ??
+-  formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
++export const APP_DISPLAY_NAME = injectedDesktopAppBranding?.displayName ?? me.product;
+ export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
+ export const DESKTOP_DOWNLOAD_URL = "https://t3.codes/download";
+ // Redirects to the App Store or Google Play to match the phone that opens it.
+diff --git a/apps/web/src/closedViewStore.ts b/apps/web/src/closedViewStore.ts
+index a27a0ea4..99a3be09 100644
+--- a/apps/web/src/closedViewStore.ts
++++ b/apps/web/src/closedViewStore.ts
+@@ -64,6 +64,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
+     case "files":
+     case "pull-requests":
+     case "subagents":
++    case "screen":
+       return surface.id === surface.kind;
+     case "preview":
+       return surface.resourceId === null || typeof surface.resourceId === "string";
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+index e0f47df6..61195864 100644
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -44,6 +44,9 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
+ import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
+ import ThreadSidebar from "./Sidebar";
++import { isSimple } from "../company/shared/me";
++import { SimpleSidebar } from "../company/chat/SimpleSidebar";
++import { ShareDialog } from "../company/files/ShareDialog";
+ import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+ import { isAppModalPage } from "./sidebar/mainAppLocation";
+ import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+@@ -509,13 +512,14 @@ export function AppSidebarLayout({
+               }}
+               style={windowControlsInsetStyle}
+             >
+-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
++              {isSimple() ? <SimpleSidebar /> : <ThreadSidebar routeReveal={sidebarRouteReveal} />}
+               <SidebarRail onDoubleClick={resetSidebarWidth} />
+             </Sidebar>
+           </>
+         ) : null}
+         {children}
+         <BackgroundThreadAnnouncer />
++        <ShareDialog />
+         <RecentThreadSwitcher />
+         <SidebarControl showSidebar={showSidebar} />
+         {isElectron ? <HistorySwipeNavigation /> : null}
+diff --git a/apps/web/src/components/ChatMarkdown.tsx b/apps/web/src/components/ChatMarkdown.tsx
+index fb4f46d8..845f38e6 100644
+--- a/apps/web/src/components/ChatMarkdown.tsx
++++ b/apps/web/src/components/ChatMarkdown.tsx
+@@ -1,3 +1,4 @@
++import { PageCard, sharedId } from "../company/chat/PageCard";
+ import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+ import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+@@ -468,7 +469,10 @@ type MarkdownComponents = {
+ };
+ 
+ const parseChatThreadLinkHref = (href: string, environmentId: EnvironmentId | null) =>
+-  parseThreadLinkHref(href, threadLinkOrigins(environmentId));
++  // What people share here is a page, not a chat.
++  href.startsWith(`${location.origin}/shared/`)
++    ? null
++    : parseThreadLinkHref(href, threadLinkOrigins(environmentId));
+ 
+ const NO_MARKDOWN_EDITORS: ReadonlyArray<EditorId> = [];
+ 
+@@ -1665,6 +1669,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
+         <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
+       );
+     }
++    const shared = sharedId(href);
++    if (shared) return <PageCard id={shared} label={hastPlainTextDeep(node)} />;
+     const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;
+     if (threadLink) {
+       const written = hastPlainTextDeep(node);
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index be18df6c..05c3fcfc 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -1,3 +1,8 @@
++import { isSimple } from "../company/shared/me";
++import { hasScreen } from "../company/chat/ScreenTab";
++import { chatTitle } from "../company/files/sharing";
++import { isMain, MainChat } from "../company/chat/MainChat";
++import { Starters } from "../company/chat/SimpleHeadline";
+ import {
+   composerRequiresModifier,
+   composerShortcutEmpty,
+@@ -2180,6 +2185,7 @@ export default function ChatView(props: ChatViewProps) {
+           reportedModelSelection,
+         );
+   const showComposerContextStrip =
++    !isSimple() &&
+     !embedded &&
+     shouldShowComposerContextStrip({
+       isDraftHeroState,
+@@ -2370,7 +2376,7 @@ export default function ChatView(props: ChatViewProps) {
+       ? activePreviewMiniPlayer
+       : null;
+   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
+-  const detailsCardThread = embedded ? null : activeThreadRef;
++  const detailsCardThread = embedded || (isSimple() && !isServerThread) ? null : activeThreadRef;
+   const threadPanelInlineOpen = useRightPanelStore((state) =>
+     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
+   );
+@@ -2907,6 +2913,7 @@ export default function ChatView(props: ChatViewProps) {
+     toggleRightPanelMaximizedStable,
+     toggleRightPanelStable,
+     toggleThreadPanelStable,
++    togglePreviewPanelStable,
+     shortcuts: rightPanelShortcuts,
+   } = useRightPanelActions({
+     activeThreadRef,
+@@ -4116,6 +4123,13 @@ export default function ChatView(props: ChatViewProps) {
+       }}
+     />
+   ) : null;
++  // Only the company's cloud has a screen for the assistant.
++  const openScreen =
++    hasScreen() && activeThreadRef?.environmentId === primaryEnvironment?.environmentId
++      ? () => {
++          if (activeThreadRef) useRightPanelStore.getState().open(activeThreadRef, "screen");
++        }
++      : undefined;
+   const panelToggleControlProps = {
+     terminalAvailable: activeProject !== null,
+     terminalOpen: terminalUiState.terminalOpen,
+@@ -4138,7 +4152,8 @@ export default function ChatView(props: ChatViewProps) {
+   const panelToggleControls = (
+     <PanelLayoutControls
+       {...panelToggleControlProps}
+-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
++      showTerminalControl={!isSimple()}
++      showThreadPanelControl={(!isSimple() || isServerThread) && !inlineRightPanelOwnsTitleBar}
+     />
+   );
+   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
+@@ -4218,12 +4233,20 @@ export default function ChatView(props: ChatViewProps) {
+               />
+             ) : null}
+             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
+-            {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
++            {inlineRightPanelOwnsTitleBar && (!isSimple() || isServerThread)
++              ? threadPanelHeaderControl
++              : null}
+             <ChatHeader
+               activeThreadEnvironmentId={activeThread.environmentId}
+               activeThreadId={activeThread.id}
+               isServerThread={isServerThread}
+-              activeThreadTitle={activeThread.title}
++              activeThreadTitle={
++                !isSimple()
++                  ? activeThread.title
++                  : isMain(activeThread.id)
++                    ? "Assistant"
++                    : chatTitle(activeThread.title)
++              }
+               activeThreadLinkOrigin={
+                 activeThreadShell?.linkOrigin == null
+                   ? null
+@@ -4481,7 +4504,12 @@ export default function ChatView(props: ChatViewProps) {
+                       onOpenThread={onOpenRelatedThreadStable}
+                     />
+                     <div className="relative">
+-                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
++                      <ComposerSurface.Shell
++                        contextRow={
++                          showComposerContextStrip ||
++                          (isSimple() && (isDraftHeroState || isMain(activeThread.id)))
++                        }
++                      >
+                         <ComposerSurface.Host
+                           inert={queuedRunEdit.isSaving}
+                           aria-busy={queuedRunEdit.isSaving}
+@@ -4694,6 +4722,16 @@ export default function ChatView(props: ChatViewProps) {
+                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
+                             className="relative z-0"
+                           >
++                            {isSimple() && isDraftHeroState ? <Starters /> : null}
++                            {isSimple() && isMain(activeThread.id) ? (
++                              <MainChat
++                                empty={timelineMessages.length === 0 && !threadDetailLoading}
++                                write={(text) => {
++                                  setComposerDraftPrompt(composerDraftTarget, text);
++                                  scheduleComposerFocusStable();
++                                }}
++                              />
++                            ) : null}
+                             {showComposerContextStrip && (
+                               <div className="pointer-events-auto">
+                                 <BranchToolbar
+@@ -4792,7 +4830,7 @@ export default function ChatView(props: ChatViewProps) {
+               />
+             ) : null}
+ 
+-            {embedded ? null : (
++            {embedded || (isSimple() && !isServerThread) ? null : (
+               <>
+                 <BranchRestoreConfirmHost
+                   threadKey={activeThreadKey}
+@@ -4872,6 +4910,21 @@ export default function ChatView(props: ChatViewProps) {
+                     contextWindow: activeContextWindow,
+                   }}
+                   taskList={detailsTaskList}
++                  openBeside={{
++                    browser:
++                      canOperatePreview && browserAvailable
++                        ? () => {
++                            if (!previewPanelOpen) togglePreviewPanelStable();
++                          }
++                        : undefined,
++                    screen: openScreen,
++                    helpers: subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined,
++                    files: activeProject === null ? undefined : addFilesSurfaceStable,
++                    sideChat:
++                      sideChatsOffered && sideChat.available && !sideChatDisabledReason
++                        ? openSideChatStable
++                        : undefined,
++                  }}
+                 />
+ 
+                 <PullRequestThreadDialogHost
+@@ -4972,6 +5025,7 @@ export default function ChatView(props: ChatViewProps) {
+           onAddPullRequests={addPullRequestsSurfaceStable}
+           onAddDevice={addDeviceSurfaceStable}
+           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
++          onAddScreen={openScreen}
+           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
+           browserAvailable={canOperatePreview && browserAvailable}
+           terminalAvailable={activeProject !== null && canOperateTerminal}
+diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
+index f9132e4c..ca0693eb 100644
+--- a/apps/web/src/components/CommandPalette.logic.ts
++++ b/apps/web/src/components/CommandPalette.logic.ts
+@@ -1,3 +1,4 @@
++import { isSimple } from "../company/shared/me";
+ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+ import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+ import {
+@@ -904,7 +905,7 @@ export function buildRootGroups(
+   if (input.recentThreadItems.length > 0) {
+     groups.push({
+       value: "recent-threads",
+-      label: resolve(msg("Recent Threads")),
++      label: isSimple() ? "Recent chats" : resolve(msg("Recent Threads")),
+       items: input.recentThreadItems,
+     });
+   }
+@@ -917,7 +918,9 @@ export function getCommandPaletteInputPlaceholder(
+ ): string {
+   switch (mode) {
+     case "root":
+-      return resolve(msg("Search commands, projects, and threads..."));
++      return isSimple()
++        ? "Search your chats…"
++        : resolve(msg("Search commands, projects, and threads..."));
+     case "root-browse":
+       return resolve(msg("Enter project path (e.g. ~/projects/my-app)"));
+     case "submenu":
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index 4e4d33e2..89299c0d 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -1,3 +1,6 @@
++import { isSimple } from "../company/shared/me";
++import { companyPages } from "../company/shared/pages";
++import { commandsFor } from "../company/chat/plain";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { msg, T, useGT, useMessages, Var } from "gt-react";
+ import { type MessageResolver } from "../i18n/messages";
+@@ -1623,7 +1626,9 @@ function OpenCommandPaletteDialog(props: {
+         kind: "action",
+         value: "action:new-thread",
+         searchTerms: ["new thread", "chat", "create", "draft"],
+-        title: (
++        title: isSimple() ? (
++          "New chat"
++        ) : (
+           <T>
+             New thread in{" "}
+             <span className="font-semibold">
+@@ -1631,7 +1636,7 @@ function OpenCommandPaletteDialog(props: {
+             </span>
+           </T>
+         ),
+-        searchTitle: gt`New thread in ${{ project: activeProjectTitle }}`,
++        searchTitle: isSimple() ? "New chat" : gt`New thread in ${{ project: activeProjectTitle }}`,
+         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+         shortcutCommand: "chat.newLocal",
+         run: async () => {
+@@ -2223,7 +2228,13 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
+-  const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
++  const rootGroups = buildRootGroups(
++    {
++      actionItems: commandsFor([...companyPages((to) => navigate({ to })), ...actionItems]),
++      recentThreadItems,
++    },
++    messages,
++  );
+   const sourceSelectionViewValue =
+     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
+   const activeGroups =
+@@ -2266,12 +2277,12 @@ function OpenCommandPaletteDialog(props: {
+         ? {
+             allOptions: {
+               rootGroups,
+-              nestedItems: buildNestedSearchItems(actionItems, deferredQuery),
++              nestedItems: buildNestedSearchItems(commandsFor(actionItems), deferredQuery),
+             },
+           }
+         : {}),
+-      projectSearchItems: projectSearchItems,
+-      settingsSearchItems,
++      projectSearchItems: isSimple() ? [] : projectSearchItems,
++      settingsSearchItems: isSimple() ? [] : settingsSearchItems,
+       threadSearchItems:
+         isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
+           ? buildLinkedThreadActionItems(
+diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+index e8d4bd30..fca0b325 100644
+--- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
++++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+@@ -8,6 +8,7 @@ import {
+   providerSkillHasFile,
+ } from "@t3tools/client-runtime/providerSkills";
+ import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
++import { nameFor } from "../company/chat/MainChat";
+ import {
+   Extension,
+   findChildren,
+@@ -544,7 +545,7 @@ function composerSkillMeta(
+   if (!skill) return null;
+   const shortDescription = skill.shortDescription?.trim();
+   return {
+-    label: formatProviderSkillDisplayName(skill),
++    label: nameFor(skill.name) ?? formatProviderSkillDisplayName(skill),
+     description: shortDescription || skill.description?.trim() || null,
+   };
+ }
+@@ -559,7 +560,7 @@ function ComposerSkillNodeView({ node }: NodeViewProps) {
+   );
+   // The node outlives a provider switch, so its stored label can be another provider's.
+   const skillLabel = skill
+-    ? formatProviderSkillDisplayName(skill)
++    ? (nameFor(skill.name) ?? formatProviderSkillDisplayName(skill))
+     : (node.attrs.skillLabel as string) || skillName;
+   return (
+     <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
+diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
+index 0933370c..bdf48343 100644
+--- a/apps/web/src/components/RightPanelTabs.tsx
++++ b/apps/web/src/components/RightPanelTabs.tsx
+@@ -1,3 +1,5 @@
++import { isSimple } from "../company/shared/me";
++import { panelFor } from "../company/chat/plain";
+ import { useAtomValue } from "@effect/atom-react";
+ import { mSource, msg, T, useGT, useMessages } from "gt-react";
+ import { contextMenuSourceOf } from "../contextMenuSource";
+@@ -55,6 +57,7 @@ import {
+   Volume2Icon,
+   VolumeOffIcon,
+   WorkflowIcon,
++  MonitorIcon,
+ } from "lucide-react";
+ import {
+   type KeyboardEvent as ReactKeyboardEvent,
+@@ -181,6 +184,7 @@ export interface RightPanelTabsProps {
+   onAddDevice: () => void;
+   /** Absent where subagents are not offered (e.g. non-thread pages). */
+   onAddSubagents?: (() => void) | undefined;
++  onAddScreen?: (() => void) | undefined;
+   /** Absent where side chats are not offered. */
+   onAddSideChat?: (() => void) | undefined;
+   browserAvailable: boolean;
+@@ -376,6 +380,7 @@ function RightPanelEmptyState(props: {
+   onAddDevice: () => void;
+   /** Absent where subagents are not offered. */
+   onAddSubagents?: (() => void) | undefined;
++  onAddScreen?: (() => void) | undefined;
+   /** Absent where side chats are not offered. */
+   onAddSideChat?: (() => void) | undefined;
+   browserAvailable: boolean;
+@@ -393,7 +398,7 @@ function RightPanelEmptyState(props: {
+   const messages = useMessages();
+   const [highlight, setHighlight] = useState(-1);
+ 
+-  const actions = [
++  const actions = panelFor([
+     {
+       label: msg("Browser"),
+       icon: Globe2,
+@@ -453,6 +458,18 @@ function RightPanelEmptyState(props: {
+       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
+       onClick: props.onAddDevice,
+     },
++    ...(props.onAddScreen
++      ? [
++          {
++            label: "Screen",
++            icon: MonitorIcon,
++            shortcut: "C",
++            available: true,
++            disabledReason: "",
++            onClick: props.onAddScreen,
++          },
++        ]
++      : []),
+     ...(props.onAddSubagents
+       ? [
+           {
+@@ -480,7 +497,7 @@ function RightPanelEmptyState(props: {
+           },
+         ]
+       : []),
+-  ] as const;
++  ] as const);
+ 
+   type SurfaceAction = (typeof actions)[number];
+ 
+@@ -563,7 +580,7 @@ function RightPanelEmptyState(props: {
+     >
+       <div className="w-full max-w-xs py-6">
+         <h3 className="mb-3 text-center font-medium text-foreground text-sm">
+-          <T>Open a surface</T>
++          {isSimple() ? "Open next to the chat" : <T>Open a surface</T>}
+         </h3>
+         <div className="flex flex-col gap-0.5">
+           {actions.map((action) =>
+@@ -584,7 +601,8 @@ function RightPanelEmptyState(props: {
+                   onFocus={"onPreload" in action ? action.onPreload : undefined}
+                   onClick={action.onClick}
+                   className={cn(
+-                    "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm transition-colors group-hover:bg-accent/60",
++                    "flex min-h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm transition-colors group-hover:bg-accent/60",
++                    isSimple() && "gap-3 py-2",
+                     isHighlighted(action) &&
+                       "bg-accent/60 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+                   )}
+@@ -597,8 +615,13 @@ function RightPanelEmptyState(props: {
+                     )}
+                   >
+                     {messages(action.label)}
++                    {"what" in action ? (
++                      <span className="block truncate text-muted-foreground text-xs">
++                        {action.what as string}
++                      </span>
++                    ) : null}
+                   </span>
+-                  <Kbd>{action.shortcut}</Kbd>
++                  {isSimple() ? null : <Kbd>{action.shortcut}</Kbd>}
+                 </button>
+                 {action.label === "Browser" && props.browserProfiles.length > 1 ? (
+                   <Menu>
+@@ -638,11 +661,18 @@ function RightPanelEmptyState(props: {
+                     role="button"
+                     tabIndex={0}
+                     aria-disabled="true"
+-                    className="flex h-8 w-full cursor-default items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm opacity-50"
++                    className="flex min-h-8 w-full cursor-default items-center gap-3 py-1.5 rounded-(--control-radius) px-2.5 text-left text-sm opacity-50"
+                   >
+                     {actionIcon(action, "size-4")}
+-                    <span className="min-w-0 flex-1 truncate">{messages(action.label)}</span>
+-                    <Kbd>{action.shortcut}</Kbd>
++                    <span className="min-w-0 flex-1 truncate">
++                      {messages(action.label)}
++                      {"what" in action ? (
++                        <span className="block truncate text-muted-foreground text-xs">
++                          {action.disabledReason}
++                        </span>
++                      ) : null}
++                    </span>
++                    {isSimple() ? null : <Kbd>{action.shortcut}</Kbd>}
+                   </div>
+                 }
+               />
+@@ -678,8 +708,10 @@ function surfaceTitle(
+       return `#${surface.number}`;
+     case "pull-requests":
+       return resolve(msg("Linked items"));
++    case "screen":
++      return "Screen";
+     case "subagents":
+-      return resolve(msg("Subagents"));
++      return isSimple() ? "Helpers" : resolve(msg("Subagents"));
+     case "issue":
+       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
+       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
+@@ -782,6 +814,8 @@ function SurfaceIcon({
+       );
+     case "pull-requests":
+       return <PullRequestGlyph.link className="size-3 shrink-0" />;
++    case "screen":
++      return <MonitorIcon className="size-3 shrink-0" />;
+     case "subagents":
+       return (
+         <>
+@@ -1367,7 +1401,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+     });
+   };
+ 
+-  const addSurfaceActions = [
++  const addSurfaceActions = panelFor([
+     {
+       label: msg("Browser"),
+       icon: Globe2,
+@@ -1426,6 +1460,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
+       onClick: props.onAddDevice,
+     },
++    ...(props.onAddScreen
++      ? [
++          {
++            label: "Screen",
++            icon: MonitorIcon,
++            shortcut: "C",
++            available: true,
++            disabledReason: "",
++            onClick: props.onAddScreen,
++          },
++        ]
++      : []),
+     ...(props.onAddSubagents
+       ? [
+           {
+@@ -1451,7 +1497,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+           },
+         ]
+       : []),
+-  ] as const;
++  ] as const);
+   const canAddSurface = addSurfaceActions.some((action) => action.available);
+ 
+   if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
+@@ -1997,6 +2043,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+             onAddPullRequests={props.onAddPullRequests}
+             onAddDevice={props.onAddDevice}
+             onAddSubagents={props.onAddSubagents}
++            onAddScreen={props.onAddScreen}
+             onAddSideChat={props.onAddSideChat}
+             browserAvailable={props.browserAvailable}
+             terminalAvailable={props.terminalAvailable}
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index f41cb0a2..57944ffe 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -1,3 +1,6 @@
++import { HeaderFace } from "../../company/chat/ChatFace";
++import { isSimple } from "../../company/shared/me";
++import { PlaceSign } from "../../company/chat/Place";
+ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+@@ -299,7 +302,13 @@ export const ChatHeader = memo(function ChatHeader({
+       ref={breadcrumbContainerRef}
+       className={cn(
+         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+-        rightPanelOpen ? "pr-10" : "pr-24",
++        isSimple()
++          ? rightPanelOpen
++            ? "pr-10 lg:pr-24"
++            : "pr-24 lg:pr-46"
++          : rightPanelOpen
++            ? "pr-10"
++            : "pr-24",
+       )}
+       onContextMenu={handleHeaderContextMenu}
+     >
+@@ -307,7 +316,7 @@ export const ChatHeader = memo(function ChatHeader({
+         ariaLabel={gt`Thread breadcrumb`}
+         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
+       >
+-        {activeProject ? (
++        {activeProject && !isSimple() ? (
+           <>
+             <WorkspaceBreadcrumbItem className="shrink">
+               {onNewThreadInProject === undefined ? (
+@@ -381,7 +390,13 @@ export const ChatHeader = memo(function ChatHeader({
+             </WorkspaceBreadcrumbSeparator>
+           </>
+         ) : null}
+-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
++        <WorkspaceBreadcrumbItem
++          current
++          className={cn("min-w-10 flex-1", isSimple() && !isServerThread && "invisible")}
++        >
++          {isSimple() && isServerThread ? (
++            <HeaderFace chat={activeThreadId} title={activeThreadTitle} />
++          ) : null}
+           {renamingTitle !== null ? (
+             <input
+               autoFocus
+@@ -461,6 +476,7 @@ export const ChatHeader = memo(function ChatHeader({
+           ) : null}
+         </WorkspaceBreadcrumbItem>
+       </WorkspaceBreadcrumb>
++      {isSimple() && isServerThread ? <PlaceSign environment={activeThreadEnvironmentId} /> : null}
+       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+     </div>
+   );
+diff --git a/apps/web/src/components/chat/ComposerControlsBar.tsx b/apps/web/src/components/chat/ComposerControlsBar.tsx
+index 4eb5246d..7411cfca 100644
+--- a/apps/web/src/components/chat/ComposerControlsBar.tsx
++++ b/apps/web/src/components/chat/ComposerControlsBar.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import type { ChatComposerProps } from "./ChatComposer";
+ import type { PromptUltrathink } from "./TraitsPicker";
+ import type { ProviderInstanceEntry } from "../../providerInstances";
+@@ -140,7 +141,7 @@ export function ComposerControlsBar(props: {
+     overflowShowsPermissions,
+     pickerOwnsModeShortcut,
+   } = resolveComposerControlsOwnership({
+-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
++    matchesDefault: !isSimple() && (accessMatchesDefault || props.permissionsShownInStrip),
+     collapsed: composerControlsCollapsed,
+     measuredHiddenBlockCount,
+   });
+diff --git a/apps/web/src/components/chat/ComposerModelEffort.tsx b/apps/web/src/components/chat/ComposerModelEffort.tsx
+index b6e0bb6a..152f4980 100644
+--- a/apps/web/src/components/chat/ComposerModelEffort.tsx
++++ b/apps/web/src/components/chat/ComposerModelEffort.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import {
+   buildTraitsTriggerDisplay,
+   getDescriptorStringValue,
+@@ -161,8 +162,10 @@ export function describeComposerEffort(
+         )}
+       >
+         {word ? (
+-          <span data-composer-control-label className="max-w-24 truncate">
+-            {word}
++          <span data-composer-control-label className="max-w-40 truncate">
++            {isSimple() && reasoning?.type === "select"
++              ? `Thinking: ${String(word).toLowerCase()}`
++              : word}
+           </span>
+         ) : glyph ? (
+           <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
+@@ -569,7 +572,7 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
+       <div className="shrink-0 px-3 pt-2.5">
+         <div className="flex h-8.25 -translate-y-px items-center gap-2 border-b border-border/70 pb-1.5 text-sm">
+           <span dir="auto" className="max-w-2/3 shrink-0 truncate text-muted-foreground">
+-            {controls?.effort?.descriptor.label ??
++            {(isSimple() && controls?.effort ? "Thinking" : controls?.effort?.descriptor.label) ??
+               (controls?.others.length
+                 ? gt({ context: "heading for model options" })`Options`
+                 : gt({ context: "heading for reasoning effort levels" })`Effort`)}
+diff --git a/apps/web/src/components/chat/DraftHeroHeadline.tsx b/apps/web/src/components/chat/DraftHeroHeadline.tsx
+index 2e9d2f6a..e3cffc57 100644
+--- a/apps/web/src/components/chat/DraftHeroHeadline.tsx
++++ b/apps/web/src/components/chat/DraftHeroHeadline.tsx
+@@ -56,6 +56,8 @@ import {
+ import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from "../ui/tooltip";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { InlineButton } from "../ui/button";
++import { isSimple } from "~/company/shared/me";
++import { SimpleHeadline } from "~/company/chat/SimpleHeadline";
+ import { DraftProjectName } from "./DraftProjectName";
+ import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
+ import { TriageDraftHero } from "./TriageDraftHero";
+@@ -75,7 +77,11 @@ interface DraftHeroHeadlineProps {
+   readonly activeProjectTitle: string | null;
+ }
+ 
+-export function DraftHeroHeadline({
++export function DraftHeroHeadline(props: DraftHeroHeadlineProps) {
++  return isSimple() ? <SimpleHeadline {...props} /> : <ProjectHeadline {...props} />;
++}
++
++function ProjectHeadline({
+   draftId,
+   activeProjectRef,
+   activeProjectTitle,
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 8d2ee4c0..dcdfdd4c 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -1,3 +1,5 @@
++import { AssistantFace } from "../../company/chat/ChatFace";
++import { isSimple } from "../../company/shared/me";
+ import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
+ import { readAloudController } from "../../speech/readAloud";
+ import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
+@@ -1869,15 +1871,21 @@ const ConversationTimeline = memo(function ConversationTimeline({
+           )}
+           {hideEmptyPlaceholder ? null : (
+             <Empty size="compact">
+-              <EmptyMedia variant="icon">
+-                <MessageSquareIcon />
+-              </EmptyMedia>
++              {isSimple() ? (
++                <AssistantFace />
++              ) : (
++                <EmptyMedia variant="icon">
++                  <MessageSquareIcon />
++                </EmptyMedia>
++              )}
+               <EmptyHeader>
+-                <EmptyTitle>
+-                  <T>No messages yet</T>
+-                </EmptyTitle>
++                <EmptyTitle>{isSimple() ? "Your assistant" : <T>No messages yet</T>}</EmptyTitle>
+                 <EmptyDescription>
+-                  <T>Send a message to start the conversation.</T>
++                  {isSimple() ? (
++                    "One conversation for everything. I ask your bots when it helps."
++                  ) : (
++                    <T>Send a message to start the conversation.</T>
++                  )}
+                 </EmptyDescription>
+               </EmptyHeader>
+             </Empty>
+diff --git a/apps/web/src/components/chat/PanelLayoutControls.tsx b/apps/web/src/components/chat/PanelLayoutControls.tsx
+index 75c51d6a..9320e12d 100644
+--- a/apps/web/src/components/chat/PanelLayoutControls.tsx
++++ b/apps/web/src/components/chat/PanelLayoutControls.tsx
+@@ -9,6 +9,7 @@ import { useGT } from "gt-react";
+ import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
+ 
+ import { cn } from "~/lib/utils";
++import { isSimple } from "~/company/shared/me";
+ import { useOwnerWindow } from "~/lib/ownerWindow";
+ import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
+ 
+@@ -69,20 +70,23 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
+       className="relative shrink-0 [-webkit-app-region:no-drag]"
+       pressed={threadPanelOpen}
+       onPressedChange={threadPanelPresentation === "popover" ? undefined : onToggleThreadPanel}
+-      aria-label={gt`Toggle thread details panel`}
++      aria-label={isSimple() ? "Details" : gt`Toggle thread details panel`}
+       variant="ghost"
+       size="sm"
+     >
+       <SquareMenuIcon className="size-4" />
++      {isSimple() ? <span className="max-lg:hidden">Details</span> : null}
+     </Toggle>
+   );
+   const threadPanelControl = (
+     <SharedTooltipTrigger
+       render={<span className="flex shrink-0" data-thread-panel-toggle />}
+       label={
+-        threadPanelShortcutLabel
+-          ? gt`Toggle thread details (${{ shortcut: threadPanelShortcutLabel }})`
+-          : gt`Toggle thread details`
++        isSimple()
++          ? "Where it works, what it has open and how much it remembers"
++          : threadPanelShortcutLabel
++            ? gt`Toggle thread details (${{ shortcut: threadPanelShortcutLabel }})`
++            : gt`Toggle thread details`
+       }
+       side="bottom"
+     >
+@@ -131,11 +135,13 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
+         <SharedTooltipTrigger
+           render={<span className="flex shrink-0" />}
+           label={
+-            rightPanelAvailable
+-              ? rightPanelShortcutLabel
+-                ? gt`Toggle right panel (${{ shortcut: rightPanelShortcutLabel }})`
+-                : gt`Toggle right panel`
+-              : (rightPanelUnavailableLabel ?? gt`Right panel is unavailable`)
++            isSimple()
++              ? "Browser, helpers and files beside the chat"
++              : rightPanelAvailable
++                ? rightPanelShortcutLabel
++                  ? gt`Toggle right panel (${{ shortcut: rightPanelShortcutLabel }})`
++                  : gt`Toggle right panel`
++                : (rightPanelUnavailableLabel ?? gt`Right panel is unavailable`)
+           }
+           side="bottom"
+         >
+@@ -157,13 +163,14 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
+               onToggleRightPanel();
+               if (shouldFocusChat) requestWorkspaceContentFocus(ownerDocument);
+             }}
+-            aria-label={gt`Toggle right panel`}
++            aria-label={isSimple() ? "Side panel" : gt`Toggle right panel`}
+             data-right-panel-toggle
+             variant="ghost"
+             size="sm"
+             disabled={!rightPanelAvailable}
+           >
+             <PanelRightIcon className="size-4" />
++            {isSimple() ? <span className="max-lg:hidden">Side panel</span> : null}
+           </Toggle>
+         </SharedTooltipTrigger>
+       ) : null}
+diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+index 5579c782..c9dedf57 100644
+--- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
++++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+@@ -1,3 +1,5 @@
++import { useNavigate } from "@tanstack/react-router";
++import { hasScreen, ScreenTab } from "../../company/chat/ScreenTab";
+ import { useGT } from "gt-react";
+ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+ import type { EditorId } from "@t3tools/contracts/editor";
+@@ -407,6 +409,9 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
+           <ThreadPullRequestsPanel threadRef={threadRef} />
+         </Suspense>
+       );
++    case "screen":
++      // Not only hidden: the viewer lets go of the screen when it leaves.
++      return visible ? <ScreenSurface threadRef={threadRef} /> : null;
+     case "subagents":
+       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
+     case "thread":
+@@ -459,3 +464,21 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
+       return null;
+   }
+ }
++
++function ScreenSurface({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
++  const navigate = useNavigate();
++  if (!hasScreen()) return null;
++  return (
++    <div className="flex h-full min-h-0 flex-col">
++      <ScreenTab
++        chat={threadRef}
++        onOpenChat={(threadId) =>
++          void navigate({
++            to: "/$environmentId/$threadId",
++            params: { environmentId: threadRef.environmentId, threadId },
++          })
++        }
++      />
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/chat/SkillInlineText.tsx b/apps/web/src/components/chat/SkillInlineText.tsx
+index 6b75b818..3660aa44 100644
+--- a/apps/web/src/components/chat/SkillInlineText.tsx
++++ b/apps/web/src/components/chat/SkillInlineText.tsx
+@@ -6,6 +6,7 @@ import {
+ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
++import { nameFor } from "../../company/chat/MainChat";
+ import { T, useGT } from "gt-react";
+ import { Children, cloneElement, isValidElement, type ReactNode } from "react";
+ import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
+@@ -31,7 +32,7 @@ function SkillInlineText(props: {
+       node: (
+         <SkillChipPopover
+           key={`${start}:${skill.name}`}
+-          label={formatProviderSkillDisplayName(skill)}
++          label={nameFor(skill.name) ?? formatProviderSkillDisplayName(skill)}
+           description={skillPopoverDescription(skill)}
+           copyMarkdown={rawText}
+           onViewInstructions={skillInstructionsOpener(props.threadRef, skill)}
+diff --git a/apps/web/src/components/chat/ThreadDetailsPanel.tsx b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
+index 9905562a..b56f1177 100644
+--- a/apps/web/src/components/chat/ThreadDetailsPanel.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
+@@ -1,3 +1,6 @@
++import { ChatDetails, type OpenBeside } from "../../company/chat/ChatDetails";
++import { isSimple } from "../../company/shared/me";
++import { detailsFor } from "../../company/chat/plain";
+ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { EditorId } from "@t3tools/contracts/editor";
+ import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+@@ -100,6 +103,7 @@ interface ThreadDetailsPanelProps extends Pick<
+   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
+   usage: ThreadDetailsUsageInput;
+   taskList: TaskListPlan | null;
++  openBeside?: OpenBeside;
+ }
+ 
+ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId) =>
+@@ -110,7 +114,7 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
+ );
+ 
+ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+-  const visible = useClientSettings(resolveThreadDetailsVisibility);
++  const visible = detailsFor(useClientSettings(resolveThreadDetailsVisibility));
+   const order = useClientSettings(resolveThreadDetailsOrder);
+   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+   const t3File = useT3ProjectFileState(
+@@ -185,6 +189,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+       onContextMenu={(event) => {
+         // Popups the card opens bubble here through React; they, fields, links, and selected text
+         // keep their own menus.
++        if (isSimple()) return;
+         const target = event.target;
+         const selection = event.currentTarget.ownerDocument.getSelection();
+         if (
+@@ -231,7 +236,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+           showGitControls: props.offersWorkspaceModes,
+         } satisfies ComponentProps<typeof BranchToolbar>;
+         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
+-          environment: show.environment ? (
++          environment: isSimple() ? (
++            <ChatDetails chat={activeThreadRef} open={props.openBeside} />
++          ) : show.environment ? (
+             <BranchToolbar
+               {...runContextProps}
+               panelSection="machine"
+diff --git a/apps/web/src/components/chat/ThreadDetailsUsage.tsx b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
+index 510a3b98..c2786e69 100644
+--- a/apps/web/src/components/chat/ThreadDetailsUsage.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import { useAtomValue } from "@effect/atom-react";
+ import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+@@ -156,6 +157,8 @@ export function ThreadDetailsUsage({
+   }
+   const collapsed = collapsedGroups(saved);
+   if (!resolved && quotas.length === 0) return null;
++  // Setting this up is for who knows what it reads.
++  if (isSimple() && rows.length === 0) return null;
+ 
+   return (
+     <ThreadDetailsSection
+@@ -399,9 +402,11 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
+           tick={tick}
+           muted
+           value={
+-            maxTokens !== null
+-              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, locale)}`
+-              : usedTokens
++            isSimple() && used !== null
++              ? `${used}% full`
++              : maxTokens !== null
++                ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, locale)}`
++                : usedTokens
+           }
+           ariaValue={used !== null ? gt`${{ used }}% used` : gt`${{ usedTokens }} tokens used`}
+           description={description}
+@@ -412,6 +417,12 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
+                   ? gt`Context: ${{ used }}% used`
+                   : gt`Context: ${{ usedTokens }} tokens used`}
+               </span>
++              {isSimple() ? (
++                <span className="text-muted-foreground">
++                  How much of this chat the assistant keeps in mind. When it is full, it sums up the
++                  oldest part.
++                </span>
++              ) : null}
+               {maxTokens !== null ? (
+                 <span className="text-muted-foreground">
+                   {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
+diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+index fe5c814e..c0572378 100644
+--- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
++++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+@@ -1,3 +1,4 @@
++import { LearnBot, Speaker } from "../../company/chat/ChatFace";
+ import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
+ import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
+ import { InlineAudioPreview } from "../files/InlineAudioPreview";
+@@ -420,6 +421,8 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
+       ) : (
+         <UserTimelineRow row={row} note={note} />
+       )}
++      {ctx.threadRef ? <LearnBot chat={ctx.threadRef.threadId} first={row.message.text} /> : null}
++      <Speaker chat={ctx.threadRef?.threadId} />
+     </>
+   );
+ }
+diff --git a/apps/web/src/components/chat/runtimeModeConfig.ts b/apps/web/src/components/chat/runtimeModeConfig.ts
+index 99bc2961..e4a1ad74 100644
+--- a/apps/web/src/components/chat/runtimeModeConfig.ts
++++ b/apps/web/src/components/chat/runtimeModeConfig.ts
+@@ -1,3 +1,5 @@
++import { isSimple } from "../../company/shared/me";
++import { PERMISSIONS } from "../../company/chat/plain";
+ import {
+   managedRuntimeModeDenial,
+   providerRuntimeModeLimitMessage,
+@@ -107,6 +109,10 @@ export function resolveRuntimeModeOption(
+   disabledReason?: string;
+ } {
+   const config = runtimeModeConfig[mode];
++  if (isSimple()) {
++    const [label, description] = PERMISSIONS[mode];
++    return { mode, ...config, label, description };
++  }
+   return {
+     mode,
+     ...config,
+diff --git a/apps/web/src/components/chat/useRightPanelActions.ts b/apps/web/src/components/chat/useRightPanelActions.ts
+index 7f0bce5a..5b35b2e0 100644
+--- a/apps/web/src/components/chat/useRightPanelActions.ts
++++ b/apps/web/src/components/chat/useRightPanelActions.ts
+@@ -389,5 +389,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
+     toggleRightPanelMaximizedStable,
+     toggleRightPanelStable,
+     toggleThreadPanelStable,
++    togglePreviewPanelStable,
+   };
+ }
+diff --git a/apps/web/src/components/files/FileBrowserPanel.tsx b/apps/web/src/components/files/FileBrowserPanel.tsx
+index e4a2b4f2..9ca529e0 100644
+--- a/apps/web/src/components/files/FileBrowserPanel.tsx
++++ b/apps/web/src/components/files/FileBrowserPanel.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { projectEntryPath, projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+ import { contextMenuSourceOf } from "../../contextMenuSource";
+@@ -164,7 +165,9 @@ function buildTreeEntries(
+       }
+     }
+   }
+-  const entries = [...result.values()];
++  const entries = [...result.values()].filter(
++    (entry) => !isSimple() || !/(^|\/)\./.test(entry.path),
++  );
+   const entryKinds: ReadonlyMap<string, ProjectEntry["kind"]> = new Map(
+     entries.map((entry) => [entry.path, entry.kind] as const),
+   );
+diff --git a/apps/web/src/components/preview/PreviewEmptyState.tsx b/apps/web/src/components/preview/PreviewEmptyState.tsx
+index 23fb7d6e..eff7e5dc 100644
+--- a/apps/web/src/components/preview/PreviewEmptyState.tsx
++++ b/apps/web/src/components/preview/PreviewEmptyState.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import { T } from "gt-react";
+ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+@@ -45,14 +46,16 @@ export function PreviewEmptyState({
+         <EmptyMedia variant="icon">
+           <Globe className="size-4.5 text-muted-foreground" />
+         </EmptyMedia>
+-        <EmptyTitle>
+-          <T>No preview yet</T>
+-        </EmptyTitle>
++        <EmptyTitle>{isSimple() ? "Browse together" : <T>No preview yet</T>}</EmptyTitle>
+         <EmptyDescription>
+-          <T>
+-            Type a URL above, or run a dev script. Local servers this thread starts will show up
+-            here automatically.
+-          </T>
++          {isSimple() ? (
++            "Type an address above, or ask the assistant to open a page. You both see and use it."
++          ) : (
++            <T>
++              Type a URL above, or run a dev script. Local servers this thread starts will show up
++              here automatically.
++            </T>
++          )}
+         </EmptyDescription>
+       </Empty>
+     );
+diff --git a/apps/web/src/components/settings/CodexSetupSection.tsx b/apps/web/src/components/settings/CodexSetupSection.tsx
+index 3a5762e6..8b8c8371 100644
+--- a/apps/web/src/components/settings/CodexSetupSection.tsx
++++ b/apps/web/src/components/settings/CodexSetupSection.tsx
+@@ -1,3 +1,5 @@
++import { isSimple } from "../../company/shared/me";
++import { LastPage } from "../../company/account/Subscriptions";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ 
+ import { useAtomValue } from "@effect/atom-react";
+@@ -628,7 +630,7 @@ function ManagedCodexSetup({
+     !handoff && auth?.phase === "waiting" && url ? (
+       <div className="flex w-full flex-col items-start gap-3 text-xs leading-relaxed text-muted-foreground">
+         <p>
+-          <T>If sign-in doesn't return to T3 Code, paste the URL from the final localhost page.</T>
++          <LastPage />
+         </p>
+         <form
+           className="flex w-full flex-col gap-2 sm:flex-row sm:items-center"
+@@ -653,7 +655,7 @@ function ManagedCodexSetup({
+               aria-label={gt`ChatGPT sign-in redirect URL`}
+               type="password"
+               autoComplete="off"
+-              placeholder={gt`Paste the URL from the sign-in tab`}
++              placeholder="http://localhost:1455/auth/callback?…"
+               value={callbackUrl}
+               maxLength={16_384}
+               disabled={pending !== null || readOnly}
+@@ -758,7 +760,7 @@ function ManagedCodexSetup({
+                   percent={downloadPercent}
+                 />
+               ) : null}
+-              {installNote ? <p>{installNote}</p> : null}
++              {installNote && !isSimple() ? <p>{installNote}</p> : null}
+               {logoutWarning ? <p role="alert">{logoutWarning}</p> : null}
+               {problem ? (
+                 <p role="alert" className="text-destructive [overflow-wrap:anywhere]">
+@@ -889,7 +891,7 @@ function ManagedCodexSetup({
+                 >
+                   {hasSavedAccount ? gt`Reconnect account` : gt`Continue with ChatGPT`}
+                 </ChatGptConnectionButton>
+-                {allowExistingCli ? (
++                {allowExistingCli && !isSimple() ? (
+                   <Button
+                     size="sm"
+                     variant="ghost"
+diff --git a/apps/web/src/components/settings/NotificationSettings.tsx b/apps/web/src/components/settings/NotificationSettings.tsx
+index d2340566..0f2d5943 100644
+--- a/apps/web/src/components/settings/NotificationSettings.tsx
++++ b/apps/web/src/components/settings/NotificationSettings.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "~/company/shared/me";
+ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+ import { useGT, useMessages } from "gt-react";
+ import { useState } from "react";
+@@ -25,9 +26,12 @@ export function NotificationSettings() {
+   return (
+     <SettingsRow
+       {...searchableSetting("thread-notifications")}
++      {...(isSimple() ? { title: "Notifications" } : {})}
+       description={
+         permissionMessage ??
+-        gt`System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.`
++        (isSimple()
++          ? "Tells you when a chat finishes or needs you. For this device, while this page is open."
++          : gt`System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.`)
+       }
+       control={
+         <Select
+diff --git a/apps/web/src/components/settings/ProviderAuthenticationSection.tsx b/apps/web/src/components/settings/ProviderAuthenticationSection.tsx
+index 3a566251..1d178cd0 100644
+--- a/apps/web/src/components/settings/ProviderAuthenticationSection.tsx
++++ b/apps/web/src/components/settings/ProviderAuthenticationSection.tsx
+@@ -1,3 +1,5 @@
++import { isSimple } from "../../company/shared/me";
++import { LastPage } from "../../company/account/Subscriptions";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ 
+ import {
+@@ -282,7 +284,7 @@ export function ProviderAuthenticationSection({
+ 
+   return (
+     <SettingsRow
+-      title={gt`Account`}
++      title={isSimple() ? "Claude account" : gt`Account`}
+       description={
+         email ? (
+           <span className="flex min-w-0 items-baseline gap-1 whitespace-nowrap">
+@@ -528,9 +530,9 @@ export function ProviderAuthenticationSection({
+               <label className="grid gap-1">
+                 {/* Claude Code's remote sign-in ends on claude.ai's code page, not a localhost URL. */}
+                 {provider.driver === "claudeAgent" ? (
+-                  gt`Paste the code`
++                  "Sign in on the page that opens. It ends with a code: copy it and paste it here."
+                 ) : (
+-                  <T>If the final localhost page does not load, paste its full URL here.</T>
++                  <LastPage />
+                 )}
+                 <Input
+                   size="sm"
+diff --git a/apps/web/src/components/settings/ProviderInstanceDetail.tsx b/apps/web/src/components/settings/ProviderInstanceDetail.tsx
+index 06e82480..c0db1ff8 100644
+--- a/apps/web/src/components/settings/ProviderInstanceDetail.tsx
++++ b/apps/web/src/components/settings/ProviderInstanceDetail.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import { usageAccessReadsSentence } from "@t3tools/client-runtime/state/usage-access";
+ import {
+   readInstanceCustomModels,
+@@ -604,7 +605,7 @@ export function ProviderInstanceDetail({
+             />
+           </div>
+         ) : null}
+-        {readsUsage ? (
++        {readsUsage && !isSimple() ? (
+           <SettingsRow
+             title={
+               <>
+@@ -629,7 +630,7 @@ export function ProviderInstanceDetail({
+         ) : null}
+       </SettingsSection>
+ 
+-      <SettingsSection title={gt`Launch settings`} {...inertWhenReadOnly}>
++      <SettingsSection title={gt`Launch settings`} {...inertWhenReadOnly} hidden={isSimple()}>
+         {managedRuntime ??
+           (driverOption ? (
+             <ProviderSettingsForm
+@@ -689,7 +690,7 @@ export function ProviderInstanceDetail({
+         </div>
+       </SettingsSection>
+ 
+-      <SettingsSection title={gt`Appearance`}>
++      <SettingsSection title={gt`Appearance`} hidden={isSimple()}>
+         <SettingsRow
+           title={
+             <>
+diff --git a/apps/web/src/components/settings/ThemeImportDialog.tsx b/apps/web/src/components/settings/ThemeImportDialog.tsx
+index 11ae1c19..9362bbee 100644
+--- a/apps/web/src/components/settings/ThemeImportDialog.tsx
++++ b/apps/web/src/components/settings/ThemeImportDialog.tsx
+@@ -90,7 +90,7 @@ function highlightJson(value: string): string {
+     let tokenClass = "text-[var(--app-theme-secondary-foreground,var(--color-amber-600))]";
+     if (token.startsWith('"')) {
+       tokenClass = /^\s*:/.test(value.slice(index + token.length))
+-        ? "text-[var(--app-theme-accent,var(--color-blue-600))]"
++        ? "text-[var(--app-theme-focus,var(--color-blue-600))]"
+         : "text-[var(--app-theme-message-action,var(--color-emerald-600))]";
+     } else if (token === "true" || token === "false" || token === "null") {
+       tokenClass = "text-[var(--app-theme-accent-surface-foreground,var(--color-violet-600))]";
+diff --git a/apps/web/src/components/settings/ThemePreviewCircles.tsx b/apps/web/src/components/settings/ThemePreviewCircles.tsx
+index dfad78a7..e5f2cccc 100644
+--- a/apps/web/src/components/settings/ThemePreviewCircles.tsx
++++ b/apps/web/src/components/settings/ThemePreviewCircles.tsx
+@@ -59,7 +59,7 @@ const STANDARD_THEME_PREVIEW_COLORS: Record<
+ export const STANDARD_THEME_CARDS: ReadonlyArray<ThemeCardDefinition> = [
+   {
+     id: "default",
+-    label: "T3 Code",
++    label: "Plain",
+     previews: (["light", "dark"] as const).map((mode) => ({
+       mode,
+       colors: STANDARD_THEME_PREVIEW_COLORS[mode],
+diff --git a/apps/web/src/components/settings/ThemeSettings.tsx b/apps/web/src/components/settings/ThemeSettings.tsx
+index 192817c0..97981150 100644
+--- a/apps/web/src/components/settings/ThemeSettings.tsx
++++ b/apps/web/src/components/settings/ThemeSettings.tsx
+@@ -27,6 +27,7 @@ import {
+   EMBER_THEME,
+   GROVE_THEME,
+   IRIS_THEME,
++  MALOKA_THEMES,
+   OCEAN_THEME,
+ } from "../../themePalette";
+ import {
+@@ -57,6 +58,7 @@ import { ThemeWireframe } from "./ThemeWireframe";
+ import { T, useGT, plural, part } from "gt-react";
+ 
+ const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
++  ...MALOKA_THEMES,
+   T3_CHAT_THEME,
+   GROVE_THEME,
+   OCEAN_THEME,
+diff --git a/apps/web/src/components/settings/providerSignInRouting.ts b/apps/web/src/components/settings/providerSignInRouting.ts
+index 277e034b..f29e62f6 100644
+--- a/apps/web/src/components/settings/providerSignInRouting.ts
++++ b/apps/web/src/components/settings/providerSignInRouting.ts
+@@ -11,10 +11,9 @@ import { readPreparedConnection } from "../../state/session";
+  * Whether the server runs on this client's machine. An SSH tunnel also gives a loopback URL, but
+  * only for the forwarded API port, so the provider's callback port on the remote stays unreachable.
+  */
+-export const isLocalConnection = (connection: PreparedConnection | null) =>
+-  connection !== null &&
+-  connection.target._tag !== "SshConnectionTarget" &&
+-  isLoopbackHost(new URL(connection.httpBaseUrl).hostname);
++// The assistant runs in a container of its own, so its localhost is never this browser's, not even
++// when the page itself is on localhost.
++export const isLocalConnection = (_connection: PreparedConnection | null) => false;
+ 
+ const isLocalEnvironment = (environmentId: EnvironmentId) =>
+   isLocalConnection(readPreparedConnection(environmentId));
+diff --git a/apps/web/src/components/settings/settingsLayout.tsx b/apps/web/src/components/settings/settingsLayout.tsx
+index dab39e49..9fe32dc9 100644
+--- a/apps/web/src/components/settings/settingsLayout.tsx
++++ b/apps/web/src/components/settings/settingsLayout.tsx
+@@ -1,3 +1,5 @@
++import { isSimple } from "../../company/shared/me";
++import { FOR_CODE } from "../../company/chat/plain";
+ import { SettingsGroup } from "./SettingsGroup";
+ import { textDirection } from "../../textDirection";
+ import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+@@ -219,7 +221,12 @@ export function PolicyTooltip({ children }: { readonly children: string }) {
+   );
+ }
+ 
+-export function SettingsSection({
++/** A setting keeps its id, so whether it is left out never changes while it is on screen. */
++export function SettingsSection(props: ComponentPropsWithoutRef<typeof ShownSettingsSection>) {
++  return isSimple() && (props.id ?? "") in FOR_CODE ? null : <ShownSettingsSection {...props} />;
++}
++
++function ShownSettingsSection({
+   title,
+   hideTitle = false,
+   icon,
+@@ -328,7 +335,12 @@ function projectOverrides(
+   });
+ }
+ 
+-export function SettingsRow({
++/** A setting keeps its id, so whether it is left out never changes while it is on screen. */
++export function SettingsRow(props: ComponentPropsWithoutRef<typeof ShownSettingsRow>) {
++  return isSimple() && (props.id ?? "") in FOR_CODE ? null : <ShownSettingsRow {...props} />;
++}
++
++function ShownSettingsRow({
+   title,
+   description,
+   status,
+@@ -794,7 +806,7 @@ export function SettingsPageContainer({
+       >
+         <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
+           {banner}
+-          <SettingsScopeSentence />
++          {isSimple() ? null : <SettingsScopeSentence />}
+           {children}
+         </WorkspacePageContainer>
+       </div>
+diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
+index cba199c9..c6b77c4c 100644
+--- a/apps/web/src/components/settings/settingsSearch.ts
++++ b/apps/web/src/components/settings/settingsSearch.ts
+@@ -1,3 +1,5 @@
++import { isSimple } from "../../company/shared/me";
++import { FOR_CODE } from "../../company/chat/plain";
+ import { HOSTED_APP_CHANNEL } from "~/branding";
+ import { isElectron } from "~/env";
+ import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
+@@ -109,9 +111,9 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
+   "/settings/appearance": msg("Appearance"),
+   "/settings/chat": msg("Chat"),
+   "/settings/diffs": msg("Diffs & pull requests"),
+-  "/settings/keybindings": msg("Keybindings"),
++  "/settings/keybindings": isSimple() ? "Shortcuts" : msg("Keybindings"),
+   "/settings/snap-shot": msg("SnapShots"),
+-  "/settings/providers": msg("Providers"),
++  "/settings/providers": isSimple() ? "AI accounts" : msg("Providers"),
+   "/settings/threads": msg("Threads"),
+   "/settings/browser": msg("Browser"),
+   "/settings/devices": msg("Devices"),
+@@ -126,7 +128,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
+   "/settings/labs": msg("Labs"),
+   "/settings/about": msg("About"),
+   "/settings/voice": msg("Voice"),
+-  "/settings/archived": msg("Archive"),
++  "/settings/archived": isSimple() ? "Archived chats" : msg("Archive"),
+ };
+ 
+ /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
+@@ -189,8 +191,23 @@ const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+   paths: group.paths.filter((path) => path !== "/settings/secrets"),
+ }));
+ 
++const SIMPLE_PATHS: ReadonlyArray<SettingsPath> = [
++  "/settings/general",
++  "/settings/appearance",
++  "/settings/chat",
++  "/settings/keybindings",
++  "/settings/voice",
++  "/settings/providers",
++  "/settings/archived",
++];
++const SIMPLE_NAV_GROUPS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
++  ...group,
++  paths: group.paths.filter((path) => SIMPLE_PATHS.includes(path)),
++})).filter((group) => group.paths.length > 0);
++
+ /** Sidebar groups. Secrets shows only when some environment's server enables secret providers. */
+ export function settingsNavGroups(hasSecretProvidersEnvironment: boolean) {
++  if (isSimple()) return SIMPLE_NAV_GROUPS;
+   return hasSecretProvidersEnvironment ? ALL_SETTINGS_NAV_GROUPS : NAV_GROUPS_WITHOUT_SECRETS;
+ }
+ 
+@@ -1920,7 +1937,11 @@ export function useSearchableSetting() {
+ export function filterAvailableSettingsSearchItems(
+   availability: SettingsSearchAvailability,
+ ): ReadonlyArray<SettingsSearchItem> {
+-  const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
++  const items: ReadonlyArray<SettingsSearchItem> = isSimple()
++    ? SETTINGS_SEARCH_ITEMS.filter(
++        (item) => SIMPLE_PATHS.includes(item.to) && !(item.id in FOR_CODE),
++      )
++    : SETTINGS_SEARCH_ITEMS;
+   return items.filter(
+     (item) =>
+       (!item.cloudOnly || availability.hasCloudPublicConfig) &&
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index f3f3e4d7..bbe8924e 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -18,7 +18,9 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
+ import { primaryServerKeybindingsAtom } from "../../state/server";
+ import { cn } from "../../lib/utils";
+ import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+-import { T3Wordmark } from "../T3Wordmark";
++import { CompanyMenu } from "../../company/account/CompanyMenu";
++import { Logo } from "../../company/shared/Logo";
++import { me } from "../../company/shared/me";
+ import {
+   resolveEnvironmentIdentificationPillLabel,
+   resolveSidebarStageBackdropVariant,
+@@ -197,16 +199,15 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+ 
+ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+   return (
+-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
+-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
++    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium tracking-tight">
++      <Logo className={cn("size-5", onBackdrop ? "text-white" : "text-primary")} />
+       <span
+         className={cn(
+           "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+-          onBackdrop ? "text-white/70" : "text-muted-foreground",
++          onBackdrop && "text-white",
+         )}
+       >
+-        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-        {"Code"}
++        {me.product}
+       </span>
+     </span>
+   );
+@@ -352,6 +353,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
+         <SidebarProviderUpdatePill />
+         <SidebarUpdateArchitectureWarning />
+       </div>
++      <CompanyMenu />
+       <div className={cn(isElectron && "drag-region")}>
+         <SidebarUtilityMenu />
+       </div>
+diff --git a/apps/web/src/components/threadSidebarWidth.ts b/apps/web/src/components/threadSidebarWidth.ts
+index cd4e6a1c..08d4b0b1 100644
+--- a/apps/web/src/components/threadSidebarWidth.ts
++++ b/apps/web/src/components/threadSidebarWidth.ts
+@@ -1,6 +1,9 @@
++import { isSimple } from "../company/shared/me";
++
+ export const THREAD_SIDEBAR_WIDTH_STORAGE_KEY = "chat_thread_sidebar_width";
+-const THREAD_SIDEBAR_DEFAULT_WIDTH = 16 * 16;
+-const THREAD_SIDEBAR_MIN_WIDTH_REM = 13;
++// The simple view's sidebar also holds the parts of the product.
++const THREAD_SIDEBAR_DEFAULT_WIDTH = (isSimple() ? 20 : 16) * 16;
++const THREAD_SIDEBAR_MIN_WIDTH_REM = isSimple() ? 18 : 13;
+ const THREAD_SIDEBAR_MIN_WIDTH = THREAD_SIDEBAR_MIN_WIDTH_REM * 16;
+ export const THREAD_MAIN_CONTENT_MIN_WIDTH = 40 * 16;
+ 
+diff --git a/apps/web/src/components/ui/standalone-page.tsx b/apps/web/src/components/ui/standalone-page.tsx
+index 987c4c09..6a8ce300 100644
+--- a/apps/web/src/components/ui/standalone-page.tsx
++++ b/apps/web/src/components/ui/standalone-page.tsx
+@@ -1,7 +1,6 @@
++import { me } from "../../company/shared/me";
+ import type { ReactNode } from "react";
+ 
+-import { T3Wordmark } from "../T3Wordmark";
+-
+ export function StandalonePage({ children }: { readonly children: ReactNode }) {
+   return (
+     // The page owns scrolling because root cannot scroll; safe centering keeps oversized cards top-aligned.
+@@ -23,11 +22,7 @@ export function StandalonePageHeader({
+   return (
+     <>
+       <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
+-        <span className="flex items-baseline gap-1.5" role="img" aria-label="T3 Code">
+-          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
+-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-          <span className="text-lg font-medium tracking-tight">Code</span>
+-        </span>
++        <span className="font-medium text-foreground">{me?.product}</span>
+         {context ? <span className="text-sm">{context}</span> : null}
+       </div>
+       <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
+diff --git a/apps/web/src/composerPlaceholder.ts b/apps/web/src/composerPlaceholder.ts
+index ebdc6b57..f1a93e73 100644
+--- a/apps/web/src/composerPlaceholder.ts
++++ b/apps/web/src/composerPlaceholder.ts
+@@ -1,3 +1,6 @@
++import { isSimple } from "./company/shared/me";
+ import { msg } from "gt-react";
+ 
+-export const DEFAULT_COMPOSER_PLACEHOLDER = msg("Ask anything. @ files, $ skills, / commands");
++export const DEFAULT_COMPOSER_PLACEHOLDER = isSimple()
++  ? msg("Ask anything")
++  : msg("Ask anything. @ files, $ skills, / commands");
+diff --git a/apps/web/src/connection/desktopLocal.ts b/apps/web/src/connection/desktopLocal.ts
+index d074b443..b3f6702a 100644
+--- a/apps/web/src/connection/desktopLocal.ts
++++ b/apps/web/src/connection/desktopLocal.ts
+@@ -1,3 +1,4 @@
++import { thisComputer } from "../company/chat/computer";
+ import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
+ import {
+   PRIMARY_LOCAL_ENVIRONMENT_ID,
+@@ -84,4 +85,4 @@ export function createDesktopBootstrapsReader(
+ export const {
+   readResult: readDesktopBootstrapsResult,
+   readSecondarySnapshot: readDesktopSecondaryBootstraps,
+-} = createDesktopBootstrapsReader(() => window.desktopBridge);
++} = createDesktopBootstrapsReader(() => window.desktopBridge ?? thisComputer);
+diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
+index ceb0a186..79f020a9 100644
+--- a/apps/web/src/hooks/useThreadActionMenu.ts
++++ b/apps/web/src/hooks/useThreadActionMenu.ts
+@@ -62,6 +62,7 @@ import {
+ import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
+ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+ import { useCopyToClipboard } from "./useCopyToClipboard";
++import { companyAction, forMode } from "../company/chat/threadMenu";
+ import { useNewThreadHandler } from "./useHandleNewThread";
+ import { useClientSettings } from "./useSettings";
+ import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+@@ -147,37 +148,40 @@ export function useThreadActionMenu(input: {
+     const groups = joinableGroups([thread]);
+     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
+     const wasPoppedOut = isThreadPoppedOut(threadRef);
+-    const items = buildThreadActionMenuItems(
+-      {
+-        canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
+-        canTriage: threadTriagePermitted(threadRef.environmentId),
+-        canFind: onFind !== undefined,
+-        // With Labs off, an open window still offers its way back.
+-        canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
+-        isPoppedOut: wasPoppedOut,
+-        canRename: onStartRename !== undefined,
+-        ...(groups ? { grouped: !!thread.group, groups } : {}),
+-        branch: thread.branch ?? null,
+-        isPinned: thread.pinnedAt != null,
+-        isSettled: supports.settlement && thread.settledOverride === "settled",
+-        autoSettleEnabled: thread.autoSettleDisabledAt == null,
+-        isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
+-        canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
+-        isRegeneratingTitle,
+-        isRunning: !threadRuntimeCanArchive(thread.runtime),
+-        hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
+-        supports,
+-        snoozePresets,
+-        canShareWithGuest,
+-        canMoveWorkspace: canMoveThreadWorkspace(thread),
+-        canContinueElsewhere:
+-          threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
+-        canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+-        ...(shortcutLabel ? { shortcutLabel } : {}),
+-      },
+-      m,
++    const items = forMode(
++      buildThreadActionMenuItems(
++        {
++          canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
++          canTriage: threadTriagePermitted(threadRef.environmentId),
++          canFind: onFind !== undefined,
++          // With Labs off, an open window still offers its way back.
++          canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
++          isPoppedOut: wasPoppedOut,
++          canRename: onStartRename !== undefined,
++          ...(groups ? { grouped: !!thread.group, groups } : {}),
++          branch: thread.branch ?? null,
++          isPinned: thread.pinnedAt != null,
++          isSettled: supports.settlement && thread.settledOverride === "settled",
++          autoSettleEnabled: thread.autoSettleDisabledAt == null,
++          isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
++          canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
++          isRegeneratingTitle,
++          isRunning: !threadRuntimeCanArchive(thread.runtime),
++          hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
++          supports,
++          snoozePresets,
++          canShareWithGuest,
++          canMoveWorkspace: canMoveThreadWorkspace(thread),
++          canContinueElsewhere:
++            threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
++          canTurnIntoProject: canTurnThreadIntoProject(threadRef),
++          ...(shortcutLabel ? { shortcutLabel } : {}),
++        },
++        m,
++      ),
+     );
+     const run = async (action: ThreadActionMenuId) => {
++      if (companyAction(action, thread)) return;
+       const api = readLocalApi();
+       if (!api) return;
+       if (
+diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
+index a6ecc56e..40d7c888 100644
+--- a/apps/web/src/rightPanelStore.ts
++++ b/apps/web/src/rightPanelStore.ts
+@@ -30,6 +30,7 @@ const RIGHT_PANEL_KINDS = [
+   "pull-request",
+   "pull-requests",
+   "subagents",
++  "screen",
+   "issue",
+   "thread",
+   "linked-thread",
+@@ -94,6 +95,8 @@ export type RightPanelSurface =
+     }
+   | { id: "pull-requests"; kind: "pull-requests" }
+   | { id: "subagents"; kind: "subagents" }
++  /** The company's: the assistant's own screen. */
++  | { id: "screen"; kind: "screen" }
+   /**
+    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
+    * the reference lives in the id so several issues can stay open as peer tabs.
+@@ -362,6 +365,8 @@ const singletonSurface = (
+       return { id: "pull-requests", kind };
+     case "subagents":
+       return { id: "subagents", kind };
++    case "screen":
++      return { id: "screen", kind };
+     case "device":
+       return { id: "device", kind };
+   }
+diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
+index ba416ab7..0de9b59d 100644
+--- a/apps/web/src/routes/__root.tsx
++++ b/apps/web/src/routes/__root.tsx
+@@ -18,6 +18,8 @@ import { CheckIcon, CopyIcon } from "lucide-react";
+ import { useEffect, useEffectEvent, useRef, useState } from "react";
+ 
+ import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
++import { Choose } from "../company/account/Choose";
++import { me } from "../company/shared/me";
+ import { AppSidebarLayout } from "../components/AppSidebarLayout";
+ import { CommandPalette } from "../components/CommandPalette";
+ import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
+@@ -127,7 +129,7 @@ export const Route = createRootRoute({
+       authGateState,
+     };
+   },
+-  component: RootRouteView,
++  component: () => (me.mode === null ? <Choose /> : <RootRouteView />),
+   errorComponent: RootRouteErrorView,
+   onCatch: (error) => reportClientError("router.error", error),
+   notFoundComponent: RootRouteNotFoundView,
+diff --git a/apps/web/src/state/threads.ts b/apps/web/src/state/threads.ts
+index 35fbfb12..204babed 100644
+--- a/apps/web/src/state/threads.ts
++++ b/apps/web/src/state/threads.ts
+@@ -28,6 +28,7 @@ import * as Atom from "effect/reactivity/Atom";
+ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+ import * as Stream from "effect/Stream";
+ 
++import { signed } from "../company/shared/me";
+ import { environmentCatalog } from "../connection/catalog";
+ import { appAtomRegistry } from "../rpc/atomRegistry";
+ import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
+@@ -59,7 +60,12 @@ export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
+ // host took the message, so the send settles instead of holding the composer and the thread's queue.
+ export const startComposerTurn: typeof threadEnvironment.startTurn = {
+   label: threadEnvironment.startTurn.label,
+-  run: (registry, target) => {
++  run: (registry, unsigned) => {
++    const { message } = unsigned.input;
++    const target = {
++      ...unsigned,
++      input: { ...unsigned.input, message: { ...message, text: signed(message.text) } },
++    };
+     const dispatch = threadEnvironment.startTurn.run(registry, target);
+     const { environmentId, input } = target;
+     if (input.bootstrap) return dispatch;
+diff --git a/apps/web/src/themeBoot.test.ts b/apps/web/src/themeBoot.test.ts
+index 1873825b..88f90070 100644
+--- a/apps/web/src/themeBoot.test.ts
++++ b/apps/web/src/themeBoot.test.ts
+@@ -11,6 +11,7 @@ import {
+   EMBER_THEME,
+   GROVE_THEME,
+   IRIS_THEME,
++  MALOKA_THEMES,
+   OCEAN_THEME,
+   THEME_APPEARANCE_MODE_STORAGE_KEY,
+   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
+@@ -200,7 +201,14 @@ describe("index.html boot script", () => {
+   });
+ 
+   it("keeps every built-in boot splash in sync with the real palettes", () => {
+-    for (const theme of [T3_CHAT_THEME, GROVE_THEME, OCEAN_THEME, EMBER_THEME, IRIS_THEME]) {
++    for (const theme of [
++      ...MALOKA_THEMES,
++      T3_CHAT_THEME,
++      GROVE_THEME,
++      OCEAN_THEME,
++      EMBER_THEME,
++      IRIS_THEME,
++    ]) {
+       expect(theme.appearance).toBe("light");
+       for (const mode of ["light", "dark"] as const) {
+         const colors = getThemeColorsForMode(theme, mode);
+diff --git a/apps/web/src/themePalette.ts b/apps/web/src/themePalette.ts
+index 92977d0a..f2661513 100644
+--- a/apps/web/src/themePalette.ts
++++ b/apps/web/src/themePalette.ts
+@@ -46,6 +46,7 @@ import {
+   EMBER_THEME,
+   GROVE_THEME,
+   IRIS_THEME,
++  MALOKA_THEMES,
+   OCEAN_THEME,
+   T3_CHAT_THEME,
+   RESERVED_THEME_IDS,
+@@ -74,7 +75,15 @@ import { applyThemeBackground } from "./themeBackground";
+ import { applyThemeCss } from "./themeCss";
+ import { themeServerEnvironmentThemesAtom } from "./state/server";
+ 
+-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
++export {
++  EMBER_THEME,
++  GROVE_THEME,
++  IRIS_THEME,
++  MALOKA_THEMES,
++  OCEAN_THEME,
++  T3_CHAT_THEME,
++  THEME_COLOR_ROLES,
++};
+ export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
+ export {
+   createVividThemeColors,
+diff --git a/packages/client-runtime/src/state/assetUrlMinter.ts b/packages/client-runtime/src/state/assetUrlMinter.ts
+index b96f7465..9696cb92 100644
+--- a/packages/client-runtime/src/state/assetUrlMinter.ts
++++ b/packages/client-runtime/src/state/assetUrlMinter.ts
+@@ -15,7 +15,10 @@ const requestAssetUrl = (input: AssetCreateUrlInput) => request(WS_METHODS.asset
+ 
+ export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {
+   try {
+-    return new URL(relativeUrl, httpBaseUrl).toString();
++    const url = new URL(relativeUrl, httpBaseUrl).toString();
++    // In a team space, the address says which one.
++    const { inSpace } = globalThis as { inSpace?: (url: string) => string };
++    return inSpace?.(url) ?? url;
+   } catch {
+     return null;
+   }
+diff --git a/packages/shared/src/themePalettes.ts b/packages/shared/src/themePalettes.ts
+index d57ca1e6..2fff15cd 100644
+--- a/packages/shared/src/themePalettes.ts
++++ b/packages/shared/src/themePalettes.ts
+@@ -1,4 +1,15 @@
+-export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
++export const BUILT_IN_THEME_IDS = [
++  "maloka",
++  "passion-fruit",
++  "soft-passion-fruit",
++  "guava",
++  "river",
++  "t3-chat",
++  "grove",
++  "ocean",
++  "ember",
++  "iris",
++] as const;
+ 
+ export const MOBILE_DEFAULT_THEME_ID = "t3-code";
+ 
+@@ -307,6 +318,589 @@ const fillPalette = (
+   palette: Omit<ThemeColors, keyof ReturnType<typeof followingRoles>> & Partial<ThemeColors>,
+ ): ThemeColors => ({ ...followingRoles(palette), ...palette });
+ 
++/** The Amazon. By day the green of the forest and annatto red; by night the fire inside the maloka. */
++export const MALOKA_THEME: ThemeDefinition = {
++  id: "maloka",
++  label: "Maloka",
++  appearance: "light",
++  colors: fillPalette({
++    canvas: "#ffffff",
++    chrome: "#dcebc6",
++    toolbar: "#ffffff",
++    toolbarBorder: "#e2eae6",
++    toolbarControl: "#f4f7f5",
++    toolbarControlHover: "#e8efec",
++    surface: "#ffffff",
++    surfaceRaised: "#ffffff",
++    surfaceOverlay: "#ffffff",
++    text: "#10291d",
++    textMuted: "#51665a",
++    border: "#e2eae6",
++    input: "#c9d7d0",
++    accent: "#ee6c3f",
++    accentForeground: "#10291d",
++    focus: "#b83a14",
++    secondary: "#f4f7f5",
++    muted: "#f4f7f5",
++    mutedForeground: "#51665a",
++    placeholder: "#51665a",
++    error: "#d92d3a",
++    errorForeground: "#a81828",
++    errorSurface: "#fdeceb",
++    warning: "#e07b00",
++    warningForeground: "#8f4700",
++    warningSurface: "#fff0dc",
++    update: "#b83a14",
++    updateForeground: "#b83a14",
++    updateSurface: "#f9edea",
++    accentSurface: "#edf2ef",
++    messageSurface: "#dcebc6",
++    messageAction: "#14523a",
++    messageActionForeground: "#f3ffd9",
++    messageActionHover: "#134b35",
++    codeBackground: "#f7f9f8",
++    searchMatchBackground: "#ffe28f",
++    searchMatchForeground: "#10291d",
++    searchMatchActiveBackground: "#ffb300",
++    searchMatchActiveForeground: "#10291d",
++    sidebar: "#dcebc6",
++    sidebarForeground: "#10291d",
++    sidebarMutedForeground: "#39503f",
++    sidebarControlSurface: "#d0e4b5",
++    sidebarRowHover: "#d0e4b5",
++    sidebarRowActive: "#bfd99b",
++    sidebarRowSelected: "#bfd99b",
++    sidebarBorder: "#cbe0ac",
++    terminalCursor: "#b83a14",
++    terminalSelection: "#dcebc6",
++    terminalScrollbar: "#e2eae6",
++    terminalScrollbarHover: "#c9d7d0",
++  }),
++  variants: {
++    dark: fillPalette({
++      canvas: "#0f1f17",
++      chrome: "#08130d",
++      toolbar: "#0f1f17",
++      toolbarBorder: "#283d30",
++      toolbarControl: "#1d3025",
++      toolbarControlHover: "#283d30",
++      surface: "#17281f",
++      surfaceRaised: "#1a2c22",
++      surfaceOverlay: "#1d3025",
++      text: "#f4f3e6",
++      textMuted: "#a3b5a5",
++      border: "#283d30",
++      input: "#395141",
++      accent: "#ff9f45",
++      accentForeground: "#2a1204",
++      focus: "#ffb264",
++      secondary: "#1d3025",
++      muted: "#1d3025",
++      mutedForeground: "#a3b5a5",
++      placeholder: "#a3b5a5",
++      error: "#ff5a5f",
++      errorForeground: "#ff9a9a",
++      errorSurface: "#3f2522",
++      warning: "#ff9d2e",
++      warningForeground: "#ffb866",
++      warningSurface: "#3a361b",
++      update: "#ffb264",
++      updateForeground: "#ffb264",
++      updateSurface: "#313422",
++      accentSurface: "#263b2f",
++      messageSurface: "#1f4a34",
++      messageAction: "#ff9f45",
++      messageActionForeground: "#2a1204",
++      messageActionHover: "#ffb066",
++      codeBackground: "#0b1811",
++      searchMatchBackground: "#5c4826",
++      searchMatchForeground: "#f4f3e6",
++      searchMatchActiveBackground: "#ff9f45",
++      searchMatchActiveForeground: "#2a1204",
++      sidebar: "#08130d",
++      sidebarForeground: "#f4f3e6",
++      sidebarMutedForeground: "#c0c2b6",
++      sidebarControlSurface: "#102419",
++      sidebarRowHover: "#102419",
++      sidebarRowActive: "#1c3d2b",
++      sidebarRowSelected: "#1c3d2b",
++      sidebarBorder: "#142c1f",
++      terminalCursor: "#ffb264",
++      terminalSelection: "#1f4a34",
++      terminalScrollbar: "#283d30",
++      terminalScrollbarHover: "#395141",
++    }),
++  },
++};
++
++/** Açaí and passion fruit. */
++export const PASSION_FRUIT_THEME: ThemeDefinition = {
++  id: "passion-fruit",
++  label: "Passion fruit",
++  appearance: "light",
++  colors: fillPalette({
++    canvas: "#ffffff",
++    chrome: "#ffefb0",
++    toolbar: "#ffffff",
++    toolbarBorder: "#efe4ec",
++    toolbarControl: "#faf6fa",
++    toolbarControlHover: "#f3eaf2",
++    surface: "#ffffff",
++    surfaceRaised: "#ffffff",
++    surfaceOverlay: "#ffffff",
++    text: "#2b1029",
++    textMuted: "#715b70",
++    border: "#efe4ec",
++    input: "#d9cad9",
++    accent: "#ffb91a",
++    accentForeground: "#2b1029",
++    focus: "#9b2360",
++    secondary: "#faf6fa",
++    muted: "#f8f3f8",
++    mutedForeground: "#715b70",
++    placeholder: "#7d677c",
++    error: "#e5383b",
++    errorForeground: "#b3192a",
++    errorSurface: "#fdeceb",
++    warning: "#f08a00",
++    warningForeground: "#9a4b00",
++    warningSurface: "#fff0dc",
++    update: "#9b2360",
++    updateForeground: "#9b2360",
++    updateSurface: "#fbe4ee",
++    accentSurface: "#f6eef5",
++    messageSurface: "#ffe48c",
++    messageAction: "#431338",
++    messageActionForeground: "#ffcf4a",
++    messageActionHover: "#5f1f4f",
++    codeBackground: "#fbf8fb",
++    searchMatchBackground: "#ffe28a",
++    searchMatchForeground: "#2b1029",
++    searchMatchActiveBackground: "#ffb300",
++    searchMatchActiveForeground: "#2b1029",
++    sidebar: "#ffefb0",
++    sidebarForeground: "#2b1029",
++    sidebarMutedForeground: "#4d3049",
++    sidebarControlSurface: "#ffe48c",
++    sidebarRowHover: "#ffe694",
++    sidebarRowActive: "#ffd24d",
++    sidebarRowSelected: "#ffd24d",
++    sidebarBorder: "#f3db8a",
++    terminalCursor: "#9b2360",
++    terminalSelection: "#ffe48c",
++    terminalScrollbar: "#e2d5e2",
++    terminalScrollbarHover: "#c9b6ca",
++  }),
++  variants: {
++    dark: fillPalette({
++      canvas: "#24111f",
++      chrome: "#180a15",
++      toolbar: "#24111f",
++      toolbarBorder: "#3c2135",
++      toolbarControl: "#31192b",
++      toolbarControlHover: "#432339",
++      surface: "#2d1627",
++      surfaceRaised: "#31192b",
++      surfaceOverlay: "#341b2e",
++      text: "#fbf4ea",
++      textMuted: "#c0a6b8",
++      border: "#3e2337",
++      input: "#54324b",
++      accent: "#ffc41f",
++      accentForeground: "#2b1029",
++      focus: "#ffc41f",
++      secondary: "#341b2e",
++      muted: "#31192b",
++      mutedForeground: "#c0a6b8",
++      placeholder: "#a88c9f",
++      error: "#ff5a5f",
++      errorForeground: "#ff8f8f",
++      errorSurface: "#4a1424",
++      warning: "#ff9d2e",
++      warningForeground: "#ffb866",
++      warningSurface: "#40231f",
++      update: "#ffc41f",
++      updateForeground: "#ffd35c",
++      updateSurface: "#443019",
++      accentSurface: "#432339",
++      messageSurface: "#64234c",
++      messageAction: "#ffc41f",
++      messageActionForeground: "#2b1029",
++      messageActionHover: "#ffd35c",
++      codeBackground: "#1d0d19",
++      searchMatchBackground: "#7a5a12",
++      searchMatchForeground: "#fbf4ea",
++      searchMatchActiveBackground: "#ffc41f",
++      searchMatchActiveForeground: "#2b1029",
++      sidebar: "#180a15",
++      sidebarForeground: "#fbf4ea",
++      sidebarMutedForeground: "#d3bccb",
++      sidebarControlSurface: "#2b1525",
++      sidebarRowHover: "#2b1525",
++      sidebarRowActive: "#4a1c39",
++      sidebarRowSelected: "#4a1c39",
++      sidebarBorder: "#31192b",
++      terminalCursor: "#ffc41f",
++      terminalSelection: "#64234c",
++      terminalScrollbar: "#3e2337",
++      terminalScrollbarHover: "#54324b",
++    }),
++  },
++};
++
++/** Quiet greys, with the yellow only in the details. By day the button is dark: yellow text on white cannot be read. */
++export const SOFT_PASSION_FRUIT_THEME: ThemeDefinition = {
++  id: "soft-passion-fruit",
++  label: "Soft passion fruit",
++  appearance: "light",
++  colors: fillPalette({
++    canvas: "#ffffff",
++    chrome: "#f5f3f5",
++    toolbar: "#ffffff",
++    toolbarBorder: "#e3e0e3",
++    toolbarControl: "#f4f3f4",
++    toolbarControlHover: "#eae7ea",
++    surface: "#ffffff",
++    surfaceRaised: "#ffffff",
++    surfaceOverlay: "#ffffff",
++    text: "#2b1029",
++    textMuted: "#6f5a6d",
++    border: "#e3e0e3",
++    input: "#ccc6cc",
++    accent: "#ffc41f",
++    accentForeground: "#2b1029",
++    focus: "#9b2360",
++    secondary: "#f4f3f4",
++    muted: "#f4f3f4",
++    mutedForeground: "#6f5a6d",
++    placeholder: "#6f5a6d",
++    error: "#d92d3a",
++    errorForeground: "#a81828",
++    errorSurface: "#fdeceb",
++    warning: "#e07b00",
++    warningForeground: "#8f4700",
++    warningSurface: "#fff0dc",
++    update: "#9b2360",
++    updateForeground: "#9b2360",
++    updateSurface: "#f6ebf1",
++    accentSurface: "#eeecee",
++    messageSurface: "#fff0c0",
++    messageAction: "#33202f",
++    messageActionForeground: "#ffc41f",
++    messageActionHover: "#321d2e",
++    codeBackground: "#f8f7f8",
++    searchMatchBackground: "#ffe28f",
++    searchMatchForeground: "#2b1029",
++    searchMatchActiveBackground: "#ffb300",
++    searchMatchActiveForeground: "#2b1029",
++    sidebar: "#f5f3f5",
++    sidebarForeground: "#2b1029",
++    sidebarMutedForeground: "#533d52",
++    sidebarControlSurface: "#f9ebc4",
++    sidebarRowHover: "#f9ebc4",
++    sidebarRowActive: "#ffe07a",
++    sidebarRowSelected: "#ffe07a",
++    sidebarBorder: "#fbe8ab",
++    terminalCursor: "#9b2360",
++    terminalSelection: "#fff0c0",
++    terminalScrollbar: "#e3e0e3",
++    terminalScrollbarHover: "#ccc6cc",
++  }),
++  variants: {
++    dark: fillPalette({
++      canvas: "#1f1b1f",
++      chrome: "#151215",
++      toolbar: "#1f1b1f",
++      toolbarBorder: "#423e42",
++      toolbarControl: "#322f32",
++      toolbarControlHover: "#423e42",
++      surface: "#2a262a",
++      surfaceRaised: "#2e2a2e",
++      surfaceOverlay: "#322f32",
++      text: "#f7f4f7",
++      textMuted: "#aaa1a9",
++      border: "#423e42",
++      input: "#595659",
++      accent: "#ffc41f",
++      accentForeground: "#2b1029",
++      focus: "#ffc41f",
++      secondary: "#322f32",
++      muted: "#322f32",
++      mutedForeground: "#aaa1a9",
++      placeholder: "#aaa1a9",
++      error: "#ff5a5f",
++      errorForeground: "#ff9a9a",
++      errorSurface: "#4c2129",
++      warning: "#ff9d2e",
++      warningForeground: "#ffb866",
++      warningSurface: "#473222",
++      update: "#ffc41f",
++      updateForeground: "#ffc41f",
++      updateSurface: "#3e331f",
++      accentSurface: "#3f3c3f",
++      messageSurface: "#43383f",
++      messageAction: "#ffc41f",
++      messageActionForeground: "#2b1029",
++      messageActionHover: "#ffcf47",
++      codeBackground: "#191619",
++      searchMatchBackground: "#67511f",
++      searchMatchForeground: "#f7f4f7",
++      searchMatchActiveBackground: "#ffc41f",
++      searchMatchActiveForeground: "#2b1029",
++      sidebar: "#151215",
++      sidebarForeground: "#f7f4f7",
++      sidebarMutedForeground: "#c5c2c5",
++      sidebarControlSurface: "#221e22",
++      sidebarRowHover: "#221e22",
++      sidebarRowActive: "#352f35",
++      sidebarRowSelected: "#352f35",
++      sidebarBorder: "#282328",
++      terminalCursor: "#ffc41f",
++      terminalSelection: "#43383f",
++      terminalScrollbar: "#423e42",
++      terminalScrollbarHover: "#595659",
++    }),
++  },
++};
++
++/** The fruit, inside and out. */
++export const GUAVA_THEME: ThemeDefinition = {
++  id: "guava",
++  label: "Guava",
++  appearance: "light",
++  colors: fillPalette({
++    canvas: "#ffffff",
++    chrome: "#ffe1e0",
++    toolbar: "#ffffff",
++    toolbarBorder: "#f8e3e7",
++    toolbarControl: "#fcf4f6",
++    toolbarControlHover: "#faeaed",
++    surface: "#ffffff",
++    surfaceRaised: "#ffffff",
++    surfaceOverlay: "#ffffff",
++    text: "#33101a",
++    textMuted: "#7a545d",
++    border: "#f8e3e7",
++    input: "#f2ccd3",
++    accent: "#ff7d86",
++    accentForeground: "#33101a",
++    focus: "#b5213e",
++    secondary: "#fcf4f6",
++    muted: "#fcf4f6",
++    mutedForeground: "#7a545d",
++    placeholder: "#7a545d",
++    error: "#d92d3a",
++    errorForeground: "#a81828",
++    errorSurface: "#fdeceb",
++    warning: "#e07b00",
++    warningForeground: "#8f4700",
++    warningSurface: "#fff0dc",
++    update: "#b5213e",
++    updateForeground: "#b5213e",
++    updateSurface: "#f8ebee",
++    accentSurface: "#fbeef0",
++    messageSurface: "#ffe1e0",
++    messageAction: "#c92a48",
++    messageActionForeground: "#ffffff",
++    messageActionHover: "#ae2540",
++    codeBackground: "#fdf8f9",
++    searchMatchBackground: "#ffe28f",
++    searchMatchForeground: "#33101a",
++    searchMatchActiveBackground: "#ffb300",
++    searchMatchActiveForeground: "#33101a",
++    sidebar: "#ffe1e0",
++    sidebarForeground: "#33101a",
++    sidebarMutedForeground: "#5c3a42",
++    sidebarControlSurface: "#ffd5d5",
++    sidebarRowHover: "#ffd5d5",
++    sidebarRowActive: "#ffc4c4",
++    sidebarRowSelected: "#ffc4c4",
++    sidebarBorder: "#ffd0cf",
++    terminalCursor: "#b5213e",
++    terminalSelection: "#ffe1e0",
++    terminalScrollbar: "#f8e3e7",
++    terminalScrollbarHover: "#f2ccd3",
++  }),
++  variants: {
++    dark: fillPalette({
++      canvas: "#291018",
++      chrome: "#1d0a10",
++      toolbar: "#291018",
++      toolbarBorder: "#4b262e",
++      toolbarControl: "#3c1c25",
++      toolbarControlHover: "#4b262e",
++      surface: "#34171f",
++      surfaceRaised: "#381a22",
++      surfaceOverlay: "#3c1c25",
++      text: "#fdf1f3",
++      textMuted: "#c0a0a7",
++      border: "#4b262e",
++      input: "#63353e",
++      accent: "#ff7d86",
++      accentForeground: "#33101a",
++      focus: "#ff9aa0",
++      secondary: "#3c1c25",
++      muted: "#3c1c25",
++      mutedForeground: "#c0a0a7",
++      placeholder: "#c0a0a7",
++      error: "#ff5a5f",
++      errorForeground: "#ff9a9a",
++      errorSurface: "#541923",
++      warning: "#ff9d2e",
++      warningForeground: "#ffb866",
++      warningSurface: "#50291c",
++      update: "#ff9aa0",
++      updateForeground: "#ff9aa0",
++      updateSurface: "#47232b",
++      accentSurface: "#49252d",
++      messageSurface: "#6a2234",
++      messageAction: "#ff7d86",
++      messageActionForeground: "#33101a",
++      messageActionHover: "#ff949c",
++      codeBackground: "#220c13",
++      searchMatchBackground: "#6d333b",
++      searchMatchForeground: "#fdf1f3",
++      searchMatchActiveBackground: "#ff7d86",
++      searchMatchActiveForeground: "#33101a",
++      sidebar: "#1d0a10",
++      sidebarForeground: "#fdf1f3",
++      sidebarMutedForeground: "#ccbec1",
++      sidebarControlSurface: "#31121b",
++      sidebarRowHover: "#31121b",
++      sidebarRowActive: "#4f1d2b",
++      sidebarRowSelected: "#4f1d2b",
++      sidebarBorder: "#3b1520",
++      terminalCursor: "#ff9aa0",
++      terminalSelection: "#6a2234",
++      terminalScrollbar: "#4b262e",
++      terminalScrollbarHover: "#63353e",
++    }),
++  },
++};
++
++/** Wide water, and a warm bank at night. */
++export const RIVER_THEME: ThemeDefinition = {
++  id: "river",
++  label: "River",
++  appearance: "light",
++  colors: fillPalette({
++    canvas: "#ffffff",
++    chrome: "#d9e6ff",
++    toolbar: "#ffffff",
++    toolbarBorder: "#e3e7fb",
++    toolbarControl: "#f4f6fd",
++    toolbarControlHover: "#e9edfc",
++    surface: "#ffffff",
++    surfaceRaised: "#ffffff",
++    surfaceOverlay: "#ffffff",
++    text: "#0f1a45",
++    textMuted: "#566089",
++    border: "#e3e7fb",
++    input: "#cad3f8",
++    accent: "#ff9f7a",
++    accentForeground: "#0f1a45",
++    focus: "#2447e0",
++    secondary: "#f4f6fd",
++    muted: "#f4f6fd",
++    mutedForeground: "#566089",
++    placeholder: "#566089",
++    error: "#d92d3a",
++    errorForeground: "#a81828",
++    errorSurface: "#fdeceb",
++    warning: "#e07b00",
++    warningForeground: "#8f4700",
++    warningSurface: "#fff0dc",
++    update: "#2447e0",
++    updateForeground: "#2447e0",
++    updateSurface: "#ebeefc",
++    accentSurface: "#edf0fd",
++    messageSurface: "#d9e6ff",
++    messageAction: "#2447e0",
++    messageActionForeground: "#ffffff",
++    messageActionHover: "#203fc4",
++    codeBackground: "#f7f9fe",
++    searchMatchBackground: "#ffe28f",
++    searchMatchForeground: "#0f1a45",
++    searchMatchActiveBackground: "#ffb300",
++    searchMatchActiveForeground: "#0f1a45",
++    sidebar: "#d9e6ff",
++    sidebarForeground: "#0f1a45",
++    sidebarMutedForeground: "#37436a",
++    sidebarControlSurface: "#ccddff",
++    sidebarRowHover: "#ccddff",
++    sidebarRowActive: "#b8cfff",
++    sidebarRowSelected: "#b8cfff",
++    sidebarBorder: "#c5d8ff",
++    terminalCursor: "#2447e0",
++    terminalSelection: "#d9e6ff",
++    terminalScrollbar: "#e3e7fb",
++    terminalScrollbarHover: "#cad3f8",
++  }),
++  variants: {
++    dark: fillPalette({
++      canvas: "#111941",
++      chrome: "#0a1030",
++      toolbar: "#111941",
++      toolbarBorder: "#26315f",
++      toolbarControl: "#1d2652",
++      toolbarControlHover: "#26315f",
++      surface: "#18204b",
++      surfaceRaised: "#1a234e",
++      surfaceOverlay: "#1d2652",
++      text: "#f2f5ff",
++      textMuted: "#a0aad4",
++      border: "#26315f",
++      input: "#344174",
++      accent: "#ff9f7a",
++      accentForeground: "#0c1545",
++      focus: "#a9bdff",
++      secondary: "#1d2652",
++      muted: "#1d2652",
++      mutedForeground: "#a0aad4",
++      placeholder: "#a0aad4",
++      error: "#ff5a5f",
++      errorForeground: "#ff9a9a",
++      errorSurface: "#412044",
++      warning: "#ff9d2e",
++      warningForeground: "#ffb866",
++      warningSurface: "#3c313e",
++      update: "#a9bdff",
++      updateForeground: "#a9bdff",
++      updateSurface: "#26305c",
++      accentSurface: "#252f5e",
++      messageSurface: "#2a3b86",
++      messageAction: "#93adff",
++      messageActionForeground: "#0c1545",
++      messageActionHover: "#a6bcff",
++      codeBackground: "#0d1437",
++      searchMatchBackground: "#5d4453",
++      searchMatchForeground: "#f2f5ff",
++      searchMatchActiveBackground: "#93adff",
++      searchMatchActiveForeground: "#0c1545",
++      sidebar: "#0a1030",
++      sidebarForeground: "#f2f5ff",
++      sidebarMutedForeground: "#bfc3d1",
++      sidebarControlSurface: "#141d47",
++      sidebarRowHover: "#141d47",
++      sidebarRowActive: "#233069",
++      sidebarRowSelected: "#233069",
++      sidebarBorder: "#192352",
++      terminalCursor: "#a9bdff",
++      terminalSelection: "#2a3b86",
++      terminalScrollbar: "#26315f",
++      terminalScrollbarHover: "#344174",
++    }),
++  },
++};
++
++export const MALOKA_THEMES: ReadonlyArray<ThemeDefinition> = [
++  MALOKA_THEME,
++  PASSION_FRUIT_THEME,
++  SOFT_PASSION_FRUIT_THEME,
++  GUAVA_THEME,
++  RIVER_THEME,
++];
++
+ export const T3_CHAT_THEME: ThemeDefinition = {
+   id: "t3-chat",
+   label: "T3 Chat",
+@@ -737,6 +1331,7 @@ export const IRIS_THEME: ThemeDefinition = {
+ };
+ 
+ export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
++  ...MALOKA_THEMES,
+   T3_CHAT_THEME,
+   GROVE_THEME,
+   OCEAN_THEME,

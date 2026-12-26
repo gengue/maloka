@@ -1,0 +1,138 @@
+import { useState } from "react";
+
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { api, type Connector } from "../shared/api";
+import { NewConnector } from "../admin/ConnectorsTab";
+import { done, failed, families, List, Row, Section, useApi } from "../shared/parts";
+
+/** Integrations of this account, and the company's that need something from it. */
+export function Connections() {
+  const [connectors, reload] = useApi<Connector[]>("connectors");
+  const [asking, setAsking] = useState<number>();
+  const [key, setKey] = useState("");
+  const [adding, setAdding] = useState(false);
+  if (!connectors) return null;
+  const shown = connectors.filter(
+    (one) => one.mine || one.access === "key" || one.access === "account",
+  );
+  const close = () => {
+    setAsking(undefined);
+    setKey("");
+  };
+  const save = (id: number) =>
+    api(`connectors/${id}/key`, "PUT", { key }).then(() => {
+      done("Connected");
+      close();
+      return reload();
+    }, failed);
+  return (
+    <Section
+      title="Integrations"
+      about="Connect your account and the assistant can use it for you, with your permissions."
+    >
+      {shown.length > 0 ? (
+        <List>
+          {families(shown).map(([family, parts]) => {
+            const one = parts.find((part) => !part.ready) ?? parts[0];
+            const ready = parts.filter((part) => part.ready).map((part) => part.title);
+            return (
+              <Row key={parts[0].id}>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{family}</span>
+                  <span className="block text-muted-foreground text-xs">
+                    {!one.family
+                      ? one.about
+                      : ready.length > 0 && !one.ready
+                        ? `Connected: ${ready.join(", ")}. Connect again to add the rest.`
+                        : parts.map((part) => part.title).join(", ")}
+                  </span>
+                </span>
+                {asking === one.id ? (
+                  <form
+                    className="flex flex-1 gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void save(one.id);
+                    }}
+                  >
+                    <Input
+                      autoFocus
+                      required
+                      type="password"
+                      autoComplete="off"
+                      className="flex-1"
+                      aria-label="Your key"
+                      placeholder="Your key"
+                      value={key}
+                      onChange={(event) => setKey(event.target.value)}
+                    />
+                    <Button type="submit">Save</Button>
+                    <Button type="button" variant="ghost" onClick={close}>
+                      Cancel
+                    </Button>
+                  </form>
+                ) : one.access !== "key" && one.access !== "account" ? null : (
+                  <>
+                    {ready.length > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          void api(
+                            `connectors/${parts.find((part) => part.ready)!.id}/key`,
+                            "DELETE",
+                          ).then(reload, failed)
+                        }
+                      >
+                        Disconnect
+                      </Button>
+                    ) : null}
+                    {one.ready ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          one.access === "key"
+                            ? setAsking(one.id)
+                            : location.assign(`/company/connectors/${one.id}/sign-in`)
+                        }
+                      >
+                        Connect
+                      </Button>
+                    )}
+                  </>
+                )}
+                {one.mine ? (
+                  <Button
+                    size="sm"
+                    variant="ghost-destructive"
+                    aria-label={`Remove: ${one.title}`}
+                    onClick={() =>
+                      confirm(`Remove: ${one.title}?`) &&
+                      void api(`connectors/${one.id}`, "DELETE").then(reload, failed)
+                    }
+                  >
+                    Remove
+                  </Button>
+                ) : null}
+              </Row>
+            );
+          })}
+        </List>
+      ) : null}
+      <Button className="self-start" size="sm" variant="outline" onClick={() => setAdding(true)}>
+        Add integration
+      </Button>
+      {adding ? (
+        <NewConnector
+          own
+          onClose={() => {
+            setAdding(false);
+            void reload();
+          }}
+        />
+      ) : null}
+    </Section>
+  );
+}

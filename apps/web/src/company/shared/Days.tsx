@@ -1,0 +1,37 @@
+import { money } from "./format";
+
+/** Spending of the last 30 days: the sum, and a bar for each day. */
+export function Days({ days }: { days: { day: string; usd: number }[] }) {
+  const spent = new Map(days.map((day) => [day.day.slice(0, 10), day.usd]));
+  const top = Math.max(...days.map((day) => day.usd), 0.0001);
+  const shown = Array.from({ length: 30 }, (_, index) =>
+    new Date(Date.now() - (29 - index) * 86_400_000).toISOString().slice(0, 10),
+  );
+  const name = (day: string) =>
+    new Date(day).toLocaleDateString("en", { day: "numeric", month: "short", timeZone: "UTC" });
+  return (
+    <div className="company-card rounded-2xl border bg-card p-5">
+      <p className="font-semibold text-3xl tabular-nums tracking-tight">
+        {money(days.reduce((sum, day) => sum + day.usd, 0))}
+      </p>
+      <p className="text-muted-foreground text-sm">in the last 30 days</p>
+      <div className="mt-4 flex h-32 items-end gap-1">
+        {shown.map((day) => {
+          const usd = spent.get(day) ?? 0;
+          return (
+            <span
+              key={day}
+              title={`${name(day)}: ${money(usd)}`}
+              className={`flex-1 rounded-t-md ${usd > 0 ? "bg-primary" : "bg-muted"}`}
+              style={{ height: `${Math.max(3, (usd / top) * 100)}%` }}
+            />
+          );
+        })}
+      </div>
+      <p className="mt-2 flex justify-between text-muted-foreground text-xs">
+        <span>{name(shown[0]!)}</span>
+        <span>Today</span>
+      </p>
+    </div>
+  );
+}

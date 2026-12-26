@@ -1,0 +1,146 @@
+import { Link } from "@tanstack/react-router";
+import { CircleUserIcon } from "lucide-react";
+import { useState } from "react";
+
+import { NotificationSettings } from "../../components/settings/NotificationSettings";
+import { SettingsScopeProvider } from "../../components/settings/SettingsScopeContext";
+import { SettingsGroup } from "../../components/settings/SettingsGroup";
+import { Button } from "../../components/ui/button";
+import { Textarea } from "../../components/ui/textarea";
+import { signOut } from "./AccountMenu";
+import { api } from "../shared/api";
+import { Apps } from "./Apps";
+import { Connections } from "./Connections";
+import { CompanyWords } from "../admin/ContextTab";
+import { Computers } from "./Computers";
+import { Keys } from "./Keys";
+import { LedTeams } from "./LedTeams";
+import { Memory } from "./Memory";
+import { Subscriptions } from "./Subscriptions";
+import { UsageOf } from "./UsageOf";
+import { chooseMode, isSimple, me } from "../shared/me";
+import { done, failed, List, Page, Row, Section, Tabs } from "../shared/parts";
+
+const TABS = ["About you", "Teams I lead", "Connections", "Usage", "Settings"] as const;
+
+export function YouPage() {
+  const [tab, setTab] = useState<(typeof TABS)[number]>("About you");
+  const leads = me.groups.some((group) => group.editor);
+  return (
+    <Page
+      title={me.space ? "Team space settings" : "My account"}
+      icon={CircleUserIcon}
+      about={
+        me.space
+          ? undefined
+          : "What the assistant knows about you, your accounts and your spending."
+      }
+    >
+      {me.space ? null : (
+        <Tabs
+          value={tab}
+          options={TABS.filter((one) => leads || one !== "Teams I lead")}
+          onChange={setTab}
+        />
+      )}
+      {me.space || tab === "About you" ? <About /> : null}
+      {tab === "Teams I lead" ? <LedTeams /> : null}
+      {tab === "Connections" ? (
+        <>
+          <Subscriptions />
+          <Connections />
+          <Apps />
+          <Computers />
+          {isSimple() ? null : <Keys />}
+        </>
+      ) : null}
+      {tab === "Usage" ? <UsageOf /> : null}
+      {me.space || tab === "Settings" ? <Settings /> : null}
+    </Page>
+  );
+}
+
+function About() {
+  const [about, setAbout] = useState(me.about);
+  const [saved, setSaved] = useState(me.about);
+  const save = () =>
+    api("me", "PATCH", { about }).then(() => {
+      me.about = about;
+      setSaved(about);
+      done("Saved");
+    }, failed);
+  return (
+    <>
+      <Section title="What the assistant should know about you">
+        <Textarea
+          aria-label="About you"
+          rows={5}
+          maxLength={10_000}
+          value={about}
+          placeholder="Your role, what you work on, how you like answers…"
+          onChange={(event) => setAbout(event.target.value)}
+        />
+        {about === saved ? null : (
+          <Button className="self-end" size="sm" onClick={() => void save()}>
+            Save
+          </Button>
+        )}
+      </Section>
+      {me.space ? null : <Memory />}
+      {me.profile ? (
+        <Section title="From your company's records">
+          <p className="whitespace-pre-wrap rounded-xl border bg-card p-4 text-sm">{me.profile}</p>
+        </Section>
+      ) : null}
+      {me.space ? null : <CompanyWords />}
+    </>
+  );
+}
+
+function Settings() {
+  return (
+    <>
+      <List>
+        <Row>
+          <div className="flex-1">
+            <p>Appearance, chat, shortcuts, voice</p>
+            <p className="text-muted-foreground text-xs">
+              Themes, fonts and how everything behaves.
+            </p>
+          </div>
+          <Button size="sm" variant="outline" render={<Link to="/settings/appearance" />}>
+            Open settings
+          </Button>
+        </Row>
+        <Row>
+          <div className="flex-1">
+            <p>View</p>
+            <p className="text-muted-foreground text-xs">
+              Advanced shows T3 Code as developers use it.
+            </p>
+          </div>
+          <Tabs
+            value={isSimple() ? "Simple" : "Advanced"}
+            options={["Simple", "Advanced"]}
+            onChange={(next) =>
+              void chooseMode(next === "Simple" ? "simple" : "advanced").catch(failed)
+            }
+          />
+        </Row>
+        <Row>
+          <span className="flex-1 text-muted-foreground">{me.email}</span>
+          <Button size="sm" variant="outline" onClick={signOut}>
+            Sign out
+          </Button>
+        </Row>
+      </List>
+      {me.space ? null : (
+        <SettingsGroup>
+          <SettingsScopeProvider deviceOnly search={{}} onChange={() => {}}>
+            <NotificationSettings />
+          </SettingsScopeProvider>
+        </SettingsGroup>
+      )}
+    </>
+  );
+}
