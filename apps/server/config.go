@@ -28,6 +28,7 @@ type Config struct {
 	EnvCPUs                              int           // processors that one environment can use at once
 	HomeGB                               int           // that someone's files can take
 	Restic                               []string      // the variables of the backup program; none without backups
+	GoogleKey                            []byte        // to write the copies in Google Cloud Storage
 	BackupHour                           int           // of the day, in TimeZone
 	SMTPURL, EmailFrom                   string        // to write to people by email
 	AppsURL                              string        // where T3 Code's own apps connect, with a * for each account
@@ -84,6 +85,7 @@ func loadConfig() Config {
 	c.HomeGB = number("HOME_GB", "20", 1, 100_000)
 	c.BackupHour = number("BACKUP_HOUR", "3", 0, 23)
 	c.Restic = resticVariables(os.Environ())
+	c.GoogleKey = backupKey(os.Getenv("GOOGLE_BACKUP_KEY"))
 	c.ScreenMemory = number("SCREEN_MEMORY_GB", "4", 2, 64)
 	c.AppsOn = number("APPS_AT_ONCE", "20", 2, 1000)
 	c.AppsUSD = float64(number("APPS_AI_DAILY_USD", "1", 0, 10_000))

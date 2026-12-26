@@ -6,8 +6,10 @@ services:
       IDLE_MINUTES: "${IDLE_MINUTES:-1}"
       MEMORY_FREE_PERCENT: "${MEMORY_FREE_PERCENT:-0}"
       HOME_GB: "${HOME_GB:-20}"
-      RESTIC_REPOSITORY: rest:http://copies:8000/
+      RESTIC_REPOSITORY: s3:http://copies:7070/copies/platform
       RESTIC_PASSWORD: only-for-tests
+      AWS_ACCESS_KEY_ID: tests
+      AWS_SECRET_ACCESS_KEY: only-for-tests
       ENVIRONMENT_IMAGES: "${ENVIRONMENT_IMAGES},${ENVIRONMENT_IMAGES}-screen,workspace-env:0.1.17"
       GOOGLE_URL: http://llm:8090/google
       GOOGLE_CHAT_URL: http://llm:8090/google
@@ -18,8 +20,8 @@ services:
       PROFILE_TEMPLATE: "Job: {{.job}}"
     depends_on: [llm, mail, copies]
   copies:
-    image: restic/rest-server:0.14.0
-    environment: { DISABLE_AUTHENTICATION: "1" }
+    image: versity/versitygw:v1.12.0 # any storage that speaks S3
+    entrypoint: [sh, -c, "mkdir -p /tmp/copies && exec docker-entrypoint.sh --access tests --secret only-for-tests posix /tmp"]
     networks: [main]
   mail:
     image: greenmail/standalone:2.1.5

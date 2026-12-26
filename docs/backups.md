@@ -5,15 +5,24 @@ assistant and app. [restic](https://restic.net) encrypts it before it leaves and
 
 ## Turn them on
 
-Get a bucket (S3, Backblaze B2, Azure) or a [restic server](https://github.com/restic/rest-server) somewhere else, and add to `.env`:
+They are off until you say where they go. Make a private bucket somewhere else, with a key that only reaches that bucket, and add its variables to `.env` with
 
-    RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/platform
     RESTIC_PASSWORD=...            # a long one of your own: openssl rand -hex 24
-    AWS_ACCESS_KEY_ID=...
-    AWS_SECRET_ACCESS_KEY=...
 
-For the variables of other places see [restic's documentation](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html).
-Each installation needs a place of its own.
+| Place | Variables |
+| --- | --- |
+| Google Cloud Storage | `RESTIC_REPOSITORY=gs:bucket:/platform` and `GOOGLE_BACKUP_KEY`, see below |
+| AWS S3, and any storage that speaks S3 | `RESTIC_REPOSITORY=s3:https://s3.example.com/bucket/platform`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION` if it is not `us-east-1` |
+| Cloudflare R2 | The same, with `s3:https://<account>.r2.cloudflarestorage.com/bucket/platform` and `AWS_DEFAULT_REGION=auto` |
+| Backblaze B2 | `RESTIC_REPOSITORY=b2:bucket:platform`, `B2_ACCOUNT_ID`, `B2_ACCOUNT_KEY` |
+| Azure | `RESTIC_REPOSITORY=azure:container:/platform`, `AZURE_ACCOUNT_NAME`, `AZURE_ACCOUNT_KEY` |
+| A [restic server](https://github.com/restic/rest-server) of your own | `RESTIC_REPOSITORY=rest:https://user:password@copies.example.com/platform` |
+
+Each installation needs a place of its own. Start the platform again with `docker compose up -d`: the first copy begins within a minute.
+
+For Google Cloud Storage, make a private bucket and a service account that has the role Storage Object Admin on that bucket and nothing else. Create a JSON
+key for it and put it in base64: `GOOGLE_BACKUP_KEY=$(base64 < key.json | tr -d '\n')`. On one of Google's own servers that runs as that service account,
+leave the key out.
 
 **Keep a copy of `.env` somewhere safe, away from this server.** Without `RESTIC_PASSWORD` nobody can read the copies, and without `APP_SECRET` the keys of
 the integrations in them are lost.

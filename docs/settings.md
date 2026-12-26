@@ -15,7 +15,7 @@ They are variables of the server, in `.env` or `compose.yaml`.
 | `MEMORY_FREE_PERCENT` | How much of the server's memory to keep free (15). With less, the environments unused for the longest are turned off. 0 turns this off |
 | `IDLE_MINUTES` | When an environment is turned off even with memory to spare (600). Apps go off after 20 minutes, or before if this is less |
 | `ENVIRONMENT_CPUS`, `HOME_GB` | The processors that one environment can use at once (2), and what someone's files can take (20) |
-| `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `BACKUP_HOUR` | Where the nightly copies go, and at what hour (3). See [backups](backups.md) |
+| `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `GOOGLE_BACKUP_KEY`, `BACKUP_HOUR` | Where the nightly copies go, and at what hour (3). See [backups](backups.md) |
 | `SCREEN_MEMORY_GB` | Memory of an environment with a screen (4). The others have 2 |
 | `SMTP_URL`, `EMAIL_FROM` | `smtp://user:password@host:587` and the address that notices come from. Optional |
 | `INSTALLERS_DIR` | a folder with the app for people's own computers (`.dmg`, `.exe`, `.deb`…). People without it are offered these |

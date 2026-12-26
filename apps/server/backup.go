@@ -1,9 +1,11 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,7 +59,7 @@ func resticVariables(all []string) []string {
 	values := map[string]string{}
 	for _, one := range all {
 		key, value, _ := strings.Cut(one, "=")
-		if value != "" && slices.ContainsFunc([]string{"RESTIC_", "AWS_", "B2_", "AZURE_"}, func(p string) bool { return strings.HasPrefix(key, p) }) {
+		if value != "" && slices.ContainsFunc([]string{"RESTIC_", "AWS_", "B2_", "AZURE_", "GOOGLE_PROJECT_ID"}, func(p string) bool { return strings.HasPrefix(key, p) }) {
 			found = append(found, one)
 			values[key] = value
 		}
@@ -66,13 +68,25 @@ func resticVariables(all []string) []string {
 	if place == "" {
 		return nil
 	}
-	if !slices.ContainsFunc([]string{"s3:", "b2:", "azure:", "rest:"}, func(p string) bool { return strings.HasPrefix(place, p) }) {
-		log.Fatal("RESTIC_REPOSITORY has to begin with s3:, b2:, azure: or rest:, somewhere outside of this server")
+	if !slices.ContainsFunc([]string{"gs:", "s3:", "b2:", "azure:", "rest:"}, func(p string) bool { return strings.HasPrefix(place, p) }) {
+		log.Fatal("RESTIC_REPOSITORY has to begin with gs:, s3:, b2:, azure: or rest:, somewhere outside of this server")
 	}
 	if values["RESTIC_PASSWORD"] == "" {
 		log.Fatal("RESTIC_PASSWORD is missing: without it nobody can read the copies")
 	}
 	return found
+}
+
+// backupKey is the file of a Google service account. In base64 it fits in a variable.
+func backupKey(text string) []byte {
+	if text == "" {
+		return nil // on one of Google's own servers none is needed
+	}
+	key, err := base64.StdEncoding.DecodeString(text)
+	if err != nil || !json.Valid(key) {
+		log.Fatal("GOOGLE_BACKUP_KEY has to be the JSON file of a service account, in base64")
+	}
+	return key
 }
 
 // Watch makes a copy every night, and when someone asks for it.
@@ -407,6 +421,9 @@ func (e *Environments) restore(ctx context.Context, pool *pgxpool.Pool, before t
 	if err != nil {
 		return err
 	}
+	if _, err := r.place(ctx); err != nil {
+		return err
+	}
 	copies, err := r.copies(ctx)
 	if err != nil {
 		return err
@@ -554,9 +571,13 @@ func (r *restic) run(ctx context.Context, mounts []any, command ...string) (stri
 	var made struct{ ID string }
 	cache := volumeMount(r.Prefix+"-backup-cache", "/cache", false)
 	cache["VolumeOptions"] = map[string]any{"Labels": map[string]string{r.Prefix: "cache"}}
+	env := append([]string{"DATABASE_URL=" + r.DatabaseURL, "RESTIC_CACHE_DIR=/cache"}, r.Restic...)
+	if r.GoogleKey != nil {
+		env = append(env, "GOOGLE_APPLICATION_CREDENTIALS=/google.json")
+	}
 	if err := r.docker.Do(ctx, "POST", "/containers/create", map[string]any{
 		"Image": r.image, "Entrypoint": command, "Labels": map[string]string{r.Prefix: "backup"},
-		"Env": append([]string{"DATABASE_URL=" + r.DatabaseURL, "RESTIC_CACHE_DIR=/cache"}, r.Restic...),
+		"Env": env,
 		"HostConfig": map[string]any{
 			"Mounts": append([]any{cache}, mounts...),
 			// It reaches the database and the way out as we do.
@@ -567,6 +588,11 @@ func (r *restic) run(ctx context.Context, mounts []any, command ...string) (stri
 		return "", err
 	}
 	defer r.docker.Do(context.WithoutCancel(ctx), "DELETE", "/containers/"+made.ID+"?force=1", nil, nil)
+	if r.GoogleKey != nil {
+		if err := r.docker.Do(ctx, "PUT", "/containers/"+made.ID+"/archive?path=/", tarred("google.json", r.GoogleKey), nil); err != nil {
+			return "", err
+		}
+	}
 	if err := r.docker.Do(ctx, "POST", "/containers/"+made.ID+"/start", nil, nil); err != nil {
 		return "", err
 	}
@@ -587,6 +613,16 @@ func (r *restic) run(ctx context.Context, mounts []any, command ...string) (stri
 		return "", exited{ended.StatusCode, r.clean(wrong.String())}
 	}
 	return out.String(), nil
+}
+
+// tarred is one file, only for root, as Docker takes them.
+func tarred(name string, content []byte) *bytes.Buffer {
+	var out bytes.Buffer
+	t := tar.NewWriter(&out) // writing to memory does not fail
+	t.WriteHeader(&tar.Header{Name: name, Size: int64(len(content)), Mode: 0o600})
+	t.Write(content)
+	t.Close()
+	return &out
 }
 
 var credentials = regexp.MustCompile(`//[^/@\s]+@`)
@@ -632,7 +668,13 @@ type snapshot struct {
 
 // place says which repository this is.
 func (r *restic) place(ctx context.Context) (string, error) {
-	out, err := r.run(ctx, nil, "restic", "cat", "config", "--quiet")
+	// restic goes on trying for a quarter of an hour, also when the bucket does not exist.
+	asked, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	out, err := r.run(asked, nil, "restic", "cat", "config", "--quiet")
+	if asked.Err() == context.DeadlineExceeded {
+		return "", errors.New("the place for the copies does not answer: check its address, that the bucket exists, and its keys")
+	}
 	if err != nil {
 		return "", err
 	}

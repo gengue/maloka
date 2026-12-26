@@ -1,7 +1,10 @@
 package main
 
 import (
+	"archive/tar"
+	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -75,5 +78,21 @@ func TestKeysAreNotShown(t *testing.T) {
 	r := &restic{Environments: &Environments{Config: Config{Restic: []string{"RESTIC_PASSWORD=opensesame", "AWS_SECRET_ACCESS_KEY=hidden", "RESTIC_REPOSITORY=rest:https://me:word@copies.test/x"}}}}
 	if got := r.clean("Fatal: rest:https://me:word@copies.test/x opensesame hidden\n"); got != "Fatal: rest:https://copies.test/x ... ..." {
 		t.Error(got)
+	}
+}
+
+func TestTheGoogleKeyGoesInAFile(t *testing.T) {
+	file := tar.NewReader(tarred("google.json", backupKey("eyJ0eXBlIjoieCJ9")))
+	head, err := file.Next()
+	if err != nil || head.Name != "google.json" || head.Mode != 0o600 {
+		t.Fatal(head, err)
+	}
+	if got, _ := io.ReadAll(file); string(got) != `{"type":"x"}` {
+		t.Error(string(got))
+	}
+	for _, one := range resticVariables([]string{"RESTIC_REPOSITORY=gs:bucket:/x", "RESTIC_PASSWORD=p", "GOOGLE_BACKUP_KEY=k", "GOOGLE_URL=u"}) {
+		if strings.HasPrefix(one, "GOOGLE_") {
+			t.Error("it would be seen in the variables of the container:", one)
+		}
 	}
 }
