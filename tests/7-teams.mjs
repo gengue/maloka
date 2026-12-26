@@ -5,7 +5,7 @@ const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((n) 
 const me = async (who, space) => (await who.api("me", "GET", undefined, space)).body;
 const inside = (id, cmd) => { try { return docker("exec", environment(id), "sh", "-c", cmd); } catch (e) { return `exit ${e.status} ${e.stdout}`; } };
 for (const who of [ana, bruno, carla]) for (const s of (await me(who)).spaces) if (s.role === "owner") await who.api(`spaces/${s.id}`, "DELETE");
-sql("delete from shares; delete from settings");
+sql("delete from shares; delete from settings where key <> 'backup'");
 
 // Who is in a space.
 const space = (await ana.api("spaces", "POST", { name: "Harbor crew" })).body.id;
@@ -103,7 +103,7 @@ const before = volumes();
 check("and goes when an administrator deletes it", before.length > 0 && (await ana.api(`admin/people/${id}/data`, "DELETE")).status === 204 && volumes().length === 0, [before, volumes()]);
 await ana.api(`admin/people/${id}`, "PATCH", { disabled: false });
 check("deleting a space removes it for everyone", (await bruno.api(`spaces/${space}`, "DELETE")).status === 403 && (await ana.api(`spaces/${space}`, "DELETE")).status === 204 && (await me(bruno)).spaces.every((s) => s.id !== space) && docker("ps", "-aq", "--filter", `name=^${environment(space)}$`) === "");
-sql("delete from shares; delete from settings");
+sql("delete from shares; delete from settings where key <> 'backup'");
 setTimeout(() => process.exit(), 200);
 
 async function socket(who, space) {
