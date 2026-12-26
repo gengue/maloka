@@ -42,4 +42,4 @@ is never changed.
 2. Remove `.t3-source` and run `scripts/source.sh`. If the patch no longer applies, apply it there with `git apply --3way`, fix it and run
    `scripts/save-web.sh`.
 3. Check `apps/server/internal/t3`, the only Go code that knows T3 Code's internal protocol.
-4. `scripts/images.sh screen`, put the new image in `ENVIRONMENT_IMAGES`, and run the tests.
+4. `scripts/images.sh` (`scripts/images.sh screen` if the optional screen is used), put the new image in `ENVIRONMENT_IMAGES`, and run the tests.

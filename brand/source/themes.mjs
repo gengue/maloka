@@ -22,21 +22,13 @@ const full=(s,dark)=>{
  terminalCursor:s.focus,terminalSelection:s.bubble,terminalScrollbar:line,terminalScrollbarHover:up(dark?.27:.24)};
 };
 const T=(id,name,label,note,l,d)=>({id,name,label,note,light:full(l,false),dark:full(d,true)});
-const old=JSON.parse(readFileSync(new URL("palette.json",import.meta.url)));
 export const themes=[
  T("maloka","MALOKA_THEME","Maloka","The Amazon. By day the green of the forest and annatto red; by night the fire inside the maloka.",
   {canvas:"#ffffff",side:"#dcebc6",text:"#10291d",muted:"#51665a",tint:"#1d5a3c",primary:"#14523a",on:"#f3ffd9",accent:"#ee6c3f",onAccent:"#10291d",focus:"#b83a14",bubble:"#dcebc6",active:"#bfd99b"},
   {canvas:"#0f1f17",side:"#08130d",text:"#f4f3e6",muted:"#a3b5a5",tint:"#a9d8b4",primary:"#ff9f45",on:"#2a1204",accent:"#ff9f45",onAccent:"#2a1204",focus:"#ffb264",bubble:"#1f4a34",active:"#1c3d2b"}),
- {id:"passion-fruit",name:"PASSION_FRUIT_THEME",label:"Passion fruit",note:"Açaí and passion fruit.",...old},
  T("soft-passion-fruit","SOFT_PASSION_FRUIT_THEME","Soft passion fruit","Quiet greys, with the yellow only in the details. By day the button is dark: yellow text on white cannot be read.",
   {canvas:"#ffffff",side:"#f5f3f5",text:"#2b1029",muted:"#6f5a6d",primary:"#33202f",on:"#ffc41f",accent:"#ffc41f",onAccent:"#2b1029",focus:"#9b2360",bubble:"#fff0c0",active:"#ffe07a"},
   {canvas:"#1f1b1f",side:"#151215",text:"#f7f4f7",muted:"#aaa1a9",primary:"#ffc41f",on:"#2b1029",accent:"#ffc41f",onAccent:"#2b1029",focus:"#ffc41f",bubble:"#43383f",active:"#352f35"}),
- T("guava","GUAVA_THEME","Guava","The fruit, inside and out.",
-  {canvas:"#ffffff",side:"#ffe1e0",text:"#33101a",muted:"#7a545d",tint:"#c92a48",primary:"#c92a48",on:"#ffffff",accent:"#ff7d86",onAccent:"#33101a",focus:"#b5213e",bubble:"#ffe1e0",active:"#ffc4c4"},
-  {canvas:"#291018",side:"#1d0a10",text:"#fdf1f3",muted:"#c0a0a7",tint:"#ff9aa4",primary:"#ff7d86",on:"#33101a",accent:"#ff7d86",onAccent:"#33101a",focus:"#ff9aa0",bubble:"#6a2234",active:"#4f1d2b"}),
- T("river","RIVER_THEME","River","Wide water, and a warm bank at night.",
-  {canvas:"#ffffff",side:"#d9e6ff",text:"#0f1a45",muted:"#566089",tint:"#2447e0",primary:"#2447e0",on:"#ffffff",accent:"#ff9f7a",onAccent:"#0f1a45",focus:"#2447e0",bubble:"#d9e6ff",active:"#b8cfff"},
-  {canvas:"#111941",side:"#0a1030",text:"#f2f5ff",muted:"#a0aad4",tint:"#93adff",primary:"#93adff",on:"#0c1545",accent:"#ff9f7a",onAccent:"#0c1545",focus:"#a9bdff",bubble:"#2a3b86",active:"#233069"}),
 ];
 const lum=h=>{const c=rgb(h).map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
 const ratio=(a,b)=>{const[x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return(x+.05)/(y+.05)};

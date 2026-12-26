@@ -18,9 +18,9 @@ export function ScreenSwitch({
         onCheckedChange={(on) => void act(`people/${person.id}/screen`, "PUT", { on })}
       />
       <span>
-        Screen
+        Virtual screen (optional)
         <span className="block text-muted-foreground text-xs">
-          Lets their assistant use a browser and office programs. Uses more memory.
+          Lets their assistant use a browser and office programs. Uses much more memory.
         </span>
       </span>
     </label>

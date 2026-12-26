@@ -24,6 +24,7 @@ async function look(who, { origin = APP, query = "" } = {}) {
 }
 
 // ---- Permissions ----
+check("an administrator is offered it, as the server has its programs", (await ana.api("admin/people")).body.screens === true);
 await turn("bruno", false); // left on by a run that did not end
 check("off at first", (await bruno.api("me")).body.screen === false && !(await look(bruno)).opened);
 check("only an administrator turns it on", (await turn("bruno", true, bruno)).status === 403 && (await fetch(`${APP}/company/admin/people/${id.bruno}/screen`, { method: "PUT", body: '{"on":true}' })).status === 401);

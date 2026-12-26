@@ -322,6 +322,25 @@ export function useApi<T>(path: string): [T | undefined, () => Promise<void>] {
   return [data, load];
 }
 
+const NOT_CONNECTED: Record<string, string> = {
+  again: "That sign-in was not finished or took too long. Connect again.",
+  refused: "The other service did not accept the sign-in. Connect again.",
+  permissions: "Nothing was connected. Connect again and leave the permissions marked.",
+  failed: "The connection failed. Connect again.",
+};
+
+/** Why the sign-in to another service, from which one just came back, did not work. */
+export function NotConnected() {
+  const [why] = useState(
+    () => NOT_CONNECTED[new URLSearchParams(location.search).get("connect") ?? ""],
+  );
+  return why ? (
+    <p role="alert" className="text-destructive text-sm">
+      {why}
+    </p>
+  ) : null;
+}
+
 export function failed(error: unknown): void {
   toastManager.add({
     type: "error",

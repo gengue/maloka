@@ -46,61 +46,77 @@ func (a *App) signInTo(w http.ResponseWriter, r *http.Request, user db.User) err
 		}
 	}
 	way := connecting{c.ID, person(r, user).ID, user.ID, rand.Text(), oauth2.GenerateVerifier(), time.Now().Add(10 * time.Minute)}
-	http.SetCookie(w, a.auth.cookie(connectCookie, base64.RawURLEncoding.EncodeToString(a.seal(way, connectCookie)), 10*time.Minute))
+	http.SetCookie(w, a.auth.cookie(connectCookie+"_"+way.State, base64.RawURLEncoding.EncodeToString(a.seal(way, connectCookie)), 10*time.Minute))
 	http.Redirect(w, r, door.config(a.AppURL).AuthCodeURL(way.State, append(append(door.extra(), door.consent()...), oauth2.S256ChallengeOption(way.Verifier), oauth2.AccessTypeOffline)...), http.StatusFound)
 	return nil
 }
 
+// connected is where the other service sends the person back. They land on the page they left, which says what went wrong.
 func (a *App) connected(w http.ResponseWriter, r *http.Request, user db.User) error {
-	saved, err := r.Cookie(cookieName(a.AppURL, connectCookie))
+	page, wrong, err := a.finishSignIn(w, r, user)
 	if err != nil {
-		return problem{http.StatusBadRequest, "Connect again."}
+		log.Println("connect:", err)
+		wrong = "failed"
 	}
-	http.SetCookie(w, a.auth.cookie(connectCookie, "", 0))
+	if wrong != "" {
+		page = strings.Replace(page, "#", "?connect="+wrong+"#", 1)
+	}
+	http.Redirect(w, r, page, http.StatusFound)
+	return nil
+}
+
+// finishSignIn says which page the person came from and, in one word that the page knows, what went wrong.
+func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User) (page, wrong string, err error) {
+	page = "/you#connections"
+	// Each sign-in has a cookie of its own, so that several can be open at once.
+	name := connectCookie + "_" + r.URL.Query().Get("state")
+	saved, err := r.Cookie(cookieName(a.AppURL, name))
+	if err != nil {
+		return page, "again", nil
+	}
+	http.SetCookie(w, a.auth.cookie(name, "", 0))
 	var way connecting
 	raw, _ := base64.RawURLEncoding.DecodeString(saved.Value)
 	if err := a.unseal(raw, connectCookie, &way); err != nil || way.User != user.ID || way.State != r.URL.Query().Get("state") || time.Now().After(way.Until) {
-		return problem{http.StatusBadRequest, "Connect again."}
+		return page, "again", nil
 	}
-	page := "/you"
 	if way.Account != user.ID {
 		space, _, err := a.space(r.Context(), itoa(way.Account), user, "editor")
 		if err != nil {
-			return err
+			return page, "", err
 		}
 		r = r.WithContext(context.WithValue(r.Context(), personKey{}, user))
-		user, page = space, "/team"
+		user, page = space, "/team#connections"
 	}
 	c, err := a.q.Connector(r.Context(), way.Connector)
 	if err != nil {
-		return err
+		return page, "", err
 	}
 	var door Door
 	if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
-		return err
+		return page, "", err
 	}
 	if !door.comesFrom(r.URL.Query()) {
 		log.Printf("connector %s: an answer from %q", c.Slug, r.URL.Query().Get("iss"))
-		return problem{http.StatusBadRequest, "Connect again."}
+		return page, "again", nil
 	}
 	if c.Access == "shared" {
 		if !administers(user) {
-			return problem{http.StatusForbidden, "Only for administrators."}
+			return page, "failed", nil
 		}
-		page = "/admin"
+		page = "/admin#integrations"
 	}
 	if r.URL.Query().Get("code") == "" { // the person said no
-		http.Redirect(w, r, page, http.StatusFound)
-		return nil
+		return page, "", nil
 	}
 	token, err := door.config(a.AppURL).Exchange(clientFor(r.Context(), c.OwnerID), r.URL.Query().Get("code"), append(door.extra(), oauth2.VerifierOption(way.Verifier))...)
 	if err != nil {
 		log.Printf("connector %s: %v", c.Slug, err)
-		return problem{http.StatusBadGateway, c.Title + " did not accept the sign-in."}
+		return page, "refused", nil
 	}
 	kin, err := a.kin(r.Context(), user, c, door)
 	if err != nil {
-		return err
+		return page, "", err
 	}
 	// People can allow only some of what was asked. A part without its permissions stays unconnected.
 	given, some := token.Extra("scope").(string)
@@ -111,15 +127,14 @@ func (a *App) connected(w http.ResponseWriter, r *http.Request, user db.User) er
 			continue
 		}
 		if err := a.connect(r, user, one.Connector, signedInAs{*token, time.Now()}); err != nil {
-			return err
+			return page, "", err
 		}
 		joined++
 	}
 	if joined == 0 {
-		return problem{http.StatusForbidden, "Nothing was connected. Connect again and leave the permissions marked."}
+		return page, "permissions", nil
 	}
-	http.Redirect(w, r, page, http.StatusFound)
-	return nil
+	return page, "", nil
 }
 
 type relative struct {

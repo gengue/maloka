@@ -181,6 +181,8 @@ export type People = {
   groups: Group[];
   limits: Limit[];
   running: number[];
+  /** Whether the server has the programs for a screen, which are an extra. */
+  screens: boolean;
   images: string[];
   models: string[];
 };

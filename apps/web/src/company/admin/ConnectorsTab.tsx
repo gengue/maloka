@@ -38,6 +38,7 @@ import {
   Section,
   Tile,
   useApi,
+  NotConnected,
 } from "../shared/parts";
 
 const ACCESS: Record<Access, string> = {
@@ -85,6 +86,7 @@ export function ConnectorsTab() {
   };
   return (
     <>
+      <NotConnected />
       <Search label="Search integrations" value={text} onChange={setText} />
       {there.length > 0 ? (
         <Section title="In use">

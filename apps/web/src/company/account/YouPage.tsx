@@ -24,7 +24,9 @@ import { done, failed, List, Page, Row, Section, Tabs } from "../shared/parts";
 const TABS = ["About you", "Teams I lead", "Connections", "Usage", "Settings"] as const;
 
 export function YouPage() {
-  const [tab, setTab] = useState<(typeof TABS)[number]>("About you");
+  const [tab, setTab] = useState<(typeof TABS)[number]>(
+    location.hash === "#connections" ? "Connections" : "About you",
+  );
   const leads = me.groups.some((group) => group.editor);
   return (
     <Page

@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { api, type Connector } from "../shared/api";
 import { NewConnector } from "../admin/ConnectorsTab";
-import { done, failed, families, List, Row, Section, useApi } from "../shared/parts";
+import { done, failed, families, List, NotConnected, Row, Section, useApi } from "../shared/parts";
 
 /** Integrations of this account, and the company's that need something from it. */
 export function Connections({
@@ -50,6 +50,7 @@ export function Connections({
       title={title}
       about="Connect your account and the assistant can use it for you, with your permissions."
     >
+      <NotConnected />
       {shown.length > 0 ? (
         <List>
           {families(shown).map(([family, parts]) => {

@@ -18,15 +18,16 @@ They are variables of the server, in `.env` or `compose.yaml`.
 | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `GOOGLE_BACKUP_KEY`, `BACKUP_HOUR` | Where the nightly copies go, and at what hour (3). See [backups](backups.md) |
 | `SCREEN_MEMORY_GB` | Memory of an environment with a screen (4). The others have 2 |
 | `SMTP_URL`, `EMAIL_FROM` | `smtp://user:password@host:587` and the address that notices come from. Optional |
-| `INSTALLERS_DIR` | a folder with the app for people's own computers (`.dmg`, `.exe`, `.deb`…). People without it are offered these |
+| `INSTALLERS_DIR` | a folder with the app for people's own computers (`.dmg`, `.exe`, `.deb`…). People without it are offered these. Leave it out for now: the app is not signed, so its installers are paused |
 | `PUBLIC_LINKS` | `yes` lets people share with anyone who has the link |
 
 Models, suggested prompts and the announcement are set in Admin. `MODELS` is only what a new setup starts with.
 
-## Screen
+## Optional: a virtual screen
 
-An administrator can give someone's assistant a screen with a browser, an office suite and other programs, in Admin, People. It is off for everyone at
-first, and team spaces cannot have it. It needs one more image for each in `ENVIRONMENT_IMAGES`, with the same name and `-screen` at the end:
+Most people do not need it, and it can take about 1 GB more memory for each person who uses it. An administrator can give someone's assistant
+a screen with a browser, an office suite and other programs, in Admin, People. It is off for everyone at first, and team spaces cannot have it.
+It needs one more image for each in `ENVIRONMENT_IMAGES`, with the same name and `-screen` at the end. Without them Admin does not show it:
 
     docker build --build-arg ENVIRONMENT=workspace-env:0.1.18-nightly.20261225.6787-3 -t workspace-env:0.1.18-nightly.20261225.6787-3-screen apps/environment/screen
 

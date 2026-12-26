@@ -285,8 +285,8 @@ func TestChecks(t *testing.T) {
 		q := back.Query()
 		q.Set("iss", "https://attacker.test")
 		back.RawQuery = q.Encode()
-		if res, _ = p.Get(back.String()); res.StatusCode != 400 {
-			t.Error(res.StatusCode)
+		if res, _ = p.Get(back.String()); res.Header.Get("Location") != "/you?connect=again#connections" {
+			t.Error(res.StatusCode, res.Header)
 		}
 	})
 	t.Run("11 disconnecting ends it there too", func(t *testing.T) {
@@ -353,6 +353,30 @@ func TestChecks(t *testing.T) {
 		res, _ := phone.Get(fmt.Sprintf("http://%s/company/connectors/%d/sign-in", appAt, ana.find(t, "Notes").ID))
 		if res.StatusCode != 302 || !strings.Contains(res.Header.Get("Location"), "/authorize") {
 			t.Error(res.StatusCode, res.Header)
+		}
+	})
+	t.Run("21b two sign-ins open at once", func(t *testing.T) {
+		add(t, map[string]any{"title": "First tab", "url": sim + "/dcr/mcp", "access": "account"})
+		add(t, map[string]any{"title": "Second tab", "url": sim + "/dcr/mcp", "access": "account"})
+		tab := *bruno.client
+		tab.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		open := func(title string) string { // up to where the other service asks
+			res, err := tab.Get(fmt.Sprintf("http://%s/company/connectors/%d/sign-in", appAt, bruno.find(t, title).ID))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res.Header.Get("Location")
+		}
+		first, second := open("First tab"), open("Second tab")
+		for title, there := range map[string]string{"First tab": first, "Second tab": second} {
+			if bruno.client.Get(there); !bruno.find(t, title).Ready {
+				t.Error("not connected:", title)
+			}
+		}
+		// An answer that nobody waits for leads to the page, with the reason.
+		res, err := tab.Get("http://" + appAt + "/connected?state=none&code=x")
+		if err != nil || res.StatusCode != 302 || res.Header.Get("Location") != "/you?connect=again#connections" {
+			t.Error(err, res.StatusCode, res.Header)
 		}
 	})
 	t.Run("22 nothing readable at rest or in lists", func(t *testing.T) {

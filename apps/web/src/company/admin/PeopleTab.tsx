@@ -534,7 +534,7 @@ function PersonForm({
           </div>
         </div>
       ) : null}
-      <ScreenSwitch person={person} act={act} />
+      {data.screens || person.screen ? <ScreenSwitch person={person} act={act} /> : null}
       {person.space ? null : <Computers of={person.id} />}
       <div className="flex justify-end gap-2">
         {on ? (

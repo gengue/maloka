@@ -13,6 +13,9 @@ const state = (id) => docker("inspect", "-f", "{{.State.Status}}", environment(i
 const inside = (id, cmd) => docker("exec", "-u", "node", environment(id), "sh", "-c", cmd);
 const server = async (who) => (await who.api("admin/server")).body;
 
+// The platform is not turned off in the middle of a copy: the next one would wait half an hour for its lock.
+const copied = async () => { const ana = await login("ana@example.test"); return until(async () => !(await server(ana)).backup.working, 100, 3); };
+
 const OTHER = { PREFIX: "other", PORT: "48290", DEX_PORT: "48292", SUBNET: "216", OUTSIDE_PORT: "48294", MAIL_PORT: "48296", MAIL_API_PORT: "48297" };
 if (process.argv[2] === "restored") {
   await restored(process.argv[3]);
@@ -26,6 +29,7 @@ await first.online;
 const brunos = Number((await login("ana@example.test").then((one) => one.api("admin/people"))).body.people.find((p) => p.email.startsWith("bruno")).id);
 inside(brunos, "fallocate -l 1100M /home/node/work/big.bin"); // files are counted when the platform starts, and then every ten minutes
 first.client.close();
+await copied();
 compose(tight, "up", "-d", "--no-build", "--no-deps", "platform");
 await healthy();
 
@@ -54,6 +58,7 @@ a.client.close();
 check("without memory to spare, what nobody uses goes off", await until(() => state(id.ana) === "exited", 100, 3), state(id.ana));
 check("and what someone has open stays on", state(id.bruno) === "running", state(id.bruno));
 
+await copied();
 compose({}, "up", "-d", "--no-build", "--no-deps", "platform");
 await healthy();
 const on = t3For(ana.cookie);

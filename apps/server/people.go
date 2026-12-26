@@ -38,7 +38,15 @@ func (a *App) people(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	for id := range on {
 		running = append(running, id)
 	}
-	return reply(w, map[string]any{"people": people, "groups": groups, "limits": limits, "running": running, "images": a.Images, "models": models})
+	screens := false // whether this server has the programs for one
+	for _, image := range a.Images {
+		has, err := a.envs.hasImage(r.Context(), image+screenImage)
+		if err != nil {
+			return err
+		}
+		screens = screens || has
+	}
+	return reply(w, map[string]any{"screens": screens, "people": people, "groups": groups, "limits": limits, "running": running, "images": a.Images, "models": models})
 }
 
 func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User) error {
