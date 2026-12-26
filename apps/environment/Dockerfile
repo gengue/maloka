@@ -1,0 +1,28 @@
+# One person's environment: the unmodified T3 Code release and the three harnesses. Nothing here is a fork.
+FROM node:24-slim
+ARG OPENCODE_VERSION=2.6.7
+ARG CODEX_VERSION=0.180.0
+ARG CLAUDE_VERSION=2.1.358
+# "t3 browser setup" only installs fonts during a build, so Chromium's libraries are named here.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl procps ripgrep python3 \
+  libglib2.0-0 libnspr4 libnss3 libatk1.0-0 libatk-bridge2.0-0 libdbus-1-3 libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
+  libxrandr2 libgbm1 libxcb1 libxkbcommon0 libasound2 libatspi2.0-0 libcups2 libpango-1.0-0 libcairo2 fonts-liberation \
+  && rm -r /var/lib/apt/lists/*
+RUN npm install -g @opencode/cli@${OPENCODE_VERSION} @openai/codex@${CODEX_VERSION} @anthropic-ai/claude-code@${CLAUDE_VERSION} && npm cache clean --force
+ARG T3_VERSION
+RUN set -eu; \
+  arch=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/'); f="t3-${T3_VERSION}-linux-${arch}.tar.gz"; \
+  base="https://github.com/pingdotgg/t3code/releases/download/v${T3_VERSION}"; \
+  cd /tmp; curl -fsSLO "$base/$f"; curl -fsSL "$base/SHA256SUMS" | grep -E "[ *]$f\$" | sha256sum -c -; \
+  mkdir -p /opt/t3; tar -xzf "$f" -C /opt/t3 --strip-components=1; rm "$f"; ln -s /opt/t3/t3 /usr/local/bin/t3
+# Each harness reads the same catalog from the place it reserves for administrators.
+RUN mkdir -p /etc/codex /etc/claude-code/.claude /etc/opencode /handoff && chown node /handoff \
+  && ln -s /catalog/skills /etc/opencode/skills && ln -s /catalog/opencode.json /etc/opencode/opencode.json \
+  && ln -s /catalog/skills /etc/codex/skills && ln -s /catalog/codex.toml /etc/codex/config.toml \
+  && ln -s /catalog/skills /etc/claude-code/.claude/skills && ln -s /catalog/RULES.md /etc/claude-code/CLAUDE.md && ln -s /catalog/claude-mcp.json /etc/claude-code/managed-mcp.json \
+  && ln -s /catalog/t3 /etc/t3code
+COPY start.sh /start.sh
+USER node
+WORKDIR /home/node
+ENV T3_VERSION=${T3_VERSION}
+CMD ["/start.sh"]
