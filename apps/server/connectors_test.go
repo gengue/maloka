@@ -1,0 +1,93 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
+)
+
+// A person signs in to a connector that follows the MCP rules, and the key is renewed when it ends.
+func TestDoor(t *testing.T) {
+	var at string
+	m := http.NewServeMux()
+	say := func(v any) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(v)
+		}
+	}
+	m.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Www-Authenticate", `Bearer resource_metadata="`+at+`/about"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	m.HandleFunc("/about", func(w http.ResponseWriter, r *http.Request) {
+		say(map[string]any{"resource": at + "/mcp", "authorization_servers": []string{at + "/login"}, "scopes_supported": []string{"read"}})(w, r)
+	})
+	m.HandleFunc("/.well-known/oauth-authorization-server/login", func(w http.ResponseWriter, r *http.Request) {
+		say(map[string]any{"issuer": at + "/login", "authorization_endpoint": at + "/authorize", "token_endpoint": at + "/token", "registration_endpoint": at + "/register",
+			"response_types_supported": []string{"code"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}})(w, r)
+	})
+	m.HandleFunc("/register", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			RedirectURIs []string `json:"redirect_uris"`
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		if len(in.RedirectURIs) != 1 || in.RedirectURIs[0] != "http://app.test/connected" {
+			t.Errorf("redirect: %v", in.RedirectURIs)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]any{"client_id": "us", "redirect_uris": in.RedirectURIs, "token_endpoint_auth_method": "none"})
+	})
+	m.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		if r.Form.Get("client_id") != "us" || (r.Form.Get("grant_type") == "authorization_code" && r.Form.Get("code_verifier") == "") {
+			t.Errorf("token: %v", r.Form)
+		}
+		say(map[string]any{"access_token": "by " + r.Form.Get("grant_type"), "refresh_token": "again", "token_type": "Bearer", "expires_in": 1})(w, r)
+	})
+	server := httptest.NewServer(m)
+	defer server.Close()
+	at = server.URL
+
+	door, err := findDoor(context.Background(), http.DefaultClient, at+"/mcp", "http://app.test", "Workspace", Entry{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if door.ClientID != "us" || door.Resource != at+"/mcp" || len(door.Scopes) != 1 {
+		t.Fatalf("%+v", door)
+	}
+	config := door.config("http://app.test")
+	to, _ := url.Parse(config.AuthCodeURL("s"))
+	if to.Path != "/authorize" || to.Query().Get("scope") != "read" {
+		t.Fatal(to)
+	}
+	token, err := config.Exchange(context.Background(), "code", oauth2.VerifierOption("v"))
+	if err != nil || token.AccessToken != "by authorization_code" {
+		t.Fatal(token, err)
+	}
+	token.Expiry = time.Now().Add(-time.Minute)
+	if fresh, err := config.TokenSource(context.Background(), token).Token(); err != nil || fresh.AccessToken != "by refresh_token" {
+		t.Fatal(fresh, err)
+	}
+}
+
+func TestSeal(t *testing.T) {
+	a := &App{Config: Config{Secret: "one"}}
+	var out string
+	if err := a.unseal(a.seal("key", ofPerson(1, 2)), ofPerson(1, 2), &out); err != nil || out != "key" {
+		t.Fatal(out, err)
+	}
+	if a.unseal(a.seal("key", ofPerson(1, 2)), ofPerson(1, 3), &out) == nil {
+		t.Fatal("another person's key opened")
+	}
+	if (&App{Config: Config{Secret: "two"}}).unseal(a.seal("key", "x"), "x", &out) == nil {
+		t.Fatal("opened with another secret")
+	}
+}

@@ -1,0 +1,7 @@
+name: ClickUp
+about: Find, create and update tasks, docs and comments
+kind: mcp
+address: https://mcp.clickup.com/mcp
+sign-in: account
+steps:
+  - Nothing to prepare. Add it, and each person signs in with their own ClickUp account.

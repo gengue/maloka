@@ -1,0 +1,707 @@
+-- name: SignIn :one
+insert into users (email, name, role) values ($1, $2, $3)
+on conflict (email) do update set name = excluded.name,
+  role = case when excluded.role = 'owner' or excluded.role = 'admin' and users.role <> 'owner' then excluded.role else users.role end
+returning *;
+
+-- name: NameOwners :exec
+update users set role = 'owner' where email = any(sqlc.arg(emails)::text[]) and not space and role <> 'owner';
+
+-- name: CreateSession :exec
+insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3);
+
+-- name: SessionUser :one
+select u.* from sessions s join users u on u.id = s.user_id
+where s.token_hash = $1 and s.expires_at > now() and u.disabled_at is null;
+
+-- name: DeleteSession :exec
+delete from sessions where token_hash = $1;
+
+-- name: DeleteExpiredSessions :exec
+delete from sessions where expires_at < now();
+
+-- name: DeleteUserSessions :exec
+delete from sessions where user_id = $1;
+
+-- name: User :one
+select * from users where id = $1;
+
+-- name: SetRole :exec
+update users set role = $2 where id = $1;
+
+-- name: SetMode :exec
+update users set mode = $2 where id = $1;
+
+-- name: SetAbout :exec
+update users set about = $2 where id = $1;
+
+-- name: SetProfile :exec
+update users set profile = $2 where id = $1;
+
+-- name: CompanyFiles :many
+select path, size, updated_at from company_files order by path;
+
+-- name: CompanyFile :one
+select content from company_files where path = $1;
+
+-- name: SaveCompanyFile :exec
+insert into company_files (path, content, size) values ($1, $2, $3)
+on conflict (path) do update set content = excluded.content, size = excluded.size, updated_at = now();
+
+-- name: DeleteCompanyFile :execrows
+delete from company_files where path = $1;
+
+-- name: DisableUser :exec
+update users set disabled_at = now() where id = $1 and disabled_at is null;
+
+-- name: EnableUser :exec
+update users set disabled_at = null where id = $1;
+
+-- name: OtherActiveOwners :one
+select count(*) from users where role = 'owner' and disabled_at is null and id <> $1;
+
+-- name: People :many
+select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen,
+  coalesce((select sum(usd) from usage where user_id = u.id and at >= date_trunc('month', now())), 0)::float8 as month_usd,
+  coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id), '{}')::bigint[] as groups,
+  coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
+  coalesce((select l.at from usage l where l.user_id = u.id order by l.at desc limit 1), 'epoch')::timestamptz as last_at
+from users u left join environments e on e.user_id = u.id
+where not (u.space and u.disabled_at is not null) order by u.space, u.email;
+
+-- name: Environment :one
+insert into environments (user_id) values ($1)
+on conflict (user_id) do update set user_id = excluded.user_id
+returning *;
+
+-- name: RaiseGeneration :exec
+update environments set generation = generation + 1, keep_on = false where user_id = $1;
+
+-- name: SetKeepOn :exec
+update environments set keep_on = $2 where user_id = $1;
+
+-- name: SetImage :exec
+insert into environments (user_id, image) values ($1, $2) on conflict (user_id) do update set image = excluded.image;
+
+-- name: SetScreen :exec
+update environments set screen = $2 where user_id = $1;
+
+-- name: KeepOnUserIDs :many
+select e.user_id from environments e join users u on u.id = e.user_id where e.keep_on and u.disabled_at is null;
+
+-- name: Groups :many
+select * from groups order by name;
+
+-- name: CreateGroup :one
+insert into groups (name) values ($1) returning *;
+
+-- name: DeleteGroup :execrows
+delete from groups where id = $1;
+
+-- name: GroupName :one
+select name from groups where id = $1;
+
+-- name: RenameGroup :exec
+update groups set name = $2 where id = $1;
+
+-- name: SetGroupModels :exec
+update groups set models = $2 where id = $1;
+
+-- name: UserGroups :many
+select g.*, m.editor from groups g join group_members m on m.group_id = g.id where m.user_id = $1 order by g.name;
+
+-- name: LeaveGroups :exec
+delete from group_members where user_id = $1;
+
+-- name: JoinGroup :exec
+insert into group_members (group_id, user_id, editor) values ($1, $2, $3)
+on conflict (group_id, user_id) do update set editor = excluded.editor;
+
+-- name: CatalogFor :many
+-- What the person sees. "mine": given to everyone, added by the person, or needed by something of theirs.
+with seen as (
+  select i.* from catalog_items i where
+    not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $1))
+    or i.id in (select p.item_id from item_people p where p.user_id = $1 or p.group_id in (select m.group_id from group_members m where m.user_id = $1))
+), chosen as (
+  select s.id, s.current_revision from seen s where s.everyone or s.id in (select n.item_id from installs n where n.user_id = $1)
+    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given)
+), needed as (
+  select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
+)
+select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
+  coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
+  coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
+  coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
+  (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))::bool as given,
+  (select count(*) from installs n where n.item_id = i.id) as people,
+  (i.id in (select c.id from chosen c) or (i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine
+from seen i left join catalog_revisions r on r.id = i.current_revision
+order by i.group_id nulls first, i.kind, i.slug;
+
+-- name: Catalog :many
+select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
+  coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
+  coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
+  coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
+  false::bool as given,
+  (select count(*) from installs n where n.item_id = i.id) as people, false::bool as mine
+from catalog_items i left join catalog_revisions r on r.id = i.current_revision where not i.private
+order by i.group_id nulls first, i.kind, i.slug;
+
+-- name: Item :one
+select * from catalog_items where id = $1;
+
+-- name: ItemByPlace :one
+select * from catalog_items
+where kind = sqlc.arg(kind) and ((kind <> 'context' and slug = sqlc.arg(slug)) or (kind = 'context' and coalesce(group_id, 0) = sqlc.arg(group_id)::bigint));
+
+-- name: CreateItem :one
+insert into catalog_items (group_id, kind, slug, everyone, private) values ($1, $2, $3, $4, $5) returning *;
+
+-- name: SetEveryone :exec
+update catalog_items set everyone = $2 where id = $1;
+
+-- name: Install :exec
+insert into installs (user_id, item_id) values ($1, $2) on conflict do nothing;
+
+-- name: Uninstall :exec
+delete from installs where user_id = $1 and item_id = $2;
+
+-- name: PublishedSkill :one
+select i.* from catalog_items i where i.kind = 'skill' and i.slug = $1 and i.current_revision is not null and not i.private;
+
+-- name: NeededBy :many
+-- Published items that stop working without this skill.
+select i.slug from catalog_items i join catalog_revisions r on r.id = i.current_revision where sqlc.arg(slug)::text = any(r.needs) order by i.slug;
+
+-- name: Propose :one
+insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *;
+
+-- name: Revision :one
+select * from catalog_revisions where id = $1;
+
+-- name: Revisions :many
+select r.id, r.title, r.description, r.body, r.state, r.created_at, u.name as author, u.email as author_email
+from catalog_revisions r join users u on u.id = r.author_id where r.item_id = $1 order by r.id desc limit 50;
+
+-- name: Proposals :many
+-- Those waiting, and those sent back that nobody has answered yet.
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, u.name as author
+from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
+where r.state = 'proposed'
+  or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id;
+
+-- name: SetRevisionState :exec
+update catalog_revisions set state = $2, note = $3 where id = $1;
+
+-- name: SetCurrent :exec
+update catalog_items set current_revision = $2 where id = $1;
+
+-- name: AddUsage :exec
+insert into usage (user_id, model, input_tokens, output_tokens, usd, program_id) values ($1, $2, $3, $4, sqlc.arg(usd)::float8, sqlc.narg(program_id));
+
+-- name: LimitsFor :many
+select l.kind, l.period, l.usd::float8 as usd,
+  coalesce((select sum(u.usd) from usage u where u.at >= date_trunc(l.period, now()) and (
+    l.kind = 'company'
+    or (l.kind = 'group' and u.user_id in (select m.user_id from group_members m where m.group_id = l.ref_id))
+    or (l.kind in ('person', 'user') and u.user_id = sqlc.arg(user_id)::bigint))), 0)::float8 as spent
+from spend_limits l
+where l.kind = 'company'
+  or (l.kind = 'group' and l.ref_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id)::bigint))
+  or (l.kind = 'user' and l.ref_id = sqlc.arg(user_id)::bigint)
+  or (l.kind = 'person' and not exists (
+    select 1 from spend_limits o where o.kind = 'user' and o.ref_id = sqlc.arg(user_id)::bigint and o.period = l.period));
+
+-- name: Limits :many
+select kind, ref_id, period, usd::float8 as usd from spend_limits order by kind, ref_id, period;
+
+-- name: SetLimit :exec
+insert into spend_limits (kind, ref_id, period, usd) values ($1, $2, $3, sqlc.arg(usd)::float8)
+on conflict (kind, ref_id, period) do update set usd = excluded.usd;
+
+-- name: ClearLimit :exec
+delete from spend_limits where kind = $1 and ref_id = $2 and period = $3;
+
+-- name: UsageByDay :many
+select date_trunc('day', at)::timestamptz as day, sum(usd)::float8 as usd, count(distinct user_id) as people
+from usage where at >= now() - make_interval(days => sqlc.arg(days)::int) group by 1 order by 1;
+
+-- name: UsageByPerson :many
+select case when u.space then '' else u.email end::text as email, u.name, sum(s.usd)::float8 as usd, count(*) as calls
+from usage s join users u on u.id = s.user_id
+where s.at >= now() - make_interval(days => sqlc.arg(days)::int) group by u.id order by 3 desc;
+
+-- name: UsageByGroup :many
+select g.name, sum(s.usd)::float8 as usd, count(*) as calls
+from usage s join group_members m on m.user_id = s.user_id join groups g on g.id = m.group_id
+where s.at >= now() - make_interval(days => sqlc.arg(days)::int) group by g.id order by 2 desc;
+
+-- name: UsageByModel :many
+select model, sum(usd)::float8 as usd, count(*) as calls
+from usage where at >= now() - make_interval(days => sqlc.arg(days)::int) group by model order by 2 desc;
+
+-- name: AddAudit :exec
+insert into audit (actor_id, action, target) values ($1, $2, $3);
+
+-- name: Audit :many
+-- The newest first, a page at a time. "about" are the first words of actions; none means all of them.
+select a.id, a.at, coalesce(u.email, '')::text as actor, a.action, a.target
+from audit a left join users u on u.id = a.actor_id
+where (sqlc.arg(before)::bigint = 0 or a.id < sqlc.arg(before))
+  and (cardinality(sqlc.arg(about)::text[]) = 0 or exists (select 1 from unnest(sqlc.arg(about)::text[]) w where starts_with(a.action, w)))
+  and strpos(lower(concat_ws(' ', u.email, u.name, a.action, a.target)), lower(sqlc.arg(words)::text)) > 0
+order by a.id desc limit 100;
+
+-- name: AddPerson :one
+-- Someone who has not signed in yet. Who is already there stays as they are.
+insert into users (email) values ($1) on conflict (email) do update set email = excluded.email returning id, space;
+
+-- name: LeaveGroup :exec
+delete from group_members where group_id = $1 and user_id = $2;
+
+-- name: EnterGroup :exec
+-- Unlike JoinGroup, whoever runs the team goes on running it.
+insert into group_members (group_id, user_id) values ($1, $2) on conflict do nothing;
+
+-- name: TeamMembers :many
+select u.email, u.name, m.editor as lead from group_members m join users u on u.id = m.user_id
+where m.group_id = $1 and u.disabled_at is null order by m.editor desc, u.name, u.email;
+
+-- name: TeamSpent :one
+select coalesce(sum(s.usd), 0)::float8 from usage s join group_members m on m.user_id = s.user_id
+where m.group_id = $1 and s.at >= date_trunc('month', now());
+
+-- name: PeopleOnly :many
+select id from users where id = any(sqlc.arg(ids)::bigint[]) and not space;
+
+-- name: ConnectorsFor :many
+-- "ready": nothing is missing for this person to use it.
+select c.*, (c.access in ('open', 'company') or exists (
+  select 1 from connections n where n.connector_id = c.id
+    and n.user_id is not distinct from case when c.access = 'shared' then null else $1::bigint end))::bool as ready
+from connectors c
+where c.owner_id = $1
+  or (c.owner_id is null and (c.group_id is null or c.group_id in (select m.group_id from group_members m where m.user_id = $1)))
+order by c.title;
+
+-- name: Connectors :many
+select c.*, (select count(*) from connections n where n.connector_id = c.id) as people from connectors c where c.owner_id is null order by c.title;
+
+-- name: Connector :one
+select * from connectors where id = $1;
+
+-- name: AddConnector :one
+insert into connectors (group_id, slug, title, url, access, header, kind, owner_id, env, spec, about, family) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id;
+
+-- name: Family :many
+-- Those of the company that share a sign-in with this one, itself among them.
+select f.* from connectors c join connectors f on f.id = c.id or (c.family <> '' and f.family = c.family and f.owner_id is null and c.owner_id is null)
+where c.id = $1 order by f.title;
+
+-- name: SetConnectorSecret :exec
+update connectors set secret = $2 where id = $1;
+
+-- name: RemoveConnector :one
+delete from connectors where id = $1 and owner_id is not distinct from sqlc.narg(owner_id) returning slug;
+
+-- name: Connection :one
+select secret from connections where connector_id = $1 and user_id is not distinct from sqlc.narg(user_id);
+
+-- name: LockConnection :one
+select secret from connections where connector_id = $1 and user_id is not distinct from sqlc.narg(user_id) for update;
+
+-- name: ConnectionsOf :many
+select user_id, secret from connections where connector_id = $1;
+
+-- name: Connect :exec
+insert into connections (connector_id, user_id, secret) values ($1, sqlc.narg(user_id), $2)
+on conflict (connector_id, user_id) do update set secret = excluded.secret;
+
+-- name: Disconnect :exec
+delete from connections where connector_id = $1 and user_id is not distinct from sqlc.narg(user_id);
+
+-- name: Hooks :many
+select h.id, h.title, h.text, h.created_at, coalesce((select max(c.at) from hook_calls c where c.hook_id = h.id), 'epoch')::timestamptz as used_at
+from hooks h where h.account_id = $1 order by h.title;
+
+-- name: HookAt :one
+select h.*, (select count(*) from hook_calls c where c.hook_id = h.id and c.at > now() - interval '1 hour') as lately
+from hooks h where h.address = $1;
+
+-- name: AddHook :one
+insert into hooks (account_id, author_id, title, text, address, secret) values ($1, $2, $3, $4, $5, $6) returning id;
+
+-- name: SetHookSecret :exec
+update hooks set secret = $2 where id = $1;
+
+-- name: RemoveHook :one
+delete from hooks where id = $1 and account_id = $2 returning title;
+
+-- name: AddHookCall :execrows
+insert into hook_calls (hook_id, delivery, thread_id) values ($1, $2, $3)
+on conflict (hook_id, delivery) do update set state = 'working', at = now() where hook_calls.state = 'failed';
+
+-- name: EndHookCall :exec
+update hook_calls set state = $3 where hook_id = $1 and delivery = $2;
+
+-- name: UsageOf :many
+select date_trunc('day', at)::timestamptz as day, sum(usd)::float8 as usd
+from usage where user_id = $1 and at >= now() - make_interval(days => sqlc.arg(days)::int) group by 1 order by 1;
+
+-- name: Colleagues :many
+select email, name from users where not space and disabled_at is null order by name, email;
+
+-- name: CreateSpace :one
+insert into users (email, name, space) values ($1, $2, true) returning *;
+
+-- name: ChangeSpace :exec
+update users set name = $2, about = $3 where id = $1 and space;
+
+-- name: SpaceFor :one
+select sqlc.embed(u), m.role from users u join space_members m on m.space_id = u.id
+where u.id = $1 and m.user_id = $2 and u.space and u.disabled_at is null;
+
+-- name: SpacesOf :many
+select u.id, u.name, m.role from users u join space_members m on m.space_id = u.id
+where m.user_id = $1 and u.disabled_at is null order by u.name;
+
+-- name: LockUser :exec
+select id from users where id = $1 for update;
+
+-- name: Members :many
+select u.id, u.email, u.name, m.role from space_members m join users u on u.id = m.user_id
+where m.space_id = $1 and u.disabled_at is null order by u.name, u.email;
+
+-- name: SetMember :exec
+insert into space_members (space_id, user_id, role)
+select sqlc.arg(space_id), u.id, sqlc.arg(role) from users u where u.id = sqlc.arg(user_id) and not u.space and u.disabled_at is null
+on conflict (space_id, user_id) do update set role = excluded.role;
+
+-- name: RemoveMember :exec
+delete from space_members where space_id = $1 and user_id = $2;
+
+-- name: PersonByEmail :one
+select * from users where email = $1 and not space and disabled_at is null;
+
+-- name: Settings :many
+select * from settings;
+
+-- name: Setting :one
+select value from settings where key = $1;
+
+-- name: SetSetting :exec
+insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value;
+
+-- name: Share :one
+insert into shares (id, account_id, author_id, kind, source, title, content, access, people) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+on conflict (account_id, kind, source) do update set author_id = excluded.author_id, title = excluded.title, content = excluded.content,
+  access = excluded.access, people = excluded.people, updated_at = now()
+returning id;
+
+-- name: Shared :one
+select s.*, (u.disabled_at is not null)::bool as gone, u.name as owner from shares s join users u on u.id = s.account_id where s.id = $1;
+
+-- name: SharesOf :many
+select id, kind, source, title, access, people, version, last, updated_at from shares where account_id = $1 and (kind <> 'app' or version > 0) order by updated_at desc;
+
+-- name: SharedWith :many
+select s.id, s.kind, s.title, s.updated_at, u.name as author from shares s join users u on u.id = s.author_id join users o on o.id = s.account_id
+where o.disabled_at is null and (s.kind <> 'app' or s.version > 0) and s.account_id <> sqlc.arg(account_id) and s.author_id <> sqlc.arg(user_id)
+  and (s.access in ('company', 'anyone') or s.access = 'people' and (sqlc.arg(email)::text = any(s.people)
+    or exists (select 1 from group_members m where m.user_id = sqlc.arg(user_id) and 'team:' || m.group_id = any(s.people))))
+order by s.updated_at desc limit 200;
+
+-- name: ChangeShare :execrows
+update shares set access = $3, people = $4 where id = $1 and account_id = $2;
+
+-- name: Unshare :execrows
+delete from shares where id = $1 and account_id = $2;
+
+-- name: SharedSize :one
+select (coalesce((select sum(length(s.content)) from shares s where s.account_id = $1), 0)
+  + coalesce((select sum(length(f.content)) from share_files f join shares s on s.id = f.share_id where s.account_id = $1), 0))::bigint;
+
+-- name: PublishPage :one
+insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last)
+values ($1, $2, $2, 'page', $3, $4, '', $5, $6, 1, 1)
+on conflict (account_id, kind, source) do update set title = case when excluded.title = excluded.source then shares.title else excluded.title end, updated_at = now(), version = shares.last + 1, last = shares.last + 1,
+  access = case when shares.access = 'private' then excluded.access else shares.access end,
+  people = case when shares.access in ('private', 'people') then array(select distinct unnest(shares.people || excluded.people)) else shares.people end
+returning id, access, version;
+
+-- name: AddPageFile :exec
+insert into share_files (share_id, version, path, content) values ($1, $2, $3, $4);
+
+-- name: PageFile :one
+select content, at from share_files where share_id = $1 and version = $2 and path = $3;
+
+-- name: PageVersions :many
+select version, min(at)::timestamptz as at from share_files where share_id = $1 group by version order by version desc;
+
+-- name: PrunePage :exec
+delete from share_files f using shares s where s.id = $1 and f.share_id = s.id and f.version <= s.last - sqlc.arg(keep)::int and f.version <> s.version;
+
+-- name: OpenPageVersion :execrows
+update shares s set version = $3, updated_at = now()
+where s.id = $1 and s.account_id = $2 and exists (select 1 from share_files f where f.share_id = s.id and f.version = $3);
+
+-- name: AddChannel :one
+insert into channels (kind, title, space_id, item_id, members_only, address, secret) values ($1, $2, $3, $4, $5, $6, $7) returning id;
+
+-- name: Channels :many
+select c.id, c.kind, c.title, c.address, c.members_only, coalesce(u.name, '')::text as space, coalesce(r.title, i.slug, '')::text as bot,
+  coalesce((select max(m.at) from channel_messages m where m.channel_id = c.id), 'epoch')::timestamptz as last_at,
+  coalesce((select m.note from channel_messages m where m.channel_id = c.id and m.state <> 'waiting' order by m.id desc limit 1), '')::text as note
+from channels c left join users u on u.id = c.space_id left join catalog_items i on i.id = c.item_id left join catalog_revisions r on r.id = i.current_revision
+order by c.title, c.id;
+
+-- name: ChannelAt :one
+select c.* from channels c join users u on u.id = c.space_id where c.address = $1 and u.disabled_at is null;
+
+-- name: Channel :one
+select * from channels where id = $1;
+
+-- name: Mailboxes :many
+select * from channels where kind = 'email';
+
+-- name: ChannelsOf :many
+select * from channels where space_id = $1 or $1 = 0;
+
+-- name: RemoveChannel :exec
+delete from channels where id = $1;
+
+-- name: AddChannelMessage :execrows
+insert into channel_messages (channel_id, delivery, conversation, payload) values ($1, $2, $3, $4) on conflict do nothing;
+
+-- name: NextChannelMessage :one
+select * from channel_messages where channel_id = $1 and conversation = $2 and state = 'waiting' order by id limit 1;
+
+-- name: WaitingConversations :many
+select distinct channel_id, conversation from channel_messages where state = 'waiting';
+
+-- name: FinishChannelMessage :exec
+update channel_messages set state = $2, note = $3, payload = '{}' where id = $1;
+
+-- name: ForgetChannelMessages :exec
+delete from channel_messages where state <> 'waiting' and at < now() - interval '30 days';
+
+-- name: ChannelChat :one
+select * from channel_chats where channel_id = $1 and conversation = $2;
+
+-- name: SetChannelChat :exec
+insert into channel_chats (channel_id, conversation, account_id, thread_id) values ($1, $2, $3, $4)
+on conflict (channel_id, conversation) do update set account_id = excluded.account_id, thread_id = excluded.thread_id, at = now();
+
+-- name: EndChannelChat :exec
+delete from channel_chats where channel_id = $1 and conversation = $2;
+
+-- name: SetChannelSecret :exec
+update channels set secret = $2 where id = $1;
+
+-- name: SetChannelPerson :exec
+insert into channel_people (channel_id, user_id, place) values ($1, $2, $3) on conflict (channel_id, user_id) do update set place = excluded.place;
+
+-- name: ChannelPerson :one
+select p.place, sqlc.embed(c) from channel_people p join channels c on c.id = p.channel_id where p.user_id = $1 order by c.id desc limit 1;
+
+-- name: GoogleChannel :one
+select title from channels where kind = 'google' order by id limit 1;
+
+-- name: Notice :one
+select exists (select 1 from notices where account_id = $1 and user_id = $2);
+
+-- name: AddNotice :exec
+insert into notices (account_id, user_id) values ($1, $2) on conflict do nothing;
+
+-- name: RemoveNotice :exec
+delete from notices where account_id = $1 and user_id = $2;
+
+-- name: Notices :many
+-- In a team space, only of those who are still in it.
+select sqlc.embed(u), n.since from notices n join users u on u.id = n.user_id
+where n.account_id = $1 and u.disabled_at is null
+  and (n.user_id = n.account_id or exists (select 1 from space_members m where m.space_id = n.account_id and m.user_id = n.user_id));
+
+-- name: SetTold :exec
+update environments set told = $2 where user_id = $1;
+
+-- name: AddKey :exec
+insert into api_keys (account_id, author_id, name, token_hash) values ($1, $2, $3, $4);
+
+-- name: Keys :many
+select k.id, k.name, k.created_at, k.used_at, u.name as author from api_keys k join users u on u.id = k.author_id where k.account_id = $1 order by k.id;
+
+-- name: RemoveKey :one
+delete from api_keys where id = $1 and account_id = $2 returning name;
+
+-- name: KeyUsed :one
+-- Whoever made the key has to be still allowed in.
+update api_keys k set used_at = now() from users a, users p
+where k.token_hash = $1 and a.id = k.account_id and p.id = k.author_id and a.disabled_at is null and p.disabled_at is null
+returning k.account_id, k.author_id;
+
+-- name: AddFeedback :exec
+insert into feedback (user_id, text) values ($1, $2);
+
+-- name: Feedback :many
+select f.id, f.text, f.at, u.name, u.email from feedback f join users u on u.id = f.user_id where f.done_at is null order by f.id;
+
+-- name: FeedbackWaiting :one
+select count(*) from feedback where done_at is null;
+
+-- name: FinishFeedback :execrows
+update feedback set done_at = now() where id = $1 and done_at is null;
+
+-- name: ItemRole :one
+-- The strongest role of a person in an item: own, edit, use, or nothing.
+select coalesce((select role from (
+  select 'own' as role, 3 as rank from users u where u.id = sqlc.arg(person) and (u.role in ('admin', 'owner')
+    or u.role = 'content' and exists (select from catalog_items i where i.id = sqlc.arg(item) and not i.private))
+  union all
+  select p.role, case p.role when 'own' then 3 when 'edit' then 2 else 1 end from item_people p where p.item_id = sqlc.arg(item)
+    and (p.user_id = sqlc.arg(person) or p.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(person)))
+  union all
+  select case when m.editor then 'edit' else 'use' end, case when m.editor then 2 else 1 end
+    from catalog_items i join group_members m on m.group_id = i.group_id and m.user_id = sqlc.arg(person) where i.id = sqlc.arg(item) and not i.private
+  union all
+  select 'use', 1 from catalog_items i where i.id = sqlc.arg(item) and i.group_id is null and not i.private
+) roles order by rank desc limit 1), '')::text;
+
+-- name: ItemPeople :many
+select coalesce(u.email, '')::text as email, coalesce(u.name, g.name)::text as name, coalesce(p.group_id, 0)::bigint as group_id, p.role, p.given
+from item_people p left join users u on u.id = p.user_id left join groups g on g.id = p.group_id
+where p.item_id = $1 order by p.group_id nulls first, u.email;
+
+-- name: ClearItemPeople :exec
+delete from item_people where item_id = $1;
+
+-- name: AddItemPerson :exec
+insert into item_people (item_id, user_id, group_id, role, given) values ($1, $2, $3, $4, $5) on conflict do nothing;
+
+-- name: SetPrivate :exec
+update catalog_items set private = $2 where id = $1;
+
+-- name: LoseItem :exec
+-- Whoever may no longer see it no longer has it.
+delete from installs n where n.item_id = $1 and exists (select from catalog_items i where i.id = n.item_id and i.private)
+  and not exists (select from item_people p where p.item_id = n.item_id
+    and (p.user_id = n.user_id or p.group_id in (select m.group_id from group_members m where m.user_id = n.user_id)));
+
+-- name: DeleteItem :exec
+delete from catalog_items where id = $1 and private;
+
+-- name: Main :one
+select main from environments where user_id = $1;
+
+-- name: SetMain :exec
+insert into environments (user_id, main) values ($1, $2) on conflict (user_id) do update set main = excluded.main;
+
+-- name: AddJob :one
+insert into bot_jobs (account_id, item_id, revision, main, chat, first, text) values ($1, $2, $3, $4, $5, $6, $7) returning *;
+
+-- name: LastJob :one
+select * from bot_jobs where account_id = $1 and item_id = $2 and main = $3 order by id desc limit 1;
+
+-- name: JobsLately :one
+select count(*) from bot_jobs where account_id = $1 and at > now() - interval '10 minutes';
+
+-- name: JobTold :execrows
+update bot_jobs set state = 'told' where id = $1 and state = 'working';
+
+-- name: UnfinishedJobs :many
+select * from bot_jobs where state = 'working' and at > now() - interval '1 day' order by id;
+
+-- name: AppsOf :one
+select apps from environments where user_id = $1;
+
+-- name: SetApps :exec
+insert into environments (user_id, apps) values ($1, $2) on conflict (user_id) do update set apps = excluded.apps;
+
+-- name: AccountByApps :one
+select u.* from users u join environments e on e.user_id = u.id where e.apps = $1 and e.apps <> '' and u.disabled_at is null;
+
+-- name: Teams :many
+-- For everyone who shares something: only names and sizes.
+select g.id, g.name, count(u.id) as people from groups g
+left join group_members m on m.group_id = g.id left join users u on u.id = m.user_id and u.disabled_at is null
+group by g.id order by g.name;
+
+-- name: DueForRecords :execrows
+-- Whether it is time to read the company's records again. Only one request gets a yes.
+update users set recorded_at = now() where id = $1 and recorded_at < now() - interval '12 hours';
+
+-- name: AddComputer :exec
+insert into computers (session_hash, name, pass_hash) values ($1, $2, $3);
+
+-- name: Computers :many
+select c.id, c.name, c.created_at, c.used_at from computers c join sessions s on s.token_hash = c.session_hash
+where s.user_id = $1 and s.expires_at > now() order by c.id;
+
+-- name: Computer :one
+select c.name, c.session_hash from computers c join sessions s on s.token_hash = c.session_hash where c.id = $1 and s.user_id = $2;
+
+-- name: ComputerOf :one
+select id from computers where session_hash = $1;
+
+-- name: ComputerUsed :one
+update computers c set used_at = now() from sessions s, users u
+where c.pass_hash = $1 and s.token_hash = c.session_hash and s.expires_at > now() and u.id = s.user_id and u.disabled_at is null
+returning u.id;
+
+-- name: PublishApp :one
+-- Its link opens the new version only once that one has started.
+insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last)
+values ($1, $2, $2, 'app', $3, $4, '', 'private', '{}', 0, 1)
+on conflict (account_id, kind, source) do update set last = shares.last + 1
+returning id, last;
+
+-- name: ShareProgram :one
+-- With the version that works, not before: the earlier one may not be for the people added now.
+update shares set title = case when sqlc.arg(title)::text = source then title else sqlc.arg(title) end,
+  access = case when access = 'private' then sqlc.arg(access)::text else access end,
+  people = case when access in ('private', 'people') then array(select distinct unnest(people || sqlc.arg(people)::text[])) else people end
+where id = sqlc.arg(id) returning access;
+
+-- name: LockPrograms :exec
+lock table programs in share row exclusive mode;
+
+-- name: AddProgram :exec
+insert into programs (id, share_id) select n, sqlc.arg(share_id)::text from generate_series(1, sqlc.arg(last)::bigint) n
+where n not in (select id from programs) and not exists (select 1 from programs where share_id = sqlc.arg(share_id)) order by n limit 1;
+
+-- name: Program :one
+select sqlc.embed(p), s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, (u.disabled_at is not null)::bool as gone
+from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id
+where p.id = sqlc.narg(id) or p.share_id = sqlc.narg(share_id);
+
+-- name: Programs :many
+select sqlc.embed(p), s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, (u.disabled_at is not null)::bool as gone
+from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id order by s.title, p.id;
+
+-- name: ProgramNamed :one
+select p.id from programs p join shares s on s.id = p.share_id where s.account_id = $1 and s.source = $2;
+
+-- name: ProgramsOf :many
+select p.* from programs p join shares s on s.id = p.share_id where s.account_id = $1;
+
+-- name: SetManifest :exec
+update programs set manifest = $2, note = '' where id = $1;
+
+-- name: AllowProgram :exec
+update programs set allowed = $2 where id = $1;
+
+-- name: SetProgramOff :exec
+update programs set "off" = $2, note = $3 where id = $1;
+
+-- name: ProgramSpent :one
+select coalesce(sum(usd), 0)::float8 from usage where program_id = $1 and at >= date_trunc('day', now());
+
+-- name: GiveProgram :exec
+-- The new owner decides again what it may reach.
+with given as (update programs set allowed = '{}' where programs.id = sqlc.arg(id) returning share_id)
+update shares s set account_id = sqlc.arg(account_id), author_id = sqlc.arg(account_id),
+  source = case when exists (select 1 from shares o where o.account_id = sqlc.arg(account_id) and o.kind = 'app' and o.source = s.source and o.id <> s.id) then s.source || '-' || left(s.id, 6) else s.source end
+from given where s.id = given.share_id;

@@ -1,0 +1,462 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"platform/db"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
+	"golang.org/x/oauth2"
+)
+
+// ---- Finding out how to sign in ----
+
+// Door is what the other system says about how people sign in to it, and who we are there.
+type Door struct {
+	Issuer                                              string
+	AuthURL, TokenURL, Resource, ClientID, ClientSecret string
+	RevokeURL                                           string
+	Scopes                                              []string
+	Style                                               oauth2.AuthStyle
+	NamesIssuer                                         bool // its answers always say who they come from
+}
+
+// Entry is what an administrator may have to say about it: an application made by hand, and where to sign in if the
+// system does not tell.
+type Entry struct {
+	Issuer       string   `json:"issuer" yaml:"issuer"`
+	AuthURL      string   `json:"authorize" yaml:"authorize"`
+	TokenURL     string   `json:"token" yaml:"token"`
+	RevokeURL    string   `json:"revoke" yaml:"revoke"`
+	ClientID     string   `json:"clientId" yaml:"client-id"`
+	ClientSecret string   `json:"clientSecret" yaml:"-"`
+	Scopes       []string `json:"scopes" yaml:"scopes"`
+}
+
+func (d Door) config(app string) *oauth2.Config {
+	return &oauth2.Config{ClientID: d.ClientID, ClientSecret: d.ClientSecret, Scopes: d.Scopes, RedirectURL: app + "/connected",
+		Endpoint: oauth2.Endpoint{AuthURL: d.AuthURL, TokenURL: d.TokenURL, AuthStyle: d.Style}}
+}
+
+// errNeedsApplication: it neither knows us nor lets us introduce ourselves.
+var errNeedsApplication = errors.New("it needs an application made there by hand")
+
+// Where other systems read who we are, instead of registering us (OAuth Client ID Metadata Documents).
+const aboutUs = "/connected/application.json"
+
+func clientDocument(app, product string) map[string]any {
+	return map[string]any{"client_id": app + aboutUs, "client_name": product, "client_uri": app, "redirect_uris": []string{app + "/connected"},
+		"grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "token_endpoint_auth_method": "none", "application_type": "web"}
+}
+
+func (a *App) whoWeAre(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	json.NewEncoder(w).Encode(clientDocument(a.AppURL, a.Product))
+}
+
+// findDoor follows the MCP rules (2026-07-28): the server says who signs people in. There we are the application made by
+// hand if there is one, or else our document, or else we register, which those rules keep only for older systems.
+func findDoor(ctx context.Context, client *http.Client, address, app, product string, by Entry) (Door, error) {
+	d := Door{Issuer: by.Issuer, Resource: address, Scopes: by.Scopes, ClientID: by.ClientID, ClientSecret: by.ClientSecret, Style: styleOf(by.ClientSecret, nil)}
+	if by.AuthURL != "" && by.TokenURL != "" {
+		d.AuthURL, d.TokenURL, d.RevokeURL, d.Resource = by.AuthURL, by.TokenURL, by.RevokeURL, ""
+		for _, at := range []string{by.AuthURL, by.TokenURL, by.RevokeURL} {
+			if to, err := url.Parse(at); at != "" && (err != nil || to.Scheme != "https" && to.Hostname() != "localhost" && to.Hostname() != "127.0.0.1") {
+				return d, errors.New("where to sign in must be an https address")
+			}
+		}
+		if d.ClientID == "" {
+			return d, errNeedsApplication
+		}
+		return d, nil
+	}
+	if d.Issuer == "" {
+		if err := d.ask(ctx, client, address); err != nil {
+			return d, err
+		}
+	}
+	server, err := auth.GetAuthServerMetadata(ctx, d.Issuer, client)
+	if err != nil {
+		return d, err
+	}
+	if server == nil {
+		return d, errors.New("it does not say how to sign in")
+	}
+	if offered := server.CodeChallengeMethodsSupported; len(offered) > 0 && !slices.Contains(offered, "S256") {
+		return d, errors.New("it does not support PKCE")
+	}
+	d.AuthURL, d.TokenURL, d.RevokeURL, d.NamesIssuer = server.AuthorizationEndpoint, server.TokenEndpoint, server.RevocationEndpoint, server.AuthorizationResponseIssParameterSupported
+	if slices.Contains(server.ScopesSupported, "offline_access") && len(d.Scopes) > 0 && !slices.Contains(d.Scopes, "offline_access") {
+		d.Scopes = append(slices.Clone(d.Scopes), "offline_access") // or the sign-in would end in an hour
+	}
+	offered := server.TokenEndpointAuthMethodsSupported
+	switch {
+	case d.ClientID != "":
+		d.Style = styleOf(d.ClientSecret, offered)
+		return d, nil
+	case server.ClientIDMetadataDocumentSupported && strings.HasPrefix(app, "https://"):
+		d.ClientID, d.Style = app+aboutUs, oauth2.AuthStyleInParams
+		return d, nil
+	case server.RegistrationEndpoint == "":
+		return d, errNeedsApplication
+	}
+	method, kind := "none", "web"
+	if len(offered) > 0 && !slices.Contains(offered, method) {
+		method = offered[0]
+	}
+	if strings.HasPrefix(app, "http://localhost") {
+		kind = "native"
+	}
+	us, err := oauthex.RegisterClient(ctx, server.RegistrationEndpoint, &oauthex.ClientRegistrationMetadata{
+		ClientName: product, RedirectURIs: []string{app + "/connected"}, TokenEndpointAuthMethod: method, ApplicationType: kind,
+		GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"}, Scope: strings.Join(d.Scopes, " ")}, client)
+	if err != nil {
+		return d, err
+	}
+	d.ClientID, d.ClientSecret, d.Style = us.ClientID, us.ClientSecret, oauth2.AuthStyleInParams
+	if cmp.Or(us.TokenEndpointAuthMethod, method) == "client_secret_basic" {
+		d.Style = oauth2.AuthStyleInHeader
+	}
+	return d, nil
+}
+
+func styleOf(secret string, offered []string) oauth2.AuthStyle {
+	if secret != "" && (len(offered) == 0 || slices.Contains(offered, "client_secret_basic")) {
+		return oauth2.AuthStyleInHeader
+	}
+	return oauth2.AuthStyleInParams
+}
+
+// companyClient asks about a system that an administrator adds. The library only looks at public addresses. A system in the
+// company's own network may name others there; one outside may not, or it could make this server look around inside.
+func companyClient(ctx context.Context, host string) *http.Client {
+	found, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || slices.ContainsFunc(found, func(ip netip.Addr) bool { return public(ip.Unmap()) }) {
+		return http.DefaultClient
+	}
+	way := http.DefaultTransport.(*http.Transport).Clone()
+	way.DialContext = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+	return &http.Client{Transport: way, Timeout: 30 * time.Second}
+}
+
+// ask learns from an MCP server who signs people in to it, and with which permissions.
+func (d *Door) ask(ctx context.Context, client *http.Client, address string) error {
+	target, err := url.Parse(address)
+	if err != nil {
+		return err
+	}
+	origin := target.Scheme + "://" + target.Host
+	d.Issuer = origin
+	rules, scope := announced(ctx, client, address)
+	for _, at := range [][2]string{{rules, address}, {origin + "/.well-known/oauth-protected-resource" + strings.TrimSuffix(target.Path, "/"), address},
+		{origin + "/.well-known/oauth-protected-resource", origin}, {rules, origin}} {
+		if at[0] == "" {
+			continue
+		}
+		about, err := oauthex.GetProtectedResourceMetadata(ctx, at[0], at[1], client)
+		if err != nil || about == nil {
+			continue
+		}
+		d.Resource = about.Resource
+		if len(d.Scopes) == 0 {
+			d.Scopes = about.ScopesSupported
+		}
+		if len(about.AuthorizationServers) > 0 {
+			d.Issuer = about.AuthorizationServers[0]
+		}
+		break
+	}
+	if scope != "" {
+		d.Scopes = strings.Fields(scope)
+	}
+	return nil
+}
+
+// announced asks without a key, because the refusal says where the rules are and which permissions it takes.
+func announced(ctx context.Context, client *http.Client, address string) (rules, scope string) {
+	req, err := http.NewRequestWithContext(ctx, "POST", address, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	if err != nil {
+		return "", ""
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	res, err := client.Do(req)
+	if err != nil {
+		return "", ""
+	}
+	defer res.Body.Close()
+	challenges, _ := oauthex.ParseWWWAuthenticate(res.Header.Values("Www-Authenticate"))
+	for _, c := range challenges {
+		if at := c.Params["resource_metadata"]; at != "" {
+			return at, c.Params["scope"]
+		}
+	}
+	return "", ""
+}
+
+// comesFrom checks who an answer says it is from (RFC 9207), so one system cannot pass off another's code as its own.
+func (d Door) comesFrom(answer url.Values) bool {
+	said := answer.Get("iss")
+	return said == d.Issuer || said == "" && !d.NamesIssuer || d.Issuer == "" // doors from before this was kept
+}
+
+// consent: Google only gives a renewal key while it asks, so it has to ask each time.
+func (d Door) consent() []oauth2.AuthCodeOption {
+	if at, err := url.Parse(d.AuthURL); err != nil || at.Host != "accounts.google.com" {
+		return nil
+	}
+	return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "consent")}
+}
+
+// sameAs: a sign-in at one is also good for the other.
+func (d Door) sameAs(other Door) bool {
+	return d.ClientID == other.ClientID && d.AuthURL == other.AuthURL && d.TokenURL == other.TokenURL && d.Resource == "" && other.Resource == ""
+}
+
+func (d Door) extra() []oauth2.AuthCodeOption {
+	if d.Resource == "" {
+		return nil
+	}
+	return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("resource", d.Resource)}
+}
+
+// ---- Keeping a sign-in alive ----
+
+// signedInAs is one sign-in, as it is kept.
+type signedInAs struct {
+	oauth2.Token
+	At time.Time // when this key was given
+}
+
+// holder is whose sign-in counts: the person's, or the company's.
+func holder(access string, id int64) *int64 {
+	if access == "shared" {
+		return nil
+	}
+	return &id
+}
+
+func ofHolder(connector int64, who *int64) string {
+	if who == nil {
+		return fmt.Sprintf("shared:%d", connector)
+	}
+	return ofPerson(connector, *who)
+}
+
+const early = 30 * time.Second // renewed this long before it ends
+
+// A system that refuses even a new key is not asked for another one at every call.
+var tooSoon = time.Minute
+
+// tokenOf returns a key that still counts. "refused" is one that the other system no longer takes, whatever its date.
+func (a *App) tokenOf(ctx context.Context, c db.ConnectorsForRow, who *int64, refused string) (string, error) {
+	about := ofHolder(c.ID, who)
+	good := func(sealed []byte) (now signedInAs, ok bool, err error) {
+		err = a.unseal(sealed, about, &now)
+		ends := now.Expiry.IsZero() || time.Until(now.Expiry) > early || now.RefreshToken == "" && time.Now().Before(now.Expiry)
+		return now, err == nil && ends && now.AccessToken != refused, err
+	}
+	sealed, err := a.q.Connection(ctx, db.ConnectionParams{ConnectorID: c.ID, UserID: who})
+	if err != nil {
+		return "", err
+	}
+	if now, ok, err := good(sealed); ok || err != nil {
+		return now.AccessToken, err
+	}
+	// Many systems take a renewal key only once and end the sign-in if it comes twice. So: one at a time here, one at a
+	// time in the database for other copies of this server, and finished even if the agent hangs up.
+	fresh, err, _ := a.renewals.Do(about, func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer cancel()
+		key, lost := "", error(nil)
+		err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+			q := a.q.WithTx(tx)
+			sealed, err := q.LockConnection(ctx, db.LockConnectionParams{ConnectorID: c.ID, UserID: who})
+			if err != nil {
+				return err
+			}
+			now, ok, err := good(sealed)
+			if key = now.AccessToken; ok || err != nil {
+				return err
+			}
+			if now.AccessToken == refused && time.Since(now.At) < tooSoon {
+				return errors.New("it does not take a key that it has just given")
+			}
+			var door Door
+			if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
+				return err
+			}
+			next, err := door.renew(clientFor(ctx, c.OwnerID), &now.Token)
+			if ended(err) {
+				lost = err // the person has to sign in again, and sees that they do
+				return q.Disconnect(ctx, db.DisconnectParams{ConnectorID: c.ID, UserID: who})
+			}
+			if err != nil {
+				return err
+			}
+			key = next.AccessToken
+			return q.Connect(ctx, db.ConnectParams{ConnectorID: c.ID, UserID: who, Secret: a.seal(signedInAs{*next, time.Now()}, about)})
+		})
+		return key, errors.Join(err, lost)
+	})
+	if err != nil {
+		return "", err
+	}
+	return fresh.(string), nil
+}
+
+func ended(err error) bool {
+	var said *oauth2.RetrieveError
+	return errors.As(err, &said) && said.ErrorCode == "invalid_grant" || errors.Is(err, errNoRenewal)
+}
+
+var errNoRenewal = errors.New("it gave no way to renew the sign-in")
+
+// renew is written as an exchange because the library's own renewal cannot say which system the key is for.
+func (d Door) renew(ctx context.Context, old *oauth2.Token) (*oauth2.Token, error) {
+	if old.RefreshToken == "" {
+		return nil, errNoRenewal
+	}
+	config := d.config("")
+	config.RedirectURL = ""
+	next, err := config.Exchange(ctx, "", append(d.extra(), oauth2.SetAuthURLParam("grant_type", "refresh_token"), oauth2.SetAuthURLParam("refresh_token", old.RefreshToken))...)
+	if err == nil && next.RefreshToken == "" {
+		next.RefreshToken = old.RefreshToken
+	}
+	return next, err
+}
+
+// leave ends a sign-in at the other system too (RFC 7009). If it does not answer, ours is gone all the same.
+func (a *App) leave(ctx context.Context, c db.Connector, who *int64, sealed []byte) {
+	var token signedInAs
+	var door Door
+	if a.unseal(sealed, ofHolder(c.ID, who), &token) != nil || a.unseal(c.Secret, ofCompany(c.ID), &door) != nil || door.RevokeURL == "" {
+		return
+	}
+	form := url.Values{"token": {cmp.Or(token.RefreshToken, token.AccessToken)}}
+	if door.Style != oauth2.AuthStyleInHeader {
+		form.Set("client_id", door.ClientID)
+		if door.ClientSecret != "" {
+			form.Set("client_secret", door.ClientSecret)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "POST", door.RevokeURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if door.Style == oauth2.AuthStyleInHeader {
+		req.SetBasicAuth(url.QueryEscape(door.ClientID), url.QueryEscape(door.ClientSecret))
+	}
+	client := http.DefaultClient
+	if c.OwnerID != nil {
+		client = outsideClient
+	}
+	if res, err := client.Do(req); err == nil {
+		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
+		res.Body.Close()
+	}
+}
+
+// ---- Keys that come back ----
+
+// hide takes a key out of whatever the other system answers: some repeat what they were sent. It is for accidents. A system
+// that sends the key back in another form, on purpose, is not stopped by this.
+func hide(res *http.Response, key string) error {
+	words := []string{}
+	for _, word := range append(strings.Fields(key), key) {
+		if len(word) >= 8 {
+			words = append(words, word, base64.StdEncoding.EncodeToString([]byte(word)), url.QueryEscape(word))
+			if raw, err := base64.StdEncoding.DecodeString(word); err == nil && strings.Contains(string(raw), ":") {
+				_, pass, _ := strings.Cut(string(raw), ":")
+				words = append(words, string(raw), pass)
+			}
+		}
+	}
+	words = slices.DeleteFunc(words, func(w string) bool { return len(w) < 8 })
+	if len(words) == 0 {
+		return nil
+	}
+	slices.SortFunc(words, func(a, b string) int { return len(b) - len(a) })
+	if res.StatusCode == http.StatusSwitchingProtocols || res.Header.Get("Content-Encoding") != "" {
+		return errors.New("the answer comes in a form that cannot be checked")
+	}
+	var pairs []string
+	for _, word := range words {
+		pairs = append(pairs, word, hidden)
+	}
+	clean := strings.NewReplacer(pairs...)
+	for name, values := range res.Header {
+		for i := range values {
+			res.Header[name][i] = clean.Replace(values[i])
+		}
+	}
+	res.Body = &hiding{from: res.Body, words: words, clean: clean}
+	res.ContentLength = -1
+	res.Header.Del("Content-Length")
+	return nil
+}
+
+const hidden = "[hidden]"
+
+type hiding struct {
+	from  io.ReadCloser
+	words []string
+	clean *strings.Replacer
+	held  []byte // read, but perhaps the start of a key
+	ready []byte
+	err   error
+}
+
+func (h *hiding) Read(p []byte) (int, error) {
+	for len(h.ready) == 0 {
+		if h.err != nil {
+			return 0, h.err
+		}
+		chunk := make([]byte, 32<<10)
+		n, err := h.from.Read(chunk)
+		h.err = err
+		text := h.clean.Replace(string(append(h.held, chunk[:n]...)))
+		keep := 0
+		if err == nil {
+			keep = h.startOfKey(text)
+		}
+		h.ready, h.held = []byte(text[:len(text)-keep]), []byte(text[len(text)-keep:])
+	}
+	n := copy(p, h.ready)
+	h.ready = h.ready[n:]
+	return n, nil
+}
+
+// startOfKey says how much of the end may be the beginning of a key that the next piece completes.
+func (h *hiding) startOfKey(text string) int {
+	most := 0
+	for _, word := range h.words {
+		for n := min(len(word)-1, len(text)); n > most; n-- {
+			if strings.HasSuffix(text, word[:n]) {
+				most = n
+			}
+		}
+	}
+	return most
+}
+
+func (h *hiding) Close() error { return h.from.Close() }

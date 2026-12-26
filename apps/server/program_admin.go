@@ -1,0 +1,321 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"slices"
+	"strings"
+
+	"platform/db"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// ---- Publishing, for the assistant ----
+
+func (a *App) publishProgram(w http.ResponseWriter, r *http.Request, user db.User, in db.PublishAppParams, to db.ShareProgramParams, raw []byte) error {
+	ctx := r.Context()
+	if a.AppsURL == "" {
+		return problem{http.StatusConflict, "This server has no address for apps. An administrator has to set APPS_URL. Make a page instead."}
+	}
+	var text []byte
+	err := eachFile(raw, func(name string, _ fs.FileMode, content io.Reader) (err error) {
+		if name == "app.json" {
+			text, err = io.ReadAll(io.LimitReader(content, 64<<10))
+		}
+		return err
+	})
+	if err != nil {
+		return problem{http.StatusBadRequest, err.Error()}
+	}
+	m, err := readManifest(text)
+	if err != nil {
+		return problem{http.StatusBadRequest, err.Error()}
+	}
+	if own, err := a.q.ProgramsOf(ctx, user.ID); err != nil {
+		return err
+	} else if _, err := a.q.ProgramNamed(ctx, db.ProgramNamedParams{AccountID: user.ID, Source: in.Source}); err != nil && len(own) >= programsEach {
+		return problem{http.StatusConflict, "There are too many apps already. Delete one first."}
+	}
+	var page db.PublishAppRow
+	var row db.ProgramRow
+	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) (err error) {
+		q := a.q.WithTx(tx)
+		if page, err = q.PublishApp(ctx, in); err != nil {
+			return err
+		}
+		if err := q.LockPrograms(ctx); err != nil {
+			return err
+		}
+		if err := q.AddProgram(ctx, db.AddProgramParams{ShareID: page.ID, Last: addressesInUse - 1}); err != nil {
+			return err
+		}
+		if row, err = q.Program(ctx, db.ProgramParams{ShareID: &page.ID}); errors.Is(err, pgx.ErrNoRows) {
+			return problem{http.StatusConflict, "This server has no room for more apps."}
+		} else if err != nil {
+			return err
+		}
+		if err := q.AddPageFile(ctx, db.AddPageFileParams{ShareID: page.ID, Version: page.Last, Path: "app.tar.gz", Content: raw}); err != nil {
+			return err
+		}
+		return q.PrunePage(ctx, db.PrunePageParams{ID: page.ID, Keep: 10})
+	})
+	if err != nil {
+		return err
+	}
+	var access string
+	if err := a.programs.use(ctx, row.Program.ID, user.ID, page.Last, func(ctx context.Context, q *db.Queries) (err error) {
+		to.ID = page.ID
+		access, err = q.ShareProgram(ctx, to)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := a.q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "publish app", Target: to.Title + " (" + access + ")"}); err != nil {
+		return err
+	}
+	list, err := a.q.ConnectorsFor(ctx, user.ID)
+	if err != nil {
+		return err
+	}
+	fix := []string{}
+	for _, slug := range m.Integrations {
+		at := slices.IndexFunc(list, func(c db.ConnectorsForRow) bool { return c.Slug == slug && c.Kind != "cli" })
+		if at < 0 {
+			fix = append(fix, "There is no integration called "+slug+".")
+		} else if access != "private" && !forEveryone(list[at]) {
+			fix = append(fix, list[at].Title+" only works while nobody else can open the app.")
+		}
+	}
+	answer := map[string]any{"link": a.AppURL + "/shared/" + page.ID, "version": page.Last, "access": access, "fix": fix}
+	if m.missing(m.both(manifestOf(row.Program.Allowed))) {
+		answer["waiting"] = "The person has to allow what app.json asks for, on the app's card."
+	}
+	return reply(w, answer)
+}
+
+// aboutProgram gives an assistant the log or the files of an app of its account.
+func (a *App) aboutProgram(w http.ResponseWriter, r *http.Request, user db.User, name string) error {
+	id, err := a.q.ProgramNamed(r.Context(), db.ProgramNamedParams{AccountID: user.ID, Source: slug(name)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return problem{http.StatusNotFound, "There is no app with this name."}
+	} else if err != nil {
+		return err
+	}
+	row, err := a.q.Program(r.Context(), db.ProgramParams{ID: &id})
+	if err != nil {
+		return err
+	}
+	if r.URL.Query().Has("code") {
+		file, err := a.q.PageFile(r.Context(), db.PageFileParams{ShareID: row.Program.ShareID, Version: row.Version, Path: "app.tar.gz"})
+		if err != nil {
+			return err
+		}
+		w.Header().Set("Content-Type", "application/gzip")
+		_, err = w.Write(file.Content)
+		return err
+	}
+	said, err := a.programs.logs(r.Context(), row)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, err = w.Write([]byte(said))
+	return err
+}
+
+// ---- What the web asks for ----
+
+type programAsk struct {
+	Name    string `json:"name"` // the host or the integration's short name
+	Title   string `json:"title"`
+	Allowed bool   `json:"allowed"`
+	Private bool   `json:"private"` // only works while nobody else can open the app
+}
+
+func (a *App) ownProgram(r *http.Request, user db.User) (db.ProgramRow, error) {
+	share := r.PathValue("id")
+	row, err := a.q.Program(r.Context(), db.ProgramParams{ShareID: &share})
+	if err == nil && row.AccountID != user.ID {
+		err = pgx.ErrNoRows
+	}
+	return row, err
+}
+
+func (a *App) showProgram(w http.ResponseWriter, r *http.Request, user db.User) error {
+	row, err := a.ownProgram(r, user)
+	if err != nil {
+		return err
+	}
+	asks, has := manifestOf(row.Program.Manifest), mayHave(row.Program)
+	list, err := a.q.ConnectorsFor(r.Context(), user.ID)
+	if err != nil {
+		return err
+	}
+	hosts, integrations := []programAsk{}, []programAsk{}
+	for _, host := range asks.Hosts {
+		hosts = append(hosts, programAsk{host, host, slices.Contains(has.Hosts, host), false})
+	}
+	for _, c := range list {
+		if slices.Contains(asks.Integrations, c.Slug) && c.Kind != "cli" {
+			integrations = append(integrations, programAsk{c.Slug, c.Title, slices.Contains(has.Integrations, c.Slug), !forEveryone(c)})
+		}
+	}
+	versions, err := a.q.PageVersions(r.Context(), row.Program.ShareID)
+	if err != nil {
+		return err
+	}
+	return reply(w, map[string]any{"hosts": hosts, "integrations": integrations, "ai": asks.AI, "aiAllowed": has.AI, "alwaysOn": asks.AlwaysOn, "alwaysOnAllowed": has.AlwaysOn,
+		"off": row.Program.Off, "note": row.Program.Note, "version": row.Version, "versions": versions, "copies": a.programs.copies(row.Program.ID)})
+}
+
+// changeProgram takes what the person decides: what the app may reach, whether it is on, its version or a copy of its data.
+func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User) error {
+	ctx := r.Context()
+	row, err := a.ownProgram(r, user)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Allowed *manifest
+		Off     *bool
+		Version *int32
+		Copy    *string
+	}
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	id := row.Program.ID
+	switch {
+	case in.Allowed != nil:
+		var allowed manifest
+		if err := a.programs.hold(ctx, id, user.ID, func(ctx context.Context, row db.ProgramRow) error {
+			allowed = manifestOf(row.Program.Manifest).both(*in.Allowed)
+			if allowed.AlwaysOn && !mayHave(row.Program).AlwaysOn {
+				if err := a.programs.mayStayOn(ctx); err != nil {
+					return err
+				}
+			}
+			return a.q.AllowProgram(ctx, db.AllowProgramParams{ID: id, Allowed: encode(allowed)})
+		}); err != nil {
+			return err
+		}
+		return a.noted(w, r, user, "allow app", strings.TrimSpace(row.Title+": "+allowed.words()))
+	case in.Off != nil:
+		return a.turnProgram(w, r, user, row, *in.Off)
+	case in.Version != nil:
+		if err := a.programs.use(ctx, id, user.ID, *in.Version, nil); err != nil {
+			return err
+		}
+		return a.noted(w, r, user, "change app version", row.Title+" ("+itoa(int64(*in.Version))+")")
+	case in.Copy != nil:
+		if err := a.programs.restore(ctx, id, user.ID, *in.Copy); err != nil {
+			return err
+		}
+		return a.noted(w, r, user, "restore app data", row.Title+" ("+*in.Copy+")")
+	}
+	return problem{http.StatusBadRequest, "Nothing to change."}
+}
+
+// mayStayOn leaves at least half of the places for apps that people open.
+func (p *Programs) mayStayOn(ctx context.Context) error {
+	rows, err := p.q.Programs(ctx)
+	if err != nil {
+		return err
+	}
+	always := 0
+	for _, r := range rows {
+		if mayHave(r.Program).AlwaysOn && !r.Program.Off && !r.Gone {
+			always++
+		}
+	}
+	if always >= p.AppsOn/2 {
+		return problem{http.StatusConflict, "Too many apps are always on. Ask an administrator."}
+	}
+	return nil
+}
+
+func (a *App) turnProgram(w http.ResponseWriter, r *http.Request, user db.User, row db.ProgramRow, off bool) error {
+	action := "turn on app"
+	if off {
+		action = "turn off app"
+	}
+	id := row.Program.ID
+	if err := a.programs.hold(r.Context(), id, row.AccountID, func(ctx context.Context, _ db.ProgramRow) error {
+		if err := a.q.SetProgramOff(ctx, db.SetProgramOffParams{ID: id, Off: off}); err != nil || !off {
+			return err
+		}
+		return a.programs.stop(ctx, id)
+	}); err != nil {
+		return err
+	}
+	return a.noted(w, r, user, action, row.Title)
+}
+
+// ---- For administrators ----
+
+func (a *App) allPrograms(w http.ResponseWriter, r *http.Request, _ db.User) error {
+	rows, err := a.q.Programs(r.Context())
+	if err != nil {
+		return err
+	}
+	on, err := a.envs.running(r.Context(), "app")
+	if err != nil {
+		return err
+	}
+	list := []map[string]any{}
+	for _, row := range rows {
+		if row.Version == 0 {
+			continue
+		}
+		has := mayHave(row.Program)
+		list = append(list, map[string]any{"id": row.Program.ID, "title": row.Title, "owner": row.Owner, "ownerEmail": row.OwnerEmail, "gone": row.Gone, "access": row.Access,
+			"off": row.Program.Off, "note": row.Program.Note, "on": on[row.Program.ID], "reaches": append([]string{}, slices.Concat(has.Hosts, has.Integrations)...), "ai": has.AI, "alwaysOn": has.AlwaysOn})
+	}
+	return reply(w, list)
+}
+
+func (a *App) manageProgram(w http.ResponseWriter, r *http.Request, actor db.User) error {
+	ctx, id := r.Context(), pathID(r)
+	row, err := a.q.Program(ctx, db.ProgramParams{ID: &id})
+	if err != nil {
+		return err
+	}
+	if r.Method == "DELETE" {
+		if err := a.programs.Delete(ctx, id, row.AccountID); err != nil {
+			return err
+		}
+		return a.noted(w, r, actor, "delete app", row.Title)
+	}
+	var in struct {
+		Off   *bool
+		Owner *string
+	}
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	if in.Off != nil {
+		return a.turnProgram(w, r, actor, row, *in.Off)
+	}
+	if in.Owner == nil {
+		return problem{http.StatusBadRequest, "Nothing to change."}
+	}
+	to, err := a.q.PersonByEmail(ctx, strings.ToLower(strings.TrimSpace(*in.Owner)))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return problem{http.StatusNotFound, "Nobody with that email has signed in yet."}
+	} else if err != nil {
+		return err
+	}
+	if err := a.programs.hold(ctx, id, row.AccountID, func(ctx context.Context, _ db.ProgramRow) error {
+		if err := a.programs.stop(ctx, id); err != nil { // it starts again with a pass of its own
+			return err
+		}
+		return a.q.GiveProgram(ctx, db.GiveProgramParams{ID: id, AccountID: to.ID})
+	}); err != nil {
+		return err
+	}
+	return a.noted(w, r, actor, "give app", row.Title+": "+to.Email)
+}

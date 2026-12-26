@@ -1,0 +1,132 @@
+// The control plane: sign-in, one T3 Code per person, shared catalog, spending limits and administration.
+package main
+
+import (
+	"context"
+	"embed"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"platform/db"
+	"platform/internal/t3"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/singleflight"
+)
+
+type App struct {
+	Config
+	pool      *pgxpool.Pool
+	q         *db.Queries
+	envs      *Environments
+	programs  *Programs
+	auth      *Auth
+	profile   *Profile
+	catalogue catalogue
+	renewals  singleflight.Group
+	asks      func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
+	google    func(context.Context) (*oidc.Provider, error)                                         // who signs what Google Chat sends
+}
+
+//go:embed db/migrations/*.sql
+var migrations embed.FS
+
+// migrate runs the numbered files that this database has not seen, each once and in order.
+func migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var done int
+		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock(1)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "create table if not exists migrations (id int primary key)"); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, "select coalesce(max(id), 0) from migrations").Scan(&done); err != nil {
+			return err
+		}
+		for n := done + 1; ; n++ {
+			text, err := migrations.ReadFile(fmt.Sprintf("db/migrations/%02d.sql", n))
+			if err != nil {
+				return nil
+			}
+			if _, err := tx.Exec(ctx, string(text)); err != nil {
+				return fmt.Errorf("migration %d: %w", n, err)
+			}
+			if _, err := tx.Exec(ctx, "insert into migrations values ($1)", n); err != nil {
+				return err
+			}
+		}
+	})
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	config := loadConfig()
+	pool, err := pgxpool.New(ctx, config.DatabaseURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for tries := 0; pool.Ping(ctx) != nil; tries++ {
+		if tries > 30 {
+			log.Fatal("the database does not answer")
+		}
+		time.Sleep(time.Second)
+	}
+	if err := migrate(ctx, pool); err != nil {
+		log.Fatal(err)
+	}
+	app := &App{Config: config, pool: pool, q: db.New(pool)}
+	if err := app.q.NameOwners(ctx, config.Owners); err != nil { // those already signed in do not sign in again
+		log.Fatal(err)
+	}
+	if app.profile, err = newProfile(os.Getenv("PROFILE_URL"), os.Getenv("PROFILE_BODY"), os.Getenv("PROFILE_HEADERS"), os.Getenv("PROFILE_TEMPLATE")); err != nil {
+		log.Fatal(err)
+	}
+	app.auth = &Auth{Config: config, q: app.q, provider: provider(config.Issuer), arrived: func(user db.User) { go app.learn(user) }}
+	app.envs = newEnvironments(config, app.q)
+	app.envs.ran = app.tellRuns
+	app.programs = &Programs{App: app, all: map[int64]*environment{}}
+	if err := app.envs.WriteCompany(ctx); err != nil {
+		log.Fatal(err)
+	}
+	app.asks = app.ask
+	if app.envs.authorities, err = app.trusted(); err != nil {
+		log.Println("programs with a key will not work:", err)
+	}
+	app.google = provider(config.GoogleURL)
+	go app.envs.Watch(ctx)
+	go app.programs.Watch(ctx)
+	go app.resume(ctx)
+	go app.mailboxes(ctx)
+	go app.resumeJobs(ctx)
+
+	serve := func(addr string, h http.Handler) *http.Server {
+		s := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			if err := s.ListenAndServe(); err != http.ErrServerClosed {
+				log.Fatal(err)
+			}
+		}()
+		return s
+	}
+	servers := []*http.Server{
+		serve(":8080", app.routes()),
+		serve(":8090", &ModelProxy{App: app}),
+		serve(":8091", &Egress{App: app}),
+	}
+	log.Println("ready")
+	<-ctx.Done()
+	done, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, s := range servers {
+		s.Shutdown(done)
+	}
+}

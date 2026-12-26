@@ -1,0 +1,153 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"platform/db"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// What administrators decide in the app instead of in the server's variables.
+
+// Prompt is a suggestion on the page of a new chat.
+type Prompt struct {
+	Title string `json:"title"`
+	Text  string `json:"text"`
+}
+
+type Announcement struct {
+	ID   string `json:"id"` // a new one shows again to those who closed the last
+	Text string `json:"text"`
+}
+
+func setting[T any](ctx context.Context, q *db.Queries, key string) (value T, err error) {
+	raw, err := q.Setting(ctx, key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return value, nil
+	}
+	if err != nil {
+		return value, err
+	}
+	return value, json.Unmarshal(raw, &value)
+}
+
+// AllModels are those the company allows, the default first.
+func (e *Environments) AllModels(ctx context.Context) ([]string, error) {
+	models, err := setting[[]string](ctx, e.q, "models")
+	if err == nil && len(models) == 0 {
+		models = e.Models
+	}
+	return models, err
+}
+
+func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.User) error {
+	ctx := r.Context()
+	var in struct {
+		Prompts      *[]Prompt
+		Announcement *string
+		Models       *[]string
+	}
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	if in.Models != nil && !administers(user) {
+		return problem{http.StatusForbidden, "Only for administrators."}
+	}
+	save := func(key string, value any) error {
+		if err := a.q.SetSetting(ctx, db.SetSettingParams{Key: key, Value: encode(value)}); err != nil {
+			return err
+		}
+		return a.q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "change " + key})
+	}
+	if in.Prompts != nil {
+		list := []Prompt{}
+		for _, p := range *in.Prompts {
+			p.Title, p.Text = strings.TrimSpace(p.Title), strings.TrimSpace(p.Text)
+			if p.Title == "" || p.Text == "" || len(p.Title) > 80 || len(p.Text) > 4000 {
+				return problem{http.StatusBadRequest, "Each prompt needs a title and a text."}
+			}
+			list = append(list, p)
+		}
+		if len(list) > 12 {
+			return problem{http.StatusBadRequest, "Up to 12 prompts."}
+		}
+		if err := save("prompts", list); err != nil {
+			return err
+		}
+	}
+	if in.Announcement != nil {
+		text := strings.TrimSpace(*in.Announcement)
+		if len(text) > 500 {
+			return problem{http.StatusBadRequest, "That is too long."}
+		}
+		if err := save("announcement", Announcement{ID: strconv.FormatInt(time.Now().UnixMilli(), 36), Text: text}); err != nil {
+			return err
+		}
+	}
+	if in.Models != nil {
+		known, err := a.catalogue.list(ctx, a.OpenRouterURL)
+		if err != nil {
+			log.Println("models:", err)
+			return problem{http.StatusBadGateway, "The model provider does not answer."}
+		}
+		if len(*in.Models) == 0 || len(*in.Models) > 50 {
+			return problem{http.StatusBadRequest, "Choose at least one model."}
+		}
+		for _, id := range *in.Models {
+			if !slices.ContainsFunc(known, func(m model) bool { return m.ID == id }) {
+				return problem{http.StatusBadRequest, "There is no model " + id + "."}
+			}
+		}
+		if err := save("models", *in.Models); err != nil {
+			return err
+		}
+		if err := a.spread(ctx); err != nil {
+			return err
+		}
+		if err := a.envs.Again(ctx); err != nil {
+			return err
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// offeredModels is what the provider has, for administrators to choose from.
+func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) error {
+	known, err := a.catalogue.list(r.Context(), a.OpenRouterURL)
+	if err != nil {
+		log.Println("models:", err)
+		return problem{http.StatusBadGateway, "The model provider does not answer."}
+	}
+	chosen, err := a.envs.AllModels(r.Context())
+	if err != nil {
+		return err
+	}
+	type offer struct {
+		ID     string  `json:"id"`
+		Name   string  `json:"name"`
+		Input  float64 `json:"input"` // USD for a million tokens
+		Output float64 `json:"output"`
+	}
+	out := []offer{}
+	for _, m := range known {
+		// An agent needs a model that can use tools.
+		if !slices.Contains(m.Parameters, "tools") && !slices.Contains(chosen, m.ID) {
+			continue
+		}
+		input, _ := strconv.ParseFloat(m.Pricing.Prompt, 64)
+		output, _ := strconv.ParseFloat(m.Pricing.Completion, 64)
+		out = append(out, offer{m.ID, m.Name, input * 1e6, output * 1e6})
+	}
+	slices.SortFunc(out, func(x, y offer) int { return strings.Compare(x.Name, y.Name) })
+	return reply(w, map[string]any{"offered": out, "chosen": chosen})
+}

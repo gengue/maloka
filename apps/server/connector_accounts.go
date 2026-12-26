@@ -1,0 +1,226 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"log"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"platform/db"
+
+	"golang.org/x/oauth2"
+)
+
+type connecting struct {
+	Connector, User, Account int64
+	State, Verifier          string
+	Until                    time.Time
+}
+
+func (a *App) signInTo(w http.ResponseWriter, r *http.Request, user db.User) error {
+	c, err := a.connectorOf(r, user)
+	if err != nil {
+		return err
+	}
+	if c.Access != "account" && (c.Access != "shared" || !administers(person(r, user))) {
+		return problem{http.StatusBadRequest, "The request is not valid."}
+	}
+	var door Door
+	if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
+		return err
+	}
+	kin, err := a.kin(r.Context(), user, c, door)
+	if err != nil {
+		return err
+	}
+	door.Scopes = nil
+	for _, one := range kin {
+		for _, scope := range one.door.Scopes {
+			if !slices.Contains(door.Scopes, scope) {
+				door.Scopes = append(door.Scopes, scope)
+			}
+		}
+	}
+	way := connecting{c.ID, person(r, user).ID, user.ID, rand.Text(), oauth2.GenerateVerifier(), time.Now().Add(10 * time.Minute)}
+	http.SetCookie(w, a.auth.cookie(connectCookie, base64.RawURLEncoding.EncodeToString(a.seal(way, connectCookie)), 10*time.Minute))
+	http.Redirect(w, r, door.config(a.AppURL).AuthCodeURL(way.State, append(append(door.extra(), door.consent()...), oauth2.S256ChallengeOption(way.Verifier), oauth2.AccessTypeOffline)...), http.StatusFound)
+	return nil
+}
+
+func (a *App) connected(w http.ResponseWriter, r *http.Request, user db.User) error {
+	saved, err := r.Cookie(cookieName(a.AppURL, connectCookie))
+	if err != nil {
+		return problem{http.StatusBadRequest, "Connect again."}
+	}
+	http.SetCookie(w, a.auth.cookie(connectCookie, "", 0))
+	var way connecting
+	raw, _ := base64.RawURLEncoding.DecodeString(saved.Value)
+	if err := a.unseal(raw, connectCookie, &way); err != nil || way.User != user.ID || way.State != r.URL.Query().Get("state") || time.Now().After(way.Until) {
+		return problem{http.StatusBadRequest, "Connect again."}
+	}
+	page := "/you"
+	if way.Account != user.ID {
+		space, _, err := a.space(r.Context(), itoa(way.Account), user, "editor")
+		if err != nil {
+			return err
+		}
+		r = r.WithContext(context.WithValue(r.Context(), personKey{}, user))
+		user, page = space, "/team"
+	}
+	c, err := a.q.Connector(r.Context(), way.Connector)
+	if err != nil {
+		return err
+	}
+	var door Door
+	if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
+		return err
+	}
+	if !door.comesFrom(r.URL.Query()) {
+		log.Printf("connector %s: an answer from %q", c.Slug, r.URL.Query().Get("iss"))
+		return problem{http.StatusBadRequest, "Connect again."}
+	}
+	if c.Access == "shared" {
+		if !administers(user) {
+			return problem{http.StatusForbidden, "Only for administrators."}
+		}
+		page = "/admin"
+	}
+	if r.URL.Query().Get("code") == "" { // the person said no
+		http.Redirect(w, r, page, http.StatusFound)
+		return nil
+	}
+	token, err := door.config(a.AppURL).Exchange(clientFor(r.Context(), c.OwnerID), r.URL.Query().Get("code"), append(door.extra(), oauth2.VerifierOption(way.Verifier))...)
+	if err != nil {
+		log.Printf("connector %s: %v", c.Slug, err)
+		return problem{http.StatusBadGateway, c.Title + " did not accept the sign-in."}
+	}
+	kin, err := a.kin(r.Context(), user, c, door)
+	if err != nil {
+		return err
+	}
+	// People can allow only some of what was asked. A part without its permissions stays unconnected.
+	given, some := token.Extra("scope").(string)
+	allowed := strings.Fields(given)
+	joined := 0
+	for _, one := range kin {
+		if len(kin) > 1 && some && slices.ContainsFunc(one.door.Scopes, func(scope string) bool { return !slices.Contains(allowed, scope) }) {
+			continue
+		}
+		if err := a.connect(r, user, one.Connector, signedInAs{*token, time.Now()}); err != nil {
+			return err
+		}
+		joined++
+	}
+	if joined == 0 {
+		return problem{http.StatusForbidden, "Nothing was connected. Connect again and leave the permissions marked."}
+	}
+	http.Redirect(w, r, page, http.StatusFound)
+	return nil
+}
+
+type relative struct {
+	db.Connector
+	door Door
+}
+
+// kin are the connectors that one sign-in is good for: this one, and those set up together with it that the person may use.
+func (a *App) kin(ctx context.Context, user db.User, c db.Connector, door Door) ([]relative, error) {
+	out := []relative{{c, door}}
+	if c.Family == "" || c.OwnerID != nil {
+		return out, nil
+	}
+	may, err := a.q.ConnectorsFor(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	family, err := a.q.Family(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, one := range family {
+		var its Door
+		if one.ID == c.ID || one.Access != c.Access || !slices.ContainsFunc(may, func(m db.ConnectorsForRow) bool { return m.ID == one.ID }) {
+			continue
+		}
+		if err := a.unseal(one.Secret, ofCompany(one.ID), &its); err != nil {
+			return nil, err
+		}
+		if its.sameAs(door) {
+			out = append(out, relative{one, its})
+		}
+	}
+	return out, nil
+}
+
+func (a *App) connect(r *http.Request, user db.User, c db.Connector, secret any) error {
+	whose := holder(c.Access, user.ID)
+	if err := a.q.Connect(r.Context(), db.ConnectParams{ConnectorID: c.ID, UserID: whose, Secret: a.seal(secret, ofHolder(c.ID, whose))}); err != nil {
+		return err
+	}
+	who := person(r, user)
+	a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &who.ID, Action: "connect", Target: c.Slug})
+	if whose == nil {
+		return a.spread(r.Context())
+	}
+	return a.envs.WriteCatalog(r.Context(), user.ID)
+}
+
+func (a *App) giveKey(w http.ResponseWriter, r *http.Request, user db.User) error {
+	c, err := a.connectorOf(r, user)
+	if err != nil {
+		return err
+	}
+	var in struct{ Key string }
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	in.Key = strings.TrimSpace(in.Key)
+	if c.Access != "key" || !validKey(in.Key) {
+		return problem{http.StatusBadRequest, "The key is not valid."}
+	}
+	if err := a.connect(r, user, c, in.Key); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (a *App) disconnect(w http.ResponseWriter, r *http.Request, user db.User) error {
+	c, err := a.connectorOf(r, user)
+	if err != nil {
+		return err
+	}
+	whose := holder(c.Access, user.ID)
+	if whose == nil && !administers(person(r, user)) {
+		return problem{http.StatusForbidden, "Only for administrators."}
+	}
+	kin := []relative{{Connector: c}}
+	if whichSignsIn(c.Access) {
+		var door Door
+		if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
+			return err
+		}
+		// Ending the sign-in there ends it for all that share it.
+		if kin, err = a.kin(r.Context(), user, c, door); err != nil {
+			return err
+		}
+	}
+	if sealed, err := a.q.Connection(r.Context(), db.ConnectionParams{ConnectorID: c.ID, UserID: whose}); err == nil && whichSignsIn(c.Access) {
+		a.leave(r.Context(), c, whose, sealed)
+	}
+	for _, one := range kin {
+		if err := a.q.Disconnect(r.Context(), db.DisconnectParams{ConnectorID: one.ID, UserID: whose}); err != nil {
+			return err
+		}
+	}
+	if err := a.connectorsChanged(r.Context(), whose != nil, user); err != nil {
+		return err
+	}
+	return a.noted(w, r, user, "disconnect", c.Slug)
+}
+
+func whichSignsIn(access string) bool { return access == "account" || access == "shared" }

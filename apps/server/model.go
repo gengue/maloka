@@ -1,0 +1,302 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"platform/db"
+)
+
+// ModelProxy swaps a person's pass for the real key, checks their limits and writes down the cost.
+type ModelProxy struct {
+	*App
+	// holder says whose pass it is. Without it, the pass has to be an environment's.
+	holder func(ctx context.Context, pass string) (db.User, bool)
+}
+
+// model is what we read of the provider's description. The rest passes through untouched.
+type model struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Parameters []string `json:"supported_parameters"`
+	Pricing    struct{ Prompt, Completion string }
+	raw        json.RawMessage
+}
+
+// catalogue keeps the provider's list of models for a while.
+type catalogue struct {
+	mu     sync.Mutex
+	models []model
+	at     time.Time
+}
+
+func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	pass := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	var user db.User
+	var ok bool
+	var app *db.ProgramRow
+	if p.holder != nil { // from outside, where the pass of an app is worth nothing
+		user, ok = p.holder(r.Context(), pass)
+	} else if user, ok = p.envs.Holder(r.Context(), pass); !ok {
+		if found, is := p.programBy(r.Context(), pass); is {
+			// An app has its owner's place, but only for the integrations and models it was allowed.
+			var err error
+			user, err = p.q.User(r.Context(), found.AccountID)
+			app, ok = &found, err == nil
+		}
+	}
+	if !ok {
+		refuse(w, http.StatusUnauthorized, "This pass is not valid")
+		return
+	}
+	if slug, ok := strings.CutPrefix(r.URL.Path, "/connectors/"); ok {
+		p.connector(w, r, user, app, "mcp", slug, "")
+		return
+	}
+	if app != nil && !strings.HasPrefix(r.URL.Path, "/api/v1/") && !strings.HasPrefix(r.URL.Path, "/apis/") {
+		refuse(w, http.StatusNotFound, "Not available")
+		return
+	}
+	if r.URL.Path == "/"+botsServer {
+		answering(w, r, func() error { return p.botsTool(w, r, user) })
+		return
+	}
+	if name, ok := strings.CutPrefix(r.URL.Path, "/pages/"); ok && r.Method == "PUT" {
+		answering(w, r, func() error { return p.publish(w, r, user, name) })
+		return
+	}
+	if name, ok := strings.CutPrefix(r.URL.Path, "/pages/"); ok && r.Method == "GET" {
+		answering(w, r, func() error { return p.aboutProgram(w, r, user, name) })
+		return
+	}
+	if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/apis/"); ok {
+		slug, rest, _ := strings.Cut(path, "/")
+		p.connector(w, r, user, app, "api", slug, rest)
+		return
+	}
+	if app != nil && !mayHave(app.Program).AI {
+		refuse(w, http.StatusForbidden, "This app is not allowed to use AI")
+		return
+	}
+	models, err := p.modelsFor(r.Context(), user.ID)
+	if err != nil {
+		log.Println("models:", err)
+		refuse(w, http.StatusInternalServerError, "Try again")
+		return
+	}
+	switch {
+	case r.Method == "GET" && (r.URL.Path == "/api/v1/models" || r.URL.Path == "/api/v1/models/user"):
+		p.models(w, r, models)
+	case r.Method == "POST" && r.URL.Path == "/api/v1/chat/completions":
+		p.complete(w, r, user, app, models)
+	default:
+		refuse(w, http.StatusNotFound, "Not available")
+	}
+}
+
+func refuse(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": status, "message": message}})
+}
+
+// modelsFor joins the lists of the person's groups. Without any, the company's list applies.
+func (a *App) modelsFor(ctx context.Context, id int64) ([]string, error) {
+	groups, err := a.q.UserGroups(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var allowed []string
+	limited := false
+	for _, g := range groups {
+		limited = limited || len(g.Models) > 0
+		allowed = append(allowed, g.Models...)
+	}
+	if !limited {
+		return a.envs.AllModels(ctx)
+	}
+	models, err := a.envs.AllModels(ctx)
+	return slices.DeleteFunc(slices.Clone(models), func(m string) bool { return !slices.Contains(allowed, m) }), err
+}
+
+func (p *ModelProxy) models(w http.ResponseWriter, r *http.Request, allowed []string) {
+	all, err := p.catalogue.list(r.Context(), p.OpenRouterURL)
+	if err != nil {
+		log.Println("models:", err)
+		refuse(w, http.StatusBadGateway, "The model provider does not answer")
+		return
+	}
+	out := []json.RawMessage{}
+	for _, m := range all {
+		if slices.Contains(allowed, m.ID) {
+			out = append(out, m.raw)
+		}
+	}
+	reply(w, map[string]any{"data": out})
+}
+
+func (c *catalogue) list(ctx context.Context, provider string) ([]model, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if time.Since(c.at) < 10*time.Minute {
+		return c.models, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", provider+"/api/v1/models", nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	var body struct{ Data []json.RawMessage }
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	list := make([]model, 0, len(body.Data))
+	for _, raw := range body.Data {
+		m := model{raw: raw}
+		if json.Unmarshal(raw, &m) == nil {
+			list = append(list, m)
+		}
+	}
+	if len(list) == 0 {
+		return nil, errors.New("the provider lists no models")
+	}
+	c.models, c.at = list, time.Now()
+	return list, nil
+}
+
+func (p *ModelProxy) complete(w http.ResponseWriter, r *http.Request, user db.User, app *db.ProgramRow, allowed []string) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
+	if err != nil {
+		refuse(w, http.StatusRequestEntityTooLarge, "The conversation is too large")
+		return
+	}
+	var body map[string]json.RawMessage
+	var model string
+	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(body["model"], &model) != nil {
+		refuse(w, http.StatusBadRequest, "The request is not valid")
+		return
+	}
+	// Both name further models, which would go around the list.
+	delete(body, "models")
+	delete(body, "preset")
+	if !slices.Contains(allowed, model) {
+		refuse(w, http.StatusForbidden, "This model is not allowed")
+		return
+	}
+	limits, err := p.q.LimitsFor(r.Context(), user.ID)
+	if err != nil {
+		log.Println("limits:", err)
+		refuse(w, http.StatusInternalServerError, "Try again")
+		return
+	}
+	for _, l := range limits {
+		if l.Spent >= l.Usd {
+			refuse(w, http.StatusPaymentRequired, "Spending limit reached")
+			return
+		}
+	}
+	var program *int64
+	if app != nil {
+		// Whoever opens it spends from its owner's limits, so it has one of its own too.
+		program = &app.Program.ID
+		if spent, err := p.q.ProgramSpent(r.Context(), program); err != nil || spent >= p.AppsUSD {
+			refuse(w, http.StatusPaymentRequired, "This app has used its AI for today")
+			return
+		}
+		// What they cost is known only at the end, so how many there are at once is what it can go over its limit.
+		calls := &p.programs.of(app.Program.ID).calls
+		defer calls.Add(-1)
+		if calls.Add(1) > 3 {
+			refuse(w, http.StatusTooManyRequests, "This app is using AI too much at once")
+			return
+		}
+	} else {
+		defer p.envs.Use(user.ID)()
+	}
+
+	// ponytail: calls already in progress can go a little over the limit. Reserve an estimate if that matters.
+	// The call goes on if the person closes the page, because it is paid for and its cost comes at the end.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Minute)
+	defer cancel()
+	raw, _ = json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, "POST", p.OpenRouterURL+"/api/v1/chat/completions", bytes.NewReader(raw))
+	if err != nil {
+		refuse(w, http.StatusInternalServerError, "Try again")
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+p.OpenRouterKey)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		log.Println("model call:", err)
+		refuse(w, http.StatusBadGateway, "The model provider does not answer")
+		return
+	}
+	defer res.Body.Close()
+	w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
+	w.WriteHeader(res.StatusCode)
+	flush := http.NewResponseController(w)
+	var tail []byte
+	chunk := make([]byte, 32<<10)
+	for {
+		n, err := res.Body.Read(chunk)
+		if n > 0 {
+			w.Write(chunk[:n])
+			flush.Flush()
+			if tail = append(tail, chunk[:n]...); len(tail) > 128<<10 {
+				tail = slices.Clone(tail[len(tail)-64<<10:])
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	if res.StatusCode != http.StatusOK {
+		log.Printf("model call of user %d: %d", user.ID, res.StatusCode)
+		return
+	}
+	u, ok := lastUsage(tail)
+	if !ok {
+		log.Printf("model call of user %d: the provider reported no cost", user.ID)
+	}
+	if err := p.q.AddUsage(ctx, db.AddUsageParams{UserID: user.ID, Model: model, InputTokens: u.Input, OutputTokens: u.Output, Usd: u.Cost, ProgramID: program}); err != nil {
+		log.Println("usage:", err)
+	}
+}
+
+type usage struct {
+	Input  int64   `json:"prompt_tokens"`
+	Output int64   `json:"completion_tokens"`
+	Cost   float64 `json:"cost"`
+}
+
+// lastUsage finds the usage block, which the provider puts last both in streams and in plain answers.
+func lastUsage(tail []byte) (u usage, ok bool) {
+	key := []byte(`"usage":`)
+	for end := len(tail); ; {
+		at := bytes.LastIndex(tail[:end], key)
+		if at < 0 {
+			return usage{}, false
+		}
+		var found *usage
+		if json.NewDecoder(bytes.NewReader(tail[at+len(key):])).Decode(&found) == nil && found != nil {
+			return *found, true
+		}
+		end = at
+	}
+}

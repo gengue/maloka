@@ -1,0 +1,509 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"maps"
+	"net/http"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"platform/db"
+	"platform/internal/t3"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// An account has one main chat, which gives work to bots with one tool, ask_bots. The platform, not the model, starts
+// each bot with its exact definition, keeps one chat for each, and brings late answers to the main chat as a message.
+
+const (
+	botsServer  = "bots"           // the tool's name in the harnesses, so no integration may have it
+	botPatience = 15 * time.Second // after this the person can write again, and answers arrive as messages
+	mostJobs    = 30               // of one account in ten minutes, against loops
+	mainPrefix  = "main-"
+	jobPrefix   = "bot-" // the web keeps chats named like this out of the list
+)
+
+type botJob struct {
+	Bot, Request string
+	Fresh        bool
+}
+
+// openMain says which chat is the main one, and makes it if there is none.
+func (a *App) openMain(w http.ResponseWriter, r *http.Request, user db.User) error {
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	defer a.envs.Use(user.ID)()
+	address, token, err := a.envs.Start(ctx, user.ID, false)
+	if err != nil {
+		return err
+	}
+	main, err := a.q.Main(ctx, user.ID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if main != "" {
+		if _, err := t3.Read(ctx, address, token, main); err == nil {
+			return reply(w, map[string]string{"id": main})
+		} else if !errors.Is(err, t3.ErrChatGone) {
+			return err
+		}
+	}
+	models, err := a.modelsFor(ctx, user.ID)
+	if err != nil {
+		return err
+	}
+	if len(models) == 0 {
+		return problem{http.StatusConflict, "There is no model you may use."}
+	}
+	main = mainPrefix + uuid()
+	if err := t3.Create(ctx, address, token, main, "Assistant", models[0]); err != nil {
+		return err
+	}
+	if err := a.q.SetMain(ctx, db.SetMainParams{UserID: user.ID, Main: main}); err != nil {
+		return err
+	}
+	return reply(w, map[string]string{"id": main})
+}
+
+// botsOf are the bots that an account has.
+func botsOf(items []db.CatalogForRow) (out []db.CatalogForRow) {
+	for _, i := range items {
+		if i.Kind == "bot" && i.Mine && i.Revision > 0 {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func botRules(bots []db.CatalogForRow) string {
+	if len(bots) == 0 {
+		return ""
+	}
+	out := "Bots of this company, each with rules and knowledge that you do not have. In the chat called Assistant, give them every request that is their job with the tool ask_bots, instead of doing it yourself. In any other chat do the job yourself, without mentioning the bots. " +
+		"If a message told you that you are one of them, you are that bot: do the job yourself and never use ask_bots.\n"
+	return out + listed(bots)
+}
+
+func listed(bots []db.CatalogForRow) (out string) {
+	for _, b := range bots {
+		out += "\n- " + b.Slug + ": " + b.Description
+	}
+	return out
+}
+
+// botsTool speaks the part of MCP that a server with one tool needs, without sessions or streams.
+func (a *App) botsTool(w http.ResponseWriter, r *http.Request, account db.User) error {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return nil
+	}
+	var in struct {
+		ID     json.RawMessage
+		Method string
+		Params struct {
+			ProtocolVersion, Name string
+			Arguments             struct{ Jobs []botJob }
+		}
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+		return problem{http.StatusBadRequest, "The request is not valid."}
+	}
+	if in.ID == nil {
+		w.WriteHeader(http.StatusAccepted)
+		return nil
+	}
+	answer := map[string]any{"jsonrpc": "2.0", "id": in.ID}
+	switch in.Method {
+	case "initialize":
+		answer["result"] = map[string]any{"protocolVersion": cmp.Or(in.Params.ProtocolVersion, "2025-06-18"), "capabilities": map[string]any{"tools": map[string]any{}},
+			"serverInfo": map[string]string{"name": botsServer, "version": "1"}}
+	case "ping":
+		answer["result"] = map[string]any{}
+	case "tools/list", "tools/call":
+		items, err := a.q.CatalogFor(r.Context(), account.ID)
+		if err != nil {
+			return err
+		}
+		if in.Method == "tools/list" {
+			answer["result"] = map[string]any{"tools": []any{askBots(botsOf(items))}}
+			break
+		}
+		text, err := a.giveJobs(r.Context(), account, botsOf(items), in.Params.Arguments.Jobs)
+		var refused problem
+		if err != nil && !errors.As(err, &refused) {
+			return err
+		}
+		if err != nil {
+			text = refused.message
+		}
+		answer["result"] = map[string]any{"content": []any{map[string]string{"type": "text", "text": text}}, "isError": err != nil}
+	default:
+		answer["error"] = map[string]any{"code": -32601, "message": "unknown method"}
+	}
+	return reply(w, answer)
+}
+
+func askBots(bots []db.CatalogForRow) map[string]any {
+	text := func(about string) map[string]any { return map[string]any{"type": "string", "description": about} }
+	return map[string]any{
+		"name": "ask_bots", "title": "Ask bots",
+		"description": "Give jobs to the company's bots. Each has its own rules and knowledge that you do not have, so use the bot whenever a request is its job, " +
+			"instead of doing it yourself. Put several jobs in one call: they run at the same time. A bot remembers what you asked it before, so send changes and answers to the same bot. " +
+			"Pass on its answer complete, with its exact wording. If it asks something, ask the person. If a bot is still working, say so and end your turn: its answer arrives as a message.\nBots:" + listed(bots),
+		"inputSchema": map[string]any{"type": "object", "required": []string{"jobs"}, "additionalProperties": false, "properties": map[string]any{
+			"jobs": map[string]any{"type": "array", "minItems": 1, "maxItems": 6, "items": map[string]any{
+				"type": "object", "required": []string{"bot", "request"}, "additionalProperties": false, "properties": map[string]any{
+					"bot":     text("The bot's short name, as in the list. If the list is old, the answer has the new one."),
+					"request": text("In the person's own words, with the file names and facts from this chat that the bot needs. It cannot see this chat. Add no rules."),
+					"fresh":   map[string]any{"type": "boolean", "description": "Forget what this bot was asked before. Default false."},
+				}}}}},
+		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+	}
+}
+
+func (a *App) giveJobs(ctx context.Context, account db.User, bots []db.CatalogForRow, jobs []botJob) (string, error) {
+	no := func(text string) error { return problem{http.StatusConflict, text} }
+	seen := map[string]bool{}
+	for _, j := range jobs {
+		if !slices.ContainsFunc(bots, func(b db.CatalogForRow) bool { return b.Slug == j.Bot }) {
+			return "", no("There is no bot " + strconv.Quote(j.Bot) + ". These are the bots now:" + listed(bots))
+		}
+		if strings.TrimSpace(j.Request) == "" || len(j.Request) > 50_000 || seen[j.Bot] {
+			return "", no("Each bot gets one job with a request. Put everything for it in that one.")
+		}
+		seen[j.Bot] = true
+	}
+	if len(jobs) == 0 || len(jobs) > 6 {
+		return "", no("Give between one and six jobs.")
+	}
+	main, model, err := a.mainAtWork(ctx, account)
+	if err != nil {
+		return "", err
+	}
+	lately, err := a.q.JobsLately(ctx, account.ID)
+	if err != nil {
+		return "", err
+	}
+	if int(lately)+len(jobs) > mostJobs {
+		return "", no("Too many jobs in a short time. Tell the person, and wait for their next message.")
+	}
+
+	// An answer goes in this reply or, once nobody waits for it, in a message: never both, never neither.
+	var mu sync.Mutex
+	closed := false
+	answers := make([]string, len(jobs))
+	ready := make(chan struct{}, len(jobs))
+	for n, j := range jobs {
+		bot := bots[slices.IndexFunc(bots, func(b db.CatalogForRow) bool { return b.Slug == j.Bot })]
+		job, err := a.writeJob(ctx, account, main, bot, j)
+		if errors.As(err, new(problem)) {
+			answers[n] = err.Error()
+			ready <- struct{}{}
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		go a.finishJob(context.WithoutCancel(ctx), account, bot.Title, job, model, func(text string) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			if closed {
+				return false
+			}
+			answers[n] = text
+			ready <- struct{}{}
+			return true
+		})
+	}
+	patience := time.After(botPatience)
+wait:
+	for range jobs {
+		select {
+		case <-ready:
+		case <-patience:
+			break wait
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	closed = true
+	var waiting []string
+	out := []string{}
+	for n, j := range jobs {
+		if answers[n] == "" {
+			waiting = append(waiting, j.Bot)
+		} else {
+			out = append(out, answers[n])
+		}
+	}
+	if len(waiting) > 0 {
+		out = append(out, strings.Join(waiting, ", ")+": still working. The answer arrives here as a message. Say so and end your turn.")
+	}
+	return strings.Join(out, "\n\n---\n\n"), nil
+}
+
+// mainAtWork: only the main chat gives jobs, while it answers. T3 Code does not say which chat a call comes from.
+func (a *App) mainAtWork(ctx context.Context, account db.User) (id string, model json.RawMessage, err error) {
+	main, err := a.q.Main(ctx, account.ID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, err
+	}
+	if main != "" {
+		address, token, err := a.envs.Start(ctx, account.ID, false)
+		if err != nil {
+			return "", nil, err
+		}
+		chat, err := t3.Read(ctx, address, token, main)
+		if err != nil && !errors.Is(err, t3.ErrChatGone) {
+			return "", nil, err
+		}
+		if chat.Working() {
+			return main, chat.Thread.ModelSelection, nil
+		}
+	}
+	return "", nil, problem{http.StatusConflict, "Only the chat called Assistant gives jobs to bots. If you are a bot, do the job yourself now. Otherwise do what you can, and say that the chat called Assistant can ask the bots."}
+}
+
+func (a *App) writeJob(ctx context.Context, account db.User, main string, bot db.CatalogForRow, ask botJob) (db.BotJob, error) {
+	job := db.AddJobParams{AccountID: account.ID, ItemID: bot.ID, Revision: bot.Revision, Main: main, Text: strings.TrimSpace(ask.Request)}
+	last, err := a.q.LastJob(ctx, db.LastJobParams{AccountID: account.ID, ItemID: bot.ID, Main: main})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return db.BotJob{}, err
+	}
+	if err == nil && last.State == "working" && time.Since(last.At) < time.Hour {
+		return db.BotJob{}, problem{http.StatusConflict, bot.Title + " is still working on what it was asked before. If you are " + bot.Title + ", that is this job: do it yourself now. Otherwise ask it again once its answer arrives here."}
+	}
+	if err == nil && last.Revision == bot.Revision && !ask.Fresh {
+		job.Chat = last.Chat
+	} else {
+		job.Chat, job.First, job.Text = jobPrefix+uuid(), true, botBrief(bot)+"\n\n# First job\n\n"+job.Text
+	}
+	return a.q.AddJob(ctx, job)
+}
+
+// botBrief is all of a bot. Small models skip files they are only told about, so the texts are here, complete.
+func botBrief(bot db.CatalogForRow) string {
+	var files map[string]string
+	if err := json.Unmarshal(bot.Files, &files); err != nil {
+		log.Printf("bot %d: %v", bot.ID, err)
+	}
+	name, more := cmp.Or(bot.Title, bot.Slug), false
+	text := "You are " + name + ". Do every job in this chat yourself, exactly as described here, and never ask other bots.\n\n" + bot.Body
+	for _, file := range slices.Sorted(maps.Keys(files)) {
+		if ext := path.Ext(file); ext == ".md" || ext == ".txt" || ext == ".csv" {
+			text += "\n\n## The file " + file + ", complete\n\n" + files[file]
+		} else {
+			more = true
+		}
+	}
+	if more {
+		text += "\n\nIts other files, such as scripts, are in /catalog/skills/" + botPrefix + bot.Slug + "."
+	}
+	if len(bot.Needs) > 0 {
+		text += "\n\nSkills to use: " + strings.Join(bot.Needs, ", ") + "."
+	}
+	return text + "\n\nFiles that a job names are in the current folder. Open them with a command before you say that you cannot."
+}
+
+// finishJob waits for the bot, which uses the main chat's model, and hands its answer over: to whoever waits, or else to the main chat.
+func (a *App) finishJob(ctx context.Context, account db.User, name string, job db.BotJob, model json.RawMessage, hand func(text string) bool) {
+	text, err := a.asks(ctx, account, job.First, t3.Question{Thread: job.Chat, Message: numbered(a.Secret, "job", job.ID), Title: name, Text: job.Text, Selection: model})
+	if err != nil {
+		log.Printf("job %d: %v", job.ID, err)
+		text = "could not finish: " + err.Error()
+	}
+	text = name + " answers:\n\n" + text
+	if hand == nil || !hand(text) {
+		for tries := range 5 {
+			if err = a.tellMain(ctx, account, job, text); err == nil || errors.Is(err, t3.ErrChatGone) {
+				break
+			}
+			log.Printf("job %d: %v", job.ID, err)
+			time.Sleep(time.Duration(tries+1) * 5 * time.Second)
+		}
+		if err != nil && !errors.Is(err, t3.ErrChatGone) {
+			return // the next start of this server tries again
+		}
+	}
+	if _, err := a.q.JobTold(ctx, job.ID); err != nil {
+		log.Printf("job %d: %v", job.ID, err)
+	}
+}
+
+func (a *App) tellMain(ctx context.Context, account db.User, job db.BotJob, text string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	defer a.envs.Use(account.ID)()
+	address, token, err := a.envs.Start(ctx, account.ID, false)
+	if err != nil {
+		return err
+	}
+	return t3.Tell(ctx, address, token, t3.Question{Thread: job.Main, Message: numbered(a.Secret, "told", job.ID), Text: text})
+}
+
+// resumeJobs goes on with what bots were doing when the server stopped. Asking again with the same numbers does no harm.
+func (a *App) resumeJobs(ctx context.Context) {
+	jobs, err := a.q.UnfinishedJobs(ctx)
+	if err != nil {
+		log.Println("jobs:", err)
+	}
+	for _, job := range jobs {
+		account, err := a.q.User(ctx, job.AccountID)
+		if err != nil || account.DisabledAt != nil {
+			continue
+		}
+		revision, err := a.q.Revision(ctx, job.Revision)
+		if err != nil {
+			log.Printf("job %d: %v", job.ID, err)
+			continue
+		}
+		go a.finishJob(ctx, account, cmp.Or(revision.Title, "The bot"), job, nil, nil)
+	}
+}
+
+// ---- Who has a bot or a skill ----
+
+type itemPerson struct {
+	Email   string `json:"email"`
+	Name    string `json:"name"`
+	GroupID int64  `json:"groupId"`
+	Role    string `json:"role"`
+	Given   bool   `json:"given"` // a team's members have it without adding it
+}
+
+func (a *App) itemPeople(w http.ResponseWriter, r *http.Request, user db.User) error {
+	item, err := a.ownItem(r, user)
+	if err != nil {
+		return err
+	}
+	list, err := a.q.ItemPeople(r.Context(), item.ID)
+	if err != nil {
+		return err
+	}
+	people := []itemPerson{}
+	for _, p := range list {
+		people = append(people, itemPerson{p.Email, p.Name, p.GroupID, p.Role, p.Given})
+	}
+	return reply(w, map[string]any{"private": item.Private, "people": people})
+}
+
+func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User) error {
+	ctx := r.Context()
+	item, err := a.ownItem(r, user)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Private bool
+		People  []itemPerson
+	}
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	if len(in.People) > 500 || item.Kind != "skill" && item.Kind != "bot" {
+		return problem{http.StatusBadRequest, "The request is not valid."}
+	}
+	if !in.Private && item.Private && !edits(user) {
+		return problem{http.StatusForbidden, "Only an administrator or a content editor gives it to the whole company."}
+	}
+	before, err := a.q.ItemPeople(ctx, item.ID)
+	if err != nil {
+		return err
+	}
+	kept := map[int64]bool{} // already so, whoever saves now
+	for _, p := range before {
+		kept[p.GroupID] = p.Given
+	}
+	var rows []db.AddItemPersonParams
+	owned := false
+	for _, p := range in.People {
+		row := db.AddItemPersonParams{ItemID: item.ID, Role: p.Role}
+		if !slices.Contains([]string{"use", "edit", "own"}, p.Role) {
+			return problem{http.StatusBadRequest, "The request is not valid."}
+		}
+		if p.GroupID != 0 {
+			row.GroupID = &p.GroupID
+			// Who runs a team, or the company, may have its members get it without asking them.
+			if row.Given = p.Given; row.Given && !kept[p.GroupID] {
+				if may, err := a.canPublish(ctx, user, &p.GroupID); err != nil {
+					return err
+				} else if !may {
+					return problem{http.StatusForbidden, "Only who runs the team adds it for everyone in it."}
+				}
+			}
+		} else {
+			who, err := a.q.PersonByEmail(ctx, strings.ToLower(strings.TrimSpace(p.Email)))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return problem{http.StatusBadRequest, p.Email + " has not signed in yet."}
+			}
+			if err != nil {
+				return err
+			}
+			row.UserID = &who.ID
+			owned = owned || p.Role == "own"
+		}
+		if !in.Private && p.Role == "own" {
+			row.Role = "edit" // what is the company's belongs to its administrators
+		}
+		rows = append(rows, row)
+	}
+	if in.Private && !owned {
+		return problem{http.StatusConflict, "Someone has to own it."}
+	}
+	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		q := a.q.WithTx(tx)
+		if err := q.ClearItemPeople(ctx, item.ID); err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if err := q.AddItemPerson(ctx, row); err != nil {
+				return err
+			}
+		}
+		if err := q.SetPrivate(ctx, db.SetPrivateParams{ID: item.ID, Private: in.Private}); err != nil {
+			return err
+		}
+		if in.Private && item.Everyone {
+			if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID}); err != nil {
+				return err
+			}
+		}
+		if err := q.LoseItem(ctx, item.ID); err != nil {
+			return err
+		}
+		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "share " + item.Kind, Target: item.Slug})
+	})
+	if err != nil {
+		return err
+	}
+	return a.published(w, ctx, true)
+}
+
+func (a *App) ownItem(r *http.Request, user db.User) (db.CatalogItem, error) {
+	item, err := a.q.Item(r.Context(), pathID(r))
+	if err != nil {
+		return item, err
+	}
+	role, err := a.q.ItemRole(r.Context(), db.ItemRoleParams{Item: item.ID, Person: user.ID})
+	if err == nil && role == "" {
+		return item, pgx.ErrNoRows
+	}
+	if err != nil || role != "own" {
+		return item, orForbidden(err)
+	}
+	return item, nil
+}
+
+func (a *App) mayEdit(ctx context.Context, user db.User, item int64) (bool, error) {
+	role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: item, Person: user.ID})
+	return role == "edit" || role == "own", err
+}

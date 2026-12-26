@@ -1,0 +1,515 @@
+// Package t3 is the only Go code that knows T3 Code's internal protocol. The web tests have their own client, tests/t3.ts.
+package t3
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+)
+
+// Transport keeps connections to environments open between requests.
+var Transport = &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second}
+
+type Task struct {
+	ID, Title, LastRunStatus string
+	Enabled                  bool
+	LastRunAt                *time.Time
+	LastRunError             *string
+	LastRunQueued            bool
+	LastRunInProgress        bool
+}
+
+// Busy says whether an agent is working, and which routines there are.
+func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return false, nil, err
+	}
+	defer t.conn.CloseNow()
+
+	var list struct{ Tasks []Task }
+	if err := t.call(ctx, "scheduledTasks.subscribe", nil, &list); err != nil {
+		return false, nil, err
+	}
+	var shell struct {
+		Kind     string
+		Snapshot struct{ Threads []struct{ Status string } }
+	}
+	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
+		return false, nil, err
+	}
+	if shell.Kind != "snapshot" {
+		return false, nil, fmt.Errorf("unexpected %q", shell.Kind)
+	}
+	for _, thread := range shell.Snapshot.Threads {
+		busy = busy || slices.Contains([]string{"preparing", "queued", "starting", "running"}, thread.Status)
+	}
+	return busy, list.Tasks, nil
+}
+
+// Question is a message for a chat. Its numbers are chosen by whoever asks, so asking again after a failure does no harm.
+type Question struct {
+	Thread, Message, Title, Text, Model string
+	Selection                           json.RawMessage // T3 Code's own way to say which model. Empty: Model
+}
+
+var (
+	ErrChatGone = errors.New("the chat is not there anymore")
+	ErrAsked    = errors.New("the agent could not finish")
+)
+
+// Ask puts a message in a chat, or starts one with it, and waits for the answer.
+func Ask(ctx context.Context, address, token string, first bool, ask Question) (string, error) {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return "", err
+	}
+	defer t.conn.CloseNow()
+	chat, err := t.chat(ctx, ask.Thread)
+	if err != nil && !errors.Is(err, ErrChatGone) || errors.Is(err, ErrChatGone) && !first {
+		return "", err
+	}
+	var model any = map[string]string{"instanceId": "opencode", "model": "openrouter/" + ask.Model}
+	if len(ask.Selection) > 0 {
+		model = ask.Selection
+	}
+	switch {
+	case chat.has(ask.Message):
+	case first:
+		if err := makeProject(ctx, address, token); err != nil {
+			return "", err
+		}
+		err = t.call(ctx, "orchestration.launchThread", map[string]any{
+			"commandId": rand.Text(), "threadId": ask.Thread, "projectId": project, "title": ask.Title, "modelSelection": model,
+			"runtimeMode": "full-access", "interactionMode": "default", "workspaceStrategy": map[string]string{"type": "root"},
+			"initialMessage": map[string]any{"messageId": ask.Message, "text": ask.Text, "attachments": []any{}}}, nil)
+	default:
+		err = t.command(ctx, map[string]any{"type": "message.dispatch", "threadId": ask.Thread, "messageId": ask.Message, "text": ask.Text,
+			"attachments": []any{}, "createdBy": "user", "creationSource": "web", "modelSelection": model,
+			"dispatchMode": map[string]string{"type": "start_immediately"}})
+	}
+	if err != nil {
+		return "", err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(time.Second):
+		}
+		if chat, err = t.chat(ctx, ask.Thread); err != nil {
+			return "", err
+		}
+		if question := chat.asks(); question != "" {
+			// Where this answer goes there are no question cards. The next message answers it.
+			run, _ := chat.run(ask.Message)
+			err := t.command(ctx, map[string]any{"type": "run.interrupt", "threadId": ask.Thread, "runId": run})
+			return question, err
+		}
+		if done, answer, err := chat.outcome(ask.Message); done {
+			return answer, err
+		}
+	}
+}
+
+// Create makes an empty chat.
+func Create(ctx context.Context, address, token, id, title, model string) error {
+	if err := makeProject(ctx, address, token); err != nil {
+		return err
+	}
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return err
+	}
+	defer t.conn.CloseNow()
+	return t.command(ctx, map[string]any{"type": "thread.create", "threadId": id, "projectId": project, "title": title, "titleRenamed": true,
+		"createdBy": "user", "creationSource": "web", "modelSelection": map[string]string{"instanceId": "opencode", "model": "openrouter/" + model},
+		"runtimeMode": "full-access", "interactionMode": "default", "branch": nil, "worktreePath": nil})
+}
+
+func Read(ctx context.Context, address, token, id string) (Chat, error) {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return Chat{}, err
+	}
+	defer t.conn.CloseNow()
+	return t.chat(ctx, id)
+}
+
+// Tell leaves a message in a chat, after whatever it is doing, and does not wait for an answer.
+func Tell(ctx context.Context, address, token string, ask Question) error {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return err
+	}
+	defer t.conn.CloseNow()
+	chat, err := t.chat(ctx, ask.Thread)
+	if err != nil || chat.has(ask.Message) {
+		return err
+	}
+	how := "start_immediately"
+	if chat.Working() {
+		how = "queue_after_active"
+	}
+	return t.command(ctx, map[string]any{"type": "message.dispatch", "threadId": ask.Thread, "messageId": ask.Message, "text": ask.Text,
+		"attachments": []any{}, "createdBy": "agent", "creationSource": "mcp",
+		"dispatchMode": map[string]string{"type": how}})
+}
+
+// Last says how the last message of a chat went.
+func Last(ctx context.Context, address, token, thread string) (done bool, answer string, err error) {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return false, "", err
+	}
+	defer t.conn.CloseNow()
+	chat, err := t.chat(ctx, thread)
+	if err != nil {
+		return false, "", err
+	}
+	last := ""
+	for _, r := range chat.Runs {
+		last = r.UserMessageID
+	}
+	return chat.outcome(last)
+}
+
+// Ran finds what a routine answered in its last run.
+func Ran(ctx context.Context, address, token string, task Task) (string, error) {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return "", err
+	}
+	defer t.conn.CloseNow()
+	var shell struct {
+		Snapshot struct {
+			Threads []struct {
+				ID        string
+				UpdatedAt time.Time
+			}
+		}
+	}
+	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
+		return "", err
+	}
+	answer, latest := "", time.Time{}
+	for _, thread := range shell.Snapshot.Threads {
+		if task.LastRunAt == nil || thread.UpdatedAt.Before(*task.LastRunAt) {
+			continue
+		}
+		chat, err := t.chat(ctx, thread.ID)
+		if err != nil {
+			continue
+		}
+		for _, m := range chat.Messages {
+			if m.ScheduledTaskID == task.ID && m.CreatedAt.After(latest) {
+				_, answer, _ = chat.outcome(m.ID)
+				latest = m.CreatedAt
+			}
+		}
+	}
+	return answer, nil
+}
+
+// Named finds a chat by its id, or by what its agent calls it.
+func Named(ctx context.Context, address, token, name string) (id, title string, err error) {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return "", "", err
+	}
+	defer t.conn.CloseNow()
+	type listed struct {
+		ID, Title string
+		UpdatedAt time.Time
+	}
+	var shell struct{ Snapshot struct{ Threads []listed } }
+	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
+		return "", "", err
+	}
+	list := shell.Snapshot.Threads
+	for _, thread := range list {
+		if thread.ID == name {
+			return thread.ID, thread.Title, nil
+		}
+	}
+	// It is using the screen now, so it is one of the last.
+	slices.SortFunc(list, func(x, y listed) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
+	for _, thread := range list[:min(len(list), 20)] {
+		chat, err := t.chat(ctx, thread.ID)
+		if err != nil {
+			continue
+		}
+		for _, agent := range chat.Agents {
+			if agent.Name.ID == name {
+				return thread.ID, thread.Title, nil
+			}
+		}
+	}
+	return "", "", ErrChatGone
+}
+
+const project = "work" // the one project of every environment
+
+// makeProject makes it, in an environment that nobody has opened yet.
+func makeProject(ctx context.Context, address, token string) error {
+	var list struct{ Projects []struct{ ID string } }
+	if err := request(ctx, address, token, "GET", "/api/projects", nil, &list); err != nil {
+		return err
+	}
+	for _, p := range list.Projects {
+		if p.ID == project {
+			return nil
+		}
+	}
+	return request(ctx, address, token, "POST", "/api/projects/mutate", map[string]any{"type": "project.create", "commandId": rand.Text(),
+		"projectId": project, "title": "Work", "workspaceRoot": "/home/node/work", "createWorkspaceRootIfMissing": true}, nil)
+}
+
+func request(ctx context.Context, address, token, method, path string, body, into any) error {
+	sent, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+address+path, bytes.NewReader(sent))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := Transport.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	if err != nil {
+		return err
+	}
+	if res.StatusCode >= 300 {
+		return fmt.Errorf("%s: %d %s", path, res.StatusCode, raw[:min(len(raw), 300)])
+	}
+	if into == nil {
+		return nil
+	}
+	return json.Unmarshal(raw, into)
+}
+
+type Chat struct {
+	Thread struct {
+		DeletedAt, ArchivedAt *string
+		ModelSelection        json.RawMessage
+	}
+	Runs     []struct{ ID, UserMessageID, Status string }
+	Messages []written
+	Requests []struct{ ID, Kind, Status string } `json:"runtimeRequests"`
+	Agents   []struct {
+		Name struct {
+			ID string `json:"nativeId"`
+		} `json:"nativeThreadRef"`
+	} `json:"providerThreads"`
+	Items []struct {
+		Type, RequestID string
+		Failure         struct{ Message string }
+		Questions       []struct {
+			Question string
+			Options  []struct{ Label string }
+		}
+	} `json:"turnItems"`
+}
+
+type written struct {
+	ID, RunID, Role, Text, ScheduledTaskID string
+	CreatedAt                              time.Time
+}
+
+func (c Chat) has(message string) bool {
+	return slices.ContainsFunc(c.Messages, func(m written) bool { return m.ID == message })
+}
+
+// outcome is the answer to a message, once there is one.
+func (c Chat) outcome(message string) (done bool, answer string, err error) {
+	run, status := c.run(message)
+	if status == "" || slices.Contains([]string{"preparing", "queued", "starting", "running", "waiting"}, status) {
+		return false, "", nil
+	}
+	if status != "completed" {
+		return true, "", fmt.Errorf("%w: %s", ErrAsked, cmp.Or(c.failure(), status))
+	}
+	if answer = c.answer(run); answer == "" {
+		err = ErrAsked
+	}
+	return true, answer, err
+}
+
+// Working says whether its agent is busy.
+func (c Chat) Working() bool {
+	for _, r := range c.Runs {
+		if slices.Contains([]string{"preparing", "starting", "running", "waiting"}, r.Status) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c Chat) run(message string) (id, status string) {
+	for _, r := range c.Runs {
+		if r.UserMessageID == message {
+			return r.ID, r.Status
+		}
+	}
+	return "", ""
+}
+
+func (c Chat) answer(run string) (text string) {
+	for _, m := range c.Messages {
+		if m.RunID == run && m.Role == "assistant" && strings.TrimSpace(m.Text) != "" {
+			text = m.Text
+		}
+	}
+	return text
+}
+
+func (c Chat) failure() (text string) {
+	for _, item := range c.Items {
+		if item.Type == "error" {
+			text = item.Failure.Message
+		}
+	}
+	return text
+}
+
+// asks writes out the questions that the agent is waiting on.
+func (c Chat) asks() string {
+	var out []string
+	for _, r := range c.Requests {
+		if r.Status != "pending" {
+			continue
+		}
+		for _, item := range c.Items {
+			if item.Type != "user_input_request" || item.RequestID != r.ID {
+				continue
+			}
+			for _, q := range item.Questions {
+				text := q.Question
+				for _, o := range q.Options {
+					text += "\n- " + o.Label
+				}
+				out = append(out, text)
+			}
+		}
+	}
+	return strings.Join(out, "\n\n")
+}
+
+type connection struct {
+	conn *websocket.Conn
+	last int
+}
+
+func dial(ctx context.Context, address, token string) (*connection, error) {
+	conn, _, err := websocket.Dial(ctx, "ws://"+address+"/ws?orchestrationProtocol=2",
+		&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}})
+	if err != nil {
+		return nil, err
+	}
+	conn.SetReadLimit(64 << 20)
+	return &connection{conn: conn}, nil
+}
+
+func (t *connection) command(ctx context.Context, command map[string]any) error {
+	command["commandId"] = rand.Text()
+	return t.call(ctx, "orchestration.dispatchCommand", command, nil)
+}
+
+func (t *connection) chat(ctx context.Context, id string) (Chat, error) {
+	var item struct {
+		Kind       string
+		Projection Chat
+	}
+	err := t.call(ctx, "orchestration.subscribeThread", map[string]string{"threadId": id}, &item)
+	var refused refusal
+	if errors.As(err, &refused) || err == nil && (item.Projection.Thread.DeletedAt != nil || item.Projection.Thread.ArchivedAt != nil) {
+		return Chat{}, ErrChatGone
+	}
+	if err == nil && item.Kind != "snapshot" {
+		err = fmt.Errorf("unexpected %q", item.Kind)
+	}
+	return item.Projection, err
+}
+
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+// call makes one call and keeps its answer, or the first value of those that keep on giving.
+func (t *connection) call(ctx context.Context, tag string, payload, into any) error {
+	t.last++
+	id := strconv.Itoa(t.last)
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	err := wsjson.Write(ctx, t.conn, map[string]any{"_tag": "Request", "id": id, "tag": tag, "payload": payload, "headers": []any{}})
+	if err != nil {
+		return err
+	}
+	type frame struct {
+		Tag       string `json:"_tag"`
+		RequestID string `json:"requestId"`
+		Values    []json.RawMessage
+		Exit      struct {
+			Tag   string `json:"_tag"`
+			Value json.RawMessage
+		}
+	}
+	keep := func(raw json.RawMessage) error {
+		if into == nil {
+			return nil
+		}
+		return json.Unmarshal(raw, into)
+	}
+	for {
+		_, raw, err := t.conn.Read(ctx)
+		if err != nil {
+			return err
+		}
+		var frames []frame
+		if raw[0] != '[' {
+			raw = slices.Concat([]byte("["), raw, []byte("]"))
+		}
+		if err := json.Unmarshal(raw, &frames); err != nil {
+			return err
+		}
+		for _, f := range frames {
+			switch {
+			case f.Tag == "Chunk" && f.RequestID == id && len(f.Values) > 0:
+				if err := wsjson.Write(ctx, t.conn, map[string]string{"_tag": "Interrupt", "requestId": id}); err != nil {
+					return err
+				}
+				return keep(f.Values[0])
+			case f.Tag == "Chunk":
+				if err := wsjson.Write(ctx, t.conn, map[string]string{"_tag": "Ack", "requestId": f.RequestID}); err != nil {
+					return err
+				}
+			case f.Tag == "Exit" && f.RequestID == id && f.Exit.Tag == "Success":
+				return keep(f.Exit.Value)
+			case f.Tag == "Defect", f.Tag == "ClientProtocolError", f.Tag == "Exit" && f.RequestID == id:
+				return refusal(tag + ": " + string(raw[:min(len(raw), 300)]))
+			}
+		}
+	}
+}

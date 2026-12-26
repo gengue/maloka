@@ -1,0 +1,10 @@
+name: Outline
+about: Search, read and write your company's knowledge base
+kind: mcp
+address: https://outline.example.com/mcp
+own-address: true
+sign-in: account
+help: https://docs.getoutline.com/s/guide/doc/mcp-6j9jtENNKL
+steps:
+  - In Outline, open Settings, AI, and check that MCP is on.
+  - Write your Outline's address here, with /mcp at the end.

@@ -1,0 +1,132 @@
+package main
+
+import (
+	"bytes"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+
+	"platform/db"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Definition is one connector in a small file, which any company can write. It never holds a key.
+type Definition struct {
+	Name    string `yaml:"name" json:"title"`
+	About   string `yaml:"about" json:"about"`
+	Kind    string `yaml:"kind" json:"kind"`               // mcp, api or cli
+	Address string `yaml:"address" json:"url"`             // of the server, the API, or the one host that gets the key
+	SignIn  string `yaml:"sign-in" json:"access"`          // open, company, key, account or shared
+	Header  string `yaml:"header" json:"header,omitempty"` // that takes the key; Authorization unless said
+	Env     string `yaml:"env" json:"env,omitempty"`       // cli: the variable that the program reads
+	OpenAPI string `yaml:"openapi" json:"spec,omitempty"`  // api: where its description is
+	Help    string `yaml:"help" json:"help,omitempty"`     // where to get the key, or to make the application
+	OAuth   Entry  `yaml:"oauth" json:"entry"`             // only if the system does not say it by itself
+
+	OwnAddress bool     `yaml:"own-address" json:"ownAddress,omitempty"` // every company has its own; the one here is an example
+	Steps      []string `yaml:"steps" json:"steps,omitempty"`            // what to do there first. {callback} is our address
+	Parts      []Part   `yaml:"parts" json:"parts,omitempty"`            // several servers with one sign-in
+	Chosen     bool     `yaml:"-" json:"chosen"`                         // from CONNECTIONS_DIR: this company starts with it
+}
+
+// Part is one server of a system that has several.
+type Part struct {
+	Name    string   `yaml:"name" json:"title"`
+	About   string   `yaml:"about" json:"about"`
+	Address string   `yaml:"address" json:"url"`
+	Scopes  []string `yaml:"scopes" json:"scopes"`
+	Off     bool     `yaml:"off" json:"off,omitempty"` // not marked in the form
+}
+
+//go:embed connectors/*.yaml
+var known embed.FS
+
+func readDefinition(raw []byte) (d Definition, err error) {
+	in := yaml.NewDecoder(bytes.NewReader(raw))
+	in.KnownFields(true) // a misspelt word is an error, and so is a secret written here
+	if err := in.Decode(&d); err != nil {
+		return d, err
+	}
+	at, err := url.Parse(d.Address)
+	switch {
+	case d.Name == "", !slices.Contains([]string{"mcp", "api", "cli"}, d.Kind), !slices.Contains([]string{"open", "company", "key", "account", "shared"}, d.SignIn):
+		return d, errors.New("name, kind or sign-in is missing or wrong")
+	case err != nil || at.Host == "" || at.Scheme != "https" && at.Scheme != "http" || at.User != nil:
+		return d, errors.New("address is wrong")
+	case (d.Kind == "cli") != (d.Env != ""):
+		return d, errors.New("env is for programs (cli), and they need it")
+	case d.Kind != "mcp" && whichSignsIn(d.SignIn) && d.OAuth.Issuer == "" && d.OAuth.AuthURL == "":
+		return d, errors.New("oauth has to say where to sign in")
+	case len(d.Parts) > 0 && (d.Kind != "mcp" || d.SignIn != "account" || d.OAuth.AuthURL == "" || d.OAuth.TokenURL == ""):
+		return d, errors.New("parts are for mcp with sign-in: account, and oauth has to say authorize and token")
+	}
+	for _, p := range d.Parts {
+		if at, err := url.Parse(p.Address); p.Name == "" || err != nil || at.Host == "" || len(p.Scopes) == 0 {
+			return d, errors.New("a part needs a name, an address and scopes")
+		}
+	}
+	return d, nil
+}
+
+// knownConnectors are the ones this company chose to start with, and then the files that come with this server.
+func (a *App) knownConnectors(w http.ResponseWriter, _ *http.Request, _ db.User) error {
+	out := []Definition{}
+	add := func(files fs.FS, chosen bool) error {
+		names, err := fs.Glob(files, "*.yaml")
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			raw, err := fs.ReadFile(files, name)
+			if err != nil {
+				return err
+			}
+			d, err := readDefinition(raw)
+			if err != nil && chosen { // someone's file with a mistake must not hide the others
+				log.Printf("connection %s: %v", name, err)
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			d.Chosen = chosen
+			if !slices.ContainsFunc(out, func(one Definition) bool { return one.Name == d.Name }) {
+				out = append(out, d)
+			}
+		}
+		return nil
+	}
+	if a.ConnectionsDir != "" {
+		if err := add(os.DirFS(a.ConnectionsDir), true); err != nil {
+			return err
+		}
+	}
+	ours, err := fs.Sub(known, "connectors")
+	if err != nil {
+		return err
+	}
+	if err := add(ours, false); err != nil {
+		return err
+	}
+	return reply(w, out)
+}
+
+// readConnector turns a file that an administrator chose into the fields of the form.
+func (a *App) readConnector(w http.ResponseWriter, r *http.Request, _ db.User) error {
+	var in struct{ Text string }
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	d, err := readDefinition([]byte(in.Text))
+	if err != nil {
+		return problem{http.StatusBadRequest, "The file is not valid: " + err.Error()}
+	}
+	return reply(w, d)
+}

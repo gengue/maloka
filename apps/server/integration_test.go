@@ -1,0 +1,577 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"platform/db"
+)
+
+var sim = os.Getenv("INTEG_SIM")
+
+type tester struct {
+	id     int64
+	name   string
+	client *http.Client // its browser
+	pass   string
+}
+
+func (p *tester) do(t *testing.T, method, path string, in any) (int, []byte) {
+	t.Helper()
+	raw, _ := json.Marshal(in)
+	req, _ := http.NewRequest(method, "http://"+appAt+path, bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := p.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(res.Body)
+	return res.StatusCode, out
+}
+
+func (p *tester) agent(at, method, path string, body string) (int, string, http.Header) {
+	req, _ := http.NewRequest(method, "http://"+at+path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+p.pass)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return 0, err.Error(), nil
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(out), res.Header
+}
+
+func (p *tester) tool(at, connector, name string) (int, string) {
+	status, out, _ := p.agent(at, "POST", "/connectors/"+connector, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+name+`","arguments":{}}}`)
+	return status, out
+}
+
+func (p *tester) find(t *testing.T, title string) connectorView {
+	t.Helper()
+	_, raw := p.do(t, "GET", "/company/connectors", nil)
+	var list []connectorView
+	json.Unmarshal(raw, &list)
+	for _, c := range list {
+		if c.Title == title {
+			return c
+		}
+	}
+	return connectorView{}
+}
+
+func (p *tester) signIn(t *testing.T, title string) {
+	t.Helper()
+	c := p.find(t, title)
+	status, out := p.do(t, "GET", fmt.Sprintf("/company/connectors/%d/sign-in", c.ID), nil)
+	if !p.find(t, title).Ready {
+		t.Fatalf("%s is not connected to %s: %d %.200s", p.name, title, status, out)
+	}
+}
+
+func counts() map[string]int {
+	res, err := http.Get(sim + "/stats")
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	var out struct{ Count map[string]int }
+	json.NewDecoder(res.Body).Decode(&out)
+	return out.Count
+}
+
+func control(path string) { http.Post(sim+path, "", nil) }
+
+func TestChecks(t *testing.T) {
+	if sim == "" {
+		t.Skip("needs INTEG_DB and INTEG_SIM")
+	}
+	ctx := context.Background()
+	a := newApp(ctx, t.TempDir())
+	if _, err := a.pool.Exec(ctx, "truncate users, connectors restart identity cascade"); err != nil {
+		t.Fatal(err)
+	}
+	for at, h := range map[string]http.Handler{appAt: a.routes(), modelAt: &ModelProxy{App: a}, egressAt: &Egress{App: a}} {
+		l, err := net.Listen("tcp", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := &http.Server{Handler: h}
+		go s.Serve(l)
+		t.Cleanup(func() { s.Close() })
+	}
+	replica := exec.Command(os.Args[0])
+	replica.Env = append(os.Environ(), "REPLICA=1")
+	replica.Stderr = os.Stderr
+	if err := replica.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { replica.Process.Kill(); replica.Wait() })
+	person := func(name, role string) *tester {
+		user, err := a.q.SignIn(ctx, db.SignInParams{Email: name + "@example.test", Name: name, Role: role})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.pool.Exec(ctx, "insert into environments (user_id) values ($1) on conflict do nothing", user.ID); err != nil {
+			t.Fatal(err)
+		}
+		a.q.CreateSession(ctx, db.CreateSessionParams{TokenHash: hash("session-" + name), UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)})
+		jar, _ := cookiejar.New(nil)
+		app, _ := url.Parse("http://" + appAt)
+		there, _ := url.Parse(sim)
+		jar.SetCookies(app, []*http.Cookie{{Name: "ws_session", Value: "session-" + name, Path: "/"}})
+		jar.SetCookies(there, []*http.Cookie{{Name: "as", Value: name, Path: "/"}})
+		return &tester{user.ID, name, &http.Client{Jar: jar, Timeout: 30 * time.Second}, a.envs.Pass(user.ID, 1)}
+	}
+	ana, bruno := person("ana", "admin"), person("bruno", "member")
+	add := func(t *testing.T, in map[string]any) {
+		t.Helper()
+		if status, out := ana.do(t, "POST", "/company/admin/connectors", in); status/100 != 2 {
+			t.Fatalf("add %v: %d %s", in["title"], status, out)
+		}
+	}
+	for i := 0; ; i++ {
+		if c, err := net.Dial("tcp", replicaAt); err == nil {
+			c.Close()
+			break
+		} else if i > 100 {
+			t.Fatal("no replica")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	http.DefaultClient.Do(must(http.NewRequest("DELETE", sim+"/stats", nil)))
+
+	t.Run("01 MCP, registers itself, two people", func(t *testing.T) {
+		add(t, map[string]any{"title": "Notes", "url": sim + "/dcr/mcp", "access": "account"})
+		ana.signIn(t, "Notes")
+		bruno.signIn(t, "Notes")
+	})
+	t.Run("02 MCP, application made by hand", func(t *testing.T) {
+		in := map[string]any{"title": "Manual", "url": sim + "/manual/mcp", "access": "account"}
+		if status, _ := ana.do(t, "POST", "/company/admin/connectors", in); status != 422 {
+			t.Errorf("without an application: %d", status)
+		}
+		in["entry"] = map[string]any{"clientId": "manual-app", "clientSecret": "manual-app-secret"}
+		add(t, in)
+		bruno.signIn(t, "Manual")
+	})
+	t.Run("03 API with sign-in", func(t *testing.T) {
+		add(t, map[string]any{"kind": "api", "title": "Records", "url": sim + "/manual/api", "access": "account",
+			"entry": map[string]any{"issuer": sim + "/manual", "clientId": "manual-app", "clientSecret": "manual-app-secret"}})
+		bruno.signIn(t, "Records")
+		if _, out, _ := bruno.agent(modelAt, "GET", "/apis/records/me", ""); !strings.Contains(out, `"bruno"`) {
+			t.Error(out)
+		}
+	})
+	t.Run("04 each person as themselves", func(t *testing.T) {
+		for range 10 {
+			var all sync.WaitGroup
+			for _, p := range []*tester{ana, bruno} {
+				all.Go(func() {
+					if _, out := p.tool(modelAt, "notes", "whoami"); !strings.Contains(out, "account: "+p.name) {
+						t.Errorf("%s: %s", p.name, out)
+					}
+				})
+			}
+			all.Wait()
+		}
+	})
+	together := func(t *testing.T, name string, doors ...string) {
+		t.Helper()
+		control("/ttl?s=5")
+		p := person(name, "member")
+		p.signIn(t, "Notes")
+		control("/ttl?s=3600")
+		before := counts()
+		var good atomic.Int32
+		var all sync.WaitGroup
+		for i := range 20 {
+			all.Go(func() {
+				if _, out := p.tool(doors[i%len(doors)], "notes", "whoami"); strings.Contains(out, "account: "+name) {
+					good.Add(1)
+				}
+			})
+		}
+		all.Wait()
+		after := counts()
+		renewed := after["grant:refresh_token"] - before["grant:refresh_token"]
+		t.Logf("%d of 20 answered, %d renewals, %d replays", good.Load(), renewed, after["replay"]-before["replay"])
+		if good.Load() != 20 || renewed != 1 {
+			t.Fail()
+		}
+	}
+	t.Run("05 20 calls at once after the key ended", func(t *testing.T) {
+		for i := range 5 {
+			together(t, fmt.Sprintf("carla%d", i), modelAt)
+		}
+	})
+	t.Run("06 the same with two copies of the server", func(t *testing.T) {
+		for i := range 5 {
+			together(t, fmt.Sprintf("dario%d", i), modelAt, replicaAt)
+		}
+	})
+	t.Run("07 key ended early there", func(t *testing.T) {
+		allowSoon(true)
+		control("/expire")
+		if status, out := ana.tool(modelAt, "notes", "whoami"); !strings.Contains(out, "account: ana") {
+			t.Error(status, out)
+		}
+		allowSoon(false)
+		control("/expire")
+		before := counts()["grant:refresh_token"]
+		for range 5 {
+			ana.tool(modelAt, "notes", "whoami")
+		}
+		if n := counts()["grant:refresh_token"] - before; n > 0 {
+			t.Error("asked again and again:", n)
+		}
+		allowSoon(true)
+		ana.tool(modelAt, "notes", "whoami")
+		allowSoon(false)
+	})
+	t.Run("08 renewal names what the key is for", func(t *testing.T) {
+		if n := counts()["warn:refresh_token_without_resource"]; n > 0 {
+			t.Error(n)
+		}
+	})
+	t.Run("09 access taken away there", func(t *testing.T) {
+		elsa := person("elsa", "member")
+		control("/ttl?s=5")
+		elsa.signIn(t, "Notes")
+		control("/ttl?s=3600")
+		var sealed []byte
+		a.pool.QueryRow(ctx, "select secret from connections where user_id = $1", elsa.id).Scan(&sealed)
+		var token struct {
+			RefreshToken string `json:"refresh_token"`
+		}
+		a.unseal(sealed, ofPerson(elsa.find(t, "Notes").ID, elsa.id), &token)
+		http.PostForm(sim+"/dcr/revoke", url.Values{"token": {token.RefreshToken}})
+		status, out := elsa.tool(modelAt, "notes", "whoami")
+		if status != 403 || !strings.Contains(out, "connect Notes again") || elsa.find(t, "Notes").Ready {
+			t.Error(status, out, elsa.find(t, "Notes").Ready)
+		}
+	})
+	t.Run("10 answer from another system", func(t *testing.T) {
+		c := ana.find(t, "Notes")
+		p := *ana.client
+		p.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		res, _ := p.Get(fmt.Sprintf("http://%s/company/connectors/%d/sign-in", appAt, c.ID))
+		res, _ = p.Get(res.Header.Get("Location"))
+		back, _ := url.Parse(res.Header.Get("Location"))
+		q := back.Query()
+		q.Set("iss", "https://attacker.test")
+		back.RawQuery = q.Encode()
+		if res, _ = p.Get(back.String()); res.StatusCode != 400 {
+			t.Error(res.StatusCode)
+		}
+	})
+	t.Run("11 disconnecting ends it there too", func(t *testing.T) {
+		before := counts()["revoke"]
+		bruno.do(t, "DELETE", fmt.Sprintf("/company/connectors/%d/key", bruno.find(t, "Manual").ID), nil)
+		if status, _ := bruno.tool(modelAt, "manual", "whoami"); counts()["revoke"] != before+1 || status != 403 {
+			t.Error(counts()["revoke"]-before, status)
+		}
+	})
+	leaks := func(p *tester, text string) bool {
+		var sealed []byte
+		a.pool.QueryRow(ctx, "select n.secret from connections n join connectors c on c.id = n.connector_id where user_id = $1 and slug = 'notes'", p.id).Scan(&sealed)
+		var token struct {
+			AccessToken string `json:"access_token"`
+		}
+		a.unseal(sealed, ofPerson(p.find(t, "Notes").ID, p.id), &token)
+		return token.AccessToken == "" || strings.Contains(text, token.AccessToken) || strings.Contains(text, "key-")
+	}
+	t.Run("12 MCP server that repeats the key", func(t *testing.T) {
+		if status, out := ana.tool(modelAt, "notes", "debug"); status != 200 || !strings.Contains(out, "authorization:") || leaks(ana, out) {
+			t.Error(status, out)
+		}
+	})
+	for _, header := range []string{"X-Api-Key", "Authorization"} {
+		add(t, map[string]any{"kind": "api", "title": "Shop " + header, "url": sim + "/api", "access": "company", "header": header, "key": "key-company-0123456789"})
+	}
+	for path, what := range map[string]string{"echo": "13 API that repeats the key", "fail": "14 API with the key in an error", "slow": "15 key cut in two by the network", "away": "16 API that sends elsewhere"} {
+		t.Run(what, func(t *testing.T) {
+			for _, slug := range []string{"shop-x-api-key", "shop-authorization"} {
+				status, out, h := ana.agent(modelAt, "GET", "/apis/"+slug+"/"+path, "")
+				if status == 0 || strings.Contains(out+fmt.Sprint(h), "key-company") {
+					t.Errorf("%s: %d %s %v", slug, status, out, h)
+				}
+			}
+			if counts()["key_elsewhere"] > 0 {
+				t.Error("the key went elsewhere")
+			}
+		})
+	}
+	t.Run("17 API whose description can be searched", func(t *testing.T) {
+		add(t, map[string]any{"kind": "api", "title": "Shop", "url": sim + "/api", "access": "company", "key": "key-company-0123456789", "spec": sim + "/api/openapi.json"})
+		_, all, _ := ana.agent(modelAt, "GET", "/apis/shop/openapi.json", "")
+		status, out, _ := ana.agent(modelAt, "GET", "/apis/shop/?find=create+invoice", "")
+		t.Logf("description: %d characters; answer to a search: %d", len(all), len(out))
+		if status != 200 || !strings.Contains(out, `"calls":[{`) || len(out) > 6000 {
+			t.Errorf("%d %.300s", status, out)
+		}
+	})
+	t.Run("18 program with a key in a variable", func(t *testing.T) { checkProgram(t, a, ana, bruno, add) })
+	t.Run("19 call from another system", func(t *testing.T) { checkHook(t, a, bruno) })
+	t.Run("20 company signs in once", func(t *testing.T) {
+		add(t, map[string]any{"title": "Company notes", "url": sim + "/dcr/mcp", "access": "shared"})
+		c := bruno.find(t, "Company notes")
+		if bruno.do(t, "GET", fmt.Sprintf("/company/connectors/%d/sign-in", c.ID), nil); bruno.find(t, "Company notes").Ready {
+			t.Error("a member connected the company")
+		}
+		ana.signIn(t, "Company notes")
+		if _, out := bruno.tool(modelAt, "company-notes", "whoami"); !strings.Contains(out, "account: ana") {
+			t.Error(out)
+		}
+	})
+	t.Run("21 sign-in opened where nobody is signed in", func(t *testing.T) {
+		phone := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		res, _ := phone.Get(fmt.Sprintf("http://%s/company/connectors/%d/sign-in", appAt, ana.find(t, "Notes").ID))
+		if res.StatusCode != 302 || !strings.Contains(res.Header.Get("Location"), "/authorize") {
+			t.Error(res.StatusCode, res.Header)
+		}
+	})
+	t.Run("22 nothing readable at rest or in lists", func(t *testing.T) {
+		var held string
+		if err := a.pool.QueryRow(ctx, "select coalesce(string_agg(encode(secret, 'escape'), ''), '') from (select secret from connections union all select secret from connectors) s").Scan(&held); err != nil || held == "" {
+			t.Fatal(err)
+		}
+		_, own := ana.do(t, "GET", "/company/connectors", nil)
+		_, all := ana.do(t, "GET", "/company/admin/connectors", nil)
+		files := ""
+		filepath.WalkDir(a.SharedDir, func(path string, d os.DirEntry, _ error) error {
+			if !d.IsDir() {
+				raw, _ := os.ReadFile(path)
+				files += string(raw)
+			}
+			return nil
+		})
+		if files == "" {
+			t.Error("no files to look in")
+		}
+		for _, word := range []string{"at-ana", "at-bruno", "rt-", "key-company", "manual-app-secret"} {
+			if strings.Contains(held+string(own)+string(all)+files, word) {
+				t.Errorf("found %q", word)
+			}
+		}
+	})
+	t.Run("23 several servers, one sign-in", func(t *testing.T) { checkFamily(t, ana, bruno, add) })
+	t.Run("24 many people at once", func(t *testing.T) { checkPeople(t, a, ana, bruno) })
+}
+
+func checkFamily(t *testing.T, ana, bruno *tester, add func(*testing.T, map[string]any)) {
+	add(t, map[string]any{"kind": "mcp", "title": "Suite", "access": "account",
+		"entry": map[string]any{"authorize": sim + "/manual/authorize", "token": sim + "/manual/token", "revoke": sim + "/manual/revoke", "clientId": "manual-app", "clientSecret": "manual-app-secret"},
+		"parts": []Part{{Name: "Suite mail", Address: sim + "/manual/mcp", Scopes: []string{"notes:read"}}, {Name: "Suite files", Address: sim + "/manual/mcp", Scopes: []string{"notes:write"}}}})
+	ready := func(p *tester) string {
+		return fmt.Sprint(p.find(t, "Suite mail").Ready, p.find(t, "Suite files").Ready)
+	}
+	bruno.signIn(t, "Suite files")
+	if ready(bruno) != "true true" || bruno.find(t, "Suite mail").Family != "Suite" {
+		t.Error("one sign-in did not connect both:", ready(bruno))
+	}
+	for _, name := range []string{"suite-mail", "suite-files"} {
+		if _, out := bruno.tool(modelAt, name, "whoami"); !strings.Contains(out, "account: bruno") {
+			t.Error(name, out)
+		}
+	}
+	// Someone who allows only the first.
+	some := *ana.client
+	some.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := some.Get(fmt.Sprintf("http://%s/company/connectors/%d/sign-in", appAt, ana.find(t, "Suite files").ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	there, _ := url.Parse(res.Header.Get("Location"))
+	q := there.Query()
+	if scope := strings.Fields(q.Get("scope")); len(scope) != 2 {
+		t.Error("asked for", scope)
+	}
+	q.Set("scope", "notes:read")
+	there.RawQuery = q.Encode()
+	ana.client.Get(there.String())
+	if ready(ana) != "true false" {
+		t.Error("allowed only the first:", ready(ana))
+	}
+	bruno.do(t, "DELETE", fmt.Sprintf("/company/connectors/%d/key", bruno.find(t, "Suite mail").ID), nil)
+	if ready(bruno) != "false false" {
+		t.Error("still connected:", ready(bruno))
+	}
+	// Removing one part leaves the sign-in that the other uses.
+	bruno.signIn(t, "Suite mail")
+	before := counts()["revoke"]
+	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", ana.find(t, "Suite files").ID), nil)
+	time.Sleep(300 * time.Millisecond)
+	if _, out := bruno.tool(modelAt, "suite-mail", "whoami"); counts()["revoke"] != before || !strings.Contains(out, "account: bruno") {
+		t.Error("the other part stopped:", out)
+	}
+}
+
+func checkPeople(t *testing.T, a *App, ana, bruno *tester) {
+	a.Domains = []string{"example.test"}
+	var team int64
+	if err := a.pool.QueryRow(context.Background(), "insert into groups (name) values ('Sales') on conflict (name) do update set name = excluded.name returning id").Scan(&team); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := bruno.do(t, "POST", "/company/admin/people", map[string]any{"emails": []string{"x@example.test"}}); status != 403 {
+		t.Error("a member added people:", status)
+	}
+	for _, wrong := range []string{"x@elsewhere.test", "nobody", "Eva <eva@example.test>"} {
+		if status, _ := ana.do(t, "POST", "/company/admin/people", map[string]any{"emails": []string{wrong}}); status != 400 {
+			t.Error(wrong, status)
+		}
+	}
+	if status, out := ana.do(t, "POST", "/company/admin/people", map[string]any{"emails": []string{"Eva@example.test", "fito@example.test", "bruno@example.test"}, "groupId": team}); status != 204 {
+		t.Fatal(status, string(out))
+	}
+	in := func() (n int) {
+		a.pool.QueryRow(context.Background(), "select count(*) from group_members where group_id = $1", team).Scan(&n)
+		return n
+	}
+	if in() != 3 {
+		t.Error("in the team:", in())
+	}
+	if status, out := ana.do(t, "PATCH", "/company/admin/people", map[string]any{"ids": []int64{bruno.id}, "leave": team, "limit": map[string]any{"usd": 12.5}}); status != 204 || in() != 2 {
+		t.Error(status, string(out), in())
+	}
+	if status, _ := ana.do(t, "PATCH", "/company/admin/people", map[string]any{"ids": []int64{bruno.id}, "join": 99999}); status != 400 {
+		t.Error("a team that does not exist:", status)
+	}
+	var found []struct{ Action, Target string }
+	_, raw := ana.do(t, "GET", "/company/admin/audit?words=BRUNO&about=change", nil)
+	if json.Unmarshal(raw, &found); len(found) != 1 || !strings.Contains(found[0].Target, "monthly limit 12.50") {
+		t.Error(string(raw))
+	}
+}
+
+func must[T any](v T, _ error) T { return v }
+
+func checkProgram(t *testing.T, a *App, ana, bruno *tester, add func(*testing.T, map[string]any)) {
+	arrived := make(chan string, 10)
+	api := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- r.Header.Get("Authorization")
+		if r.URL.Path == "/away" {
+			http.Redirect(w, r, "https://example.com/", http.StatusFound)
+			return
+		}
+		fmt.Fprint(w, "hello, you sent ", r.Header.Get("Authorization"))
+	}))
+	cert, ca := testCert(t)
+	api.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	api.StartTLS()
+	defer api.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
+	at := fmt.Sprintf("https://localhost:%d", api.Listener.Addr().(*net.TCPAddr).Port)
+	add(t, map[string]any{"kind": "cli", "title": "Tool", "url": at, "access": "key", "env": "TOOL_TOKEN"})
+	for _, p := range []*tester{ana, bruno} {
+		if status, out := p.do(t, "PUT", fmt.Sprintf("/company/connectors/%d/key", p.find(t, "Tool").ID), map[string]string{"key": "secret-of-" + p.name + "-123456"}); status/100 != 2 {
+			t.Fatal(status, string(out))
+		}
+	}
+	word, trust := trustFile(t, a)
+	curl := func(p *tester, args ...string) string {
+		args = append([]string{"-sS", "--max-time", "10", "--noproxy", "", "-x", "http://env:" + p.pass + "@" + egressAt, "--cacert", trust}, args...)
+		out, _ := exec.Command("curl", args...).CombinedOutput()
+		return string(out)
+	}
+	for _, p := range []*tester{ana, bruno} {
+		out := curl(p, "-H", "Authorization: Bearer "+word, at+"/")
+		if got := <-arrived; got != "Bearer secret-of-"+p.name+"-123456" || !strings.Contains(out, "hello") || strings.Contains(out, "secret-of") {
+			t.Error(got, out)
+		}
+		out = curl(p, "-u", "x:"+word, at+"/")
+		if got := <-arrived; !strings.HasPrefix(got, "Basic ") || strings.Contains(out, strings.TrimPrefix(got, "Basic ")) {
+			t.Error(got, out)
+		}
+	}
+	// A request for another host over the same connection still goes to the chosen one.
+	curl(ana, "-H", "Host: elsewhere.test", "-H", "Authorization: Bearer "+word, at+"/")
+	if got := <-arrived; !strings.Contains(got, "secret-of-ana") {
+		t.Error(got)
+	}
+	// Without the stand-in nothing is added.
+	curl(ana, at+"/")
+	if got := <-arrived; got != "" {
+		t.Error(got)
+	}
+	// Someone else's pass, or none.
+	if out := curl(&tester{pass: "1.1.wrong"}, "-H", "Authorization: Bearer "+word, at+"/"); !strings.Contains(out, "407") {
+		t.Error(out)
+	}
+}
+
+func checkHook(t *testing.T, a *App, p *tester) {
+	asked := make(chan string, 10)
+	standInAssistant(a, asked)
+	status, raw := p.do(t, "POST", "/company/hooks", map[string]string{"title": "New ticket", "text": "Say what it is about."})
+	var hook struct{ Address, Secret string }
+	if json.Unmarshal(raw, &hook); status != 200 {
+		t.Fatal(status, string(raw))
+	}
+	send := func(body, secret string) int {
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(body))
+		req, _ := http.NewRequest("POST", hook.Address, strings.NewReader(body))
+		req.Header.Set("X-Hub-Signature-256", fmt.Sprintf("sha256=%x", mac.Sum(nil)))
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.StatusCode
+	}
+	if got := send(`{"n":1}`, "wrong"); got != 401 {
+		t.Error("wrong signature:", got)
+	}
+	if a, b := send(`{"n":1}`, hook.Secret), send(`{"n":1}`, hook.Secret); a != 202 || b != 202 {
+		t.Error(a, b)
+	}
+	if got := send(strings.Repeat("x", 300<<10), hook.Secret); got != 413 {
+		t.Error("too large:", got)
+	}
+	if text := <-asked; !strings.HasPrefix(text, "Say what it is about.") || !strings.Contains(text, `{"n":1}`) {
+		t.Error(text)
+	}
+	select {
+	case text := <-asked:
+		t.Error("done twice:", text)
+	case <-time.After(300 * time.Millisecond):
+	}
+	for i := range 70 {
+		send(fmt.Sprintf(`{"i":%d}`, i), hook.Secret)
+	}
+	if got := send(`{"last":1}`, hook.Secret); got != 429 {
+		t.Error("no limit:", got)
+	}
+}
+
+func pemFile(t *testing.T, cert *x509.Certificate) string {
+	path := filepath.Join(t.TempDir(), "ca.pem")
+	os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), 0o600)
+	return path
+}

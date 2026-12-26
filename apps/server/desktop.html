@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width" />
+<title>Sign in</title>
+<style>
+  body { font: 16px system-ui; display: grid; place-content: center; min-height: 95vh; margin: 0; text-align: center; gap: 14px; background: Canvas; color: CanvasText; color-scheme: light dark; }
+  button { font: inherit; padding: 11px 26px; border-radius: 99px; border: 0; background: CanvasText; color: Canvas; cursor: pointer; }
+</style>
+<body hidden>
+  <h1>Welcome</h1>
+  <p id="say">Sign in with your company account.</p>
+  <div><button>Sign in</button></div>
+  <script>
+    const post = (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+    const enter = () => location.replace("/");
+    fetch("/company/me").then((r) => (r.ok ? enter() : (document.body.hidden = false)));
+    document.querySelector("button").onclick = async () => {
+      const { id, secret, link } = await (await post("/desktop/ask")).json();
+      open(link);
+      document.querySelector("#say").textContent = "Continue in your browser.";
+      const again = setInterval(async () => {
+        const { status } = await post("/desktop/session", { ID: id, Secret: secret });
+        if (status === 202) return;
+        clearInterval(again);
+        if (status === 204) enter();
+        else document.querySelector("#say").textContent = "That took too long. Try again.";
+      }, 1500);
+    };
+  </script>
+</body>

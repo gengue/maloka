@@ -1,0 +1,40 @@
+name: Google Workspace
+about: Gmail, Calendar and Drive. Each person signs in once, and the assistant sees only what they can see
+kind: mcp
+# /mcp/v1self is for agents that cannot show Google's own approval forms: what needs one, such as sending mail, is left out.
+address: https://gmailmcp.googleapis.com/mcp/v1self
+sign-in: account
+help: https://developers.google.com/workspace/guides/configure-mcp-servers
+oauth:
+  issuer: https://accounts.google.com
+  authorize: https://accounts.google.com/o/oauth2/v2/auth
+  token: https://oauth2.googleapis.com/token
+  revoke: https://oauth2.googleapis.com/revoke
+steps:
+  - "Choose a project of your company in Google Cloud and turn on, for each app you mark below, its API and its MCP API: https://console.cloud.google.com/apis/library"
+  - "Set who can use it to Internal, so only your company can sign in: https://console.cloud.google.com/auth/audience"
+  - "Create a client: https://console.cloud.google.com/auth/clients Choose the type Web application, turn on “Use this client for an AI-powered agent” and add this redirect address: {callback}"
+  - Paste its client ID and secret here.
+parts:
+  - name: Gmail
+    about: Search and read mail, and write drafts
+    address: https://gmailmcp.googleapis.com/mcp/v1self
+    scopes: [https://www.googleapis.com/auth/gmail.readonly, https://www.googleapis.com/auth/gmail.compose]
+  - name: Google Calendar
+    about: See and plan meetings
+    address: https://calendarmcp.googleapis.com/mcp/v1self
+    scopes: [https://www.googleapis.com/auth/calendar.calendarlist.readonly, https://www.googleapis.com/auth/calendar.events.freebusy, https://www.googleapis.com/auth/calendar.events]
+  - name: Google Drive
+    about: Find and read files, and add new ones
+    address: https://drivemcp.googleapis.com/mcp/v1self
+    scopes: [https://www.googleapis.com/auth/drive.readonly, https://www.googleapis.com/auth/drive.file]
+  - name: Google Docs
+    about: Read and edit documents
+    address: https://docsmcp.googleapis.com/mcp/v1self
+    scopes: [https://www.googleapis.com/auth/drive.readonly, https://www.googleapis.com/auth/drive.file, https://www.googleapis.com/auth/documents]
+    off: true
+  - name: Google Sheets
+    about: Read and edit spreadsheets
+    address: https://sheetsmcp.googleapis.com/mcp/v1self
+    scopes: [https://www.googleapis.com/auth/drive.readonly, https://www.googleapis.com/auth/drive.file, https://www.googleapis.com/auth/spreadsheets]
+    off: true

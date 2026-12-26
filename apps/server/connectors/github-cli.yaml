@@ -1,0 +1,7 @@
+name: GitHub (gh)
+about: The gh program, for people who write code
+kind: cli
+address: https://api.github.com
+env: GH_TOKEN
+sign-in: key
+help: https://github.com/settings/personal-access-tokens

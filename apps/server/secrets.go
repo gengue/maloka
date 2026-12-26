@@ -1,0 +1,49 @@
+package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+)
+
+// Keys and other secrets are sealed before they are written down.
+
+func (a *App) aead() cipher.AEAD {
+	key := sha256.Sum256([]byte("connectors:" + a.Secret))
+	block, _ := aes.NewCipher(key[:])
+	sealer, _ := cipher.NewGCMWithRandomNonce(block)
+	return sealer
+}
+
+func (a *App) seal(v any, about string) []byte {
+	raw, _ := json.Marshal(v)
+	return a.aead().Seal(nil, nil, raw, []byte(about))
+}
+
+func (a *App) unseal(sealed []byte, about string, v any) error {
+	raw, err := a.aead().Open(nil, nil, sealed, []byte(about))
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, v)
+}
+
+// sealText is seal for addresses and cookies.
+func (a *App) sealText(v any, about string) string {
+	return base64.RawURLEncoding.EncodeToString(a.seal(v, about))
+}
+
+func (a *App) unsealText(text, about string, v any) error {
+	raw, err := base64.RawURLEncoding.DecodeString(text)
+	if err != nil {
+		return err
+	}
+	return a.unseal(raw, about, v)
+}
+
+// What a sealed value is about is part of it, so one cannot stand in for another.
+func ofCompany(connector int64) string    { return fmt.Sprintf("connector:%d", connector) }
+func ofPerson(connector, id int64) string { return fmt.Sprintf("connection:%d:%d", connector, id) }

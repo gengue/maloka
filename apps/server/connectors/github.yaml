@@ -1,0 +1,6 @@
+name: GitHub
+about: Read and change code, issues and pull requests
+kind: mcp
+address: https://api.githubcopilot.com/mcp/
+sign-in: account
+help: https://github.com/settings/developers
