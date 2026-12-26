@@ -1,0 +1,131 @@
+// The company's part: choosing an interface, what every chat knows, the shared folder, and skills, bots and routines that people add. Needs tests/compose.yaml.
+import { deflateRawSync } from "node:zlib";
+import { APP, check, docker, environment, login, realFetch, t3For } from "./client.mjs";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
+const people = (await ana.api("admin/people")).body.people;
+const id = Object.fromEntries(people.map((p) => [p.email.split("@")[0], p.id]));
+const [a, b] = [t3For(ana.cookie), t3For(bruno.cookie)];
+await Promise.all([a.online, b.online]);
+// An environment starts again when its connectors change; this waits for it.
+const inside = (who, cmd) => {
+  for (let i = 0; ; i++) {
+    try { return docker("exec", environment(id[who]), "sh", "-c", cmd); }
+    catch (e) { if (i === 40 || ![128, 137].includes(e.status) && !/is not running|No such container|is restarting/.test(e.stderr)) return `exit ${e.status} ${e.stdout}`; docker("version"); }
+  }
+};
+const rules = (who) => inside(who, "cat /etc/claude-code/CLAUDE.md");
+const catalog = async (who) => (await who.api("catalog")).body;
+const find = async (who, kind, slug) => (await catalog(who)).items.find((i) => i.kind === kind && i.slug === slug);
+const put = (who, body) => who.api("catalog", "POST", { groupId: null, description: "x", body: "x", publish: true, ...body });
+
+// The person.
+check("a mode is one of two", (await bruno.api("me", "PATCH", { mode: "other" })).status === 400);
+check("the choice is kept", (await bruno.api("me", "PATCH", { mode: "simple" })).status === 204 && (await bruno.api("me")).body.mode === "simple");
+await bruno.api("me", "PATCH", { about: "Call me Captain." });
+check("what a person says of themself reaches only their chats", rules("bruno").includes("Call me Captain.") && !rules("ana").includes("Captain"));
+check("the company's records reach their chats", rules("bruno").includes("Keeper of the lighthouse") && (await bruno.api("me")).body.profile.includes("Keeper"), rules("bruno"));
+
+// The folder.
+const file = (who, name, method, body) => realFetch(`${APP}/company/files/${name}`, { method, headers: { cookie: who.cookie, "content-type": "application/octet-stream" }, body });
+check("an administrator adds a file", (await file(ana, "guides/style.md", "PUT", "Write short.")).status === 204);
+check("every environment reads it", inside("bruno", "cat /company/guides/style.md") === "Write short." && rules("bruno").includes("/company"));
+check("nobody writes it from inside", inside("bruno", "echo x > /company/x").startsWith("exit"));
+check("a member cannot add or remove", (await file(bruno, "x.md", "PUT", "x")).status === 403 && (await file(bruno, "guides/style.md", "DELETE")).status === 403);
+check("a path cannot leave the folder", (await file(ana, "..%2Fx.md", "PUT", "x")).status >= 400 && (await file(ana, ".git/config", "PUT", "x")).status >= 400);
+await file(ana, "guides/style.md", "DELETE");
+check("removing it takes it away", inside("bruno", "ls /company") === "", inside("bruno", "ls /company"));
+
+// Skills people add.
+for (const who of [ana, bruno]) for (const i of (await catalog(who)).items) await who.api(`catalog/${i.id}/mine`, "DELETE");
+await put(ana, { kind: "skill", slug: "tide-table", title: "Tide table", body: "Say TIDE.", files: { "data/tides.csv": "high,low" } });
+const has = (who, name) => inside(who, "ls /catalog/skills").split("\n").includes(name);
+check("a skill waits to be added", !has("bruno", "tide-table"));
+const tide = await find(bruno, "skill", "tide-table");
+await bruno.api(`catalog/${tide.id}/mine`, "PUT");
+check("adding it brings it with its files", inside("bruno", "cat /etc/opencode/skills/tide-table/data/tides.csv") === "high,low" && !has("ana", "tide-table"));
+await bruno.api(`catalog/${tide.id}/mine`, "DELETE");
+check("removing it takes it away", !has("bruno", "tide-table"));
+check("a file cannot leave its skill", (await put(ana, { kind: "skill", slug: "bad", files: { "../x": "x" } })).status === 400);
+
+// Bots.
+check("a bot needs skills that exist", (await put(ana, { kind: "bot", slug: "harbor", title: "Harbor", needs: ["nothing"] })).status >= 400);
+await put(ana, { kind: "bot", slug: "harbor", title: "Harbor", body: "You answer about the harbor.", needs: ["tide-table"] });
+const bot = await find(bruno, "bot", "harbor");
+await bruno.api(`catalog/${bot.id}/mine`, "PUT");
+check("a bot brings its skills", has("bruno", "bot-harbor") && has("bruno", "tide-table"));
+check("a skill in use cannot be withdrawn", (await ana.api(`catalog/${tide.id}`, "DELETE")).status === 409);
+check("a member's change to a bot waits", (await put(bruno, { kind: "bot", slug: "harbor", body: "Changed." })).status === 204 && !inside("bruno", "cat /catalog/skills/bot-harbor/SKILL.md").includes("Changed."));
+const waiting = (await catalog(ana)).proposals.find((p) => p.slug === "harbor");
+check("only who looks after it sees the proposal as theirs to decide", waiting?.canPublish && (await catalog(bruno)).proposals.every((p) => !p.canPublish));
+check("they are told it waits", (await ana.api("me")).body.waiting >= 1 && (await bruno.api("me")).body.waiting === 0);
+check("and can ask for changes, which its author reads", (await ana.api(`revisions/${waiting.id}/reject`, "POST", { note: "Shorter, please." })).status === 204 && (await catalog(bruno)).proposals.some((p) => p.id === waiting.id && p.state === "rejected" && p.note === "Shorter, please."));
+
+// Routines.
+const schedule = { type: "fixed_time", timeOfDay: "08:30", weekdays: [1] };
+await put(ana, { kind: "routine", slug: "morning-tides", title: "Morning tides", body: "Send the tides.", needs: ["tide-table"], schedule });
+const routine = await find(bruno, "routine", "morning-tides");
+check("a routine keeps its schedule and skills", JSON.stringify([routine?.schedule?.timeOfDay, routine?.needs]) === '["08:30",["tide-table"]]', routine);
+
+// Connectors.
+for (const c of (await ana.api("admin/connectors")).body) await ana.api(`admin/connectors/${c.id}`, "DELETE");
+const add = (body) => ana.api("admin/connectors", "POST", { url: "http://llm:8090/mcp", ...body });
+check("a member cannot add a connector", (await bruno.api("admin/connectors", "POST", { title: "X", url: "http://llm:8090/mcp", access: "open" })).status === 403);
+await add({ title: "Tides", access: "company", key: "company-secret" });
+await add({ title: "Own tides", access: "key", header: "X-Key" });
+const mine = async (who) => (await who.api("connectors")).body;
+check("nobody gets the key back", !JSON.stringify([await mine(bruno), (await ana.api("admin/connectors")).body, inside("bruno", "cat /catalog/*.json /catalog/*.toml; env")]).includes("company-secret"));
+const ask = (who, slug, pass = "$OPENROUTER_API_KEY") => inside(who, `curl -s -m 9 -X POST -H "Authorization: Bearer ${pass}" -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"next_tide"}}' http://platform:8090/connectors/${slug}`);
+check("the key is added on the way", ask("bruno", "tides").includes("terces-ynapmoc reraeB"), ask("bruno", "tides"));
+check("without a pass there is no way", !ask("bruno", "tides", "x").includes("noon"));
+const own = (await mine(bruno)).find((c) => c.title === "Own tides");
+check("a personal one waits for the person's key", !own.ready && !inside("bruno", "cat /catalog/opencode.json").includes("own-tides") && ask("bruno", "own-tides").includes("connect"));
+await bruno.api(`connectors/${own.id}/key`, "PUT", { key: "bruno-secret" });
+check("then it works, only for them", ask("bruno", "own-tides").includes("terces-onurb") && !ask("ana", "own-tides").includes("noon"));
+check("the three harnesses know it", inside("bruno", "cat /etc/opencode/opencode.json").includes("own-tides") && inside("bruno", "codex mcp list").includes("own-tides") && inside("bruno", "claude mcp list").includes("own-tides"), inside("bruno", "codex mcp list; claude mcp list"));
+await sleep(15_000);
+const again = t3For(bruno.cookie);
+await again.online;
+const told = await again.ask('CALL execute {"code":"return await tools[\\"own-tides\\"].next_tide({})"}');
+check("an agent that was already there uses it too", told.text.includes("terces-onurb"), told);
+again.client.close();
+await bruno.api(`connectors/${own.id}/key`, "DELETE");
+check("disconnecting takes it away", !ask("bruno", "own-tides").includes("noon"));
+check("where nobody can sign in, it says so", (await add({ title: "Closed", access: "account" })).status === 502);
+for (const c of (await ana.api("admin/connectors")).body) await ana.api(`admin/connectors/${c.id}`, "DELETE");
+check("removing a connector takes it away", !ask("bruno", "tides").includes("noon"));
+
+// From elsewhere.
+const zipped = zip({ "repo/skills/knots/SKILL.md": "---\nname: knots\ndescription: Ties knots\n---\n\nTie it.", "repo/skills/knots/list.txt": "bowline", "../../evil/SKILL.md": "---\nname: evil\n---\nx" });
+const found = await realFetch(`${APP}/company/catalog/found`, { method: "POST", headers: { cookie: ana.cookie, "content-type": "application/octet-stream" }, body: zipped });
+const skills = await found.json();
+check("a zip shows the skills it has", found.status === 200 && skills.find((s) => s.slug === "knots")?.files["list.txt"] === "bowline", skills);
+check("only GitHub addresses are fetched", (await ana.api("catalog/found?from=" + encodeURIComponent("http://postgres:5432/a/b"), "POST")).status === 400);
+
+a.client.close(); b.client.close();
+setTimeout(() => process.exit(), 200);
+
+/** The smallest zip that holds these files. */
+function zip(files) {
+  const parts = [], index = [];
+  let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text), packed = deflateRawSync(data), title = Buffer.from(name);
+    const common = Buffer.alloc(26);
+    common.writeUInt16LE(20, 0); common.writeUInt16LE(8, 4); common.writeUInt32LE(crc(data), 10);
+    common.writeUInt32LE(packed.length, 14); common.writeUInt32LE(data.length, 18); common.writeUInt16LE(title.length, 22);
+    const local = Buffer.concat([Buffer.from("PK\x03\x04"), common, title, packed]);
+    const tail = Buffer.alloc(14); tail.writeUInt32LE(at, 10);
+    index.push(Buffer.concat([Buffer.from("PK\x01\x02\x14\x00"), common, tail, title]));
+    parts.push(local); at += local.length;
+  }
+  const list = Buffer.concat(index), end = Buffer.alloc(18);
+  end.writeUInt16LE(index.length, 4); end.writeUInt16LE(index.length, 6); end.writeUInt32LE(list.length, 8); end.writeUInt32LE(at, 12);
+  return Buffer.concat([...parts, list, Buffer.from("PK\x05\x06"), end]);
+}
+function crc(data) {
+  let c = ~0;
+  for (const byte of data) { c ^= byte; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0); }
+  return ~c >>> 0;
+}

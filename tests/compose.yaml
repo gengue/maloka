@@ -1,0 +1,28 @@
+# Adds a stand-in for the model provider, so the tests cost nothing, and one for the company's records.
+services:
+  platform:
+    environment:
+      OPENROUTER_URL: http://llm:8090
+      IDLE_MINUTES: "1"
+      ENVIRONMENT_IMAGES: "${ENVIRONMENT_IMAGES},${ENVIRONMENT_IMAGES}-screen,workspace-env:0.1.17"
+      GOOGLE_URL: http://llm:8090/google
+      GOOGLE_CHAT_URL: http://llm:8090/google
+      CLICKUP_URL: http://llm:8090/clickup
+      SMTP_URL: smtp://llm:8025
+      EMAIL_FROM: assistant@example.test
+      PROFILE_URL: http://llm:8090/people?email={email}
+      PROFILE_TEMPLATE: "Job: {{.job}}"
+    depends_on: [llm, mail]
+  mail:
+    image: greenmail/standalone:2.1.5
+    environment: { GREENMAIL_OPTS: "-Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=helper:secret@example.test,bruno:secret@example.test,mallory:secret@evil.test -Dgreenmail.users.login=email" }
+    ports: ["127.0.0.1:${MAIL_PORT:-48186}:3025", "127.0.0.1:${MAIL_API_PORT:-48187}:8080"]
+    networks: [main]
+  llm:
+    image: node:24-slim
+    init: true
+    command: ["node", "/test/llm.mjs"]
+    environment: { DEBUG: "1" }
+    volumes: ["./tests:/test:ro"]
+    ports: ["127.0.0.1:${OUTSIDE_PORT:-48184}:8090"]
+    networks: [main]

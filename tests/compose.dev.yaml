@@ -1,0 +1,5 @@
+# Runs what scripts/dev.sh built here instead of what is in the image.
+services:
+  platform:
+    environment: { APPS_URL: "http://*.localhost:${PORT:-48190}", INSTALLERS_DIR: /installers }
+    volumes: ["./.dev/web:/web:ro", "./.dev/platform:/platform:ro", "./.dev/installers:/installers:ro"]

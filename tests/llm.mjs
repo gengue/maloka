@@ -1,0 +1,53 @@
+// Stand-in for the model provider: free, and it always does what the message says.
+// "CALL <tool> <json>" becomes a tool call; anything else is echoed back.
+import http from "node:http";
+import { readFileSync } from "node:fs";
+import { outside } from "./outside.mjs";
+// Answers that look like real ones, for screenshots.
+const demo = JSON.parse(readFileSync(new URL("demo.json", import.meta.url)));
+const text = (content) => (typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n"));
+http.createServer(async (req, res) => {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  if (req.url.startsWith("/people")) {
+    return res.setHeader("content-type", "application/json").end(JSON.stringify({ job: "Keeper of the lighthouse" }));
+  }
+  if (req.url === "/mcp") return mcp(req, res, body);
+  if (outside(req, res, body)) return;
+  if (req.method !== "POST") return res.setHeader("content-type", "application/json").end(readFileSync(new URL("models.json", import.meta.url)));
+  const { messages, tools = [], stream } = JSON.parse(body);
+  const lastUser = messages.findLastIndex((m) => m.role === "user" && !/^<system/.test(text(m.content)));
+  const asked = text(messages[lastUser]?.content);
+  const results = messages.slice(lastUser + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
+  const calls = [...asked.matchAll(/^CALL (\S+) (\{.*\})$/gm)];
+  const next = tools.length ? calls[results.length] : undefined;
+  const name = next && (tools.find((t) => t.function.name.endsWith(next[1]))?.function.name ?? next[1]);
+  if (process.env.DEBUG === "2") { console.log(JSON.stringify(tools.find((t) => t.function.name === "execute"))); }
+  if (process.env.DEBUG) console.log(JSON.stringify({ asked: asked.slice(0, 200), tools: tools.map((t) => t.function.name), name, results: results.map((r) => r.slice(0, 300)) }));
+  const delta = next
+    ? { role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name, arguments: next[2] } }] }
+    : { role: "assistant", content: results.length ? `DONE ${results.at(-1).slice(0, 1500)}` : demo[asked.trim()] ?? `ECHO ${asked.slice(-300)}` };
+  const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: 0.01 };
+  const finish_reason = next ? "tool_calls" : "stop";
+  const base = { id: "x", created: 1, model: "mock" };
+  if (!stream) return res.setHeader("content-type", "application/json").end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, message: delta, finish_reason }], usage }));
+  res.setHeader("content-type", "text/event-stream");
+  for (const part of [{ choices: [{ index: 0, delta, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason }], usage }])
+    res.write(`data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", ...part })}\n\n`);
+  res.end("data: [DONE]\n\n");
+}).listen(8090);
+
+// A connector that knows one thing, and tells which key it was asked with. Backwards: the platform hides a key that comes back.
+const backwards = (text) => [...text].reverse().join("");
+function mcp(req, res, body) {
+  if (req.method !== "POST") return res.writeHead(405).end();
+  const { id, method, params } = JSON.parse(body);
+  if (id === undefined) return res.writeHead(202).end();
+  const results = {
+    initialize: { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "tides", version: "1" } },
+    "tools/list": { tools: [{ name: "next_tide", description: "When the next tide is", inputSchema: { type: "object", properties: {} } }] },
+    "tools/call": { content: [{ type: "text", text: `The tide is at noon. Key backwards: ${backwards(req.headers.authorization ?? req.headers["x-key"] ?? "none")}` }] },
+  };
+  const result = results[method];
+  res.setHeader("content-type", "application/json").end(JSON.stringify({ jsonrpc: "2.0", id, ...(result ? { result } : { error: { code: -32601, message: "no" } }) }));
+}

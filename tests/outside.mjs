@@ -1,0 +1,79 @@
+// Stand-ins for Google Chat and ClickUp: they check what they are asked with, and remember what was written.
+// "/said" gives that back to the tests, and "/sign" signs a request the way Google does.
+import net from "node:net";
+import { createSign, createVerify, generateKeyPairSync } from "node:crypto";
+
+const google = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const account = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const base = "http://llm:8090/google";
+const part = (value) => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
+const said = [], webhooks = new Map();
+export const CLICKUP = { token: "pk_test", bot: 7001, secret: "whsec" };
+
+export function outside(req, res, body) {
+  const url = new URL(req.url, base);
+  const send = (value, status = 200) => (res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value)), true);
+  const json = () => JSON.parse(body || "{}");
+  const path = url.pathname;
+  if (path === "/said") return send({ said, webhooks: [...webhooks] });
+  if (path === "/account") return send({ type: "service_account", client_email: "bot@project.iam.gserviceaccount.com", token_uri: `${base}/token`, private_key: account.privateKey.export({ type: "pkcs8", format: "pem" }) });
+  if (path === "/sign") {
+    const now = Math.floor(Date.now() / 1000);
+    const content = `${part({ alg: "RS256", kid: "1", typ: "JWT" })}.${part({ iss: base, iat: now, exp: now + 300, email_verified: true, ...json() })}`;
+    return send({ token: `${content}.${createSign("RSA-SHA256").update(content).sign(google.privateKey, "base64url")}` });
+  }
+
+  // An API that tells how it was asked.
+  if (path.startsWith("/api/v3")) return send({ method: req.method, path: req.url, key: req.headers["x-key"] ?? req.headers.authorization ?? null, body });
+
+  if (path === "/google/.well-known/openid-configuration") return send({ issuer: base, jwks_uri: `${base}/keys`, authorization_endpoint: `${base}/x`, token_endpoint: `${base}/token`, id_token_signing_alg_values_supported: ["RS256"] });
+  if (path === "/google/keys") return send({ keys: [{ ...google.publicKey.export({ format: "jwk" }), kid: "1", alg: "RS256", use: "sig" }] });
+  if (path === "/google/token") {
+    const [head, claims, signature] = new URLSearchParams(body).get("assertion").split(".");
+    const { iss, scope } = JSON.parse(Buffer.from(claims, "base64url"));
+    const ok = createVerify("RSA-SHA256").update(`${head}.${claims}`).verify(account.publicKey, signature, "base64url") && iss.startsWith("bot@") && scope.endsWith("/chat.bot");
+    return ok ? send({ access_token: "google-token", token_type: "Bearer", expires_in: 3600 }) : send({ error: "invalid_grant" }, 400);
+  }
+  const place = path.match(/^\/google\/v1\/(spaces\/[^/]+)\/messages$/);
+  if (place) {
+    if (req.headers.authorization !== "Bearer google-token") return send({}, 401);
+    const id = url.searchParams.get("requestId");
+    // The same number twice is the same message.
+    if (!said.some((one) => one.id === id)) said.push({ service: "google", id, place: place[1], thread: json().thread?.name, text: json().text });
+    return send({ name: `${place[1]}/messages/${said.length}` });
+  }
+
+  if (!path.startsWith("/clickup/api/v2/")) return false;
+  if (req.headers.authorization !== CLICKUP.token) return send({ err: "Token invalid" }, 401);
+  const at = path.slice("/clickup/api/v2/".length), way = `${req.method} ${at}`;
+  if (way === "GET user") return send({ user: { id: CLICKUP.bot, username: "Helper" } });
+  if (way === "GET team") return send({ teams: [{ id: "1", name: "Harbor" }, { id: "2", name: "Other" }] });
+  if (way === "POST team/1/webhook") { webhooks.set("w1", json()); return send({ id: "w1", webhook: { id: "w1", secret: CLICKUP.secret } }); }
+  if (way === "PUT webhook/w1") { webhooks.set("w1", json()); return send({}); }
+  if (way === "DELETE webhook/w1") { webhooks.delete("w1"); return send({}); }
+  if (way === "GET task/t1") return send({ id: "t1", name: "Paint the lighthouse", status: { status: "open" }, url: "https://example.test/t1", markdown_description: "It has to be **white**." });
+  if (way === "GET task/t1/comment") return send({ comments: [
+    { id: "2", date: String(Date.now() - 1000), comment_text: "@Helper what color?", user: { id: 1, username: "Bruno" } },
+    { id: "1", date: String(Date.now() - 90_000), comment_text: "The ladder is broken", user: { id: 2, username: "Carla" } }] });
+  const comment = at.match(/^(task|comment)\/([^/]+)\/(comment|reply)$/);
+  if (req.method === "POST" && comment) { said.push({ service: "clickup", place: comment[2], thread: comment[1] === "comment", comment: json().comment }); return send({ id: said.length }); }
+  return send({ err: way }, 404);
+}
+
+// A mail server that takes everything.
+net.createServer((socket) => {
+  let data = "", reading = false;
+  socket.on("error", () => {});
+  socket.write("220 mail\r\n");
+  socket.on("data", (chunk) => {
+    data += chunk;
+    for (let end; (end = data.indexOf(reading ? "\r\n.\r\n" : "\r\n")) >= 0; ) {
+      const line = data.slice(0, end);
+      data = data.slice(end + (reading ? 5 : 2));
+      if (reading) { said.push({ service: "email", place: line.match(/^To: (.*)$/m)[1].trim(), text: line }); reading = false; socket.write("250 ok\r\n"); }
+      else if (/^DATA/i.test(line)) { reading = true; socket.write("354 go on\r\n"); }
+      else if (/^QUIT/i.test(line)) socket.end("221 bye\r\n");
+      else socket.write("250 ok\r\n");
+    }
+  });
+}).listen(8025);

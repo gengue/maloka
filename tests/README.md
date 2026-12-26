@@ -1,0 +1,33 @@
+# Tests
+
+`scripts/test.sh` runs them in order on a fresh setup, with stand-ins for the model and the other services, so they cost nothing. They share
+that setup: `1-basic` needs it fresh, and most others need `5-company` before. Those marked with Chrome need it installed.
+
+| Suite | What it checks |
+| --- | --- |
+| `1-basic` | Sign-in, isolation, catalog, limits, administration |
+| `4-files` | Opening and downloading files |
+| `5-company` | Skills, bots, automations, integrations, folder, profile |
+| `6-web` | The web, in Chrome |
+| `7-teams` | Team spaces and roles, sharing, what administrators set, deleting data |
+| `8-channels` | Assistants in Google Chat and ClickUp |
+| `9-more` | Notices, keys and the public API, APIs for skills, people's own integrations, feedback |
+| `10-work` | Files, pages by link, webhooks, the assistant's own browser |
+| `11-bots` | Bots of one's own and the main chat that gives them work |
+| `12-apps` | T3 Code's own desktop and phone apps |
+| `13-teams` | Teams, sharing with them, faces |
+| `14-email` | Writing to the assistant by email |
+| `15-programs` | Apps that keep running, also hostile ones |
+| `16-programs-web` | The same, in Chrome |
+| `18-screen` | The assistant's screen, in Chrome. Needs `scripts/images.sh screen` |
+| `19-roles` | What each role may and may not do, also in Chrome |
+| `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
+
+By hand:
+
+- `2-life`: turning off, automations, and changing T3 Code's version and back. Needs an image of an older one:
+  `docker build --build-arg T3_VERSION=0.1.17 -t workspace-env:0.1.17 apps/environment`.
+- `3-real`: a few cents with the real model, on a setup without `tests/compose.yaml`.
+- `evals/main-chat.mjs`: whether a real model gives work to the right bot. Costs money too.
+
+`llm.mjs` is the stand-in for the model and `outside.mjs` for Google Chat, ClickUp and email. `simulator/` is for the server's own tests.

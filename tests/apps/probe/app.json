@@ -1,0 +1,1 @@
+{"start": "node server.js", "hosts": ["example.com"], "integrations": ["tides", "minetide"], "ai": true, "alwaysOn": true}
