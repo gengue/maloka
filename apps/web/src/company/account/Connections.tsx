@@ -7,15 +7,34 @@ import { NewConnector } from "../admin/ConnectorsTab";
 import { done, failed, families, List, Row, Section, useApi } from "../shared/parts";
 
 /** Integrations of this account, and the company's that need something from it. */
-export function Connections() {
+export function Connections({
+  title = "Integrations",
+  words = "",
+  only = "needed",
+  adds = true,
+}: {
+  title?: string;
+  /** Only those with this in them. */
+  words?: string;
+  /** Those that need something from this account, all of them, or those that work already. */
+  only?: "needed" | "all" | "ready";
+  /** Whether one can add another here. */
+  adds?: boolean;
+}) {
   const [connectors, reload] = useApi<Connector[]>("connectors");
   const [asking, setAsking] = useState<number>();
   const [key, setKey] = useState("");
   const [adding, setAdding] = useState(false);
   if (!connectors) return null;
   const shown = connectors.filter(
-    (one) => one.mine || one.access === "key" || one.access === "account",
+    (one) =>
+      (only === "all" ||
+        (only === "ready"
+          ? one.ready
+          : one.mine || one.access === "key" || one.access === "account")) &&
+      `${one.family} ${one.title} ${one.about}`.toLowerCase().includes(words),
   );
+  if (shown.length === 0 && !adds) return null;
   const close = () => {
     setAsking(undefined);
     setKey("");
@@ -28,7 +47,7 @@ export function Connections() {
     }, failed);
   return (
     <Section
-      title="Integrations"
+      title={title}
       about="Connect your account and the assistant can use it for you, with your permissions."
     >
       {shown.length > 0 ? (
@@ -72,7 +91,9 @@ export function Connections() {
                       Cancel
                     </Button>
                   </form>
-                ) : one.access !== "key" && one.access !== "account" ? null : (
+                ) : one.access !== "key" && one.access !== "account" ? (
+                  <span className="text-muted-foreground text-xs">Ready to use</span>
+                ) : (
                   <>
                     {ready.length > 0 ? (
                       <Button
@@ -121,9 +142,11 @@ export function Connections() {
           })}
         </List>
       ) : null}
-      <Button className="self-start" size="sm" variant="outline" onClick={() => setAdding(true)}>
-        Add integration
-      </Button>
+      {adds ? (
+        <Button className="self-start" size="sm" variant="outline" onClick={() => setAdding(true)}>
+          Add integration
+        </Button>
+      ) : null}
       {adding ? (
         <NewConnector
           own

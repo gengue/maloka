@@ -26,7 +26,7 @@
   not start leaves the earlier one and its data as they were; there is a copy of the data for each of the last seven days. When its author leaves it stops,
   until an administrator gives it to someone else or deletes it. `apps/server/apps.md` is what assistants read about them.
 - **Memory**: `~/work/.memory.md`. The agent writes it, every new chat has it, and the person can correct it in the web.
-- **Catalog**: skills, bots and automations for the company or a group, each with the skills it needs. People add what they want; what an
+- **Marketplace**: bots, skills and connections on one page, with those a person already has marked. Bots, skills and automations are for the company or a group, each with the skills it needs. People add what they want; what an
   administrator gives to everyone needs no adding. Members propose, editors and administrators publish or ask for changes, every version is kept. It is mounted
   read-only where OpenCode, Codex and Claude Code each look for administrators' files. Skills can come from a zip or from GitHub.
 - **What every chat knows**: the company's text, that of the person's teams (people can suggest changes to both), the company's folder (`/company`, read-only), what `PROFILE_URL` answers about the person when they

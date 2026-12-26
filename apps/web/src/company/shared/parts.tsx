@@ -68,7 +68,7 @@ export function Page({
 }
 
 const HUES: Record<string, number> = {
-  "Bots and skills": 285,
+  Marketplace: 285,
   Automations: 52,
   Files: 232,
   Admin: 165,

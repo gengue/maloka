@@ -36,7 +36,7 @@ check("the chat answers", await page.getByText("ECHO hello from the web").waitFo
 
 // What matters stays in sight: where it works, how much it thinks, what it has open and who helps.
 check("it shows where this chat works", await button(page, "Works in: Cloud").isVisible());
-check("and how much it thinks, by the model", await page.getByText(/^Thinking: /).first().isVisible());
+check("and how much it thinks, by the model", await page.getByText(/^Thinking: /).first().waitFor().then(() => true));
 await send(page, 'CALL subagent {"agent":"general","description":"Look up tides","prompt":"CALL shell {\\"command\\":\\"sleep 15\\",\\"description\\":\\"Wait\\"}"}');
 const details = page.locator("[data-thread-details-panel]").first();
 if (!(await details.isVisible())) await button(page, "Details").click();
@@ -55,10 +55,25 @@ await page.getByText("Rename", { exact: true }).click();
 await page.keyboard.type("Lighthouse"); await page.keyboard.press("Enter");
 check("a chat takes another name", await page.getByRole("link", { name: /Lighthouse/ }).first().waitFor().then(() => true));
 
-await page.getByRole("link", { name: "Bots and skills" }).click();
+await page.getByRole("link", { name: "Marketplace" }).click();
+const shelf = (name) => page.getByRole("main").getByRole("heading", { name, exact: true });
+check("the marketplace shows bots, skills and connections at once", await Promise.all(["Bots", "Skills"].map((name) => shelf(name).waitFor())).then(() => true) && (await button(page, "Connections").count()) === 1);
+await page.getByPlaceholder("Search the marketplace").fill("tide");
+const tide = page.getByRole("listitem").filter({ hasText: "Tide table" });
+await tide.getByRole("button", { name: "Add", exact: true }).click();
+check("a skill is added with a click", await tide.getByText("Added", { exact: true }).waitFor().then(() => true));
+await page.getByPlaceholder("Search the marketplace").fill("");
+await button(page, "Added").click();
+check("and is among what one has", await tide.waitFor().then(() => true));
+await tide.getByRole("button", { name: "Tide table", exact: true }).click();
+await button(page, "Take out of mine").click();
+await tide.waitFor({ state: "detached" });
+await page.keyboard.press("Escape");
+check("it can be taken out", (await who.api("catalog")).body.items.find((item) => item.title === "Tide table").mine === false);
 await button(page, "Skills").click();
-await page.getByRole("listitem").filter({ hasText: "Tide table" }).getByRole("button", { name: "Add", exact: true }).click();
-check("a skill is added with a click", await button(page, "Added").first().waitFor().then(() => true));
+await tide.getByRole("button", { name: "Add", exact: true }).click();
+await tide.getByText("Added", { exact: true }).waitFor();
+check("a kind has its own address", page.url().endsWith("/skills#skills") && (await shelf("Bots").count()) === 0);
 await button(page, "Bots").click();
 await button(page, "Chat").first().click();
 await box(page).getByText("Harbor").waitFor();
@@ -123,7 +138,7 @@ await page.getByRole("button", { name: "Remove: My weather" }).waitFor({ state: 
 await account(page, "Switch to advanced view");
 check("the advanced way is T3 Code's own", await page.locator("h1", { hasText: "What should we build" }).waitFor().then(() => true));
 await button(page, "Company").click();
-await page.getByRole("menuitem", { name: "Bots and skills" }).click();
+await page.getByRole("menuitem", { name: "Marketplace" }).click();
 check("with the company's pages at hand", await page.getByPlaceholder("Search").last().waitFor().then(() => true));
 
 await who.api("catalog", "POST", { groupId: null, kind: "skill", slug: "lantern", title: "Lantern", description: "x", body: "x", publish: true });

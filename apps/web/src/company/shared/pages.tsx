@@ -1,10 +1,10 @@
 import {
   AlarmClockIcon,
-  BotIcon,
   CircleUserIcon,
   FolderIcon,
   type LucideIcon,
   ShieldIcon,
+  StoreIcon,
 } from "lucide-react";
 
 import { me } from "./me";
@@ -13,7 +13,7 @@ type To = "/skills" | "/automations" | "/files" | "/admin" | "/you";
 
 /** Our pages, for the sidebar and for the search. */
 export const PAGES: readonly { to: To; name: string; icon: LucideIcon; short: string }[] = [
-  { to: "/skills", name: "Bots and skills", short: "Bots", icon: BotIcon },
+  { to: "/skills", name: "Marketplace", short: "Marketplace", icon: StoreIcon },
   { to: "/automations", name: "Automations", short: "Automations", icon: AlarmClockIcon },
   { to: "/files", name: "Files", short: "Files", icon: FolderIcon },
   { to: "/admin", name: "Admin", short: "Admin", icon: ShieldIcon },

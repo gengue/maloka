@@ -24,6 +24,7 @@ export function ItemView({
   onChanged,
   onEdit,
   onAsk,
+  onChoose,
   share = false,
   uses = [],
 }: {
@@ -33,6 +34,8 @@ export function ItemView({
   onEdit: () => void;
   /** Starts a chat with a bot. */
   onAsk?: (text: string) => void;
+  /** Adds it to one's own, or takes it out. */
+  onChoose?: () => void;
   /** Opens on who has it. */
   share?: boolean;
   /** The names of the skills it works with. */
@@ -129,6 +132,11 @@ export function ItemView({
           ))}
         </DialogPanel>
         <DialogFooter>
+          {onChoose ? (
+            <Button variant={item.mine ? "ghost" : "default"} onClick={onChoose}>
+              {item.mine ? "Take out of mine" : "Add"}
+            </Button>
+          ) : null}
           {item.canPublish ? (
             <>
               {versions ? null : (
