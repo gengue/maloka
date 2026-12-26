@@ -17,7 +17,8 @@ COPY apps/server ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /platform .
 
 FROM alpine:3.23
-RUN apk add --no-cache ca-certificates mailcap
+# restic and pg_dump are for the copies outside of the server. pg_dump cannot be older than the database.
+RUN apk add --no-cache ca-certificates mailcap restic postgresql18-client
 COPY --from=server /platform /platform
 COPY --from=web /web /web
 ENTRYPOINT ["/platform"]

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,7 +31,7 @@ import (
 const (
 	envPort   = 3773
 	envUser   = 1000 // the unprivileged account inside the image
-	layoutTag = "5"  // raise it when createContainer changes, so existing environments are made again
+	layoutTag = "6"  // raise it when createContainer changes, so existing environments are made again
 )
 
 // Environments owns one T3 Code per person: a container, a volume and a private network without a way out.
@@ -41,8 +42,10 @@ type Environments struct {
 	self        string
 	mu          sync.Mutex
 	all         map[int64]*environment
-	folder      sync.Mutex // held while writing the company folder
-	authorities []byte     // that an environment trusts: the usual ones and our way out
+	folder      sync.Mutex  // held while writing the company folder
+	authorities []byte      // that an environment trusts: the usual ones and our way out
+	memory      func() room // of the server
+	capacity    capacity
 	ran         func(ctx context.Context, id int64, address, token string, tasks []t3.Task) error
 }
 
@@ -65,6 +68,9 @@ type environment struct {
 
 	screens atomic.Int32 // people looking at its screen
 
+	files   atomic.Int64 // bytes that they take, when last counted
+	counted atomic.Int64 // when that was
+
 	use  sync.Mutex
 	open int // requests and connections in progress
 	last time.Time
@@ -75,7 +81,7 @@ type environment struct {
 
 func newEnvironments(c Config, q *db.Queries) *Environments {
 	self, _ := os.Hostname()
-	return &Environments{Config: c, q: q, docker: docker.New(), self: self, all: map[int64]*environment{}}
+	return &Environments{Config: c, q: q, docker: docker.New(), self: self, memory: memory, all: map[int64]*environment{}}
 }
 
 func (e *Environments) of(id int64) *environment {
@@ -171,6 +177,11 @@ func (e *Environments) Start(ctx context.Context, id int64, reads bool) (address
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
 	defer cancel()
 	started := time.Now()
+	arrived, err := e.makeRoom(ctx, id)
+	if err != nil {
+		return "", "", err
+	}
+	defer arrived()
 	if err := e.start(ctx, id); err != nil {
 		return "", "", err
 	}
@@ -222,7 +233,7 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 	}
 	extra := cliEnv(connectors)
 	// Without programs that need a key, the tag stays as it was and nobody's environment is made again.
-	tag := strings.Join(append([]string{layoutTag, image, e.Runtime, strconv.Itoa(int(record.Generation)), models[0]}, extra...), "|")
+	tag := strings.Join(append([]string{layoutTag, image, e.Runtime, strconv.Itoa(int(record.Generation)), models[0], strconv.Itoa(e.EnvCPUs)}, extra...), "|")
 	memory := 2
 	if screen {
 		memory = e.ScreenMemory
@@ -343,7 +354,9 @@ func (e *Environments) createContainer(ctx context.Context, id int64, image, tag
 	}
 	host := map[string]any{
 		"CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Init": true,
-		"Memory": memory << 30, "PidsLimit": 1024, "ShmSize": 512 << 20,
+		"Memory": memory << 30, "NanoCpus": min(e.EnvCPUs, runtime.NumCPU()) * 1_000_000_000, "PidsLimit": 1024,
+		// When everyone wants the processors at once, the control plane and the database go first.
+		"CpuShares": 512, "ShmSize": 512 << 20,
 		"LogConfig":   map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "5m", "max-file": "2"}},
 		"NetworkMode": e.name(id),
 		// Written down because Docker's own name server does not answer inside gVisor.
@@ -452,6 +465,9 @@ func (e *Environments) Delete(ctx context.Context, id int64) error {
 			body = map[string]any{"Container": e.self, "Force": true}
 		}
 		if err := e.docker.Do(ctx, step[0], step[1], body, nil); err != nil && !docker.Missing(err) && step[0] != "POST" {
+			if refused, ok := err.(docker.Error); ok && refused.Status == http.StatusConflict {
+				return problem{http.StatusConflict, "A copy of these files is being made. Try again in a few minutes."}
+			}
 			return err
 		}
 	}
@@ -498,7 +514,7 @@ func (e *Environments) Again(ctx context.Context) error {
 	on, err := e.Running(ctx)
 	for id := range on {
 		if !e.of(id).stale.Swap(true) {
-			go e.look(context.WithoutCancel(ctx), id)
+			go e.look(context.WithoutCancel(ctx), id, e.Idle)
 		}
 	}
 	return err
@@ -523,6 +539,7 @@ func (e *Environments) running(ctx context.Context, kind string) (map[int64]bool
 
 // Watch turns off what nobody uses and turns back on what has routines.
 func (e *Environments) Watch(ctx context.Context) {
+	go e.watchFiles(ctx)
 	for {
 		e.sweep(ctx)
 		select {
@@ -554,9 +571,14 @@ func (e *Environments) sweep(ctx context.Context) {
 	}
 	var looks sync.WaitGroup
 	for id := range on {
-		looks.Go(func() { e.look(ctx, id) })
+		looks.Go(func() { e.look(ctx, id, e.Idle) })
 	}
 	looks.Wait()
+	e.capacity.mu.Lock()
+	if e.short(e.FreeMemory) {
+		e.relieve(ctx)
+	}
+	e.capacity.mu.Unlock()
 	if err := e.q.DeleteExpiredSessions(ctx); err != nil {
 		log.Println("watch:", err)
 	}
@@ -571,9 +593,9 @@ func (env *environment) idleFor() time.Duration {
 	return time.Since(env.last)
 }
 
-// look notes whether an environment has routines. If nothing is in progress, it turns it off when nobody uses it or
-// when it has to start again.
-func (e *Environments) look(ctx context.Context, id int64) {
+// look notes whether an environment has routines. If nothing is in progress, it turns it off when nobody has used it for
+// some time or when it has to start again.
+func (e *Environments) look(ctx context.Context, id int64, unused time.Duration) {
 	busy, routines, err := e.busy(ctx, id)
 	if err != nil {
 		// Better to leave it on than to cut work short.
@@ -587,11 +609,13 @@ func (e *Environments) look(ctx context.Context, id int64) {
 	if env.screens.Load() > 0 {
 		return // what is open on the screen would be lost in front of them
 	}
-	env.lock.Lock()
+	if !env.lock.TryLock() { // it is starting, or being copied: another time
+		return
+	}
 	defer env.lock.Unlock()
 	again := env.stale.Load() && (routines || env.idleFor() == 0)
 	// Agents read their connectors only when they start. Whoever is there comes back by themself in a moment.
-	if !env.stale.Load() && (routines || env.idleFor() < e.Idle) {
+	if !env.stale.Load() && (routines || env.idleFor() < unused) {
 		return
 	}
 	env.ready = false

@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the image has none
 
 	"platform/db"
 	"platform/internal/t3"
@@ -26,6 +27,7 @@ type App struct {
 	pool      *pgxpool.Pool
 	q         *db.Queries
 	envs      *Environments
+	backups   *Backups
 	programs  *Programs
 	auth      *Auth
 	profile   *Profile
@@ -80,6 +82,12 @@ func main() {
 		}
 		time.Sleep(time.Second)
 	}
+	if len(os.Args) > 1 {
+		if err := command(ctx, config, pool, os.Args[1:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if err := migrate(ctx, pool); err != nil {
 		log.Fatal(err)
 	}
@@ -94,6 +102,10 @@ func main() {
 	app.envs = newEnvironments(config, app.q)
 	app.envs.ran = app.tellRuns
 	app.programs = &Programs{App: app, all: map[int64]*environment{}}
+	app.backups = &Backups{App: app, now: make(chan struct{}, 1)}
+	if err := app.backups.tidy(ctx); err != nil {
+		log.Println("backup:", err)
+	}
 	if err := app.envs.WriteCompany(ctx); err != nil {
 		log.Fatal(err)
 	}
@@ -104,6 +116,7 @@ func main() {
 	app.google = provider(config.GoogleURL)
 	go app.envs.Watch(ctx)
 	go app.programs.Watch(ctx)
+	go app.backups.Watch(ctx)
 	go app.resume(ctx)
 	go app.mailboxes(ctx)
 	go app.resumeJobs(ctx)

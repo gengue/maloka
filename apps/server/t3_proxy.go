@@ -46,6 +46,9 @@ func (a *App) toEnvironment(w http.ResponseWriter, r *http.Request, user db.User
 	address, token, err := a.envs.Start(r.Context(), user.ID, reads)
 	if err != nil {
 		log.Printf("environment %d: %v", user.ID, err)
+		if err == errNoRoom {
+			return err
+		}
 		return problem{http.StatusBadGateway, "Your environment did not start. Try again."}
 	}
 	proxy := httputil.ReverseProxy{

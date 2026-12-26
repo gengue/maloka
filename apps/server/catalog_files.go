@@ -133,7 +133,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 			continue
 		}
 		if err == nil && name == "opencode.json" && !env.stale.Swap(true) {
-			go e.look(context.WithoutCancel(ctx), id)
+			go e.look(context.WithoutCancel(ctx), id, e.Idle)
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err

@@ -8,8 +8,10 @@
   - Owner: also decides who is an admin or an owner, and deletes the data of who left. There is always one. `OWNER_EMAILS` are owners.
   - Team lead, for one team and on top of any of these: brings people in and takes them out, writes the team's instructions, publishes its bots
     and skills, and sees what the team spends together, in whole dollars and only from three people on.
-- **Environment**: a container, a volume and a private network per person. It turns off after `IDLE_MINUTES` without use and turns on when
-  the person returns. One with automations stays on.
+- **Environment**: a container, a volume and a private network per person. It stays on while the server has memory to
+  spare. When it gets short, those unused for the longest are turned off, never one that is working, has automations or is open in a tab. It turns on when
+  the person returns. If nothing can be turned off, whoever comes is asked to wait. Each has a limit of processors, memory and space. With their files over
+  `HOME_GB`, the assistant waits until the person deletes some.
 - **Models**: the environment only has a pass. The control plane swaps it for the real key, checks the model and the limits, and writes down the cost.
 - **Internet**: only through the control plane, which refuses private addresses.
 - **Interface**: each person chooses simple or advanced the first time. Advanced is T3 Code as it is; simple hides projects, git and terminals. The switch
@@ -22,7 +24,7 @@
 - **Apps**: programs the assistant writes that keep running behind a link, with a server, SQLite and what else they need. Each has a container, a volume
   and a private network of its own, and an address of its own, so neither it nor its page reaches the product, its author's files or another app. The control
   plane checks each visitor and tells the app who it is. Its author allows, one by one, the sites and integrations it asks for, AI and staying on. Once
-  others can open it, only integrations of the whole company work in it. It sleeps after `IDLE_MINUTES` and wakes with the next visit. A version that does
+  others can open it, only integrations of the whole company work in it. It sleeps after 20 minutes and wakes with the next visit. A version that does
   not start leaves the earlier one and its data as they were; there is a copy of the data for each of the last seven days. When its author leaves it stops,
   until an administrator gives it to someone else or deletes it. `apps/server/apps.md` is what assistants read about them.
 - **Memory**: `~/work/.memory.md`. The agent writes it, every new chat has it, and the person can correct it in the web.
@@ -58,5 +60,7 @@
 - Serve it over HTTPS.
 - Calls already in progress can go slightly over a limit.
 - A tab left open keeps that person's environment on.
-- Back up the Postgres volume, the `*-home-*` and `*-data-*` volumes, and the shared volume: it has the code of apps and the daily copies of their data.
+- Turn on [backups](backups.md), and restore them once on another server.
+- `HOME_GB` is checked every ten minutes, not at once: Docker sets no limit on a volume. Whoever goes on writing over it is only stopped when the disk is almost full.
+  Models that people reach with a subscription of their own keep working over it.
 - An app over its 1 GB is turned off within 15 seconds, not at once: Docker sets no limit on a volume. Put Docker's data on a disk with room to spare.

@@ -21,6 +21,7 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `16-programs-web` | The same, in Chrome |
 | `18-screen` | The assistant's screen, in Chrome. Needs `scripts/images.sh screen` |
 | `19-roles` | What each role may and may not do, also in Chrome |
+| `20-server` | Limits of processors and space, what goes off when memory is short, and bringing everything back on another server |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 
 By hand:

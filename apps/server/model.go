@@ -227,6 +227,10 @@ func (p *ModelProxy) complete(w http.ResponseWriter, r *http.Request, user db.Us
 		}
 	} else {
 		defer p.envs.Use(user.ID)()
+		if why := p.envs.full(r.Context(), user.ID); why != "" {
+			refuse(w, http.StatusForbidden, why)
+			return
+		}
 	}
 
 	// ponytail: calls already in progress can go a little over the limit. Reserve an estimate if that matters.

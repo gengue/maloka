@@ -3,7 +3,11 @@ services:
   platform:
     environment:
       OPENROUTER_URL: http://llm:8090
-      IDLE_MINUTES: "1"
+      IDLE_MINUTES: "${IDLE_MINUTES:-1}"
+      MEMORY_FREE_PERCENT: "${MEMORY_FREE_PERCENT:-0}"
+      HOME_GB: "${HOME_GB:-20}"
+      RESTIC_REPOSITORY: rest:http://copies:8000/
+      RESTIC_PASSWORD: only-for-tests
       ENVIRONMENT_IMAGES: "${ENVIRONMENT_IMAGES},${ENVIRONMENT_IMAGES}-screen,workspace-env:0.1.17"
       GOOGLE_URL: http://llm:8090/google
       GOOGLE_CHAT_URL: http://llm:8090/google
@@ -12,7 +16,11 @@ services:
       EMAIL_FROM: assistant@example.test
       PROFILE_URL: http://llm:8090/people?email={email}
       PROFILE_TEMPLATE: "Job: {{.job}}"
-    depends_on: [llm, mail]
+    depends_on: [llm, mail, copies]
+  copies:
+    image: restic/rest-server:0.14.0
+    environment: { DISABLE_AUTHENTICATION: "1" }
+    networks: [main]
   mail:
     image: greenmail/standalone:2.1.5
     environment: { GREENMAIL_OPTS: "-Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=helper:secret@example.test,bruno:secret@example.test,mallory:secret@evil.test -Dgreenmail.users.login=email" }
