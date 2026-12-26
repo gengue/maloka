@@ -9,6 +9,7 @@ import {
   MessagesSquareIcon,
   PlugIcon,
   ScrollTextIcon,
+  ServerIcon,
   UserIcon,
   UsersIcon,
   type LucideIcon,
@@ -128,6 +129,13 @@ const ALL: { name: string; parts: AdminPart[] }[] = [
         about: "Small programs people made with the assistant, what they use and whose they are.",
         icon: AppWindowIcon,
         hue: 140,
+      },
+      {
+        id: "server",
+        name: "Server",
+        about: "How much room is left for everyone, and the copies kept somewhere else.",
+        icon: ServerIcon,
+        hue: 215,
       },
       {
         id: "activity",

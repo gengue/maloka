@@ -127,7 +127,9 @@ await shot(member, "suggest");
 await member.getByRole("dialog").getByLabel("Instructions").fill("We rent boats and bikes.");
 await member.getByRole("dialog").getByRole("button", { name: "Send", exact: true }).click();
 check("a member suggests a change to what the company says", await seen(member.getByText("In review")));
-check("and an admin sees it", (await ana.api("catalog")).body.proposals.some((one) => one.kind === "context" && one.body.includes("bikes")));
+const arrived = async () => (await ana.api("catalog")).body.proposals.some((one) => one.kind === "context" && one.body.includes("bikes"));
+for (let i = 0; i < 20 && !(await arrived()); i++) await member.waitForTimeout(250); // another one can be in review already
+check("and an admin sees it", await arrived());
 await member.goto(`${APP}/you`);
 await member.getByRole("button", { name: "Connections", exact: true }).click();
 check("one sign-in for all of Google", await seen(member.getByText("Gmail, Google Calendar, Google Docs, Google Drive")) && (await member.getByRole("button", { name: "Connect", exact: true }).count()) >= 1);

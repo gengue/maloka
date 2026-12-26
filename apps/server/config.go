@@ -22,16 +22,21 @@ type Config struct {
 	SharedVolume, SharedDir              string
 	Models                               []string // allowed models; the first is the default
 	Secret, OpenRouterKey, OpenRouterURL string
-	GoogleURL, GoogleChatURL, ClickUpURL string // other addresses only for tests
-	Idle                                 time.Duration
-	SMTPURL, EmailFrom                   string  // to write to people by email
-	AppsURL                              string  // where T3 Code's own apps connect, with a * for each account
-	ScreenMemory                         int     // GB of an environment with a screen
-	AppsOn                               int     // apps made by assistants that can be on at a time
-	AppsUSD                              float64 // what the AI of each of them can cost in a day
-	ConnectionsDir                       string  // definition files of the integrations this company starts with
-	PublicLinks                          bool    // people may share with anyone who has the link
-	Installers                           string  // the folder with the app for people's own computers
+	GoogleURL, GoogleChatURL, ClickUpURL string        // other addresses only for tests
+	Idle                                 time.Duration // after which an environment is turned off even with memory to spare
+	FreeMemory                           int           // % of the server's memory to keep free, turning off what nobody uses
+	EnvCPUs                              int           // processors that one environment can use at once
+	HomeGB                               int           // that someone's files can take
+	Restic                               []string      // the variables of the backup program; none without backups
+	BackupHour                           int           // of the day, in TimeZone
+	SMTPURL, EmailFrom                   string        // to write to people by email
+	AppsURL                              string        // where T3 Code's own apps connect, with a * for each account
+	ScreenMemory                         int           // GB of an environment with a screen
+	AppsOn                               int           // apps made by assistants that can be on at a time
+	AppsUSD                              float64       // what the AI of each of them can cost in a day
+	ConnectionsDir                       string        // definition files of the integrations this company starts with
+	PublicLinks                          bool          // people may share with anyone who has the link
+	Installers                           string        // the folder with the app for people's own computers
 }
 
 func loadConfig() Config {
@@ -66,7 +71,7 @@ func loadConfig() Config {
 		OpenRouterURL: get("OPENROUTER_URL", "https://openrouter.ai"),
 		GoogleURL:     get("GOOGLE_URL", "https://accounts.google.com"), GoogleChatURL: get("GOOGLE_CHAT_URL", "https://chat.googleapis.com"),
 		ClickUpURL: get("CLICKUP_URL", "https://api.clickup.com"),
-		Idle:       time.Duration(number("IDLE_MINUTES", "20", 1, 10_000)) * time.Minute,
+		Idle:       time.Duration(number("IDLE_MINUTES", "600", 1, 10_000)) * time.Minute,
 		SMTPURL:    os.Getenv("SMTP_URL"), EmailFrom: os.Getenv("EMAIL_FROM"),
 		PublicLinks: os.Getenv("PUBLIC_LINKS") == "yes", Installers: os.Getenv("INSTALLERS_DIR"), ConnectionsDir: os.Getenv("CONNECTIONS_DIR"),
 		AppsURL: strings.TrimSuffix(os.Getenv("APPS_URL"), "/"),
@@ -74,6 +79,11 @@ func loadConfig() Config {
 	if len(c.Owners) == 0 { // someone has to be able to name administrators
 		c.Owners = c.Admins
 	}
+	c.FreeMemory = number("MEMORY_FREE_PERCENT", "15", 0, 90)
+	c.EnvCPUs = number("ENVIRONMENT_CPUS", "2", 1, 256)
+	c.HomeGB = number("HOME_GB", "20", 1, 100_000)
+	c.BackupHour = number("BACKUP_HOUR", "3", 0, 23)
+	c.Restic = resticVariables(os.Environ())
 	c.ScreenMemory = number("SCREEN_MEMORY_GB", "4", 2, 64)
 	c.AppsOn = number("APPS_AT_ONCE", "20", 2, 1000)
 	c.AppsUSD = float64(number("APPS_AI_DAILY_USD", "1", 0, 10_000))

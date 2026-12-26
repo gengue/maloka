@@ -171,6 +171,9 @@ func (a *App) watchScreen(w http.ResponseWriter, r *http.Request, user db.User) 
 	defer env.screens.Add(-1)
 	if _, _, err := a.envs.Start(ctx, user.ID, false); err != nil {
 		log.Printf("environment %d: %v", user.ID, err)
+		if err == errNoRoom {
+			return err
+		}
 		return problem{http.StatusBadGateway, "Your environment did not start. Try again."}
 	}
 	var token string

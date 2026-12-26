@@ -447,7 +447,8 @@ func (p *Programs) look(ctx context.Context, row db.ProgramRow, always bool) err
 			return p.q.SetProgramOff(ctx, db.SetProgramOffParams{ID: id, Off: true, Note: "It used all the space an app can have (1 GB)."})
 		}
 	}
-	idle := !always && env.idleFor() >= p.Idle
+	// They wake in a second, so there is no need to keep them on as long as an assistant.
+	idle := !always && env.idleFor() >= min(p.Idle, 20*time.Minute)
 	if idle {
 		if err := p.stop(ctx, id); err != nil {
 			return err

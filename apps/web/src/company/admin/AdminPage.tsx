@@ -27,6 +27,7 @@ import { me } from "../shared/me";
 import { ModelsTab } from "./ModelsTab";
 import { type Act, PeopleTab, teamsWith, usePeople } from "./PeopleTab";
 import { Reviews } from "./Reviews";
+import { ServerTab } from "./ServerTab";
 import {
   Amount,
   Check,
@@ -59,6 +60,7 @@ const SHOW: Record<string, () => ReactNode> = {
   models: ModelsTab,
   apps: AppsTab,
   usage: SpendingTab,
+  server: ServerTab,
   activity: ActivityTab,
 };
 

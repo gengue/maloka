@@ -137,6 +137,8 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("DELETE /company/admin/groups/{id}", a.admin(a.removeGroup))
 	m.HandleFunc("PUT /company/admin/limits", a.admin(a.setLimit))
 	m.HandleFunc("GET /company/admin/usage", a.admin(a.usage))
+	m.HandleFunc("GET /company/admin/server", a.admin(a.server))
+	m.HandleFunc("POST /company/admin/backup", a.admin(a.backUpNow))
 	m.HandleFunc("GET /company/admin/audit", a.admin(a.auditLog))
 
 	// Refuses changes asked for by pages of other sites.

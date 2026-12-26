@@ -20,7 +20,7 @@ The name is `PRODUCT_NAME`: change it there. This is not an official T3 Code pro
 | `apps/desktop` | The app for people's own computers: a window on the web and T3 Code's server beside it. Not signed yet |
 | `tests` | The suites that use the whole product, and what stands in for other companies' services |
 | `scripts` | Everything one runs while working on it |
-| `docs` | [How it works](docs/how-it-works.md), [settings](docs/settings.md), [public API](docs/public-api.md), [working on it](docs/development.md) |
+| `docs` | [How it works](docs/how-it-works.md), [settings](docs/settings.md), [backups](docs/backups.md), [public API](docs/public-api.md), [working on it](docs/development.md) |
 | `brand` | The logo, the icons and the themes, and what draws them |
 
 ## Try it

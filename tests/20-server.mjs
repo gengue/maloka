@@ -1,0 +1,111 @@
+// One server for everyone: what each environment may take, what goes off when memory is short, and bringing everything back on another server.
+// Needs tests/compose.yaml. The other server is a third setup, which is removed at the end. Takes about six minutes.
+import { spawnSync } from "node:child_process";
+import { APP, PREFIX, check, docker, environment, login, realFetch, t3For } from "./client.mjs";
+
+if (PREFIX === "workspace") throw new Error("not on the setup in use: it leaves little memory and space to everyone in it");
+const files = ["compose.yaml", "tests/compose.yaml", "tests/compose.dev.yaml"].flatMap((one) => ["-f", one]);
+const compose = (env, ...args) => spawnSync("docker", ["compose", ...files, ...args], { cwd: new URL("..", import.meta.url), encoding: "utf8", env: { ...process.env, ...env } });
+const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
+const until = async (what, tries = 60, every = 2) => { for (let i = 0; i < tries; i++) { if (await what()) return true; await sleep(every); } return false; };
+const healthy = () => until(() => realFetch(`${APP}/healthz`).then((r) => r.ok, () => false), 60, 1);
+const state = (id) => docker("inspect", "-f", "{{.State.Status}}", environment(id));
+const inside = (id, cmd) => docker("exec", "-u", "node", environment(id), "sh", "-c", cmd);
+const server = async (who) => (await who.api("admin/server")).body;
+
+const OTHER = { PREFIX: "other", PORT: "48290", DEX_PORT: "48292", SUBNET: "216", OUTSIDE_PORT: "48294", MAIL_PORT: "48296", MAIL_API_PORT: "48297" };
+if (process.argv[2] === "restored") {
+  await restored(process.argv[3]);
+  process.exit();
+}
+
+// Everything is short: a whole workday without use, but almost no memory to spare, and little space for files.
+const tight = { IDLE_MINUTES: "600", MEMORY_FREE_PERCENT: "90", HOME_GB: "1" };
+const early = await login("bruno@example.test"), first = t3For(early.cookie);
+await first.online;
+const brunos = Number((await login("ana@example.test").then((one) => one.api("admin/people"))).body.people.find((p) => p.email.startsWith("bruno")).id);
+inside(brunos, "fallocate -l 1100M /home/node/work/big.bin"); // files are counted when the platform starts, and then every ten minutes
+first.client.close();
+compose(tight, "up", "-d", "--no-build", "--no-deps", "platform");
+await healthy();
+
+const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
+const people = (await ana.api("admin/people")).body.people;
+const id = Object.fromEntries(people.map((p) => [p.email.split("@")[0], p.id]));
+
+const a = t3For(ana.cookie);
+await a.online;
+const { id: chat } = await a.ask("before the fire");
+inside(id.ana, "echo kept > /home/node/work/kept.txt && mkdir -p /home/node/.cache && echo x > /home/node/.cache/x");
+const made = JSON.parse(docker("inspect", environment(id.ana)))[0].HostConfig;
+check("an environment has a limit of processors", made.NanoCpus > 0 && made.NanoCpus <= 2e9 && made.CpuShares === 512, made.NanoCpus);
+
+const b = t3For(bruno.cookie);
+await b.online;
+await until(async () => (await server(ana)).full.includes(id.bruno), 80, 3);
+check("an administrator sees whose files take too much", (await server(ana)).full.includes(id.bruno));
+const refused = await b.ask("one more").catch((e) => ({ error: String(e) }));
+check("whoever has no space left is told what to do", JSON.stringify(refused).includes("Delete some in Files"), refused);
+inside(id.bruno, "rm /home/node/work/big.bin");
+await sleep(4);
+check("and goes on after deleting some", (await b.ask("and now")).text.includes("and now"));
+
+a.client.close();
+check("without memory to spare, what nobody uses goes off", await until(() => state(id.ana) === "exited", 100, 3), state(id.ana));
+check("and what someone has open stays on", state(id.bruno) === "running", state(id.bruno));
+
+compose({}, "up", "-d", "--no-build", "--no-deps", "platform");
+await healthy();
+const on = t3For(ana.cookie);
+await on.online;
+await on.ask("while it is on", chat);
+check("only administrators see the server", (await bruno.api("admin/server")).status === 403);
+const asked = Date.now();
+await ana.api("admin/backup", "POST");
+check("a copy is made", await until(async () => { const { backup } = await server(ana); return new Date(backup.last) >= asked - 1000 && !backup.working && !backup.problem; }, 100, 2), (await server(ana)).backup);
+check("and nobody stays paused", !docker("ps", "--format", "{{.Status}}").includes("Paused"));
+check("a second later the assistant answers", (await on.ask("after the copy", chat)).text.includes("after the copy"));
+on.client.close();
+b.client.close();
+
+const soon = compose({}, "run", "--rm", "--no-deps", "platform", "restore");
+check("it does not restore over a platform that is on", soon.status !== 0 && soon.stderr.includes("stop it first"), soon.stderr);
+compose({}, "stop", "platform");
+const over = compose({}, "run", "--rm", "--no-deps", "platform", "restore");
+check("nor over people", over.status !== 0 && over.stderr.includes("has people already"), over.stderr);
+
+// Another server, with nothing but the settings and the way to the copies.
+compose({}, "up", "-d", "--no-build", "--no-deps", "platform");
+await healthy();
+const there = (...args) => compose(OTHER, ...args);
+there("up", "-d", "--no-build", "--no-deps", "postgres", "dex", "llm");
+docker("tag", `${PREFIX}-platform`, "other-platform");
+docker("network", "connect", "--alias", "copies", "other_main", `${PREFIX}-copies-1`);
+await until(() => spawnSync("docker", ["exec", "other-postgres-1", "pg_isready", "-h", "127.0.0.1"]).status === 0, 30, 1);
+const back = there("run", "--rm", "--no-deps", "platform", "restore");
+check("everything comes back on another server", back.status === 0, back.stderr.slice(-600));
+there("up", "-d", "--no-build", "--no-deps", "platform");
+const rest = spawnSync("node", ["--no-warnings", process.argv[1], "restored", chat], { encoding: "utf8", env: { ...process.env, ...OTHER } });
+process.stdout.write(rest.stdout + rest.stderr);
+if (rest.status !== 0) process.exitCode = 1;
+docker("network", "disconnect", "-f", "other_main", `${PREFIX}-copies-1`);
+spawnSync("scripts/reset.sh", [], { cwd: new URL("..", import.meta.url), env: { ...process.env, ...OTHER } });
+process.exit();
+
+async function restored(chat) {
+  await healthy();
+  const ana = await login("ana@example.test");
+  const id = (await ana.api("admin/people")).body.people.find((one) => one.email === "ana@example.test").id;
+  const { client, online, ask } = t3For(ana.cookie);
+  await online;
+  check("with the files", inside(id, "cat /home/node/work/kept.txt") === "kept");
+  check("but not what programs can make again", inside(id, "ls /home/node/.cache 2>/dev/null | grep -c '^x$' || true") === "0");
+  const answer = await ask("after the fire", chat);
+  check("and the chat goes on where it was", answer.text.includes("after the fire"), answer);
+  const said = await new Promise((r) => { const stop = client.thread(chat, (t) => { r(JSON.stringify(t.messages)); setTimeout(() => stop()); }); });
+  check("with what was said before", said.includes("before the fire") && said.includes("while it is on"), said);
+  const asked = Date.now();
+  await ana.api("admin/backup", "POST");
+  check("and the next copy goes to the same place", await until(async () => { const { backup } = await server(ana); return new Date(backup.last) >= asked - 1000 && !backup.working; }, 100, 2), (await server(ana)).backup);
+  client.close();
+}
