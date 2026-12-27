@@ -239,10 +239,8 @@ func encode(v any) []byte {
 	return raw
 }
 
-// harnesses are the agents that people can use. The company pays for OpenCode's models. The others need an account of each person's.
-var harnesses = []string{"opencode", "claudeAgent", "codex"}
-
-// Start is what new chats begin with. Empty: OpenCode with the first of the person's models.
+// Start is what new chats begin with. Empty: OpenCode with the first of the person's models, which the company pays for.
+// Any other harness of T3 Code's needs an account of each person's.
 type Start struct {
 	Harness string `json:"harness"`
 	Model   string `json:"model"`
@@ -268,8 +266,7 @@ func (e *Environments) policy(model string, start Start) map[string]any {
 		},
 		"limits": map[string]any{
 			"connect": false, "telemetry": false, "webhookTasks": false, "previewTunnel": false, "linkedEnvironments": false,
-			"providers": map[string]any{"allowedDrivers": harnesses},
-			"updates":   map[string]string{"mode": "off"},
+			"updates": map[string]string{"mode": "off"},
 		},
 	}
 }

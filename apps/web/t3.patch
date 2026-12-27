@@ -673,6 +673,38 @@ index 849b8a65..1333470a 100644
        ),
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index dad74273..b4d455be 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -1698,6 +1698,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     !composerDraftHasUserContent(composerDraft) &&
+     !messageHasPreparingImages &&
+     !isEditingQueuedMessage;
++  // A message may wait for the connection (company/chat/sendOnceAwake). An answer may not.
++  const cannotWaitForConnection =
++    environmentUnavailable !== null && (activePendingProgress !== null || showResumeAction);
+   const collapsedComposerPrimaryActionDisabled =
+     phase === "running" ||
+     isSendBusy ||
+@@ -1705,7 +1708,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     isSendDisabled ||
+     noProviderAvailable ||
+     projectSelectionRequired ||
+-    environmentUnavailable !== null ||
++    cannotWaitForConnection ||
+     (!hasMessageToSend && !showResumeAction);
+   const collapsedComposerPrimaryActionLabel = composerSendHeld
+     ? gt`Sending when ready`
+@@ -2538,7 +2541,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     (activePendingProgress ? attachmentBlockReason : sendDisabledReason) ??
+     (speechInput.preparing ? gt`Preparing voice input` : null);
+   const primaryActionEnvironmentUnavailable =
+-    environmentUnavailable !== null ||
++    cannotWaitForConnection ||
+     (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+   const composerSuggestionsVisible =
+     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
 index f41cb0a2..0fd217da 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
@@ -1065,6 +1097,38 @@ index 99bc2961..e4a1ad74 100644
    return {
      mode,
      ...config,
+diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
+index c0d4d70e..47265be9 100644
+--- a/apps/web/src/components/chat/useComposerSend.ts
++++ b/apps/web/src/components/chat/useComposerSend.ts
+@@ -1,3 +1,4 @@
++import { useSendOnceAwake } from "../../company/chat/sendOnceAwake";
+ import * as Equal from "effect/Equal";
+ import { type M, useMessages, msg } from "gt-react";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+@@ -2068,8 +2069,21 @@ export function useComposerSend(input: ComposerSendInput) {
+     if (result) return onSendLatest(...args);
+   };
+   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
+-  const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
++  const holdUntilAwake = useSendOnceAwake({
++    asleep: activeEnvironmentUnavailable || threadDetailLoading,
++    chat: routeThreadKey,
++    text: promptRef,
++    onlyText: () =>
++      !queuedRunEdit.isEditing &&
++      !activePendingUserInput &&
++      !draftHasNonPromptContent(composerDraftTarget) &&
++      countPreparingComposerImages(composerTargetKey(composerDraftTarget)) === 0,
++    send: (mode?: ComposerDispatchMode, intent?: ComposerSubmissionIntent) =>
++      void onSendWithRouting(undefined, mode, intent),
++  });
++  const onSendWithRouting = async (...args: Parameters<typeof onSend>): Promise<void> => {
+     args[0]?.preventDefault();
++    if (activeEnvironmentUnavailable && !args[3] && holdUntilAwake(args[1], args[2])) return;
+     const workspaceDefault =
+       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
+     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);
 diff --git a/apps/web/src/components/chat/useRightPanelActions.ts b/apps/web/src/components/chat/useRightPanelActions.ts
 index 7f0bce5a..5b35b2e0 100644
 --- a/apps/web/src/components/chat/useRightPanelActions.ts
@@ -1198,8 +1262,53 @@ index d2340566..0f2d5943 100644
        }
        control={
          <Select
+diff --git a/apps/web/src/components/settings/ProjectDefaultsSettings.tsx b/apps/web/src/components/settings/ProjectDefaultsSettings.tsx
+index 48400c0c..fc3e2aa2 100644
+--- a/apps/web/src/components/settings/ProjectDefaultsSettings.tsx
++++ b/apps/web/src/components/settings/ProjectDefaultsSettings.tsx
+@@ -21,7 +21,11 @@ import { firstManagedDenial } from "../../state/managedPolicy";
+ import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+ import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
+ import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+-import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
++import {
++  resolveRuntimeModeOption,
++  runtimeModeConfig,
++  runtimeModeOptions,
++} from "../chat/runtimeModeConfig";
+ import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
+ import { TraitsPicker } from "../chat/TraitsPicker";
+ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+@@ -413,12 +417,12 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
+                   <SelectValue>
+                     {mixedPermissions
+                       ? gt({ context: "values differ across targets" })`Mixed`
+-                      : m(runtimeModeConfig[settings.defaultRuntimeMode].label)}
++                      : resolveRuntimeModeOption(settings.defaultRuntimeMode, m).label}
+                   </SelectValue>
+                 </SelectTrigger>
+                 <SelectPopup align="end" alignItemWithTrigger={false}>
+                   {runtimeModeOptions.map((mode) => {
+-                    const option = runtimeModeConfig[mode];
++                    const option = resolveRuntimeModeOption(mode, m);
+                     const Icon = option.icon;
+                     const managedReason = firstManagedDenial(
+                       connectedEnvironments.map(
+@@ -436,10 +440,10 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
+                         <div className="grid gap-0.5">
+                           <span className="inline-flex items-center gap-1.5 font-medium">
+                             <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+-                            {m(option.label)}
++                            {option.label}
+                           </span>
+                           <span className="text-xs leading-4 text-muted-foreground">
+-                            {managedReason ?? m(option.description)}
++                            {managedReason ?? option.description}
+                           </span>
+                         </div>
+                       </SelectItem>
 diff --git a/apps/web/src/components/settings/ProviderAuthenticationSection.tsx b/apps/web/src/components/settings/ProviderAuthenticationSection.tsx
-index 3a566251..1d178cd0 100644
+index 3a566251..ec89e7be 100644
 --- a/apps/web/src/components/settings/ProviderAuthenticationSection.tsx
 +++ b/apps/web/src/components/settings/ProviderAuthenticationSection.tsx
 @@ -1,3 +1,5 @@
@@ -1213,7 +1322,7 @@ index 3a566251..1d178cd0 100644
    return (
      <SettingsRow
 -      title={gt`Account`}
-+      title={isSimple() ? "Claude account" : gt`Account`}
++      title={isSimple() && provider.driver === "claudeAgent" ? "Claude account" : gt`Account`}
        description={
          email ? (
            <span className="flex min-w-0 items-baseline gap-1 whitespace-nowrap">
@@ -1230,11 +1339,11 @@ index 3a566251..1d178cd0 100644
                  <Input
                    size="sm"
 diff --git a/apps/web/src/components/settings/ProviderInstanceDetail.tsx b/apps/web/src/components/settings/ProviderInstanceDetail.tsx
-index 06e82480..c0db1ff8 100644
+index 06e82480..706485c1 100644
 --- a/apps/web/src/components/settings/ProviderInstanceDetail.tsx
 +++ b/apps/web/src/components/settings/ProviderInstanceDetail.tsx
 @@ -1,3 +1,4 @@
-+import { isSimple } from "../../company/shared/me";
++import { ofCompany } from "../../company/chat/plain";
  import { usageAccessReadsSentence } from "@t3tools/client-runtime/state/usage-access";
  import {
    readInstanceCustomModels,
@@ -1243,28 +1352,45 @@ index 06e82480..c0db1ff8 100644
            </div>
          ) : null}
 -        {readsUsage ? (
-+        {readsUsage && !isSimple() ? (
++        {readsUsage && !ofCompany(instanceId) ? (
            <SettingsRow
              title={
                <>
-@@ -629,7 +630,7 @@ export function ProviderInstanceDetail({
+@@ -629,7 +630,11 @@ export function ProviderInstanceDetail({
          ) : null}
        </SettingsSection>
  
 -      <SettingsSection title={gt`Launch settings`} {...inertWhenReadOnly}>
-+      <SettingsSection title={gt`Launch settings`} {...inertWhenReadOnly} hidden={isSimple()}>
++      <SettingsSection
++        title={gt`Launch settings`}
++        {...inertWhenReadOnly}
++        hidden={ofCompany(instanceId)}
++      >
          {managedRuntime ??
            (driverOption ? (
              <ProviderSettingsForm
-@@ -689,7 +690,7 @@ export function ProviderInstanceDetail({
+@@ -689,7 +694,7 @@ export function ProviderInstanceDetail({
          </div>
        </SettingsSection>
  
 -      <SettingsSection title={gt`Appearance`}>
-+      <SettingsSection title={gt`Appearance`} hidden={isSimple()}>
++      <SettingsSection title={gt`Appearance`} hidden={ofCompany(instanceId)}>
          <SettingsRow
            title={
              <>
+diff --git a/apps/web/src/components/settings/SettingsSidebarNav.tsx b/apps/web/src/components/settings/SettingsSidebarNav.tsx
+index d43416c3..f333cabe 100644
+--- a/apps/web/src/components/settings/SettingsSidebarNav.tsx
++++ b/apps/web/src/components/settings/SettingsSidebarNav.tsx
+@@ -136,7 +136,7 @@ function scrollResultIntoView(row: HTMLElement | null) {
+   row?.scrollIntoView({ block: "nearest" });
+ }
+ 
+-function SettingsSectionIcon({ to }: { to: SettingsPath }) {
++export function SettingsSectionIcon({ to }: { to: SettingsPath }) {
+   const Icon = SETTINGS_SECTION_ICONS[to];
+   return <Icon className="size-4 shrink-0 text-(--sidebar-icon-color)" />;
+ }
 diff --git a/apps/web/src/components/settings/ThemeImportDialog.tsx b/apps/web/src/components/settings/ThemeImportDialog.tsx
 index 11ae1c19..9362bbee 100644
 --- a/apps/web/src/components/settings/ThemeImportDialog.tsx
@@ -1377,7 +1503,7 @@ index dab39e49..9fe32dc9 100644
          </WorkspacePageContainer>
        </div>
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index cba199c9..c6b77c4c 100644
+index cba199c9..22e9719f 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
 @@ -1,3 +1,5 @@
@@ -1386,7 +1512,7 @@ index cba199c9..c6b77c4c 100644
  import { HOSTED_APP_CHANNEL } from "~/branding";
  import { isElectron } from "~/env";
  import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
-@@ -109,9 +111,9 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
+@@ -109,10 +111,10 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
    "/settings/appearance": msg("Appearance"),
    "/settings/chat": msg("Chat"),
    "/settings/diffs": msg("Diffs & pull requests"),
@@ -1394,10 +1520,12 @@ index cba199c9..c6b77c4c 100644
 +  "/settings/keybindings": isSimple() ? "Shortcuts" : msg("Keybindings"),
    "/settings/snap-shot": msg("SnapShots"),
 -  "/settings/providers": msg("Providers"),
+-  "/settings/threads": msg("Threads"),
 +  "/settings/providers": isSimple() ? "AI accounts" : msg("Providers"),
-   "/settings/threads": msg("Threads"),
++  "/settings/threads": isSimple() ? "New chats" : msg("Threads"),
    "/settings/browser": msg("Browser"),
    "/settings/devices": msg("Devices"),
+   "/settings/scheduled-tasks": msg("Scheduled tasks"),
 @@ -126,7 +128,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
    "/settings/labs": msg("Labs"),
    "/settings/about": msg("About"),
@@ -1407,7 +1535,7 @@ index cba199c9..c6b77c4c 100644
  };
  
  /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
-@@ -189,8 +191,23 @@ const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+@@ -189,8 +191,25 @@ const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
    paths: group.paths.filter((path) => path !== "/settings/secrets"),
  }));
  
@@ -1418,6 +1546,8 @@ index cba199c9..c6b77c4c 100644
 +  "/settings/keybindings",
 +  "/settings/voice",
 +  "/settings/providers",
++  "/settings/threads",
++  "/settings/browser",
 +  "/settings/archived",
 +];
 +const SIMPLE_NAV_GROUPS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
@@ -1431,7 +1561,7 @@ index cba199c9..c6b77c4c 100644
    return hasSecretProvidersEnvironment ? ALL_SETTINGS_NAV_GROUPS : NAV_GROUPS_WITHOUT_SECRETS;
  }
  
-@@ -1920,7 +1937,11 @@ export function useSearchableSetting() {
+@@ -1920,7 +1939,11 @@ export function useSearchableSetting() {
  export function filterAvailableSettingsSearchItems(
    availability: SettingsSearchAvailability,
  ): ReadonlyArray<SettingsSearchItem> {

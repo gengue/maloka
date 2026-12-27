@@ -71,7 +71,17 @@ check("leaving the group takes it away", !inside("bruno", "ls /catalog/skills").
 // Limits.
 const limit = (kind, refId, usd) => ana.api("admin/limits", "PUT", { kind, refId, period: "month", usd });
 check("spending is written down", Number(sql(`select sum(usd) from usage where user_id=${id.ana}`)) > 0);
+a.use();
+await a.client.addAssistant("mine", "opencode");
+const spent = () => Number(sql(`select sum(usd) from usage where user_id=${id.ana}`));
+const before = spent();
+check("an assistant they add can use the company's models", (await a.ask("from my own", undefined, "mine")).text.includes("from my own"));
+check("and its spending counts", spent() > before);
 await limit("user", id.ana, 0.001);
+const mine = await a.ask("my own over the limit", undefined, "mine");
+check("the limit stops it too", mine.error !== undefined && mine.error.includes("Spending limit"), mine);
+const direct = (path) => code("ana", `http://platform:8090${path}`, "-X POST -d '{}' -H \"Authorization: Bearer $OPENROUTER_API_KEY\"");
+check("no other way to the models takes the pass", direct("/api/v1/responses") === "404" && direct("/api/v1/messages") === "404", [direct("/api/v1/responses"), direct("/api/v1/messages")]);
 const over = await a.ask("over the limit");
 check("the limit stops the next call", over.error !== undefined && over.error.includes("Spending limit"), over);
 check("others go on", (await b.ask("still here")).text.includes("still here"));

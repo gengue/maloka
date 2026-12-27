@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,6 +57,8 @@ func (e *Environments) MoreModels(ctx context.Context) ([]string, error) {
 
 // moreKinds are what those models answer with. Only kinds with an address in modelCalls.
 var moreKinds = []string{"image", "embeddings", "rerank"}
+
+var harnessNames = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
 
 func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.User) error {
 	ctx := r.Context()
@@ -148,9 +151,9 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 	}
 	if in.Start != nil {
 		start := *in.Start
-		if start.Harness == harnesses[0] {
+		if start.Harness == "opencode" {
 			start = Start{} // the first of Models
-		} else if !slices.Contains(harnesses, start.Harness) || start.Model == "" || len(start.Model) > 200 {
+		} else if !harnessNames.MatchString(start.Harness) || start.Model == "" || len(start.Model) > 200 {
 			return problem{http.StatusBadRequest, "Choose a model."}
 		}
 		if err := save("start", start); err != nil {
