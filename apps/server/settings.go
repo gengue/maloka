@@ -55,7 +55,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		Prompts      *[]Prompt
 		Announcement *string
 		Models       *[]string
-		ModelNames   *map[string]string // what people see instead of the provider's name
+		ModelNames   *map[string]string // what people see instead of the provider's name. Those not here stay
 	}
 	if err := read(r, &in); err != nil {
 		return err
@@ -123,12 +123,20 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		if err != nil {
 			return err
 		}
-		names := map[string]string{}
+		names, err := setting[map[string]string](ctx, a.q, "model-names")
+		if err != nil {
+			return err
+		}
+		if names == nil {
+			names = map[string]string{}
+		}
 		for id, name := range *in.ModelNames {
 			if name = strings.TrimSpace(name); len(name) > 60 {
 				return problem{http.StatusBadRequest, "That name is too long."}
 			}
-			if name != "" && slices.Contains(models, id) {
+			if name == "" {
+				delete(names, id)
+			} else if slices.Contains(models, id) {
 				names[id] = name
 			}
 		}

@@ -91,6 +91,12 @@ const named = (id) => JSON.parse(inside(id, "cat /catalog/opencode.json")).provi
 const usual = models.chosen[0], brunoId = sql("select id from users where email = 'bruno@example.test'");
 check("a member does not name models", (await bruno.api("admin/settings", "PUT", { modelNames: { [usual]: "Mine" } })).status === 403);
 check("an administrator does, and an unknown model is left out", (await ana.api("admin/settings", "PUT", { modelNames: { [usual]: " Harbor AI ", "no/such": "Ghost" } })).status === 204 && JSON.stringify((await ana.api("admin/models")).body.names) === JSON.stringify({ [usual]: "Harbor AI" }));
+for (const change of [{ models: [usual, other.id] }, { modelNames: { [other.id]: "Pier AI" } }, { models: models.chosen }, { modelNames: { [usual]: "Harbor AI" } }]) await ana.api("admin/settings", "PUT", change);
+const names = (await ana.api("admin/models")).body.names;
+check("naming one keeps the others' names, even of a model taken away", names[usual] === "Harbor AI" && names[other.id] === "Pier AI", names);
+check("but only a model in use is offered", !named(brunoId)[other.id], named(brunoId));
+await ana.api("admin/settings", "PUT", { modelNames: { [other.id]: "" } });
+check("an empty name gives back the provider's", !(other.id in (await ana.api("admin/models")).body.names));
 check("the name reaches everyone", named(brunoId)[usual]?.name === "Harbor AI" && !named(brunoId)["no/such"], named(brunoId));
 
 // One's own.

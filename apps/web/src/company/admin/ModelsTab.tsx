@@ -22,7 +22,7 @@ export function ModelsTab() {
   const save = (models: string[]) =>
     void api("admin/settings", "PUT", { models }).then(reload, failed);
   const rename = ({ id, name }: { id: string; name: string }) =>
-    void api("admin/settings", "PUT", { modelNames: { ...names, [id]: name } }).then(() => {
+    void api("admin/settings", "PUT", { modelNames: { [id]: name } }).then(() => {
       setRenaming(undefined);
       reload();
     }, failed);

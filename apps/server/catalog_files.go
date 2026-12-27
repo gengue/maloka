@@ -97,7 +97,8 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 	}
 	texts = append(texts, memoryRules(teams), pageRules)
 	// Whoever cannot use the company's default starts with the first of theirs.
-	if theirs := allowedTo(teams, models); len(theirs) > 0 {
+	theirs := allowedTo(teams, models)
+	if len(theirs) > 0 {
 		models = theirs
 	}
 	given, err := setting[map[string]string](ctx, e.q, "model-names")
@@ -105,7 +106,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		return err
 	}
 	names := map[string]any{} // OpenCode adds any model it finds here, so only those the person can use
-	for _, id := range models {
+	for _, id := range theirs {
 		if given[id] != "" {
 			names[id] = map[string]string{"name": given[id]}
 		}
