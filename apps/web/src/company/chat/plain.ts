@@ -69,5 +69,8 @@ export const FOR_CODE: Record<string, true> = Object.fromEntries(
     .map((id) => [id, true]),
 );
 
+/** The assistants that only need a sign-in, or that T3 Code installs by itself. */
+export const READY_ASSISTANTS = ["claudeAgent", "codex", "cursor", "antigravity", "opencode"];
+
 /** The assistant the company pays for: its settings are locked, so there is nothing to change. */
 export const ofCompany = (instanceId: string) => instanceId === "opencode";

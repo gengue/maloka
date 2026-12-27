@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -53,7 +55,7 @@ func (a *App) toEnvironment(w http.ResponseWriter, r *http.Request, user db.User
 	}
 	proxy := httputil.ReverseProxy{
 		FlushInterval: -1,
-		Transport:     t3.Transport,
+		Transport:     wakes{a, user.ID, reads},
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(&url.URL{Scheme: "http", Host: address})
 			p.Out.Host = r.Host
@@ -87,6 +89,30 @@ func (a *App) toEnvironment(w http.ResponseWriter, r *http.Request, user db.User
 	}
 	proxy.ServeHTTP(w, r)
 	return nil
+}
+
+// wakes turns an environment on again when it went down by itself, and repeats the request that found out.
+type wakes struct {
+	*App
+	id    int64
+	reads bool
+}
+
+func (t wakes) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := t3.Transport.RoundTrip(r)
+	var failed *net.OpError
+	// Only what never left, and has nothing to send twice.
+	if !errors.As(err, &failed) || failed.Op != "dial" || r.Body != nil || r.Context().Err() != nil {
+		return res, err
+	}
+	t.envs.Lost(t.id)
+	_, token, err := t.envs.Start(r.Context(), t.id, t.reads)
+	if err != nil {
+		return nil, err
+	}
+	again := r.Clone(r.Context())
+	again.Header.Set("Authorization", "Bearer "+token)
+	return t3.Transport.RoundTrip(again)
 }
 
 func ours(cookie string) bool { return strings.HasPrefix(strings.TrimPrefix(cookie, "__Host-"), "ws_") }
