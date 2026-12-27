@@ -350,9 +350,11 @@ export function PickFiles({
   label,
   accept,
   folder,
+  disabled = false,
   onPick,
 }: {
   label: ReactNode;
+  disabled?: boolean;
   accept?: string;
   folder?: boolean;
   onPick: (files: File[]) => void;
@@ -362,6 +364,7 @@ export function PickFiles({
       type="button"
       size="sm"
       variant="outline"
+      disabled={disabled}
       onClick={() => {
         const input = document.createElement("input");
         input.type = "file";

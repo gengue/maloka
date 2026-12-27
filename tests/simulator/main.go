@@ -81,6 +81,7 @@ func main() {
 	m.Handle("/key/mcp", tools(key, 0))
 	m.Handle("/many/mcp", tools(key, 200))
 	api(m)
+	exchange(m)
 	m.HandleFunc("/stats", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -279,6 +280,51 @@ func oauth(m *http.ServeMux, way string) {
 			return
 		}
 		say(w, 401, map[string]string{"error": "invalid_token"})
+	})
+}
+
+// A system that takes the sign-in of "manual" and gives a key of its own for it. Each of its renewals works once.
+func exchange(m *http.ServeMux) {
+	renewals := map[string]string{}
+	give := func(w http.ResponseWriter, user string) {
+		renewal := "xr-" + rand.Text()
+		renewals[renewal] = user
+		claims, _ := json.Marshal(map[string]any{"sub": user, "exp": time.Now().Add(time.Duration(ttl) * time.Second).Unix(), "n": rand.Text()})
+		say(w, 200, map[string]any{"own_key": "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".sig-of-" + user, "refresh_token": renewal})
+	}
+	m.HandleFunc("POST /exchange", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			AccessToken string `json:"access_token"`
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		mu.Lock()
+		defer mu.Unlock()
+		count["exchange"]++
+		if g := access[in.AccessToken]; g != nil && g.User != "stranger" {
+			give(w, g.User)
+			return
+		}
+		say(w, 403, map[string]string{"error": "not one of ours"})
+	})
+	m.HandleFunc("POST /forget", func(http.ResponseWriter, *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		clear(renewals)
+	})
+	m.HandleFunc("POST /exchange/renew", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			RefreshToken string `json:"refresh_token"`
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		mu.Lock()
+		defer mu.Unlock()
+		count["exchange:renew"]++
+		if user, ok := renewals[in.RefreshToken]; ok {
+			delete(renewals, in.RefreshToken)
+			give(w, user)
+			return
+		}
+		say(w, 401, map[string]string{"error": "unknown"})
 	})
 }
 

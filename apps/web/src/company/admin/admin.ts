@@ -10,6 +10,7 @@ import {
   PlugIcon,
   ScrollTextIcon,
   ServerIcon,
+  TerminalIcon,
   UserIcon,
   UsersIcon,
   type LucideIcon,
@@ -96,6 +97,13 @@ const ALL: { name: string; parts: AdminPart[] }[] = [
         about: "Tools and APIs the assistant can use for people. It never sees their keys.",
         icon: PlugIcon,
         hue: 320,
+      },
+      {
+        id: "programs",
+        name: "Programs",
+        about: "Your company's own command-line programs, for the assistant to use.",
+        icon: TerminalIcon,
+        hue: 100,
       },
       {
         id: "chat-apps",

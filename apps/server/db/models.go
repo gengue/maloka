@@ -128,20 +128,21 @@ type Connection struct {
 }
 
 type Connector struct {
-	ID      int64  `json:"id"`
-	GroupID *int64 `json:"groupId"`
-	Slug    string `json:"slug"`
-	Title   string `json:"title"`
-	Url     string `json:"url"`
-	Access  string `json:"access"`
-	Header  string `json:"header"`
-	Secret  []byte `json:"secret"`
-	Kind    string `json:"kind"`
-	OwnerID *int64 `json:"ownerId"`
-	Env     string `json:"env"`
-	Spec    string `json:"spec"`
-	About   string `json:"about"`
-	Family  string `json:"family"`
+	ID      int64    `json:"id"`
+	GroupID *int64   `json:"groupId"`
+	Slug    string   `json:"slug"`
+	Title   string   `json:"title"`
+	Url     string   `json:"url"`
+	Access  string   `json:"access"`
+	Header  string   `json:"header"`
+	Secret  []byte   `json:"secret"`
+	Kind    string   `json:"kind"`
+	OwnerID *int64   `json:"ownerId"`
+	Env     string   `json:"env"`
+	Spec    string   `json:"spec"`
+	About   string   `json:"about"`
+	Family  string   `json:"family"`
+	Hosts   []string `json:"hosts"`
 }
 
 type Environment struct {
@@ -267,6 +268,23 @@ type SpendLimit struct {
 	RefID  int64          `json:"refId"`
 	Period string         `json:"period"`
 	Usd    pgtype.Numeric `json:"usd"`
+}
+
+type Tool struct {
+	ConnectorID int64           `json:"connectorId"`
+	Command     string          `json:"command"`
+	Settings    json.RawMessage `json:"settings"`
+	Description string          `json:"description"`
+	Body        string          `json:"body"`
+	Files       json.RawMessage `json:"files"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
+}
+
+type ToolBuild struct {
+	ConnectorID int64  `json:"connectorId"`
+	Arch        string `json:"arch"`
+	Hash        string `json:"hash"`
+	Content     []byte `json:"content"`
 }
 
 type Usage struct {

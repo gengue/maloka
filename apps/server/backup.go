@@ -647,7 +647,8 @@ var errUnread = errors.New("some files could not be read")
 // copy makes a copy of a volume.
 func (r *restic) copy(ctx context.Context, volume, path string, inUse bool) error {
 	command := []string{"restic", "backup", "--quiet", copiesOf,
-		"--exclude", "/homes/*/.cache", "--exclude", "/shared/*/handoff", "--exclude", "/shared/apps/*/copies"}
+		"--exclude", "/homes/*/.cache", "--exclude", "/shared/*/handoff", "--exclude", "/shared/apps/*/copies",
+		"--exclude", "/shared/tools", "--exclude", "/shared/*/catalog/programs"} // the database has these
 	if inUse {
 		command = append(command, "--tag", draft)
 	}

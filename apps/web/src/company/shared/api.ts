@@ -243,7 +243,12 @@ export type Connector = {
   about: string;
   /** Those with the same one share a sign-in. */
   family: string;
+  /** Only of a program that an administrator uploaded. */
+  command?: string;
+  updatedAt?: string;
 };
+/** What is in the files of a program. */
+export type UploadedProgram = Known & { command: string; hosts?: string[] };
 export type CompanyFile = { path: string; size: number; updatedAt: string };
 
 const SPACE = "company:space";
@@ -263,16 +268,17 @@ export const CHANGED = "company:changed";
 
 export async function api<T = void>(path: string, method = "GET", body?: unknown): Promise<T> {
   const raw = body instanceof Blob;
+  const form = body instanceof FormData;
   const space = currentSpace();
   const response = await fetch(`/company/${path}`, {
     method,
     headers: {
       ...(space === null ? {} : { "x-space": space }),
-      ...(body === undefined
+      ...(body === undefined || form // a form says its own type
         ? {}
         : { "content-type": raw ? "application/octet-stream" : "application/json" }),
     },
-    ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
+    ...(body === undefined ? {} : { body: raw || form ? body : JSON.stringify(body) }),
   });
   if (response.status === 401) {
     location.assign("/login");

@@ -42,6 +42,9 @@ type connectorView struct {
 	People  int64  `json:"people"`
 	About   string `json:"about"`
 	Family  string `json:"family"` // those with the same one share a sign-in
+	// Only of an uploaded program.
+	Command   string     `json:"command,omitempty"`
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
 
 func (a *App) myConnectors(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -51,7 +54,7 @@ func (a *App) myConnectors(w http.ResponseWriter, r *http.Request, user db.User)
 	}
 	out := []connectorView{}
 	for _, c := range list {
-		out = append(out, connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family})
+		out = append(out, connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Command: c.Command})
 	}
 	return reply(w, out)
 }
@@ -63,7 +66,11 @@ func (a *App) connectors(w http.ResponseWriter, r *http.Request, _ db.User) erro
 	}
 	out := []connectorView{}
 	for _, c := range list {
-		out = append(out, connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Title: c.Title, URL: c.Url, Access: c.Access, People: c.People, About: c.About, Family: c.Family})
+		one := connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Title: c.Title, URL: c.Url, Access: c.Access, People: c.People, About: c.About, Family: c.Family, Command: c.Command}
+		if c.Command != "" {
+			one.UpdatedAt = &c.UpdatedAt
+		}
+		out = append(out, one)
 	}
 	return reply(w, out)
 }
@@ -143,41 +150,23 @@ func (a *App) addConnector(own bool) handler {
 			// Names are shared by everyone, so someone's own carries their number.
 			row.GroupID, row.OwnerID, row.Slug, client = nil, &user.ID, name+"-"+itoa(user.ID), outsideClient
 		}
-		var secret any
 		switch {
 		case row.Kind != "mcp" && row.Kind != "api" && row.Kind != "cli", own && (in.Access == "key" || in.Access == "shared"),
 			row.Kind != "mcp" && whichSignsIn(in.Access) && in.Entry.Issuer == "" && in.Entry.AuthURL == "",
 			row.Kind == "cli" && (!envNames.MatchString(in.Env) || slices.Contains(reservedEnv, in.Env) || target.Scheme != "https" || in.Access == "open"),
 			row.Kind != "cli" && in.Env != "", in.Spec != "" && !strings.HasPrefix(in.Spec, "https://") && !strings.HasPrefix(in.Spec, "http://"):
 			return problem{http.StatusBadRequest, "The request is not valid."}
-		case in.Access == "open", in.Access == "key":
-		case in.Access == "company":
-			if !validKey(in.Key) {
-				return problem{http.StatusBadRequest, "The key is not valid."}
-			}
-			secret = in.Key
-		case len(in.Parts) > 0 && in.Entry.ClientID == "":
+		}
+		var secret any
+		if len(in.Parts) > 0 && in.Entry.ClientID == "" {
 			// More of a family that is there: with the same application, for the same people.
 			first, door, err := a.familyDoor(r.Context(), in.Family, in.Parts)
 			if err != nil {
 				return err
 			}
 			row.Access, row.GroupID, secret = first.Access, first.GroupID, door
-		case whichSignsIn(in.Access):
-			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-			defer cancel()
-			door, err := findDoor(ctx, client, in.URL, a.AppURL, a.Product, in.Entry)
-			if errors.Is(err, errNeedsApplication) {
-				// The web then asks for the application's number and secret, and shows the address to write there.
-				return problem{http.StatusUnprocessableEntity, "Make an application there with the address " + a.AppURL + "/connected"}
-			}
-			if err != nil {
-				log.Printf("connector %s: %v", name, err)
-				return problem{http.StatusBadGateway, "People cannot sign in there from here. Use a key instead."}
-			}
-			secret = door
-		default:
-			return problem{http.StatusBadRequest, "The request is not valid."}
+		} else if secret, err = a.secretOf(r.Context(), client, name, in.Access, in.Key, in.URL, in.Entry); err != nil {
+			return err
 		}
 		type one struct {
 			row    db.AddConnectorParams
@@ -223,6 +212,33 @@ func (a *App) addConnector(own bool) handler {
 		}
 		return a.noted(w, r, user, "add connector", row.Slug)
 	}
+}
+
+// secretOf is what a connector keeps for the company: its key, or how people sign in.
+func (a *App) secretOf(ctx context.Context, client *http.Client, name, access, key, address string, entry Entry) (any, error) {
+	switch {
+	case access == "open", access == "key":
+		return nil, nil
+	case access == "company":
+		if !validKey(key) {
+			return nil, problem{http.StatusBadRequest, "The key is not valid."}
+		}
+		return key, nil
+	case whichSignsIn(access):
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		door, err := findDoor(ctx, client, address, a.AppURL, a.Product, entry)
+		if errors.Is(err, errNeedsApplication) {
+			// The web then asks for the application's number and secret, and shows the address to write there.
+			return nil, problem{http.StatusUnprocessableEntity, "Make an application there with the address " + a.AppURL + "/connected"}
+		}
+		if err != nil {
+			log.Printf("connector %s: %v", name, err)
+			return nil, problem{http.StatusBadGateway, "People cannot sign in there from here. Use a key instead."}
+		}
+		return door, nil
+	}
+	return nil, problem{http.StatusBadRequest, "The request is not valid."}
 }
 
 // familyDoor finds one that the company already has of a family, and where people sign in to it. Only parts from the files on this
@@ -291,7 +307,9 @@ func (a *App) connectorsChanged(ctx context.Context, own bool, user db.User) err
 	if own {
 		return a.envs.WriteCatalog(ctx, user.ID)
 	}
-	return a.spread(ctx)
+	err := a.spread(ctx)
+	a.envs.tidyTools(ctx)
+	return err
 }
 
 // ---- What each harness reads ----
@@ -352,7 +370,7 @@ func apiRules(list []db.ConnectorsForRow) string {
 				out += " (what it can do: GET http://platform:8090/apis/" + c.Slug + "/?find=words)"
 			}
 		}
-		if c.Ready && c.Kind == "cli" {
+		if c.Ready && c.Kind == "cli" && c.Command == "" { // an uploaded one has its skill
 			out += "\n- " + c.Title + ": programs that read " + c.Env + " already work with " + c.Url + ". The variable holds a stand-in, not the key."
 		}
 	}

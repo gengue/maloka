@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
@@ -34,6 +35,7 @@ type Door struct {
 	Scopes                                              []string
 	Style                                               oauth2.AuthStyle
 	NamesIssuer                                         bool // its answers always say who they come from
+	Exchange                                            *Exchange
 }
 
 // Entry is what an administrator may have to say about it: an application made by hand, and where to sign in if the
@@ -46,6 +48,16 @@ type Entry struct {
 	ClientID     string   `json:"clientId" yaml:"client-id"`
 	ClientSecret string   `json:"clientSecret" yaml:"-"`
 	Scopes       []string `json:"scopes" yaml:"scopes"`
+
+	Exchange *Exchange `json:"exchange,omitempty" yaml:"exchange"`
+}
+
+// Exchange is for a system where people sign in with an account of somewhere else, and that gives its own key for it. Both
+// addresses are sent JSON and answer with a key, a "refresh_token" and, unless the key says it, when it ends ("expires_in").
+type Exchange struct {
+	Address string `json:"address" yaml:"address"` // is sent the other key, as "access_token"
+	Renew   string `json:"renew" yaml:"renew"`     // is sent the "refresh_token". Without it, people sign in again when the key ends
+	Key     string `json:"key" yaml:"key"`         // the name of the key in the answers; access_token unless said
 }
 
 func (d Door) config(app string) *oauth2.Config {
@@ -73,10 +85,17 @@ func (a *App) whoWeAre(w http.ResponseWriter, _ *http.Request) {
 // findDoor follows the MCP rules (2026-07-28): the server says who signs people in. There we are the application made by
 // hand if there is one, or else our document, or else we register, which those rules keep only for older systems.
 func findDoor(ctx context.Context, client *http.Client, address, app, product string, by Entry) (Door, error) {
-	d := Door{Issuer: by.Issuer, Resource: address, Scopes: by.Scopes, ClientID: by.ClientID, ClientSecret: by.ClientSecret, Style: styleOf(by.ClientSecret, nil)}
+	d := Door{Issuer: by.Issuer, Resource: address, Scopes: by.Scopes, ClientID: by.ClientID, ClientSecret: by.ClientSecret, Style: styleOf(by.ClientSecret, nil), Exchange: by.Exchange}
 	if by.AuthURL != "" && by.TokenURL != "" {
 		d.AuthURL, d.TokenURL, d.RevokeURL, d.Resource = by.AuthURL, by.TokenURL, by.RevokeURL, ""
-		for _, at := range []string{by.AuthURL, by.TokenURL, by.RevokeURL} {
+		all := []string{by.AuthURL, by.TokenURL, by.RevokeURL}
+		if by.Exchange != nil {
+			if by.Exchange.Address == "" || by.RevokeURL != "" {
+				return d, errors.New("an exchange needs its address, and no way to revoke")
+			}
+			all = append(all, by.Exchange.Address, by.Exchange.Renew)
+		}
+		for _, at := range all {
 			if to, err := url.Parse(at); at != "" && (err != nil || to.Scheme != "https" && to.Hostname() != "localhost" && to.Hostname() != "127.0.0.1") {
 				return d, errors.New("where to sign in must be an https address")
 			}
@@ -218,7 +237,7 @@ func (d Door) comesFrom(answer url.Values) bool {
 
 // consent: Google only gives a renewal key while it asks, so it has to ask each time.
 func (d Door) consent() []oauth2.AuthCodeOption {
-	if at, err := url.Parse(d.AuthURL); err != nil || at.Host != "accounts.google.com" {
+	if at, err := url.Parse(d.AuthURL); err != nil || d.Exchange != nil || at.Host != "accounts.google.com" {
 		return nil
 	}
 	return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "consent")}
@@ -323,7 +342,7 @@ func (a *App) tokenOf(ctx context.Context, c db.ConnectorsForRow, who *int64, re
 
 func ended(err error) bool {
 	var said *oauth2.RetrieveError
-	return errors.As(err, &said) && said.ErrorCode == "invalid_grant" || errors.Is(err, errNoRenewal)
+	return errors.As(err, &said) && said.ErrorCode == "invalid_grant" || errors.Is(err, errNoRenewal) || errors.Is(err, errRefused)
 }
 
 var errNoRenewal = errors.New("it gave no way to renew the sign-in")
@@ -333,6 +352,16 @@ func (d Door) renew(ctx context.Context, old *oauth2.Token) (*oauth2.Token, erro
 	if old.RefreshToken == "" {
 		return nil, errNoRenewal
 	}
+	if d.Exchange != nil {
+		if d.Exchange.Renew == "" {
+			return nil, errNoRenewal
+		}
+		next, err := d.Exchange.ask(ctx, d.Exchange.Renew, "refresh_token", old.RefreshToken)
+		if err == nil && next.RefreshToken == "" {
+			next.RefreshToken = old.RefreshToken
+		}
+		return next, err
+	}
 	config := d.config("")
 	config.RedirectURL = ""
 	next, err := config.Exchange(ctx, "", append(d.extra(), oauth2.SetAuthURLParam("grant_type", "refresh_token"), oauth2.SetAuthURLParam("refresh_token", old.RefreshToken))...)
@@ -340,6 +369,65 @@ func (d Door) renew(ctx context.Context, old *oauth2.Token) (*oauth2.Token, erro
 		next.RefreshToken = old.RefreshToken
 	}
 	return next, err
+}
+
+var errRefused = errors.New("it does not take the sign-in")
+
+// ask gives what the person has and gets the system's own key.
+func (x Exchange) ask(ctx context.Context, address, name, value string) (*oauth2.Token, error) {
+	raw, _ := json.Marshal(map[string]string{name: value})
+	req, err := http.NewRequestWithContext(ctx, "POST", address, bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client, ok := ctx.Value(oauth2.HTTPClient).(*http.Client)
+	if !ok {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	direct := *client
+	direct.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse } // it would take the key along
+	res, err := direct.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	switch {
+	case res.StatusCode == http.StatusBadRequest, res.StatusCode == http.StatusUnauthorized, res.StatusCode == http.StatusForbidden:
+		return nil, errRefused
+	case res.StatusCode/100 != 2:
+		return nil, errors.New("the exchange answers " + res.Status)
+	}
+	var said map[string]any
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&said); err != nil {
+		return nil, errors.New("the exchange answers something else") // the error could have a piece of the key
+	}
+	out := &oauth2.Token{}
+	out.AccessToken, _ = said[cmp.Or(x.Key, "access_token")].(string)
+	out.RefreshToken, _ = said["refresh_token"].(string)
+	if !validKey(out.AccessToken) {
+		return nil, errors.New("the exchange gives no key")
+	}
+	if ends := endOf(out.AccessToken); !ends.IsZero() {
+		out.Expiry = ends
+	} else if seconds, _ := said["expires_in"].(float64); seconds > 0 {
+		out.Expiry = time.Now().Add(time.Duration(seconds) * time.Second)
+	}
+	return out, nil
+}
+
+// endOf reads when a key ends, if it is a JWT that says so.
+func endOf(key string) time.Time {
+	parts := strings.Split(key, ".")
+	if len(parts) != 3 {
+		return time.Time{}
+	}
+	var says struct{ Exp float64 }
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || json.Unmarshal(raw, &says) != nil || says.Exp <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(int64(says.Exp), 0)
 }
 
 // leave ends a sign-in at the other system too (RFC 7009). If it does not answer, ours is gone all the same.

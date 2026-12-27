@@ -43,6 +43,8 @@
   `apps/server/connectors/*.yaml` are the ones an administrator only has to set up, with the steps to follow. `CONNECTIONS_DIR` adds those a company starts
   with. One file can describe several servers that share a sign-in, like Google's (`parts`). Parts left out can be added later, with the same client. That is only for systems whose renewal key stays the
   same after it is used.
+- **Programs**: command-line programs that an administrator uploads with the skill that explains them, for everyone or a team. People sign in once, and the
+  key stays outside the environment, as with integrations. See [programs](programs.md).
 - **People**: they appear when they sign in, or before, when an administrator adds their addresses to put them in teams and give them limits.
 - **Chat apps**: mention the assistant in Google Chat or ClickUp. In rooms and tasks a team space's assistant answers, and the chat is in that
   space; in a direct message in Google Chat, the person's own does. Only people who signed in once are answered. What was written is not kept

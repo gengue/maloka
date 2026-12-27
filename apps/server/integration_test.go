@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -336,6 +337,7 @@ func TestChecks(t *testing.T) {
 		}
 	})
 	t.Run("18 program with a key in a variable", func(t *testing.T) { checkProgram(t, a, ana, bruno, add) })
+	t.Run("18b uploaded program", func(t *testing.T) { checkTool(t, a, ana, bruno) })
 	t.Run("19 call from another system", func(t *testing.T) { checkHook(t, a, bruno) })
 	t.Run("20 company signs in once", func(t *testing.T) {
 		add(t, map[string]any{"title": "Company notes", "url": sim + "/dcr/mcp", "access": "shared"})
@@ -570,6 +572,182 @@ func checkProgram(t *testing.T, a *App, ana, bruno *tester, add func(*testing.T,
 	// Someone else's pass, or none.
 	if out := curl(&tester{pass: "1.1.wrong"}, "-H", "Authorization: Bearer "+word, at+"/"); !strings.Contains(out, "407") {
 		t.Error(out)
+	}
+}
+
+// upload is what the web sends: the files, and the form if there is one.
+func (p *tester) upload(t *testing.T, method, path string, form any, files map[string]string) (int, string) {
+	t.Helper()
+	var body bytes.Buffer
+	out := multipart.NewWriter(&body)
+	if form != nil {
+		raw, _ := json.Marshal(form)
+		out.WriteField("form", string(raw))
+	}
+	for name, content := range files {
+		part, _ := out.CreateFormFile("file", name)
+		io.WriteString(part, content)
+	}
+	out.Close()
+	req, _ := http.NewRequest(method, "http://"+appAt+path, &body)
+	req.Header.Set("Content-Type", out.FormDataContentType())
+	res, err := p.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(raw)
+}
+
+func checkTool(t *testing.T, a *App, ana, bruno *tester) {
+	ctx := context.Background()
+	arrived := make(chan string, 10)
+	api := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- r.Header.Get("Authorization")
+		fmt.Fprint(w, "you sent ", r.Header.Get("Authorization"))
+	}))
+	cert, ca := testCert(t)
+	api.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	api.StartTLS()
+	defer api.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
+	at := fmt.Sprintf("https://localhost:%d", api.Listener.Addr().(*net.TCPAddr).Port)
+
+	about := "name: Tide tool\nsign-in: account\nenv: TOOL_TOKEN\nhosts: [" + at + "/graph, " + at + "/me]\nsettings: {TOOL_PLACE: \"it's here\"}\n" +
+		"oauth:\n  authorize: " + sim + "/manual/authorize\n  token: " + sim + "/manual/token\n  exchange: {address: " + sim + "/exchange, renew: " + sim + "/exchange/renew, key: own_key}\n"
+	files := map[string]string{"tide_linux.sh": "#!/bin/sh\necho \"$1 $TOOL_PLACE $TOOL_TOKEN\"\n", "program.yaml": about,
+		"SKILL.md": "---\nname: tides\ndescription: When someone asks for tides.\n---\nRun tide_linux now.", "more.md": "More."}
+	form := map[string]any{"title": "Tide tool", "command": "tide", "access": "account", "env": "TOOL_TOKEN", "hosts": []string{at + "/graph", at + "/me"},
+		"entry": map[string]any{"authorize": sim + "/manual/authorize", "token": sim + "/manual/token", "clientId": "manual-app", "clientSecret": "manual-app-secret"}}
+	if status, _ := bruno.upload(t, "POST", "/company/admin/tools", form, files); status != 403 {
+		t.Error("a member uploads:", status)
+	}
+	if status, out := ana.upload(t, "POST", "/company/admin/tools/read", nil, files); status != 200 || !strings.Contains(out, `"command":"tide"`) || !strings.Contains(out, `"access":"account"`) {
+		t.Fatal(status, out)
+	}
+	if status, out := ana.upload(t, "POST", "/company/admin/tools", form, files); status/100 != 2 {
+		t.Fatal(status, out)
+	}
+	if status, _ := ana.upload(t, "POST", "/company/admin/tools", form, files); status != 409 {
+		t.Error("the same again:", status)
+	}
+
+	// Without its catalog nobody has it. Before one signs in, it says what is missing.
+	root := func(p *tester) string { return a.envs.shared(p.id, "catalog") }
+	run := func(p *tester) string {
+		t.Helper()
+		if err := a.envs.WriteCatalog(ctx, p.id); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(root(p) + "/bin/tide")
+		if err != nil {
+			return err.Error()
+		}
+		// What runs in an environment has the catalog at /catalog.
+		script := strings.ReplaceAll(string(raw), "/catalog/", root(p)+"/")
+		out, _ := exec.Command("sh", "-c", script, "tide", "high").CombinedOutput()
+		return strings.TrimSpace(string(out))
+	}
+	if out := run(bruno); !strings.Contains(out, "is not connected") {
+		t.Error(out)
+	}
+	stranger := counts()["exchange"]
+	bruno.signIn(t, "Tide tool")
+	if counts()["exchange"] != stranger+1 {
+		t.Error("its own key was not asked for")
+	}
+	if out := run(bruno); out != "high it's here held-for-tide-by-the-workspace" {
+		t.Error(out)
+	}
+	if raw, _ := os.ReadFile(root(bruno) + "/skills/program-tide-tool/SKILL.md"); !strings.Contains(string(raw), "Run tide_linux now.") {
+		t.Error(string(raw))
+	}
+	run(ana)
+	one, _ := os.Stat(root(ana) + "/programs/tide")
+	other, _ := os.Stat(root(bruno) + "/programs/tide")
+	if !os.SameFile(one, other) {
+		t.Error("each has a copy of their own")
+	}
+	if out := cliEnv(must(a.q.ConnectorsFor(ctx, bruno.id))); strings.Contains(strings.Join(out, " "), "HELD") {
+		t.Error(out)
+	}
+
+	// The key, only at its addresses.
+	_, trust := trustFile(t, a)
+	word := "held-for-tide-by-the-workspace"
+	send := func(p *tester, path string) (string, string) {
+		out, _ := exec.Command("curl", "-sS", "--path-as-is", "--max-time", "10", "--noproxy", "", "-x", "http://env:"+p.pass+"@"+egressAt, "--cacert", trust, "-H", "Authorization: Bearer "+word, at+path).CombinedOutput()
+		select {
+		case got := <-arrived:
+			return got, string(out)
+		case <-time.After(time.Second):
+			return "nothing", string(out)
+		}
+	}
+	for _, path := range []string{"/graph", "/graph/x?y=1", "/me"} {
+		if got, out := send(bruno, path); !strings.HasSuffix(got, ".sig-of-bruno") || strings.Contains(out, "sig-of") {
+			t.Error(path, got, out)
+		}
+	}
+	for _, path := range []string{"/", "/mean", "/other", "/me/../other", "/me/%2e%2e/other", "/me%2f..%2fother", "/me//x", "/ME", "/me/%252e%252e/other"} {
+		if got, _ := send(bruno, path); strings.Contains(got, "sig-of") {
+			t.Error("the key went to", path)
+		}
+	}
+	if got, _ := send(ana, "/me"); strings.Contains(got, "sig-of") {
+		t.Error("someone who did not sign in sent", got)
+	}
+
+	// It is renewed with the system itself, and when that refuses, the person signs in again.
+	again := func(renewed bool) {
+		t.Helper()
+		ana.do(t, "DELETE", fmt.Sprintf("/company/connectors/%d/key", ana.find(t, "Tide tool").ID), nil)
+		control("/ttl?s=5")
+		ana.signIn(t, "Tide tool")
+		control("/ttl?s=3600")
+		before := counts()["exchange:renew"]
+		if !renewed {
+			control("/forget")
+		}
+		got, out := send(ana, "/me")
+		if counts()["exchange:renew"] != before+1 || strings.HasSuffix(got, ".sig-of-ana") != renewed || ana.find(t, "Tide tool").Ready != renewed {
+			t.Error("renewed", renewed, got, out)
+		}
+	}
+	again(true)
+	again(false)
+
+	// A new version keeps who signed in. Another program is not one.
+	c := bruno.find(t, "Tide tool")
+	files["tide_linux.sh"] = "#!/bin/sh\necho second\n"
+	if status, out := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", c.ID), nil, files); status/100 != 2 {
+		t.Error(status, out)
+	}
+	if out := run(bruno); out != "second" {
+		t.Error(out)
+	}
+	files["program.yaml"] = strings.Replace(about, "/exchange,", "/elsewhere,", 1)
+	if status, _ := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", c.ID), nil, files); status != 409 {
+		t.Error("another way to sign in:", status)
+	}
+	files["program.yaml"] = about
+	files["other_linux.sh"] = files["tide_linux.sh"]
+	delete(files, "tide_linux.sh")
+	if status, _ := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", c.ID), nil, files); status != 409 {
+		t.Error("another program:", status)
+	}
+	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", c.ID), nil)
+	if out := run(bruno); !strings.Contains(out, "no such file") {
+		t.Error(out)
+	}
+	if _, err := os.Stat(root(bruno) + "/programs/tide"); err == nil {
+		t.Error("it is still there")
+	}
+	if left, _ := os.ReadDir(a.SharedDir + "/tools"); len(left) > 0 {
+		t.Error("its files are still there")
 	}
 }
 

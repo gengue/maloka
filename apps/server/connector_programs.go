@@ -22,6 +22,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -36,15 +37,27 @@ import (
 // standIn is no secret: it is worth nothing anywhere else, and nothing without the environment's own pass.
 func standIn(env string) string { return "held-by-the-workspace-" + strings.ToLower(env) }
 
+// wordOf is what a connector's program has for its key. Uploaded ones each have their own, as two could read the same variable.
+func wordOf(c db.ConnectorsForRow) string {
+	if c.Command != "" {
+		return "held-for-" + c.Command + "-by-the-workspace"
+	}
+	return standIn(c.Env)
+}
+
 // Variables that would change how the environment itself works.
 var reservedEnv = []string{"PATH", "HOME", "SHELL", "USER", "TZ", "NODE_OPTIONS", "OPENROUTER_API_KEY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "LD_PRELOAD", "BASH_ENV", "ENV",
 	"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"}
 
-// cliEnv is what an environment is started with, so that its programs find the stand-ins and trust our way out.
+// Where programs look for the authorities to trust.
+var trustNames = []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"}
+
+// cliEnv is what an environment is started with, so that its programs find the stand-ins and trust our way out. Those that
+// an administrator uploaded do not need it: each is started with its own.
 func cliEnv(list []db.ConnectorsForRow) []string {
 	var names []string
 	for _, c := range list {
-		if c.Kind == "cli" && c.Ready && !slices.Contains(names, c.Env) {
+		if c.Kind == "cli" && c.Ready && c.Command == "" && !slices.Contains(names, c.Env) {
 			names = append(names, c.Env)
 		}
 	}
@@ -56,21 +69,47 @@ func cliEnv(list []db.ConnectorsForRow) []string {
 	for _, name := range names {
 		out = append(out, name+"="+standIn(name))
 	}
-	for _, name := range []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"} {
+	for _, name := range trustNames {
 		out = append(out, name+"=/catalog/ca.pem")
 	}
 	return out
 }
 
-// cliFor finds the program's connector that a connection is for, if any.
+// cliFor finds the programs' connectors that a connection is for, if any.
 func (e *Egress) cliFor(ctx context.Context, user db.User, host string) []db.ConnectorsForRow {
 	list, err := e.q.ConnectorsFor(ctx, user.ID)
 	if err != nil {
 		log.Println("egress:", err)
 	}
 	return slices.DeleteFunc(list, func(c db.ConnectorsForRow) bool {
-		at, err := url.Parse(c.Url)
-		return err != nil || c.Kind != "cli" || !c.Ready || at.Hostname()+":"+cmp.Or(at.Port(), "443") != strings.ToLower(host)
+		return c.Kind != "cli" || !c.Ready || !slices.ContainsFunc(append([]string{c.Url}, c.Hosts...), func(at string) bool { return isAt(at, host) })
+	})
+}
+
+func isAt(address, host string) bool {
+	at, err := url.Parse(address)
+	return err == nil && at.Host != "" && strings.ToLower(at.Hostname())+":"+cmp.Or(at.Port(), "443") == strings.ToLower(host)
+}
+
+// getsKey: the whole site of a connector's address does, and of its other hosts only what is under their path.
+func getsKey(c db.ConnectorsForRow, to *url.URL) bool {
+	if isAt(c.Url, to.Host) {
+		return true
+	}
+	return slices.ContainsFunc(c.Hosts, func(host string) bool {
+		at, err := url.Parse(host)
+		if err != nil || !isAt(host, to.Host) {
+			return false
+		}
+		under := strings.TrimSuffix(at.Path, "/")
+		if under == "" {
+			return true
+		}
+		// A path that others could read in another way gets nothing.
+		if to.RawPath != "" || strings.ContainsAny(to.Path, "\\;%") || strings.TrimSuffix(to.Path, "/") != path.Clean(to.Path) {
+			return false
+		}
+		return to.Path == under || strings.HasPrefix(to.Path, under+"/")
 	})
 }
 
@@ -87,7 +126,7 @@ func (e *Egress) open(in net.Conn, user db.User, host string, list []db.Connecto
 	if slices.ContainsFunc(list, func(c db.ConnectorsForRow) bool { return c.OwnerID != nil }) {
 		way = egressTransport
 	}
-	proxy := &httputil.ReverseProxy{FlushInterval: -1, Transport: standing{e, user, list, way},
+	proxy := &httputil.ReverseProxy{FlushInterval: -1, Transport: standing{e, user, way},
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL.Scheme, p.Out.URL.Host, p.Out.Host = "https", host, name // never the host that the request names
 			p.Out.Header.Del("Accept-Encoding")
@@ -108,15 +147,14 @@ func (e *Egress) open(in net.Conn, user db.User, host string, list []db.Connecto
 type standing struct {
 	e    *Egress
 	user db.User
-	list []db.ConnectorsForRow
 	next http.RoundTripper
 }
 
 func (s standing) RoundTrip(r *http.Request) (*http.Response, error) {
 	var used []string
-	for _, c := range s.list {
-		word := standIn(c.Env)
-		if !carries(r.Header, word) {
+	for _, c := range s.e.cliFor(r.Context(), s.user, r.URL.Host) { // asked again each time: a connection can outlive what one may do
+		word := wordOf(c)
+		if !carries(r.Header, word) || !getsKey(c, r.URL) {
 			continue
 		}
 		key, err := s.e.keyOf(r.Context(), c, s.user.ID)

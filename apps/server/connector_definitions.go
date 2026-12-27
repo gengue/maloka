@@ -34,6 +34,11 @@ type Definition struct {
 	Steps      []string `yaml:"steps" json:"steps,omitempty"`            // what to do there first. {callback} is our address
 	Parts      []Part   `yaml:"parts" json:"parts,omitempty"`            // several servers with one sign-in
 	Chosen     bool     `yaml:"-" json:"chosen"`                         // from CONNECTIONS_DIR: this company starts with it
+
+	// Only in the program.yaml of an uploaded program.
+	Command  string            `yaml:"command" json:"command,omitempty"`   // what one types; the name of the file unless said
+	Hosts    []string          `yaml:"hosts" json:"hosts,omitempty"`       // the addresses that get the key, each only from its path on
+	Settings map[string]string `yaml:"settings" json:"settings,omitempty"` // variables it always runs with, none of them a secret
 }
 
 // Part is one server of a system that has several.
@@ -57,6 +62,8 @@ func readDefinition(raw []byte) (d Definition, err error) {
 	}
 	at, err := url.Parse(d.Address)
 	switch {
+	case d.Command != "" || len(d.Hosts) > 0 || len(d.Settings) > 0:
+		return d, errors.New("command, hosts and settings are for a program.yaml")
 	case d.Name == "", !slices.Contains([]string{"mcp", "api", "cli"}, d.Kind), !slices.Contains([]string{"open", "company", "key", "account", "shared"}, d.SignIn):
 		return d, errors.New("name, kind or sign-in is missing or wrong")
 	case err != nil || at.Host == "" || at.Scheme != "https" && at.Scheme != "http" || at.User != nil:
@@ -74,6 +81,26 @@ func readDefinition(raw []byte) (d Definition, err error) {
 		}
 	}
 	return d, nil
+}
+
+// readProgramFile reads the program.yaml that comes with an uploaded program.
+func readProgramFile(raw []byte) (d Definition, err error) {
+	in := yaml.NewDecoder(bytes.NewReader(raw))
+	in.KnownFields(true)
+	if err := in.Decode(&d); err != nil {
+		return d, err
+	}
+	switch {
+	case !slices.Contains([]string{"open", "company", "key", "account", "shared"}, d.SignIn):
+		return d, errors.New("sign-in is missing or wrong")
+	case d.Address != "" || d.Header != "" || d.OpenAPI != "" || len(d.Parts) > 0 || d.OwnAddress || d.Kind != "" && d.Kind != "cli":
+		return d, errors.New("it has something that is not for programs")
+	case whichSignsIn(d.SignIn) && (d.OAuth.AuthURL == "" || d.OAuth.TokenURL == ""):
+		return d, errors.New("oauth has to say authorize and token")
+	case d.Command != "" && !commandFormat.MatchString(d.Command):
+		return d, errors.New("command can only have lowercase letters, numbers and hyphens")
+	}
+	return d, checkRun(d.SignIn, d.Env, d.Hosts, d.Settings)
 }
 
 func (a *App) knownConnectors(w http.ResponseWriter, _ *http.Request, _ db.User) error {

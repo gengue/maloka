@@ -118,22 +118,23 @@ func (q *Queries) AddComputer(ctx context.Context, arg AddComputerParams) error 
 }
 
 const addConnector = `-- name: AddConnector :one
-insert into connectors (group_id, slug, title, url, access, header, kind, owner_id, env, spec, about, family) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id
+insert into connectors (group_id, slug, title, url, access, header, kind, owner_id, env, spec, about, family, hosts) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce($13::text[], '{}')) returning id
 `
 
 type AddConnectorParams struct {
-	GroupID *int64 `json:"groupId"`
-	Slug    string `json:"slug"`
-	Title   string `json:"title"`
-	Url     string `json:"url"`
-	Access  string `json:"access"`
-	Header  string `json:"header"`
-	Kind    string `json:"kind"`
-	OwnerID *int64 `json:"ownerId"`
-	Env     string `json:"env"`
-	Spec    string `json:"spec"`
-	About   string `json:"about"`
-	Family  string `json:"family"`
+	GroupID *int64   `json:"groupId"`
+	Slug    string   `json:"slug"`
+	Title   string   `json:"title"`
+	Url     string   `json:"url"`
+	Access  string   `json:"access"`
+	Header  string   `json:"header"`
+	Kind    string   `json:"kind"`
+	OwnerID *int64   `json:"ownerId"`
+	Env     string   `json:"env"`
+	Spec    string   `json:"spec"`
+	About   string   `json:"about"`
+	Family  string   `json:"family"`
+	Hosts   []string `json:"hosts"`
 }
 
 func (q *Queries) AddConnector(ctx context.Context, arg AddConnectorParams) (int64, error) {
@@ -150,6 +151,7 @@ func (q *Queries) AddConnector(ctx context.Context, arg AddConnectorParams) (int
 		arg.Spec,
 		arg.About,
 		arg.Family,
+		arg.Hosts,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -364,6 +366,27 @@ type AddProgramParams struct {
 
 func (q *Queries) AddProgram(ctx context.Context, arg AddProgramParams) error {
 	_, err := q.db.Exec(ctx, addProgram, arg.ShareID, arg.Last)
+	return err
+}
+
+const addToolBuild = `-- name: AddToolBuild :exec
+insert into tool_builds (connector_id, arch, hash, content) values ($1, $2, $3, $4)
+`
+
+type AddToolBuildParams struct {
+	ConnectorID int64  `json:"connectorId"`
+	Arch        string `json:"arch"`
+	Hash        string `json:"hash"`
+	Content     []byte `json:"content"`
+}
+
+func (q *Queries) AddToolBuild(ctx context.Context, arg AddToolBuildParams) error {
+	_, err := q.db.Exec(ctx, addToolBuild,
+		arg.ConnectorID,
+		arg.Arch,
+		arg.Hash,
+		arg.Content,
+	)
 	return err
 }
 
@@ -859,6 +882,15 @@ func (q *Queries) ClearLimit(ctx context.Context, arg ClearLimitParams) error {
 	return err
 }
 
+const clearToolBuilds = `-- name: ClearToolBuilds :exec
+delete from tool_builds where connector_id = $1
+`
+
+func (q *Queries) ClearToolBuilds(ctx context.Context, connectorID int64) error {
+	_, err := q.db.Exec(ctx, clearToolBuilds, connectorID)
+	return err
+}
+
 const colleagues = `-- name: Colleagues :many
 select email, name from users where not space and disabled_at is null order by name, email
 `
@@ -1073,7 +1105,7 @@ func (q *Queries) ConnectionsOf(ctx context.Context, connectorID int64) ([]Conne
 }
 
 const connector = `-- name: Connector :one
-select id, group_id, slug, title, url, access, header, secret, kind, owner_id, env, spec, about, family from connectors where id = $1
+select id, group_id, slug, title, url, access, header, secret, kind, owner_id, env, spec, about, family, hosts from connectors where id = $1
 `
 
 func (q *Queries) Connector(ctx context.Context, id int64) (Connector, error) {
@@ -1094,30 +1126,35 @@ func (q *Queries) Connector(ctx context.Context, id int64) (Connector, error) {
 		&i.Spec,
 		&i.About,
 		&i.Family,
+		&i.Hosts,
 	)
 	return i, err
 }
 
 const connectors = `-- name: Connectors :many
-select c.id, c.group_id, c.slug, c.title, c.url, c.access, c.header, c.secret, c.kind, c.owner_id, c.env, c.spec, c.about, c.family, (select count(*) from connections n where n.connector_id = c.id) as people from connectors c where c.owner_id is null order by c.title
+select c.id, c.group_id, c.slug, c.title, c.url, c.access, c.header, c.secret, c.kind, c.owner_id, c.env, c.spec, c.about, c.family, c.hosts, (select count(*) from connections n where n.connector_id = c.id) as people, coalesce(t.command, '')::text as command, coalesce(t.updated_at, 'epoch')::timestamptz as updated_at
+from connectors c left join tools t on t.connector_id = c.id where c.owner_id is null order by c.title
 `
 
 type ConnectorsRow struct {
-	ID      int64  `json:"id"`
-	GroupID *int64 `json:"groupId"`
-	Slug    string `json:"slug"`
-	Title   string `json:"title"`
-	Url     string `json:"url"`
-	Access  string `json:"access"`
-	Header  string `json:"header"`
-	Secret  []byte `json:"secret"`
-	Kind    string `json:"kind"`
-	OwnerID *int64 `json:"ownerId"`
-	Env     string `json:"env"`
-	Spec    string `json:"spec"`
-	About   string `json:"about"`
-	Family  string `json:"family"`
-	People  int64  `json:"people"`
+	ID        int64     `json:"id"`
+	GroupID   *int64    `json:"groupId"`
+	Slug      string    `json:"slug"`
+	Title     string    `json:"title"`
+	Url       string    `json:"url"`
+	Access    string    `json:"access"`
+	Header    string    `json:"header"`
+	Secret    []byte    `json:"secret"`
+	Kind      string    `json:"kind"`
+	OwnerID   *int64    `json:"ownerId"`
+	Env       string    `json:"env"`
+	Spec      string    `json:"spec"`
+	About     string    `json:"about"`
+	Family    string    `json:"family"`
+	Hosts     []string  `json:"hosts"`
+	People    int64     `json:"people"`
+	Command   string    `json:"command"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 func (q *Queries) Connectors(ctx context.Context) ([]ConnectorsRow, error) {
@@ -1144,7 +1181,10 @@ func (q *Queries) Connectors(ctx context.Context) ([]ConnectorsRow, error) {
 			&i.Spec,
 			&i.About,
 			&i.Family,
+			&i.Hosts,
 			&i.People,
+			&i.Command,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1157,31 +1197,33 @@ func (q *Queries) Connectors(ctx context.Context) ([]ConnectorsRow, error) {
 }
 
 const connectorsFor = `-- name: ConnectorsFor :many
-select c.id, c.group_id, c.slug, c.title, c.url, c.access, c.header, c.secret, c.kind, c.owner_id, c.env, c.spec, c.about, c.family, (c.access in ('open', 'company') or exists (
+select c.id, c.group_id, c.slug, c.title, c.url, c.access, c.header, c.secret, c.kind, c.owner_id, c.env, c.spec, c.about, c.family, c.hosts, (c.access in ('open', 'company') or exists (
   select 1 from connections n where n.connector_id = c.id
-    and n.user_id is not distinct from case when c.access = 'shared' then null else $1::bigint end))::bool as ready
-from connectors c
+    and n.user_id is not distinct from case when c.access = 'shared' then null else $1::bigint end))::bool as ready, coalesce(t.command, '')::text as command
+from connectors c left join tools t on t.connector_id = c.id
 where c.owner_id = $1
   or (c.owner_id is null and (c.group_id is null or c.group_id in (select m.group_id from group_members m where m.user_id = $1)))
 order by c.title
 `
 
 type ConnectorsForRow struct {
-	ID      int64  `json:"id"`
-	GroupID *int64 `json:"groupId"`
-	Slug    string `json:"slug"`
-	Title   string `json:"title"`
-	Url     string `json:"url"`
-	Access  string `json:"access"`
-	Header  string `json:"header"`
-	Secret  []byte `json:"secret"`
-	Kind    string `json:"kind"`
-	OwnerID *int64 `json:"ownerId"`
-	Env     string `json:"env"`
-	Spec    string `json:"spec"`
-	About   string `json:"about"`
-	Family  string `json:"family"`
-	Ready   bool   `json:"ready"`
+	ID      int64    `json:"id"`
+	GroupID *int64   `json:"groupId"`
+	Slug    string   `json:"slug"`
+	Title   string   `json:"title"`
+	Url     string   `json:"url"`
+	Access  string   `json:"access"`
+	Header  string   `json:"header"`
+	Secret  []byte   `json:"secret"`
+	Kind    string   `json:"kind"`
+	OwnerID *int64   `json:"ownerId"`
+	Env     string   `json:"env"`
+	Spec    string   `json:"spec"`
+	About   string   `json:"about"`
+	Family  string   `json:"family"`
+	Hosts   []string `json:"hosts"`
+	Ready   bool     `json:"ready"`
+	Command string   `json:"command"`
 }
 
 // "ready": nothing is missing for this person to use it.
@@ -1209,7 +1251,9 @@ func (q *Queries) ConnectorsFor(ctx context.Context, dollar_1 int64) ([]Connecto
 			&i.Spec,
 			&i.About,
 			&i.Family,
+			&i.Hosts,
 			&i.Ready,
+			&i.Command,
 		); err != nil {
 			return nil, err
 		}
@@ -1480,7 +1524,7 @@ func (q *Queries) Environment(ctx context.Context, userID int64) (Environment, e
 }
 
 const family = `-- name: Family :many
-select f.id, f.group_id, f.slug, f.title, f.url, f.access, f.header, f.secret, f.kind, f.owner_id, f.env, f.spec, f.about, f.family from connectors c join connectors f on f.id = c.id or (c.family <> '' and f.family = c.family and f.owner_id is null and c.owner_id is null)
+select f.id, f.group_id, f.slug, f.title, f.url, f.access, f.header, f.secret, f.kind, f.owner_id, f.env, f.spec, f.about, f.family, f.hosts from connectors c join connectors f on f.id = c.id or (c.family <> '' and f.family = c.family and f.owner_id is null and c.owner_id is null)
 where c.id = $1 order by f.title
 `
 
@@ -1509,6 +1553,7 @@ func (q *Queries) Family(ctx context.Context, id int64) ([]Connector, error) {
 			&i.Spec,
 			&i.About,
 			&i.Family,
+			&i.Hosts,
 		); err != nil {
 			return nil, err
 		}
@@ -3225,6 +3270,20 @@ func (q *Queries) SetChannelSecret(ctx context.Context, arg SetChannelSecretPara
 	return err
 }
 
+const setConnectorHosts = `-- name: SetConnectorHosts :exec
+update connectors set hosts = $2 where id = $1
+`
+
+type SetConnectorHostsParams struct {
+	ID    int64    `json:"id"`
+	Hosts []string `json:"hosts"`
+}
+
+func (q *Queries) SetConnectorHosts(ctx context.Context, arg SetConnectorHostsParams) error {
+	_, err := q.db.Exec(ctx, setConnectorHosts, arg.ID, arg.Hosts)
+	return err
+}
+
 const setConnectorSecret = `-- name: SetConnectorSecret :exec
 update connectors set secret = $2 where id = $1
 `
@@ -3515,6 +3574,32 @@ type SetToldParams struct {
 
 func (q *Queries) SetTold(ctx context.Context, arg SetToldParams) error {
 	_, err := q.db.Exec(ctx, setTold, arg.UserID, arg.Told)
+	return err
+}
+
+const setTool = `-- name: SetTool :exec
+insert into tools (connector_id, command, settings, description, body, files) values ($1, $2, $3, $4, $5, $6)
+on conflict (connector_id) do update set settings = excluded.settings, description = excluded.description, body = excluded.body, files = excluded.files, updated_at = now()
+`
+
+type SetToolParams struct {
+	ConnectorID int64           `json:"connectorId"`
+	Command     string          `json:"command"`
+	Settings    json.RawMessage `json:"settings"`
+	Description string          `json:"description"`
+	Body        string          `json:"body"`
+	Files       json.RawMessage `json:"files"`
+}
+
+func (q *Queries) SetTool(ctx context.Context, arg SetToolParams) error {
+	_, err := q.db.Exec(ctx, setTool,
+		arg.ConnectorID,
+		arg.Command,
+		arg.Settings,
+		arg.Description,
+		arg.Body,
+		arg.Files,
+	)
 	return err
 }
 
@@ -3929,6 +4014,104 @@ func (q *Queries) Teams(ctx context.Context) ([]TeamsRow, error) {
 	for rows.Next() {
 		var i TeamsRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.People); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const tool = `-- name: Tool :one
+select connector_id, command, settings, description, body, files, updated_at from tools where connector_id = $1
+`
+
+func (q *Queries) Tool(ctx context.Context, connectorID int64) (Tool, error) {
+	row := q.db.QueryRow(ctx, tool, connectorID)
+	var i Tool
+	err := row.Scan(
+		&i.ConnectorID,
+		&i.Command,
+		&i.Settings,
+		&i.Description,
+		&i.Body,
+		&i.Files,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const toolBuild = `-- name: ToolBuild :one
+select content from tool_builds where connector_id = $1 and hash = $2 limit 1
+`
+
+type ToolBuildParams struct {
+	ConnectorID int64  `json:"connectorId"`
+	Hash        string `json:"hash"`
+}
+
+func (q *Queries) ToolBuild(ctx context.Context, arg ToolBuildParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, toolBuild, arg.ConnectorID, arg.Hash)
+	var content []byte
+	err := row.Scan(&content)
+	return content, err
+}
+
+const toolHashes = `-- name: ToolHashes :many
+select hash from tool_builds
+`
+
+func (q *Queries) ToolHashes(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, toolHashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var hash string
+		if err := rows.Scan(&hash); err != nil {
+			return nil, err
+		}
+		items = append(items, hash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const toolsHere = `-- name: ToolsHere :many
+select t.connector_id, t.command, t.settings, t.description, t.body, t.files, t.updated_at, b.hash from tools t join tool_builds b on b.connector_id = t.connector_id where b.arch in ('', $1::text)
+`
+
+type ToolsHereRow struct {
+	Tool Tool   `json:"tool"`
+	Hash string `json:"hash"`
+}
+
+// Those that run on this server's processor.
+func (q *Queries) ToolsHere(ctx context.Context, arch string) ([]ToolsHereRow, error) {
+	rows, err := q.db.Query(ctx, toolsHere, arch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ToolsHereRow{}
+	for rows.Next() {
+		var i ToolsHereRow
+		if err := rows.Scan(
+			&i.Tool.ConnectorID,
+			&i.Tool.Command,
+			&i.Tool.Settings,
+			&i.Tool.Description,
+			&i.Tool.Body,
+			&i.Tool.Files,
+			&i.Tool.UpdatedAt,
+			&i.Hash,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

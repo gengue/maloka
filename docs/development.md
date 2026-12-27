@@ -9,7 +9,8 @@ Needs Docker, Go and Node 24.
     scripts/test.sh          # every suite, on what dev.sh built (about 20 minutes)
     scripts/test.sh 1-basic 5-company 6-web   # some of them
 
-The second setup is separate from the one at 48180: other names, ports and data. `PREFIX=next scripts/reset.sh` removes it.
+The second setup is separate from the one at 48180: other names, ports and data. `PREFIX=next scripts/reset.sh` removes it. For one more, give the scripts
+the variables in `scripts/second.sh`.
 
 ## The web
 
@@ -29,7 +30,7 @@ has to take them again.
 
 ## The server
 
-One package, with files named after their subject: `connector_*.go` for integrations, `program_*.go` for apps that keep running,
+One package, with files named after their subject: `connector_*.go` for integrations (`connector_uploads.go` for uploaded programs), `program_*.go` for apps that keep running,
 `channel_*.go` for Google Chat, ClickUp and email, `catalog*.go` for skills, bots and automations. `routes.go` has every address and is the
 best place to start. `internal/` has what does not depend on the rest: `t3` (T3 Code's protocol), `docker` and `richtext`.
 
