@@ -673,6 +673,21 @@ index 849b8a65..1333470a 100644
        ),
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index dad74273..76fbd30a 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -2537,8 +2537,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   const primaryActionSendDisabledReason =
+     (activePendingProgress ? attachmentBlockReason : sendDisabledReason) ??
+     (speechInput.preparing ? gt`Preparing voice input` : null);
++  // A message may wait for the connection (company/chat/sendOnceAwake). An answer may not.
+   const primaryActionEnvironmentUnavailable =
+-    environmentUnavailable !== null ||
++    (environmentUnavailable !== null && Boolean(activePendingProgress)) ||
+     (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+   const composerSuggestionsVisible =
+     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
 index f41cb0a2..0fd217da 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
@@ -1066,7 +1081,7 @@ index 99bc2961..e4a1ad74 100644
      mode,
      ...config,
 diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
-index c0d4d70e..b7da9df8 100644
+index c0d4d70e..47265be9 100644
 --- a/apps/web/src/components/chat/useComposerSend.ts
 +++ b/apps/web/src/components/chat/useComposerSend.ts
 @@ -1,3 +1,4 @@
@@ -1074,7 +1089,7 @@ index c0d4d70e..b7da9df8 100644
  import * as Equal from "effect/Equal";
  import { type M, useMessages, msg } from "gt-react";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-@@ -2068,8 +2069,16 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -2068,8 +2069,21 @@ export function useComposerSend(input: ComposerSendInput) {
      if (result) return onSendLatest(...args);
    };
    const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
@@ -1083,12 +1098,17 @@ index c0d4d70e..b7da9df8 100644
 +    asleep: activeEnvironmentUnavailable || threadDetailLoading,
 +    chat: routeThreadKey,
 +    text: promptRef,
-+    send: () => onSendWithRouting(),
++    onlyText: () =>
++      !queuedRunEdit.isEditing &&
++      !activePendingUserInput &&
++      !draftHasNonPromptContent(composerDraftTarget) &&
++      countPreparingComposerImages(composerTargetKey(composerDraftTarget)) === 0,
++    send: (mode?: ComposerDispatchMode, intent?: ComposerSubmissionIntent) =>
++      void onSendWithRouting(undefined, mode, intent),
 +  });
 +  const onSendWithRouting = async (...args: Parameters<typeof onSend>): Promise<void> => {
      args[0]?.preventDefault();
-+    if (activeEnvironmentUnavailable && !args[3] && !queuedRunEdit.isEditing)
-+      return holdUntilAwake();
++    if (activeEnvironmentUnavailable && !args[3] && holdUntilAwake(args[1], args[2])) return;
      const workspaceDefault =
        draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
      if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);
