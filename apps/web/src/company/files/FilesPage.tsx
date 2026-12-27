@@ -60,7 +60,7 @@ export function FilesPage() {
     <Page
       title="Files"
       icon={FolderOpenIcon}
-      about="Pages and apps the assistant made, and files and chats you shared. Whoever has access opens them in the browser."
+      about="Pages and apps the assistant made, and what you shared."
     >
       {tabs}
       <SharedList />

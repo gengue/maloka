@@ -37,15 +37,7 @@ export function YouPage() {
   );
   const leads = me.groups.some((group) => group.editor);
   return (
-    <Page
-      title={me.space ? "Team space settings" : YOU}
-      icon={SettingsIcon}
-      about={
-        me.space
-          ? undefined
-          : "What the assistant knows about you, your accounts and your spending."
-      }
-    >
+    <Page title={me.space ? "Team space settings" : YOU} icon={SettingsIcon}>
       {me.space ? null : (
         <Tabs
           value={tab}
@@ -114,9 +106,6 @@ function Preferences() {
         <Row>
           <div className="flex-1">
             <p>Appearance, chat, shortcuts, voice</p>
-            <p className="text-muted-foreground text-xs">
-              Themes, fonts and how everything behaves.
-            </p>
           </div>
           <Button size="sm" variant="outline" render={<Link to="/settings/appearance" />}>
             Open
@@ -125,9 +114,7 @@ function Preferences() {
         <Row>
           <div className="flex-1">
             <p>View</p>
-            <p className="text-muted-foreground text-xs">
-              Advanced shows T3 Code as developers use it.
-            </p>
+            <p className="text-muted-foreground text-xs">Advanced is for developers.</p>
           </div>
           <Tabs
             value={isSimple() ? "Simple" : "Advanced"}

@@ -68,12 +68,12 @@ export function PlaceSign({ environment }: { environment: EnvironmentId }) {
         <button
           type="button"
           aria-label={`Works in: ${name}`}
-          className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-muted-foreground text-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          title={`Works in: ${name}`}
+          className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         />
       }
     >
-      <Icon className="size-3.5" />
-      <span className="max-sm:hidden">{name}</span>
+      <Icon className="size-4" />
     </PlaceHelp>
   );
 }

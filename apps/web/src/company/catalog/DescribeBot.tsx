@@ -16,12 +16,6 @@ import { failed, Labeled } from "../shared/parts";
 
 type Draft = Pick<Content, "title" | "description" | "body" | "needs"> & { starters: string[] };
 
-const EXAMPLES = [
-  "Answer questions about our expense rules",
-  "Turn my notes into a weekly report",
-  "Check my texts for spelling and tone",
-];
-
 /** The start of a new bot: one says what it should do, and the rest is written for them. */
 export function DescribeBot({
   onClose,
@@ -58,27 +52,13 @@ export function DescribeBot({
                 autoFocus
                 required
                 rows={4}
+                placeholder="Turn my notes into a weekly report"
                 maxLength={5000}
                 disabled={busy}
                 value={text}
                 onChange={(event) => setText(event.target.value)}
               />
             </Labeled>
-            <div className="flex flex-wrap gap-2">
-              {EXAMPLES.map((example) => (
-                <Button
-                  key={example}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="rounded-full font-normal"
-                  disabled={busy}
-                  onClick={() => setText(example)}
-                >
-                  {example}
-                </Button>
-              ))}
-            </div>
           </DialogPanel>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onDraft()}>

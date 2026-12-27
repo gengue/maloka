@@ -40,7 +40,10 @@ export const commandsFor = <T extends { value: string }>(items: T[]): T[] =>
 /** How much the assistant may do by itself, in words anyone knows. */
 export const PERMISSIONS = {
   "approval-required": ["Ask every time", "Asks before it runs commands or changes files."],
-  "auto-accept-edits": ["Ask before actions", "Edits files by itself. Asks before it runs commands."],
+  "auto-accept-edits": [
+    "Ask before actions",
+    "Edits files by itself. Asks before it runs commands.",
+  ],
   auto: ["Ask when unsure", "Does routine work by itself. Asks about the rest."],
   "full-access": ["Acts on its own", "Works without stopping to ask you."],
 } as const;

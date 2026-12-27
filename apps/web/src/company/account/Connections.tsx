@@ -46,10 +46,7 @@ export function Connections({
       return reload();
     }, failed);
   return (
-    <Section
-      title={title}
-      about="Connect your account and the assistant can use it for you, with your permissions."
-    >
+    <Section title={title} about="The assistant uses them with your permissions.">
       <NotConnected />
       {shown.length > 0 ? (
         <List>

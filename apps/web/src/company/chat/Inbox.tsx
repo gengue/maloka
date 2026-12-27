@@ -22,9 +22,9 @@ const RECENT = 2 * 24 * 60 * 60 * 1000;
 
 const ASKS = {
   approval: "Needs your OK",
-  input: "Has a question for you",
+  input: "Question",
   action: "Waiting for you",
-  request: "Someone wrote to you",
+  request: "New message",
 };
 
 /** Under the box of a new chat: the chats that wait for an answer, and those that ended without being read. */
@@ -46,7 +46,7 @@ export function Inbox() {
       .toSorted((a, b) => endedAt(b) - endedAt(a))
       .map((thread) =>
         thread.latestRun?.status === "failed"
-          ? { thread, text: "Could not finish", dot: "bg-destructive" }
+          ? { thread, text: "Failed", dot: "bg-destructive" }
           : { thread, text: "Finished", dot: "bg-success" },
       ),
   ].slice(0, 3);
@@ -104,7 +104,7 @@ function asksFor(thread: EnvironmentThreadShell): string | undefined {
     thread.interactionMode === "plan" &&
     thread.hasActionableProposedPlan &&
     thread.latestRun?.status === "completed";
-  return planned ? "Has a plan for you" : undefined;
+  return planned ? "Plan ready" : undefined;
 }
 
 const endedAt = (thread: EnvironmentThreadShell) =>

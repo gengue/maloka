@@ -146,7 +146,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
     <Page
       title="Automations"
       icon={AlarmClockIcon}
-      about="Tasks the assistant does on its own, at the time you choose. Your computer can be off."
+      about="Tasks the assistant does on its own."
       actions={
         <Button
           size="sm"
@@ -260,10 +260,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
         </Section>
       ) : null}
       {offered.length > 0 ? (
-        <Section
-          title="Templates from your company"
-          about="Ready to use. Your copy is yours to change."
-        >
+        <Section title="Templates from your company">
           <List>
             {offered.map((item) => (
               <Row key={item.id}>

@@ -388,9 +388,11 @@ function Main({ pathname }: { pathname: string }) {
         <Avatar icon={ASSISTANT} name="" className="size-10" busy={status?.pulse ?? false} />
         <span className="min-w-0 flex-1 text-left">
           <span className="block truncate font-medium text-sidebar-foreground">Assistant</span>
-          <span className="block truncate font-normal text-sidebar-muted-foreground text-xs">
-            One chat for everything
-          </span>
+          {main?.source.latestVisibleMessage ? (
+            <span className="block truncate font-normal text-sidebar-muted-foreground text-xs">
+              {said(main)}
+            </span>
+          ) : null}
         </span>
         {status ? <span className={`size-1.5 rounded-full ${status.dotClass}`} /> : null}
       </SidebarMenuButton>

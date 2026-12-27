@@ -44,12 +44,11 @@ const PARTS = ["All", "Bots", "Skills", "Connections", "Added"] as const;
 type Part = (typeof PARTS)[number];
 
 const KINDS = [
-  { kind: "bot", part: "Bots", about: "Someone to ask about one thing. Pick one and chat." },
+  { kind: "bot", part: "Bots", about: "Each one knows one job." },
   {
     kind: "skill",
     part: "Skills",
-    about:
-      "Something your assistant learns to do. Add it, and it is used whenever a task needs it.",
+    about: "What your assistant can learn to do.",
   },
 ] as const;
 
@@ -114,7 +113,6 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
     <Page
       title="Marketplace"
       icon={StoreIcon}
-      about="Bots to ask, and skills and connections for your assistant."
       actions={
         <Menu>
           <MenuTrigger render={<Button size="sm" />}>
