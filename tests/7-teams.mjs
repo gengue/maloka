@@ -88,13 +88,14 @@ await ana.api("admin/settings", "PUT", { models: models.chosen });
 
 // A name of the company's own for a model, wherever people pick one.
 // The change of models above starts Bruno's assistant again, so this waits for it.
-const named = async (id) => {
+const inCatalog = async (id, name) => {
   for (let n = 0; ; n++) {
-    const file = inside(id, "cat /catalog/opencode.json");
-    if (file.startsWith("{") || n > 60) return JSON.parse(file).providers.openrouter.models;
+    const file = inside(id, `cat /catalog/${name}`);
+    if (file.startsWith("{") || n > 60) return JSON.parse(file);
     await new Promise((r) => setTimeout(r, 500));
   }
 };
+const named = async (id) => (await inCatalog(id, "opencode.json")).providers.openrouter.models;
 const usual = models.chosen[0], brunoId = sql("select id from users where email = 'bruno@example.test'");
 check("a member does not name models", (await bruno.api("admin/settings", "PUT", { modelNames: { [usual]: "Mine" } })).status === 403);
 check("an administrator does, and an unknown model is left out", (await ana.api("admin/settings", "PUT", { modelNames: { [usual]: " Harbor AI ", "no/such": "Ghost" } })).status === 204 && JSON.stringify((await ana.api("admin/models")).body.names) === JSON.stringify({ [usual]: "Harbor AI" }));
@@ -108,6 +109,14 @@ check("but only a model in use is offered", !offered["gone/model"], offered);
 await ana.api("admin/settings", "PUT", { modelNames: { "gone/model": "" } });
 check("an empty name gives back the provider's", !("gone/model" in (await ana.api("admin/models")).body.names));
 check("the name reaches everyone", offered[usual]?.name === "Harbor AI" && !offered["no/such"], offered);
+
+// What new chats start with: the harness and its model.
+const begin = async (who, start) => (await who.api("admin/settings", "PUT", { start })).status;
+const startsWith = async () => { const { settings } = await inCatalog(brunoId, "t3/policy.json"); return [settings.defaultModelSelection.value.instanceId, settings.fallbackModelSelection.value.instanceId, settings.defaultModelSelection.locked].join(); };
+check("a member does not choose what chats start with", (await begin(bruno, { harness: "claudeAgent", model: "claude-opus-5-6" })) === 403);
+check("nor an administrator one that is not there", (await begin(ana, { harness: "nope", model: "x" })) === 400 && (await begin(ana, { harness: "claudeAgent", model: "" })) === 400);
+check("chats start with the chosen harness, and with the company's when that account is used up", (await begin(ana, { harness: "claudeAgent", model: "claude-opus-5-6" })) === 204 && (await startsWith()) === "claudeAgent,opencode,false", await startsWith());
+check("and with the company's again", (await begin(ana, { harness: "opencode", model: usual })) === 204 && (await startsWith()) === "opencode,opencode,false", await startsWith());
 
 // One's own.
 const files = await realFetch(`${APP}/company/export?space=${space}`, { headers: { cookie: ana.cookie } });

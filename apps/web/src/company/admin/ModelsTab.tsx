@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { api, type Offer, type OtherOffer } from "../shared/api";
+import { StartWith, type Start } from "./StartWith";
 import { failed, List, Note, Row, Section, useApi } from "../shared/parts";
 
 const KINDS: Record<string, string> = {
@@ -23,12 +24,13 @@ export function ModelsTab() {
     others: OtherOffer[];
     more: string[];
     names: Record<string, string>;
+    start: Start;
   }>("admin/models");
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   if (!data) return null;
-  const { chosen, more, names, offered, others } = data;
+  const { chosen, more, names, offered, others, start } = data;
   // One change at a time, because each one sends the whole list.
   const change = async (what: object) => {
     setSaving(true);
@@ -81,9 +83,26 @@ export function ModelsTab() {
   };
   return (
     <fieldset disabled={saving} className="contents">
-      <Section title="People can use" about="Prices are for a million tokens, about 750,000 words.">
+      <StartWith
+        start={start}
+        models={chosen.map((id) => ({
+          id,
+          name: names[id] ?? offered.find((one) => one.id === id)?.name ?? id,
+        }))}
+        onChange={(next) =>
+          void change(
+            next.harness === "opencode"
+              ? { start: next, models: [next.model, ...chosen.filter((id) => id !== next.model)] }
+              : { start: next },
+          )
+        }
+      />
+      <Section
+        title="Paid by the company"
+        about="Prices are for a million tokens, about 750,000 words."
+      >
         <List>
-          {chosen.map((id, index) =>
+          {chosen.map((id) =>
             renaming?.id === id ? (
               <Row key={id}>
                 <form
@@ -121,27 +140,16 @@ export function ModelsTab() {
                 >
                   <PencilIcon />
                 </Button>
-                {index === 0 ? (
-                  <span className="text-muted-foreground">Default</span>
-                ) : (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => save([id, ...chosen.filter((one) => one !== id)])}
-                    >
-                      Make default
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost-destructive"
-                      aria-label={`Remove ${id}`}
-                      onClick={() => save(chosen.filter((one) => one !== id))}
-                    >
-                      Remove
-                    </Button>
-                  </>
-                )}
+                {chosen.length > 1 ? (
+                  <Button
+                    size="sm"
+                    variant="ghost-destructive"
+                    aria-label={`Remove ${id}`}
+                    onClick={() => save(chosen.filter((one) => one !== id))}
+                  >
+                    Remove
+                  </Button>
+                ) : null}
               </Row>
             ),
           )}

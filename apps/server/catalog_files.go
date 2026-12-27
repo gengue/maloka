@@ -152,7 +152,11 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]string{"baseURL": "http://platform:8090/api/v1"}, "models": names}},
 	})
 	files["environment"] = []byte(strings.Join(cliEnv(connectors), "\n")) // what it was started with, or will be
-	files["t3/policy.json"] = encode(e.policy(models[0]))
+	start, err := setting[Start](ctx, e.q, "start")
+	if err != nil {
+		return err
+	}
+	files["t3/policy.json"] = encode(e.policy(models[0], start))
 
 	root := e.shared(id, "catalog")
 	keep := maps.Clone(files)
@@ -235,21 +239,36 @@ func encode(v any) []byte {
 	return raw
 }
 
+// harnesses are the agents that people can use. The company pays for OpenCode's models. The others need an account of each person's.
+var harnesses = []string{"opencode", "claudeAgent", "codex"}
+
+// Start is what new chats begin with. Empty: OpenCode with the first of the person's models.
+type Start struct {
+	Harness string `json:"harness"`
+	Model   string `json:"model"`
+}
+
 // policy is T3 Code's own administrator policy.
-func (e *Environments) policy(model string) map[string]any {
+func (e *Environments) policy(model string, start Start) map[string]any {
+	company := map[string]any{"instanceId": "opencode", "model": "openrouter/" + model}
+	first := company
+	if start.Harness != "" {
+		first = map[string]any{"instanceId": start.Harness, "model": start.Model}
+	}
 	setting := func(value any, locked bool) map[string]any { return map[string]any{"value": value, "locked": locked} }
 	return map[string]any{
 		"schemaVersion": 1, "organization": e.Product,
 		"settings": map[string]any{
 			"providerInstances.opencode":              setting(map[string]any{"driver": "opencode", "enabled": true, "config": map[string]any{}}, true),
-			"defaultModelSelection":                   setting(map[string]any{"instanceId": "opencode", "model": "openrouter/" + model}, false),
+			"defaultModelSelection":                   setting(first, false),
+			"fallbackModelSelection":                  setting(company, false), // for whoever has used up their own account
 			"textGenerationModelSelection.instanceId": setting("opencode", false),
 			"textGenerationModelSelection.model":      setting("openrouter/"+model, false),
 			"textGenerationModelSelection.options":    setting([]any{}, false),
 		},
 		"limits": map[string]any{
 			"connect": false, "telemetry": false, "webhookTasks": false, "previewTunnel": false, "linkedEnvironments": false,
-			"providers": map[string]any{"allowedDrivers": []string{"opencode", "claudeAgent", "codex"}},
+			"providers": map[string]any{"allowedDrivers": harnesses},
 			"updates":   map[string]string{"mode": "off"},
 		},
 	}

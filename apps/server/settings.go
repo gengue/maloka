@@ -64,12 +64,13 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		Announcement *string
 		Models       *[]string
 		MoreModels   *[]string
+		Start        *Start
 		ModelNames   *map[string]string // what people see instead of the provider's name. Those not here stay
 	}
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	if (in.Models != nil || in.MoreModels != nil || in.ModelNames != nil) && !administers(user) {
+	if (in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil) && !administers(user) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
 	save := func(key string, value any) error {
@@ -145,6 +146,23 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			return err
 		}
 	}
+	if in.Start != nil {
+		start := *in.Start
+		if start.Harness == harnesses[0] {
+			start = Start{} // the first of Models
+		} else if !slices.Contains(harnesses, start.Harness) || start.Model == "" || len(start.Model) > 200 {
+			return problem{http.StatusBadRequest, "Choose a model."}
+		}
+		if err := save("start", start); err != nil {
+			return err
+		}
+		if err := a.spread(ctx); err != nil {
+			return err
+		}
+		if err := a.envs.Again(ctx); err != nil {
+			return err
+		}
+	}
 	if in.ModelNames != nil {
 		models, err := a.envs.AllModels(ctx)
 		if err != nil {
@@ -200,6 +218,10 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 	if names == nil {
 		names = map[string]string{}
 	}
+	start, err := setting[Start](r.Context(), a.q, "start")
+	if err != nil {
+		return err
+	}
 	type offer struct {
 		ID     string  `json:"id"`
 		Name   string  `json:"name"`
@@ -225,5 +247,5 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 	}
 	slices.SortFunc(out, func(x, y offer) int { return strings.Compare(x.Name, y.Name) })
 	slices.SortFunc(others, func(x, y otherOffer) int { return strings.Compare(x.Name, y.Name) })
-	return reply(w, map[string]any{"offered": out, "chosen": chosen, "others": others, "more": append([]string{}, more...), "names": names})
+	return reply(w, map[string]any{"offered": out, "chosen": chosen, "others": others, "more": append([]string{}, more...), "names": names, "start": start})
 }
