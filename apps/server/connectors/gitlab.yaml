@@ -7,5 +7,3 @@ sign-in: account
 help: https://docs.gitlab.com/user/model_context_protocol/mcp_server/
 oauth:
   scopes: [mcp]
-steps:
-  - Nothing to prepare on gitlab.com. If your company runs its own GitLab, write its address here.
