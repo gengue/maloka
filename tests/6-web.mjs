@@ -280,10 +280,13 @@ await admin.getByRole("button", { name: /carla@example.test/ }).click();
 await button(admin, "Add").click();
 check("a colleague is added by name", await admin.getByRole("button", { name: "Remove carla@example.test" }).waitFor().then(() => true));
 // Its environment is off, as after a while without use: the message waits for it.
+const troublesBefore = troubles.length;
 docker("stop", "-t", "1", environment((await boss.api("me")).body.spaces.find((s) => s.name === "Night watch").id));
 await admin.getByRole("link", { name: "New chat" }).or(admin.getByRole("button", { name: "New chat" })).first().click();
 await send(admin, "who keeps watch");
 check("a message in a space says who wrote it", await admin.getByText(/ECHO .*: who keeps watch/).waitFor({ timeout: 60_000 }).then(() => true));
+// The browser notes that it was off. Anything else in between still counts.
+troubles.push(...troubles.splice(troublesBefore).filter((t) => !t.includes("502 (Bad Gateway)")));
 
 await admin.getByRole("link", { name: /who keeps watch/ }).first().hover();
 await admin.getByRole("button", { name: /^Menu: .*who keeps watch/ }).click();
