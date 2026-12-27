@@ -212,10 +212,19 @@ export type Known = {
   steps?: string[];
   /** Several servers with one sign-in. */
   parts?: Part[];
+  /** The company has some of its parts already; these are the rest. */
+  more?: boolean;
   /** This company starts with it. */
   chosen?: boolean;
 };
-export type Part = { title: string; about: string; url: string; scopes: string[]; off?: boolean };
+export type Part = {
+  title: string;
+  about: string;
+  url: string;
+  scopes: string[];
+  off?: boolean;
+  steps?: string[];
+};
 export type SignInAt = Partial<
   Record<"issuer" | "authorize" | "token" | "revoke" | "clientId" | "clientSecret", string>
 > & { scopes?: string[] | null };

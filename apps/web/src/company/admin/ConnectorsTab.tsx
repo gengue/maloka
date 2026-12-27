@@ -74,7 +74,17 @@ export function ConnectorsTab() {
     connectors.some((other) =>
       [other.title, other.family, other.url].some((said) => said === one.title || said === one.url),
     );
-  const offers = (known ?? []).filter((one) => !isThere(one) && fits(one.title, one.about));
+  /** What is not in use yet: all of it, or the parts that a system still has. */
+  const left = (one: Known): Known[] => {
+    if (!isThere(one)) return [one];
+    if (!connectors.some((other) => other.family === one.title)) return [];
+    const parts = (one.parts ?? []).filter(
+      (part) => !connectors.some((other) => other.title === part.title),
+    );
+    const about = `Add ${parts.map((part) => part.title).join(", ")}`;
+    return parts.length > 0 ? [{ ...one, about, parts, steps: [], more: true }] : [];
+  };
+  const offers = (known ?? []).flatMap(left).filter((one) => fits(one.title, one.about));
   const chosen = offers.filter((one) => one.chosen);
   const others = offers.filter((one) => !one.chosen);
   const readFile = async ([file]: File[]) => {
@@ -224,6 +234,7 @@ export function NewConnector({
     steps = [],
     parts = [],
     ownAddress,
+    more = false,
     chosen: _,
     ...rest
   }: Partial<Known> = known ?? {};
@@ -234,9 +245,9 @@ export function NewConnector({
     url: ownAddress ? "" : (rest.url ?? ""),
     header: rest.header || "Authorization",
   });
-  const [on, setOn] = useState(parts.filter((one) => !one.off).map((one) => one.title));
+  const [on, setOn] = useState(parts.filter((one) => !one.off && !more).map((one) => one.title));
   /** The other system wants an application made by hand, so it knows who asks. */
-  const [application, setApplication] = useState(parts.length > 0);
+  const [application, setApplication] = useState(parts.length > 0 && !more);
   const [busy, setBusy] = useState(false);
   const question = own ? "How do you connect?" : "How do people connect?";
   const possible = ([access]: [Access, string]) =>
@@ -367,21 +378,32 @@ export function NewConnector({
               <fieldset className="flex flex-col gap-2 text-sm">
                 <legend className="mb-1.5 font-medium">What to connect</legend>
                 {parts.map((part) => (
-                  // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the checkbox is a child
-                  <label key={part.title} className="flex cursor-pointer items-center gap-3">
-                    <Checkbox
-                      checked={on.includes(part.title)}
-                      onCheckedChange={(yes) =>
-                        setOn(
-                          yes ? [...on, part.title] : on.filter((title) => title !== part.title),
-                        )
-                      }
-                    />
-                    <span>
-                      {part.title}
-                      <span className="text-muted-foreground"> · {part.about}</span>
-                    </span>
-                  </label>
+                  <div key={part.title}>
+                    {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the checkbox is a child */}
+                    <label className="flex cursor-pointer items-center gap-3">
+                      <Checkbox
+                        checked={on.includes(part.title)}
+                        onCheckedChange={(yes) =>
+                          setOn(
+                            yes ? [...on, part.title] : on.filter((title) => title !== part.title),
+                          )
+                        }
+                      />
+                      <span>
+                        {part.title}
+                        <span className="text-muted-foreground"> · {part.about}</span>
+                      </span>
+                    </label>
+                    {on.includes(part.title) && part.steps ? (
+                      <ul className="list-disc space-y-1 py-1 pl-11 text-muted-foreground">
+                        {part.steps.map((step) => (
+                          <li key={step}>
+                            <Step text={step} />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
                 ))}
               </fieldset>
             ) : null}
@@ -426,7 +448,7 @@ export function NewConnector({
                 </Labeled>
               </>
             ) : null}
-            {help ? (
+            {help && !more ? (
               <a
                 className="self-start text-sm underline"
                 href={help}
@@ -447,7 +469,12 @@ export function NewConnector({
                 />
               </Labeled>
             ) : null}
-            {groups.length > 0 ? (
+            {more ? (
+              <p className="text-muted-foreground text-sm">
+                People then connect again on their own page, to allow what is new.
+              </p>
+            ) : null}
+            {groups.length > 0 && !more ? (
               <div className="flex flex-col gap-1.5 text-sm">
                 <span className="font-medium">Who can see it?</span>
                 <Choice
