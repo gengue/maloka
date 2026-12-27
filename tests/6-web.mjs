@@ -239,6 +239,16 @@ for (const [name, text] of [["People", "bruno@example.test"], ["Reviews", "Lante
   check(`administration shows ${name.toLowerCase()}`, await admin.getByText(text).first().waitFor().then(() => true));
 }
 
+await part("Models");
+await admin.getByRole("button", { name: /^Rename / }).first().click();
+await admin.getByLabel("Name", { exact: true }).fill("Harbor AI");
+await admin.keyboard.press("Enter");
+check("a model takes the company's name", await admin.getByText("Harbor AI", { exact: true }).waitFor().then(() => true));
+if (process.env.SHOTS) await admin.screenshot({ path: `${process.env.SHOTS}/models.png` });
+await page.goto(APP);
+check("which people see where they pick one", await page.getByRole("button", { name: /Harbor AI/ }).first().waitFor({ timeout: 60_000 }).then(() => true));
+if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/picker.png` });
+
 // A team, from nothing.
 await admin.evaluate(async () => { for (const t of await (await fetch("/company/teams")).json()) if (/^(Harbor|Night) crew$/.test(t.name)) await fetch(`/company/admin/groups/${t.id}`, { method: "DELETE" }); });
 await part("Teams");
