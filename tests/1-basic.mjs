@@ -91,6 +91,12 @@ await limit("company", 0, 0.001);
 check("the company limit stops everyone", (await b.ask("all stopped")).error !== undefined);
 await limit("company", 0, null);
 
+// An environment that went down by itself, like one without memory.
+a.use();
+docker("stop", "-t", "1", environment(id.ana));
+check("one that went down is on again for whoever asks", (await fetch("/api/projects")).status === 200);
+
+
 const usage = (await ana.api("admin/usage?days=30")).body;
 check("administrators see spending by day, person and model", usage.days.length === 1 && usage.people.length >= 2 && usage.models.length === 1, usage);
 check("and actions, never conversations", !JSON.stringify([usage, (await ana.api("admin/audit")).body, (await ana.api("admin/people")).body]).includes("hello from"));

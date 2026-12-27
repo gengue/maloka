@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef } from "react";
 
+import type { ComposerThreadDraftState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { done } from "../shared/parts";
 
@@ -8,26 +9,29 @@ const PATIENCE = 2 * 60_000;
 
 /**
  * An assistant that nobody used is off, and takes seconds to be back. T3 Code refuses what is sent
- * meanwhile. Here a message of only text waits, and goes as soon as the assistant is there, if
- * nobody changed it. The function given back says whether it waits.
+ * meanwhile. Here the message waits, and goes as soon as the assistant is there, if nobody changed
+ * it. The function given back says whether it waits.
  */
 export function useSendOnceAwake<How extends readonly unknown[]>({
   asleep,
   chat,
   text,
-  onlyText,
+  draft,
+  mayWait,
   send,
 }: {
   asleep: boolean;
   chat: string;
   text: RefObject<string>;
-  onlyText: () => boolean;
+  draft: () => ComposerThreadDraftState | null;
+  mayWait: () => boolean;
   send: (...how: How) => void;
 }): (...how: How) => boolean {
-  type Held = { chat: string; text: string; since: number; how: How };
+  type Held = { chat: string; message: string; since: number; how: How };
   const waiting = useRef<Held>(null);
+  const message = () => JSON.stringify([text.current, attached(draft())]);
   const sendNow = useStableCallback((held: Held) => {
-    const same = held.chat === chat && held.text === text.current && onlyText();
+    const same = held.chat === chat && mayWait() && held.message === message();
     if (same && Date.now() - held.since < PATIENCE) send(...held.how);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the connection is what it waits for
@@ -38,9 +42,25 @@ export function useSendOnceAwake<How extends readonly unknown[]>({
     sendNow(held);
   }, [asleep, sendNow]);
   return (...how) => {
-    if (text.current.trim() === "" || !onlyText()) return false;
-    waiting.current = { chat, text: text.current, since: Date.now(), how };
+    const empty = text.current.trim() === "" && attached(draft()).length === 0;
+    if (empty || !mayWait()) return false;
+    waiting.current = { chat, message: message(), since: Date.now(), how };
     done("Getting ready. Your message goes in a moment.");
     return true;
   };
 }
+
+/** What goes with the text, by name: enough to see that it is still the same. */
+const attached = (draft: ComposerThreadDraftState | null) =>
+  draft === null
+    ? []
+    : [
+        ...draft.images,
+        ...draft.files,
+        ...draft.terminalContexts,
+        ...draft.previewAnnotations,
+        ...draft.reviewComments,
+        ...draft.threadContexts,
+        ...draft.environmentContexts,
+        ...(draft.replyTo === null ? [] : [draft.replyTo]),
+      ].map((one) => ("id" in one ? one.id : one));

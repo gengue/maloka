@@ -205,7 +205,9 @@ check("feedback is sent", await page.getByText("Sent. Thank you!").first().waitF
 await button(page, "Connections").click();
 check("their own subscriptions can be connected", await page.getByText("ChatGPT account").first().waitFor().then(() => true) && await page.getByText("Claude account").first().waitFor().then(() => true));
 await button(page, "Add account").click();
-check("so can any assistant T3 Code runs", await page.getByRole("radio", { name: /Grok/ }).waitFor().then(() => true) && await page.getByRole("radio", { name: /Copilot/ }).isVisible());
+check("so can any assistant T3 Code runs", await page.getByRole("radio", { name: /Grok/ }).waitFor().then(() => true) && await page.getByRole("radio", { name: /Antigravity/ }).isVisible() && await page.getByRole("radio", { name: /Copilot/ }).count() === 0);
+await page.getByRole("dialog").getByRole("button", { name: "More" }).click();
+check("with those to install by hand under More", await page.getByRole("radio", { name: /Copilot/ }).waitFor().then(() => true, () => false));
 await page.keyboard.press("Escape");
 await page.getByRole("radio", { name: /Grok/ }).waitFor({ state: "detached" });
 await button(page, "Add connection").click();
