@@ -205,6 +205,20 @@ func (c *catalogue) list(ctx context.Context, provider string) ([]model, error) 
 	if time.Since(c.at) < 10*time.Minute {
 		return c.models, nil
 	}
+	list, err := readModels(ctx, provider)
+	if err != nil && len(c.models) > 0 {
+		// An old list is better than none, for what calls cost too. It asks again in a minute.
+		log.Println("models:", err)
+		c.at = time.Now().Add(-9 * time.Minute)
+		return c.models, nil
+	}
+	if err == nil {
+		c.models, c.at = list, time.Now()
+	}
+	return list, err
+}
+
+func readModels(ctx context.Context, provider string) ([]model, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", provider+"/api/v1/models?output_modalities=all", nil)
@@ -230,7 +244,6 @@ func (c *catalogue) list(ctx context.Context, provider string) ([]model, error) 
 	if len(list) == 0 {
 		return nil, errors.New("the provider lists no models")
 	}
-	c.models, c.at = list, time.Now()
 	return list, nil
 }
 
