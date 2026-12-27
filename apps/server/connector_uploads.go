@@ -43,24 +43,27 @@ var commandFormat = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
 // upload is what an administrator sent.
 type upload struct {
 	Definition
-	defined bool              // it has a program.yaml
-	skill   *Skill            //
-	builds  map[string][]byte // by processor; "" is a script, for any
+	skill  *Skill            //
+	builds map[string][]byte // by processor; "" is a script, for any
+	from   source            // where it was fetched from, if it was not sent
 }
 
 // ---- What the web asks for ----
 
 // readTool says what is in the files, so that the form only asks for the rest. It saves nothing.
 func (a *App) readTool(w http.ResponseWriter, r *http.Request, _ db.User) error {
-	up, _, err := readUpload(w, r)
+	up, _, err := a.readUpload(w, r)
 	if err != nil {
 		return err
 	}
-	return reply(w, up.Definition)
+	return reply(w, struct {
+		Definition
+		Seen string `json:"seen,omitempty"` // which file this was, if it came from an address
+	}{up.Definition, up.from.hash})
 }
 
 func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) error {
-	up, form, err := readUpload(w, r)
+	up, form, err := a.readUpload(w, r)
 	if err != nil {
 		return err
 	}
@@ -86,33 +89,46 @@ func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) erro
 		return problem{http.StatusBadRequest, "The description is too long."}
 	case !commandFormat.MatchString(in.Command):
 		return problem{http.StatusBadRequest, "The command can only have lowercase letters, numbers and hyphens."}
+	case len(up.Environments) > 0 && in.Access != up.SignIn:
+		return problem{http.StatusBadRequest, "The request is not valid."}
 	case whichSignsIn(in.Access) && (in.Entry.AuthURL == "" || in.Entry.TokenURL == ""):
 		return problem{http.StatusBadRequest, "To let people sign in, the files need a program.yaml that says where."}
 	}
 	if err := checkRun(in.Access, in.Env, in.Hosts, up.Settings); err != nil {
 		return problem{http.StatusBadRequest, err.Error()}
 	}
-	var at string
+	var at, family string
 	if len(in.Hosts) > 0 {
 		at = in.Hosts[0]
 	}
-	secret, err := a.secretOf(r.Context(), http.DefaultClient, name, in.Access, in.Key, at, in.Entry)
-	if err != nil {
-		return err
+	if len(up.Environments) > 0 {
+		family = in.Title
+	}
+	places := append([]Environment{{Command: in.Command, Hosts: in.Hosts, Settings: up.Settings, Exchange: in.Entry.Exchange}}, up.Environments...)
+	secrets := make([]any, len(places))
+	for i, place := range places {
+		in.Entry.Exchange = place.Exchange
+		if secrets[i], err = a.secretOf(r.Context(), http.DefaultClient, name, in.Access, in.Key, at, in.Entry); err != nil {
+			return err
+		}
 	}
 	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
-		id, err := q.AddConnector(r.Context(), db.AddConnectorParams{GroupID: in.GroupID, Slug: name, Title: in.Title, Access: in.Access, Header: "Authorization",
-			Kind: "cli", Env: in.Env, About: in.About, Hosts: in.Hosts})
-		if err != nil {
-			return err
-		}
-		if secret != nil {
-			if err := q.SetConnectorSecret(r.Context(), db.SetConnectorSecretParams{ID: id, Secret: a.seal(secret, ofCompany(id))}); err != nil {
+		var first *int64
+		for i, place := range places {
+			id, err := a.addPlace(r.Context(), q, db.AddConnectorParams{GroupID: in.GroupID, Title: in.Title, Access: in.Access, Env: in.Env, About: in.About,
+				Family: family, PartOf: first}, place, secrets[i], up)
+			if err != nil {
 				return err
 			}
+			if first == nil {
+				first = &id
+			}
 		}
-		return saveTool(r.Context(), q, id, in.Command, up, encode(orEmpty(up.Settings)))
+		if err := saveBuilds(r.Context(), q, *first, up); err != nil || up.from.Address == "" {
+			return err
+		}
+		return a.saveSource(r.Context(), q, *first, up.from)
 	})
 	if err != nil && strings.Contains(err.Error(), "23505") {
 		return problem{http.StatusConflict, "That name or command is already in use."}
@@ -126,52 +142,193 @@ func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) erro
 	return a.noted(w, r, user, "add program", name)
 }
 
-// changeTool puts a new version in the place of the one there is. People stay signed in.
+// addPlace adds a program in one environment. about has what is the same in all of them.
+func (a *App) addPlace(ctx context.Context, q *db.Queries, about db.AddConnectorParams, place Environment, secret any, up upload) (int64, error) {
+	about.Title = strings.TrimSpace(about.Title + " " + place.Name)
+	about.Slug, about.Header, about.Kind, about.Hosts = slug(about.Title), "Authorization", "cli", place.Hosts
+	id, err := q.AddConnector(ctx, about)
+	if err != nil {
+		return 0, err
+	}
+	if secret != nil {
+		if err := q.SetConnectorSecret(ctx, db.SetConnectorSecretParams{ID: id, Secret: a.seal(secret, ofCompany(id))}); err != nil {
+			return 0, err
+		}
+	}
+	return id, setTool(ctx, q, id, place.Command, up, encode(orEmpty(place.Settings)))
+}
+
+// changeTool puts a new version in the place of the one there is. People stay signed in, unless it says that they connect in another way.
 func (a *App) changeTool(w http.ResponseWriter, r *http.Request, user db.User) error {
-	up, _, err := readUpload(w, r)
+	up, form, err := a.readUpload(w, r)
 	if err != nil {
 		return err
 	}
-	c, err := a.q.Connector(r.Context(), pathID(r))
+	var in struct{ Reconnect bool }
+	if len(form) > 0 && json.Unmarshal(form, &in) != nil {
+		return problem{http.StatusBadRequest, "The request is not valid."}
+	}
+	a.updates.Lock()
+	defer a.updates.Unlock()
+	c, old, err := a.tool(r.Context(), pathID(r))
 	if err != nil {
 		return err
 	}
-	old, err := a.q.Tool(r.Context(), c.ID)
-	if err != nil {
-		return err
-	}
-	if up.Command != old.Command {
-		return problem{http.StatusConflict, "This is another program: " + up.Command + ", not " + old.Command + "."}
-	}
-	settings, hosts := []byte(old.Settings), c.Hosts
-	if up.defined {
-		if same, err := a.sameDoor(c, up.Definition); err != nil {
-			return err
-		} else if !same {
-			return problem{http.StatusConflict, "People connect to this version in another way. Remove the program and add it again."}
-		}
-		settings = encode(orEmpty(up.Settings))
-		if c.Access != "open" {
-			hosts = up.Hosts
-		}
-		if err := checkRun(c.Access, c.Env, hosts, up.Settings); err != nil {
-			return problem{http.StatusBadRequest, err.Error()}
-		}
-	}
-	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
-		if err := q.SetConnectorHosts(r.Context(), db.SetConnectorHostsParams{ID: c.ID, Hosts: append([]string{}, hosts...)}); err != nil {
-			return err
-		}
-		return saveTool(r.Context(), q, c.ID, old.Command, up, settings)
-	})
-	if err != nil {
-		return err
-	}
-	if err := a.connectorsChanged(r.Context(), false, user); err != nil {
+	if err := a.replaceTool(r.Context(), c, old, up, nil, in.Reconnect); err != nil {
 		return err
 	}
 	return a.noted(w, r, user, "update program", c.Slug)
+}
+
+func (a *App) tool(ctx context.Context, id int64) (c db.Connector, t db.Tool, err error) {
+	if c, err = a.q.Connector(ctx, id); err != nil {
+		return c, t, err
+	}
+	if c.PartOf != nil { // it changes with the first one
+		return c, t, pgx.ErrNoRows
+	}
+	t, err = a.q.Tool(ctx, id)
+	return c, t, err
+}
+
+// replaceTool changes a program for another version of it, in all its environments or in none. One that came by itself, from an
+// address, may not take its key to more places than the administrator saw. One uploaded by hand may have other environments, or
+// exchange the sign-in elsewhere: the client is kept, and reconnect says that the administrator knows that people connect again.
+func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up upload, from *source, reconnect bool) error {
+	if up.Command != old.Command {
+		return problem{http.StatusConflict, "This is another program: " + up.Command + ", not " + old.Command + "."}
+	}
+	parts, err := a.q.ToolParts(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	entry, mayMove := up.OAuth, false
+	if up.Defined && from == nil && whichSignsIn(c.Access) && up.SignIn == c.Access && up.Env == c.Env {
+		var door Door
+		if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
+			return err
+		}
+		entry.ClientID, entry.ClientSecret = door.ClientID, door.ClientSecret
+		mayMove = door.AuthURL == entry.AuthURL && door.TokenURL == entry.TokenURL && (entry.RevokeURL == "" || door.RevokeURL == entry.RevokeURL) // the client's secret goes nowhere else
+	}
+	doorTo := func(place Environment) (any, error) {
+		entry.Exchange = place.Exchange
+		return a.secretOf(ctx, http.DefaultClient, c.Slug, c.Access, "", place.Hosts[0], entry)
+	}
+	places := append([]Environment{{Command: up.Command, Hosts: up.Hosts, Settings: up.Settings, Exchange: up.OAuth.Exchange}}, up.Environments...)
+	doors, fresh := map[int64]any{}, map[string]any{} // of those that change, and of those that are new
+	var kept, gone []db.ToolPartsRow
+	for _, part := range parts {
+		at := slices.IndexFunc(places, func(p Environment) bool { return p.Command == part.Tool.Command })
+		if up.Defined && at < 0 {
+			gone = append(gone, part)
+			continue
+		}
+		if up.Defined {
+			same, err := a.follow(&part, up, places[at], from != nil)
+			if err != nil {
+				return err
+			}
+			if !same && !mayMove {
+				return problem{http.StatusConflict, "People connect to this version in another way. Remove the program and add it again."}
+			}
+			if !same {
+				if doors[part.Connector.ID], err = doorTo(places[at]); err != nil {
+					return err
+				}
+			}
+		}
+		kept = append(kept, part)
+	}
+	for _, place := range places {
+		if !up.Defined || slices.ContainsFunc(parts, func(p db.ToolPartsRow) bool { return p.Tool.Command == place.Command }) {
+			continue
+		}
+		if !mayMove {
+			return problem{http.StatusConflict, "This version has other environments. Upload it by hand, or remove the program and add it again."}
+		}
+		if fresh[place.Command], err = doorTo(place); err != nil {
+			return err
+		}
+	}
+	if len(gone) > 0 && !mayMove {
+		return problem{http.StatusConflict, "This version has other environments. Upload it by hand, or remove the program and add it again."}
+	}
+	if len(gone)+len(doors)+len(fresh) > 0 && !reconnect {
+		return problem{http.StatusPreconditionRequired, "This version works in other places. People will have to connect again."}
+	}
+	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		q := a.q.WithTx(tx)
+		for _, part := range gone {
+			if _, err := q.RemoveConnector(ctx, db.RemoveConnectorParams{ID: part.Connector.ID}); err != nil {
+				return err
+			}
+		}
+		for _, part := range kept {
+			id := part.Connector.ID
+			if err := q.SetConnectorHosts(ctx, db.SetConnectorHostsParams{ID: id, Hosts: append([]string{}, part.Connector.Hosts...)}); err != nil {
+				return err
+			}
+			if err := setTool(ctx, q, id, part.Tool.Command, up, part.Tool.Settings); err != nil {
+				return err
+			}
+			if door := doors[id]; door != nil { // a key from the other place must not reach this one
+				if err := errors.Join(q.SetConnectorSecret(ctx, db.SetConnectorSecretParams{ID: id, Secret: a.seal(door, ofCompany(id))}), q.DisconnectAll(ctx, id)); err != nil {
+					return err
+				}
+			}
+		}
+		for _, place := range places {
+			if door := fresh[place.Command]; door != nil {
+				if _, err := a.addPlace(ctx, q, db.AddConnectorParams{GroupID: c.GroupID, Title: c.Title, Access: c.Access, Env: c.Env, About: c.About, PartOf: &c.ID}, place, door, up); err != nil {
+					return err
+				}
+			}
+		}
+		if up.Defined {
+			family := ""
+			if len(places) > 1 {
+				family = c.Title
+			}
+			if err := q.SetFamily(ctx, db.SetFamilyParams{ID: c.ID, Family: family}); err != nil {
+				return err
+			}
+		}
+		if err := saveBuilds(ctx, q, c.ID, up); err != nil || from == nil {
+			return err
+		}
+		return a.saveSource(ctx, q, c.ID, *from)
+	})
+	if err != nil && strings.Contains(err.Error(), "23505") {
+		return problem{http.StatusConflict, "The name or command of an environment is already in use."}
+	}
+	if err != nil {
+		return err
+	}
+	return a.connectorsChanged(ctx, false, db.User{})
+}
+
+// follow changes what a program runs with in one environment for what the program.yaml of a new version says. same: people are
+// still connected to it.
+func (a *App) follow(part *db.ToolPartsRow, up upload, place Environment, byItself bool) (same bool, err error) {
+	c := &part.Connector
+	now := up.Definition
+	now.OAuth.Exchange = place.Exchange
+	if same, err = a.sameDoor(*c, now); err != nil {
+		return false, err
+	}
+	had := c.Hosts
+	if c.Access != "open" {
+		c.Hosts = place.Hosts
+	}
+	if byItself && slices.ContainsFunc(c.Hosts, func(one string) bool { return !slices.Contains(had, one) }) {
+		return false, problem{http.StatusConflict, "The new version sends its key to other addresses. If that is right, upload it by hand."}
+	}
+	if err := checkRun(c.Access, c.Env, c.Hosts, place.Settings); err != nil {
+		return false, problem{http.StatusBadRequest, err.Error()}
+	}
+	part.Tool.Settings = encode(orEmpty(place.Settings))
+	return same, nil
 }
 
 // sameDoor: what people connected with still works if the program.yaml of a new version is followed. It may leave the choice
@@ -193,11 +350,13 @@ func (a *App) sameDoor(c db.Connector, now Definition) (bool, error) {
 	return door.AuthURL == now.OAuth.AuthURL && door.TokenURL == now.OAuth.TokenURL && reflect.DeepEqual(door.Exchange, now.OAuth.Exchange), nil
 }
 
-func saveTool(ctx context.Context, q *db.Queries, id int64, command string, up upload, settings []byte) error {
-	if err := q.SetTool(ctx, db.SetToolParams{ConnectorID: id, Command: command, Settings: settings,
-		Description: up.skill.Description, Body: up.skill.Body, Files: encode(orEmpty(up.skill.Files))}); err != nil {
-		return err
-	}
+func setTool(ctx context.Context, q *db.Queries, id int64, command string, up upload, settings []byte) error {
+	return q.SetTool(ctx, db.SetToolParams{ConnectorID: id, Command: command, Settings: settings,
+		Description: up.skill.Description, Body: up.skill.Body, Files: encode(orEmpty(up.skill.Files))})
+}
+
+// saveBuilds keeps the program itself, once for all its environments.
+func saveBuilds(ctx context.Context, q *db.Queries, id int64, up upload) error {
 	if err := q.ClearToolBuilds(ctx, id); err != nil {
 		return err
 	}
@@ -234,8 +393,8 @@ func checkRun(access, env string, hosts []string, settings map[string]string) er
 
 // ---- What is in the files ----
 
-// readUpload takes a zip or the files themselves, and what was written in the form.
-func readUpload(w http.ResponseWriter, r *http.Request) (up upload, form []byte, err error) {
+// readUpload takes a zip or the files themselves, and what was written in the form. Without files, the form says where to get them.
+func (a *App) readUpload(w http.ResponseWriter, r *http.Request) (up upload, form []byte, err error) {
 	http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Minute))
 	r.Body = http.MaxBytesReader(w, r.Body, maxTool)
 	parts, err := r.MultipartReader()
@@ -265,6 +424,11 @@ func readUpload(w http.ResponseWriter, r *http.Request) (up upload, form []byte,
 		case part.FileName() != "":
 			files[path.Base(part.FileName())] = raw
 		}
+	}
+	var in struct{ Source source }
+	if len(files) == 0 && json.Unmarshal(form, &in) == nil && in.Source.Address != "" {
+		up, _, err = fetchTool(r.Context(), in.Source)
+		return up, form, err
 	}
 	if up, err = sortUpload(files); err != nil {
 		return up, nil, problem{http.StatusBadRequest, err.Error()}
@@ -315,13 +479,12 @@ func sortUpload(files map[string][]byte) (up upload, err error) {
 		switch {
 		case strings.HasPrefix(base, "."):
 		case base == "program.yaml" || base == "program.yml":
-			if up.defined {
+			if up.Defined {
 				return up, errors.New("There is more than one program.yaml.")
 			}
 			if up.Definition, err = readProgramFile(content); err != nil {
 				return up, errors.New("program.yaml is not valid: " + err.Error())
 			}
-			up.defined = true
 		case err != nil:
 			return up, errors.New(base + " " + err.Error())
 		case is && arch != "":
@@ -371,6 +534,13 @@ func sortUpload(files map[string][]byte) (up upload, err error) {
 		return up, errors.New("This server needs the program for Linux on " + runtime.GOARCH + ".")
 	}
 	up.Command = cmp.Or(up.Command, command)
+	for i, one := range up.Environments {
+		its := up.Command + "-" + slug(one.Name)
+		if !commandFormat.MatchString(its) || slices.ContainsFunc(up.Environments[:i], func(other Environment) bool { return other.Command == its }) {
+			return up, errors.New("An environment's name is too long, or there twice: " + one.Name)
+		}
+		up.Environments[i].Command = its
+	}
 	up.Kind, up.SignIn = "cli", cmp.Or(up.SignIn, "open")
 	up.Name, up.About = cmp.Or(up.Name, up.Command), cmp.Or(up.About, strings.ToValidUTF8(up.skill.Description[:min(len(up.skill.Description), 300)], ""))
 	return up, nil
@@ -420,13 +590,31 @@ func toolFiles(list []db.ConnectorsForRow, tools []db.ToolsHereRow, files map[st
 		}
 		programs["programs/"+t.Command] = tools[at]
 		files["bin/"+t.Command] = []byte(starter(c, settings))
+		if c.PartOf != nil { // the first one's skill is for all
+			continue
+		}
 		folder := "skills/" + toolPrefix + c.Slug
 		for name, content := range more {
 			files[folder+"/"+name] = []byte(content)
 		}
-		files[folder+"/SKILL.md"] = document(map[string]any{"name": toolPrefix + c.Slug, "description": t.Description}, t.Body)
+		files[folder+"/SKILL.md"] = document(map[string]any{"name": toolPrefix + c.Slug, "description": t.Description}, t.Body+environmentsOf(c, list))
 	}
 	return programs, nil
+}
+
+// environmentsOf tells the assistant about the other commands of a program, and to say where an answer comes from.
+func environmentsOf(c db.ConnectorsForRow, list []db.ConnectorsForRow) string {
+	var others string
+	for _, one := range list {
+		if one.PartOf != nil && *one.PartOf == c.ID {
+			others += "- `" + one.Command + "`: " + one.Title + "\n"
+		}
+	}
+	if others == "" {
+		return ""
+	}
+	return "\n\n## Environments\n\nEach has its own command, used in the same way, and its own data:\n\n- `" + c.Command + "`: " + c.Title + "\n" + others +
+		"\nUse `" + c.Command + "` unless the person asks for another one. Never go on in another one because one fails. In each answer, say which one it is from.\n"
 }
 
 func starter(c db.ConnectorsForRow, settings map[string]string) string {
@@ -454,7 +642,7 @@ func (e *Environments) place(ctx context.Context, t db.ToolsHereRow, at string) 
 	defer e.tools.Unlock()
 	only := filepath.Join(e.SharedDir, "tools", t.Hash)
 	if _, err := os.Stat(only); errors.Is(err, os.ErrNotExist) {
-		content, err := e.q.ToolBuild(ctx, db.ToolBuildParams{ConnectorID: t.Tool.ConnectorID, Hash: t.Hash})
+		content, err := e.q.ToolBuild(ctx, t.Hash)
 		if err != nil {
 			return err
 		}

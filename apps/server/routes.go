@@ -117,6 +117,8 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /company/admin/tools/read", a.admin(a.readTool))
 	m.HandleFunc("POST /company/admin/tools", a.admin(a.addTool))
 	m.HandleFunc("PUT /company/admin/tools/{id}", a.admin(a.changeTool))
+	m.HandleFunc("PUT /company/admin/tools/{id}/source", a.admin(a.sourceTool))
+	m.HandleFunc("POST /company/admin/tools/{id}/update", a.admin(a.updateTool))
 
 	m.HandleFunc("GET /company/admin/channels", a.admin(a.channels))
 	m.HandleFunc("POST /company/admin/channels", a.admin(a.addChannel))

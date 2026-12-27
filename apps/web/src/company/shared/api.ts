@@ -220,6 +220,7 @@ export type Known = {
 export type Part = {
   title: string;
   about: string;
+  kind?: string;
   url: string;
   scopes: string[];
   off?: boolean;
@@ -246,9 +247,23 @@ export type Connector = {
   /** Only of a program that an administrator uploaded. */
   command?: string;
   updatedAt?: string;
+  /** Where its newest version comes from, and why the last look there brought nothing. */
+  source?: string;
+  trouble?: string;
+  /** The program that it is another environment of. */
+  partOf?: number;
 };
 /** What is in the files of a program. */
-export type UploadedProgram = Known & { command: string; hosts?: string[] };
+export type UploadedProgram = Known & {
+  command: string;
+  hosts?: string[];
+  /** More places where the same program works, each with its command. */
+  environments?: { title: string; command: string; hosts: string[] | null }[];
+  /** It has a program.yaml, so there is little left to ask. */
+  defined?: boolean;
+  /** Which file it was, if it came from an address. */
+  seen?: string;
+};
 /** Something that a team, or without one the whole company, remembers. */
 export type SharedNote = {
   id: number;

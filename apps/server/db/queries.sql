@@ -288,14 +288,15 @@ where c.owner_id = $1
 order by c.title;
 
 -- name: Connectors :many
-select c.*, (select count(*) from connections n where n.connector_id = c.id) as people, coalesce(t.command, '')::text as command, coalesce(t.updated_at, 'epoch')::timestamptz as updated_at
+select c.*, (select count(*) from connections n where n.connector_id = c.id) as people, coalesce(t.command, '')::text as command, coalesce(t.updated_at, 'epoch')::timestamptz as updated_at,
+  coalesce(t.source, '')::text as source, coalesce(t.trouble, '')::text as trouble
 from connectors c left join tools t on t.connector_id = c.id where c.owner_id is null order by c.title;
 
 -- name: Connector :one
 select * from connectors where id = $1;
 
 -- name: AddConnector :one
-insert into connectors (group_id, slug, title, url, access, header, kind, owner_id, env, spec, about, family, hosts) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce(sqlc.narg(hosts)::text[], '{}')) returning id;
+insert into connectors (group_id, slug, title, url, access, header, kind, owner_id, env, spec, about, family, hosts, part_of) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce(sqlc.narg(hosts)::text[], '{}'), sqlc.narg(part_of)) returning id;
 
 -- name: Family :many
 -- Those of the company that share a sign-in with this one, itself among them.
@@ -719,7 +720,7 @@ select * from tools where connector_id = $1;
 
 -- name: ToolsHere :many
 -- Those that run on this server's processor.
-select sqlc.embed(t), b.hash from tools t join tool_builds b on b.connector_id = t.connector_id where b.arch in ('', sqlc.arg(arch)::text);
+select sqlc.embed(t), b.hash from tools t join connectors c on c.id = t.connector_id join tool_builds b on b.connector_id = coalesce(c.part_of, c.id) where b.arch in ('', sqlc.arg(arch)::text);
 
 -- name: ClearToolBuilds :exec
 delete from tool_builds where connector_id = $1;
@@ -728,10 +729,24 @@ delete from tool_builds where connector_id = $1;
 insert into tool_builds (connector_id, arch, hash, content) values ($1, $2, $3, $4);
 
 -- name: ToolBuild :one
-select content from tool_builds where connector_id = $1 and hash = $2 limit 1;
+select content from tool_builds where hash = $1 limit 1;
 
 -- name: ToolHashes :many
 select hash from tool_builds;
+
+-- name: SetToolSource :exec
+update tools set source = $2, source_key = $3, source_etag = $4, source_hash = $5, checked_at = now(), trouble = '' where connector_id = $1;
+
+-- name: SetToolTrouble :exec
+update tools set checked_at = now(), trouble = $2 where connector_id = $1;
+
+-- name: ToolsToCheck :many
+select connector_id from tools where source <> '' and checked_at < now() - interval '1 hour' order by checked_at;
+
+-- name: ToolParts :many
+-- A program and its other environments, itself first.
+select sqlc.embed(c), sqlc.embed(t) from connectors c join tools t on t.connector_id = c.id
+where c.id = $1 or c.part_of = $1 order by c.part_of nulls first, c.id;
 
 -- name: NotesFor :many
 -- What an account may see: the company's, and those of the teams it is in now.
@@ -774,3 +789,14 @@ select pg_advisory_xact_lock(18, coalesce(sqlc.narg(group_id)::bigint, 0)::int);
 -- name: InTeam :one
 select (sqlc.narg(group_id)::bigint is null or exists (
   select 1 from group_members m where m.group_id = sqlc.narg(group_id) and m.user_id = sqlc.arg(user_id)))::bool;
+
+-- name: ConnectorSecret :one
+-- It stays as it is until the end of the transaction.
+select secret from connectors where id = $1 for share;
+
+-- name: SetFamily :exec
+-- Of a program and its other environments.
+update connectors set family = $2 where id = $1 or part_of = $1;
+
+-- name: DisconnectAll :exec
+delete from connections where connector_id = $1;

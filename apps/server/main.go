@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata" // the image has none
@@ -33,6 +34,7 @@ type App struct {
 	profile   *Profile
 	catalogue catalogue
 	renewals  singleflight.Group
+	updates   sync.Mutex                                                                            // held while a program is changed for another version
 	asks      func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
 	google    func(context.Context) (*oidc.Provider, error)                                         // who signs what Google Chat sends
 }
@@ -117,6 +119,7 @@ func main() {
 	go app.envs.Watch(ctx)
 	go app.programs.Watch(ctx)
 	go app.backups.Watch(ctx)
+	go app.watchTools(ctx)
 	go app.resume(ctx)
 	go app.mailboxes(ctx)
 	go app.resumeJobs(ctx)
