@@ -263,6 +263,17 @@ export type UploadedProgram = Known & {
   /** Which file it was, if it came from an address. */
   seen?: string;
 };
+/** Something that a team, or without one the whole company, remembers. */
+export type SharedNote = {
+  id: number;
+  groupId: number | null;
+  text: string;
+  author: string;
+  at: string;
+  /** What it took the place of. */
+  before: string;
+  canChange: boolean;
+};
 export type CompanyFile = { path: string; size: number; updatedAt: string };
 
 const SPACE = "company:space";

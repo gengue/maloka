@@ -747,3 +747,45 @@ select connector_id from tools where source <> '' and checked_at < now() - inter
 -- A program and its other environments, itself first.
 select sqlc.embed(c), sqlc.embed(t) from connectors c join tools t on t.connector_id = c.id
 where c.id = $1 or c.part_of = $1 order by c.part_of nulls first, c.id;
+
+-- name: NotesFor :many
+-- What an account may see: the company's, and those of the teams it is in now.
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, coalesce(nullif(u.name, ''), u.email)::text as author, u.role,
+  coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
+from notes n join users u on u.id = n.author_id
+where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
+order by n.id desc;
+
+-- name: NoteFor :one
+-- Also one that was deleted, so that it can come back.
+select n.* from notes n
+where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $2));
+
+-- name: NotesLately :one
+select count(*) from notes where author_id = $1 and created_at > now() - interval '1 hour';
+
+-- name: AddNote :one
+insert into notes (group_id, text, author_id) values ($1, $2, $3) returning id;
+
+-- name: SetMeaning :exec
+update notes set meaning = $2 where id = $1;
+
+-- name: EndNotes :execrows
+update notes set ended_at = now(), replaced_by = sqlc.narg(replaced_by) where id = any(sqlc.arg(ids)::bigint[]) and ended_at is null;
+
+-- name: ReviveNote :execrows
+update notes set ended_at = null where id = $1 and ended_at is not null and replaced_by is null;
+
+-- name: ReviveReplaced :execrows
+update notes set ended_at = null, replaced_by = null where replaced_by = $1;
+
+-- name: ForgetNotes :exec
+delete from notes where ended_at < now() - interval '30 days';
+
+-- name: LockNotes :exec
+-- Until the transaction ends. In its own statement, so that what is read next is what the one before left.
+select pg_advisory_xact_lock(18, coalesce(sqlc.narg(group_id)::bigint, 0)::int);
+
+-- name: InTeam :one
+select (sqlc.narg(group_id)::bigint is null or exists (
+  select 1 from group_members m where m.group_id = sqlc.narg(group_id) and m.user_id = sqlc.arg(user_id)))::bool;

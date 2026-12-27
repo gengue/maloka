@@ -131,7 +131,7 @@ func (a *App) addConnector(own bool) handler {
 		}
 		name := slug(in.Title)
 		target, err := url.Parse(in.URL)
-		if name == "" || name == botsServer || len(name) > 40 || err != nil || target.Host == "" || target.User != nil || (target.Scheme != "https" && target.Scheme != "http") || !headerNames.MatchString(in.Header) {
+		if name == "" || ourServer(name) || len(name) > 40 || err != nil || target.Host == "" || target.User != nil || (target.Scheme != "https" && target.Scheme != "http") || !headerNames.MatchString(in.Header) {
 			return problem{http.StatusBadRequest, "The name or the address is not valid."}
 		}
 		row := db.AddConnectorParams{GroupID: in.GroupID, Slug: name, Title: in.Title, Url: in.URL, Access: in.Access, Header: in.Header, Kind: cmp.Or(in.Kind, "mcp"), Env: in.Env, Spec: in.Spec, About: in.About, Family: in.Family}
@@ -180,7 +180,7 @@ func (a *App) addConnector(own bool) handler {
 			all = nil
 			for _, part := range in.Parts {
 				at, err := url.Parse(part.Address)
-				if slug(part.Name) == "" || slug(part.Name) == botsServer || len(part.Name) > 40 || len(part.About) > 300 || err != nil || at.Host == "" || at.User != nil || at.Scheme != "https" && at.Scheme != "http" || len(part.Scopes) == 0 {
+				if slug(part.Name) == "" || ourServer(slug(part.Name)) || len(part.Name) > 40 || len(part.About) > 300 || err != nil || at.Host == "" || at.User != nil || at.Scheme != "https" && at.Scheme != "http" || len(part.Scopes) == 0 {
 					return problem{http.StatusBadRequest, "The name or the address is not valid."}
 				}
 				mine, door := row, secret.(Door)
@@ -318,6 +318,8 @@ func (a *App) connectorsChanged(ctx context.Context, own bool, user db.User) err
 
 // ---- What each harness reads ----
 
+func ourServer(name string) bool { return name == botsServer || name == memoryServer }
+
 // connectorFiles gives the three harnesses the same connectors, each in its own form.
 func connectorFiles(list []db.ConnectorsForRow) (opencode map[string]any, codex string, claude map[string]any) {
 	opencode, claude = map[string]any{}, map[string]any{}
@@ -329,12 +331,13 @@ func connectorFiles(list []db.ConnectorsForRow) (opencode map[string]any, codex 
 		fmt.Fprintf(&toml, "\n[mcp_servers.%s]\nurl = %q\nbearer_token_env_var = \"OPENROUTER_API_KEY\"\n", name, at)
 	}
 	for _, c := range list {
-		if c.Ready && c.Kind == "mcp" && c.Slug != botsServer {
+		if c.Ready && c.Kind == "mcp" && !ourServer(c.Slug) {
 			add(c.Slug, "/connectors/"+c.Slug)
 		}
 	}
 	// Also for who has no bots yet: agents start again when this changes, and the first bot is no moment for that.
 	add(botsServer, "/"+botsServer)
+	add(memoryServer, "/"+memoryServer)
 	return opencode, toml.String(), claude
 }
 
@@ -350,7 +353,7 @@ func askBeforeWriting(list []db.ConnectorsForRow) []map[string]string {
 		rules = append(rules, map[string]string{"action": tools, "resource": "*", "effect": effect})
 	}
 	for _, c := range list {
-		if !c.Ready || c.Kind != "mcp" || c.Slug == botsServer {
+		if !c.Ready || c.Kind != "mcp" || ourServer(c.Slug) {
 			continue
 		}
 		add(c.Slug+"_*", "ask")

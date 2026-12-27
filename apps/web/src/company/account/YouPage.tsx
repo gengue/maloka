@@ -15,13 +15,13 @@ import { CompanyWords } from "../admin/ContextTab";
 import { Computers } from "./Computers";
 import { Keys } from "./Keys";
 import { LedTeams } from "./LedTeams";
-import { Memory } from "./Memory";
+import { MemoryTab } from "./Memory";
 import { Subscriptions } from "./Subscriptions";
 import { UsageOf } from "./UsageOf";
 import { chooseMode, isSimple, me } from "../shared/me";
 import { done, failed, List, Page, Row, Section, Tabs } from "../shared/parts";
 
-const TABS = ["About you", "Teams I lead", "Connections", "Usage", "Settings"] as const;
+const TABS = ["About you", "Memory", "Teams I lead", "Connections", "Usage", "Settings"] as const;
 
 export function YouPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]>(
@@ -46,6 +46,7 @@ export function YouPage() {
         />
       )}
       {me.space || tab === "About you" ? <About /> : null}
+      {!me.space && tab === "Memory" ? <MemoryTab /> : null}
       {tab === "Teams I lead" ? <LedTeams /> : null}
       {tab === "Connections" ? (
         <>
@@ -88,7 +89,6 @@ function About() {
           </Button>
         )}
       </Section>
-      {me.space ? null : <Memory />}
       {me.profile ? (
         <Section title="From your company's records">
           <p className="whitespace-pre-wrap rounded-xl border bg-card p-4 text-sm">{me.profile}</p>

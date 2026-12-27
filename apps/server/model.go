@@ -70,6 +70,10 @@ func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answering(w, r, func() error { return p.botsTool(w, r, user) })
 		return
 	}
+	if r.URL.Path == "/"+memoryServer {
+		answering(w, r, func() error { return p.memoryTool(w, r, user) })
+		return
+	}
 	if name, ok := strings.CutPrefix(r.URL.Path, "/pages/"); ok && r.Method == "PUT" {
 		answering(w, r, func() error { return p.publish(w, r, user, name) })
 		return
@@ -198,17 +202,13 @@ func (p *ModelProxy) complete(w http.ResponseWriter, r *http.Request, user db.Us
 		refuse(w, http.StatusForbidden, "This model is not allowed")
 		return
 	}
-	limits, err := p.q.LimitsFor(r.Context(), user.ID)
-	if err != nil {
+	if over, err := p.overLimit(r.Context(), user.ID); err != nil {
 		log.Println("limits:", err)
 		refuse(w, http.StatusInternalServerError, "Try again")
 		return
-	}
-	for _, l := range limits {
-		if l.Spent >= l.Usd {
-			refuse(w, http.StatusPaymentRequired, "Spending limit reached")
-			return
-		}
+	} else if over {
+		refuse(w, http.StatusPaymentRequired, "Spending limit reached")
+		return
 	}
 	var program *int64
 	if app != nil {
@@ -281,6 +281,11 @@ func (p *ModelProxy) complete(w http.ResponseWriter, r *http.Request, user db.Us
 	if err := p.q.AddUsage(ctx, db.AddUsageParams{UserID: user.ID, Model: model, InputTokens: u.Input, OutputTokens: u.Output, Usd: u.Cost, ProgramID: program}); err != nil {
 		log.Println("usage:", err)
 	}
+}
+
+func (a *App) overLimit(ctx context.Context, id int64) (bool, error) {
+	limits, err := a.q.LimitsFor(ctx, id)
+	return slices.ContainsFunc(limits, func(l db.LimitsForRow) bool { return l.Spent >= l.Usd }), err
 }
 
 type usage struct {

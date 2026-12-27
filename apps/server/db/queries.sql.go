@@ -304,6 +304,23 @@ func (q *Queries) AddKey(ctx context.Context, arg AddKeyParams) error {
 	return err
 }
 
+const addNote = `-- name: AddNote :one
+insert into notes (group_id, text, author_id) values ($1, $2, $3) returning id
+`
+
+type AddNoteParams struct {
+	GroupID  *int64 `json:"groupId"`
+	Text     string `json:"text"`
+	AuthorID int64  `json:"authorId"`
+}
+
+func (q *Queries) AddNote(ctx context.Context, arg AddNoteParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addNote, arg.GroupID, arg.Text, arg.AuthorID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const addNotice = `-- name: AddNotice :exec
 insert into notices (account_id, user_id) values ($1, $2) on conflict do nothing
 `
@@ -1498,6 +1515,23 @@ func (q *Queries) EndHookCall(ctx context.Context, arg EndHookCallParams) error 
 	return err
 }
 
+const endNotes = `-- name: EndNotes :execrows
+update notes set ended_at = now(), replaced_by = $1 where id = any($2::bigint[]) and ended_at is null
+`
+
+type EndNotesParams struct {
+	ReplacedBy *int64  `json:"replacedBy"`
+	Ids        []int64 `json:"ids"`
+}
+
+func (q *Queries) EndNotes(ctx context.Context, arg EndNotesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endNotes, arg.ReplacedBy, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const enterGroup = `-- name: EnterGroup :exec
 insert into group_members (group_id, user_id) values ($1, $2) on conflict do nothing
 `
@@ -1663,6 +1697,15 @@ func (q *Queries) ForgetChannelMessages(ctx context.Context) error {
 	return err
 }
 
+const forgetNotes = `-- name: ForgetNotes :exec
+delete from notes where ended_at < now() - interval '30 days'
+`
+
+func (q *Queries) ForgetNotes(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, forgetNotes)
+	return err
+}
+
 const giveProgram = `-- name: GiveProgram :exec
 with given as (update programs set allowed = '{}' where programs.id = $2 returning share_id)
 update shares s set account_id = $1, author_id = $1,
@@ -1798,6 +1841,23 @@ func (q *Queries) Hooks(ctx context.Context, accountID int64) ([]HooksRow, error
 		return nil, err
 	}
 	return items, nil
+}
+
+const inTeam = `-- name: InTeam :one
+select ($1::bigint is null or exists (
+  select 1 from group_members m where m.group_id = $1 and m.user_id = $2))::bool
+`
+
+type InTeamParams struct {
+	GroupID *int64 `json:"groupId"`
+	UserID  int64  `json:"userId"`
+}
+
+func (q *Queries) InTeam(ctx context.Context, arg InTeamParams) (bool, error) {
+	row := q.db.QueryRow(ctx, inTeam, arg.GroupID, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const install = `-- name: Install :exec
@@ -2196,6 +2256,16 @@ func (q *Queries) LockConnection(ctx context.Context, arg LockConnectionParams) 
 	return secret, err
 }
 
+const lockNotes = `-- name: LockNotes :exec
+select pg_advisory_xact_lock(18, coalesce($1::bigint, 0)::int)
+`
+
+// Until the transaction ends. In its own statement, so that what is read next is what the one before left.
+func (q *Queries) LockNotes(ctx context.Context, groupID *int64) error {
+	_, err := q.db.Exec(ctx, lockNotes, groupID)
+	return err
+}
+
 const lockPrograms = `-- name: LockPrograms :exec
 lock table programs in share row exclusive mode
 `
@@ -2365,6 +2435,95 @@ func (q *Queries) NextChannelMessage(ctx context.Context, arg NextChannelMessage
 		&i.At,
 	)
 	return i, err
+}
+
+const noteFor = `-- name: NoteFor :one
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by from notes n
+where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $2))
+`
+
+type NoteForParams struct {
+	ID     int64 `json:"id"`
+	UserID int64 `json:"userId"`
+}
+
+// Also one that was deleted, so that it can come back.
+func (q *Queries) NoteFor(ctx context.Context, arg NoteForParams) (Note, error) {
+	row := q.db.QueryRow(ctx, noteFor, arg.ID, arg.UserID)
+	var i Note
+	err := row.Scan(
+		&i.ID,
+		&i.GroupID,
+		&i.Text,
+		&i.Meaning,
+		&i.AuthorID,
+		&i.CreatedAt,
+		&i.EndedAt,
+		&i.ReplacedBy,
+	)
+	return i, err
+}
+
+const notesFor = `-- name: NotesFor :many
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, coalesce(nullif(u.name, ''), u.email)::text as author, u.role,
+  coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
+from notes n join users u on u.id = n.author_id
+where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
+order by n.id desc
+`
+
+type NotesForRow struct {
+	ID        int64     `json:"id"`
+	GroupID   *int64    `json:"groupId"`
+	Text      string    `json:"text"`
+	Meaning   []byte    `json:"meaning"`
+	AuthorID  int64     `json:"authorId"`
+	CreatedAt time.Time `json:"createdAt"`
+	Author    string    `json:"author"`
+	Role      string    `json:"role"`
+	Before    string    `json:"before"`
+}
+
+// What an account may see: the company's, and those of the teams it is in now.
+func (q *Queries) NotesFor(ctx context.Context, userID int64) ([]NotesForRow, error) {
+	rows, err := q.db.Query(ctx, notesFor, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NotesForRow{}
+	for rows.Next() {
+		var i NotesForRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.Text,
+			&i.Meaning,
+			&i.AuthorID,
+			&i.CreatedAt,
+			&i.Author,
+			&i.Role,
+			&i.Before,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const notesLately = `-- name: NotesLately :one
+select count(*) from notes where author_id = $1 and created_at > now() - interval '1 hour'
+`
+
+func (q *Queries) NotesLately(ctx context.Context, authorID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, notesLately, authorID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const notice = `-- name: Notice :one
@@ -3164,6 +3323,30 @@ func (q *Queries) Revisions(ctx context.Context, itemID int64) ([]RevisionsRow, 
 	return items, nil
 }
 
+const reviveNote = `-- name: ReviveNote :execrows
+update notes set ended_at = null where id = $1 and ended_at is not null and replaced_by is null
+`
+
+func (q *Queries) ReviveNote(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, reviveNote, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const reviveReplaced = `-- name: ReviveReplaced :execrows
+update notes set ended_at = null, replaced_by = null where replaced_by = $1
+`
+
+func (q *Queries) ReviveReplaced(ctx context.Context, replacedBy *int64) (int64, error) {
+	result, err := q.db.Exec(ctx, reviveReplaced, replacedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const saveCompanyFile = `-- name: SaveCompanyFile :exec
 insert into company_files (path, content, size) values ($1, $2, $3)
 on conflict (path) do update set content = excluded.content, size = excluded.size, updated_at = now()
@@ -3442,6 +3625,20 @@ type SetManifestParams struct {
 
 func (q *Queries) SetManifest(ctx context.Context, arg SetManifestParams) error {
 	_, err := q.db.Exec(ctx, setManifest, arg.ID, arg.Manifest)
+	return err
+}
+
+const setMeaning = `-- name: SetMeaning :exec
+update notes set meaning = $2 where id = $1
+`
+
+type SetMeaningParams struct {
+	ID      int64  `json:"id"`
+	Meaning []byte `json:"meaning"`
+}
+
+func (q *Queries) SetMeaning(ctx context.Context, arg SetMeaningParams) error {
+	_, err := q.db.Exec(ctx, setMeaning, arg.ID, arg.Meaning)
 	return err
 }
 

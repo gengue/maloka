@@ -585,6 +585,9 @@ func (e *Environments) sweep(ctx context.Context) {
 	if err := e.q.DeleteExpiredSessions(ctx); err != nil {
 		log.Println("watch:", err)
 	}
+	if err := e.q.ForgetNotes(ctx); err != nil {
+		log.Println("watch:", err)
+	}
 }
 
 func (env *environment) idleFor() time.Duration {
