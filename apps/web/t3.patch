@@ -674,17 +674,34 @@ index 849b8a65..1333470a 100644
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index dad74273..76fbd30a 100644
+index dad74273..b4d455be 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -2537,8 +2537,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
-   const primaryActionSendDisabledReason =
+@@ -1698,6 +1698,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     !composerDraftHasUserContent(composerDraft) &&
+     !messageHasPreparingImages &&
+     !isEditingQueuedMessage;
++  // A message may wait for the connection (company/chat/sendOnceAwake). An answer may not.
++  const cannotWaitForConnection =
++    environmentUnavailable !== null && (activePendingProgress !== null || showResumeAction);
+   const collapsedComposerPrimaryActionDisabled =
+     phase === "running" ||
+     isSendBusy ||
+@@ -1705,7 +1708,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     isSendDisabled ||
+     noProviderAvailable ||
+     projectSelectionRequired ||
+-    environmentUnavailable !== null ||
++    cannotWaitForConnection ||
+     (!hasMessageToSend && !showResumeAction);
+   const collapsedComposerPrimaryActionLabel = composerSendHeld
+     ? gt`Sending when ready`
+@@ -2538,7 +2541,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      (activePendingProgress ? attachmentBlockReason : sendDisabledReason) ??
      (speechInput.preparing ? gt`Preparing voice input` : null);
-+  // A message may wait for the connection (company/chat/sendOnceAwake). An answer may not.
    const primaryActionEnvironmentUnavailable =
 -    environmentUnavailable !== null ||
-+    (environmentUnavailable !== null && Boolean(activePendingProgress)) ||
++    cannotWaitForConnection ||
      (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
    const composerSuggestionsVisible =
      composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;

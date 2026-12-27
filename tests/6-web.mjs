@@ -207,7 +207,7 @@ check("their own subscriptions can be connected", await page.getByText("ChatGPT 
 await button(page, "Add account").click();
 check("so can any assistant T3 Code runs", await page.getByRole("radio", { name: /Grok/ }).waitFor().then(() => true) && await page.getByRole("radio", { name: /Copilot/ }).isVisible());
 await page.keyboard.press("Escape");
-await page.getByRole("dialog").waitFor({ state: "detached" });
+await page.getByRole("radio", { name: /Grok/ }).waitFor({ state: "detached" });
 await button(page, "Add connection").click();
 await page.getByRole("combobox", { name: "Type" }).click();
 await page.getByRole("option", { name: /^API/ }).click();
