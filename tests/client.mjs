@@ -51,7 +51,7 @@ export function t3For(cookie, space) {
   let up;
   const online = new Promise((resolve) => (up = resolve));
   const client = new T3((on) => on && up());
-  return { client, online, use: () => useCookie(cookie, space), ask: (text, threadId) => ask(client, cookie, text, threadId, space) };
+  return { client, online, use: () => useCookie(cookie, space), ask: (text, threadId, assistant) => ask(client, cookie, text, threadId, space, assistant) };
 }
 
 function within(url, space) {
@@ -65,11 +65,11 @@ function useCookie(cookie, space) {
 }
 
 /** Sends a message and waits for the finished answer. */
-async function ask(client, cookie, text, threadId, space) {
+async function ask(client, cookie, text, threadId, space, assistant) {
   useCookie(cookie, space);
   const model = "deepseek/deepseek-v4.1-flash";
   const seen = threadId ? await new Promise((r) => { const stop = client.thread(threadId, (c) => { r(c.messages.length); setTimeout(() => stop()); }); }) : 0;
-  const id = threadId ? (await client.send(threadId, text, model), threadId) : await client.start(text, model);
+  const id = threadId ? (await client.send(threadId, text, model), threadId) : await client.start(text, model, undefined, assistant);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`no answer to ${text.slice(0, 80)}`)), 60_000);
     const stop = client.thread(id, (c) => {

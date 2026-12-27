@@ -108,7 +108,13 @@ export class T3 {
     });
   }
 
-  async start(text: string, model: string, runtimeMode = "full-access") {
+  /** What Settings > Connections does with "Add account". */
+  addAssistant(instanceId: string, driver: string) {
+    const instance = { driver, enabled: true, config: {} };
+    return this.#call("server.updateSettings", { patch: {}, providerInstanceMutation: { operation: "create", instanceId, instance } });
+  }
+
+  async start(text: string, model: string, runtimeMode = "full-access", instanceId = "opencode") {
     const threadId = crypto.randomUUID();
     await this.#ensureProject();
     await this.#call("orchestration.launchThread", {
@@ -116,7 +122,7 @@ export class T3 {
       threadId,
       projectId: PROJECT,
       title: text.replace(/\s+/g, " ").slice(0, 60),
-      modelSelection: selection(model),
+      modelSelection: { ...selection(model), instanceId },
       // The container is the boundary, and it is the person's own.
       runtimeMode,
       interactionMode: "default",
