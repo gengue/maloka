@@ -39,12 +39,14 @@
 - **Main chat**: the chat called Assistant gives jobs to bots with the tool `ask_bots`. Each bot works in a T3 Code subthread of that chat, which starts
   with its whole definition and is kept for its next jobs, until the bot changes. The tool waits 15 seconds for the answers. T3 Code brings later ones, and
   the bot's questions, to the main chat as a message. A chat that a person starts with a bot is a normal chat.
-- **Learning from Google Chat**: off until an administrator turns on a group in Admin, Memory. Only groups that anyone in the company can join and that have
-  nobody from outside can be chosen, and this is checked before every reading. It reads with the administrator's own connection to Google Chat, so only groups
-  that they are in. Every night the company's first model takes the lasting facts out of the new messages, day by day; messages are not kept. Each note links to
+- **Learning from chats** (Google Chat and Slack): off until an administrator turns on a group in Admin, Memory. The list there is not configured anywhere:
+  it is the open groups that this administrator is in, asked for with their own connection to each app. Only groups that anyone in the company can join and that have
+  nobody from outside can be chosen, and this is checked before every reading. It goes on reading with the connection of
+  who turned the group on. Every night the company's first model takes the lasting facts out of the new messages, day by day; messages are not kept. Each note links to
   its message, may have a last day, and never ends what a person wrote. News end what was read before; two that contradict each other, with nothing saying what
   changed, both stay until someone keeps one in the page. Until then assistants give both, or go by the one that a person wrote. Once a week the same model
-  removes what nobody needs. Whatever goes can come back for 30 days. The cost is on that administrator's account.
+  removes what nobody needs. Whatever goes can come back for 30 days. The cost is on that administrator's account. Another app needs a
+  `chatSource` in `apps/server/listening.go` and a file in `apps/server/connectors/`.
 - **Marketplace**: bots, skills and connections on one page, with those a person already has marked. Bots, skills and automations are for the company or a group, each with the skills it needs. People add what they want; what an
   administrator gives to everyone needs no adding. Members propose, editors and administrators publish or ask for changes, every version is kept. It is mounted
   read-only where OpenCode, Codex and Claude Code each look for administrators' files. Skills can come from a zip, from GitHub or from GitLab.
