@@ -55,3 +55,14 @@ Google Chat:
 
 ClickUp: make a user for the assistant, create its personal API token, and connect it in Admin. The webhook is created by itself. People
 mention that user in a task's comments.
+
+## What the company learns from chats
+
+It works with Google Chat, Slack or both, and nothing about it is in `.env`:
+
+1. In Admin, Connections, set up Google Workspace (with its Google Chat part) or Slack. The form says what to do there.
+2. In Settings, Connections, sign in to it.
+3. In Admin, Memory, turn on the groups to read. Only open ones that you are in are offered, and all are off at first.
+
+Slack: the app has to be made in the company's own workspace, or Slack allows one request a minute. Answers in a thread that began more than two weeks
+before the last reading are not seen.

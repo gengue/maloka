@@ -531,7 +531,13 @@ export const Step = ({ text }: { text: string }) =>
     piece === "{callback}" ? (
       <Callback key={piece} />
     ) : piece.startsWith("https://") ? (
-      <a key={piece} className="underline" href={piece} target="_blank" rel="noreferrer">
+      <a
+        key={piece}
+        className="underline"
+        href={piece.replaceAll("{callback}", encodeURIComponent(CALLBACK))}
+        target="_blank"
+        rel="noreferrer"
+      >
         Open
       </a>
     ) : (
