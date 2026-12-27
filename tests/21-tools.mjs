@@ -8,7 +8,8 @@ const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@e
 const id = Object.fromEntries((await ana.api("admin/people")).body.people.map((p) => [p.email.split("@")[0], p.id]));
 const chat = t3For(bruno.cookie); await chat.online; await chat.ask("Hello"); // turns it on
 const started = () => docker("inspect", "-f", "{{.State.StartedAt}}", environment(id.bruno)), before = started();
-const inside = (cmd, ...shell) => { try { return docker("exec", environment(id.bruno), ...(shell.length ? shell : ["sh", "-c"]), cmd); } catch (e) { return `exit ${e.status} ${e.stdout}${e.stderr}`; } };
+const wake = () => { try { docker("unpause", environment(id.bruno)); } catch {} }; // it is paused when nobody uses it, and this goes around the server
+const inside = (cmd, ...shell) => { wake(); try { return docker("exec", environment(id.bruno), ...(shell.length ? shell : ["sh", "-c"]), cmd); } catch (e) { return `exit ${e.status} ${e.stdout}${e.stderr}`; } };
 for (const c of (await ana.api("admin/connectors")).body) if (c.command) await ana.api(`admin/connectors/${c.id}`, "DELETE");
 sql("delete from groups where name = 'Tide team'");
 await ana.api("admin/groups", "POST", { name: "Tide team" });
@@ -120,6 +121,13 @@ await hers.reload();
 await hers.getByText("Reef, Reef Trial").waitFor();
 check("and there is one thing to connect", await hers.getByRole("button", { name: "Connect", exact: true }).count() === 1);
 await shot(hers, "9-connect-both");
+const alone = file("program.yaml", about.buffer.toString().split("environments:")[0]);
+await pick(page, "New version", [file("reef", "#!/bin/sh\necho reef\n"), skill, alone]);
+await page.getByText("reef, reef-trial").waitFor({ state: "detached" });
+check("a new version can have an environment less, once confirmed", inside("reef-trial").startsWith("exit 127") && inside("reef").includes("is not connected"), inside("reef-trial"));
+await pick(page, "New version", [file("reef", "#!/bin/sh\necho reef\n"), skill, about]);
+await page.getByText("reef, reef-trial").waitFor();
+check("and one more, without asking for the client again", inside("reef-trial").includes("is not connected"), inside("reef-trial"));
 await page.getByRole("button", { name: "Remove: Reef" }).click();
 await page.getByText("reef, reef-trial").waitFor({ state: "detached" });
 check("both go together", inside("reef-trial").startsWith("exit 127"), inside("reef-trial"));
