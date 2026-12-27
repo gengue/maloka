@@ -234,7 +234,6 @@ func (e *Environments) policy(model string) map[string]any {
 		},
 		"limits": map[string]any{
 			"connect": false, "telemetry": false, "webhookTasks": false, "previewTunnel": false, "linkedEnvironments": false,
-			"providers": map[string]any{"allowedDrivers": []string{"opencode", "claudeAgent", "codex"}},
 			"updates":   map[string]string{"mode": "off"},
 		},
 	}

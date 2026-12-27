@@ -59,13 +59,15 @@ export const FOR_CODE: Record<string, true> = Object.fromEntries(
   [
     // General
     "language project-grouping project-order navigation-entries host-request-notifications",
-    "terminal-close-confirmation quit-confirmation telemetry privacy usage-limits-show-used working-shelf sidebar",
+    "quit-confirmation telemetry privacy working-shelf sidebar",
     // Appearance
-    "environment-identification terminal-font word-wrap thread-details-items sidebar-row-layout",
-    "composer-context html-preview-width shared-panel-width",
-    // Chat
-    "file-link-open-target file-links side-thread-open-target side-threads skills-in-slash-menu",
+    "environment-identification thread-details-items sidebar-row-layout composer-context html-preview-width",
+    // New chats
+    "add-project-starts-in ghq-clone-layout auto-settle-merged-threads keep-threads-with-pull-requests",
   ]
     .flatMap((ids) => ids.split(" "))
     .map((id) => [id, true]),
 );
+
+/** The assistant the company pays for: its settings are locked, so there is nothing to change. */
+export const ofCompany = (instanceId: string) => instanceId === "opencode";
