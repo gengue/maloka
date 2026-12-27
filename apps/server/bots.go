@@ -175,7 +175,7 @@ func askBots(bots []db.CatalogForRow) map[string]any {
 	text := func(about string) map[string]any { return map[string]any{"type": "string", "description": about} }
 	return map[string]any{
 		"name": "ask_bots", "title": "Ask bots",
-		"description": "Give jobs to the company's bots. Each has its own rules and knowledge that you do not have, so use the bot whenever a request is its job, " +
+		"description": "Only for the chat called Assistant: give jobs to the company's bots. Each has its own rules and knowledge that you do not have, so use the bot whenever a request is its job, " +
 			"instead of doing it yourself. Put several jobs in one call: they run at the same time. A bot remembers what you asked it before, so send changes and answers to the same bot. " +
 			"Pass on its answer complete, with its exact wording. If it asks something, ask the person. If a bot is still working, say so and end your turn: its answer arrives as a message.\nBots:" + listed(bots),
 		"inputSchema": map[string]any{"type": "object", "required": []string{"jobs"}, "additionalProperties": false, "properties": map[string]any{
@@ -191,6 +191,13 @@ func askBots(bots []db.CatalogForRow) map[string]any {
 
 func (a *App) giveJobs(ctx context.Context, account db.User, bots []db.CatalogForRow, jobs []botJob) (string, error) {
 	no := func(text string) error { return problem{http.StatusConflict, text} }
+	main, model, err := a.mainAtWork(ctx, account)
+	if err != nil {
+		return "", err
+	}
+	if main == "" { // not an error, and without the name of the other chat: models went looking for it
+		return "Do it yourself in this chat.", nil
+	}
 	seen := map[string]bool{}
 	for _, j := range jobs {
 		if !slices.ContainsFunc(bots, func(b db.CatalogForRow) bool { return b.Slug == j.Bot }) {
@@ -203,10 +210,6 @@ func (a *App) giveJobs(ctx context.Context, account db.User, bots []db.CatalogFo
 	}
 	if len(jobs) == 0 || len(jobs) > 6 {
 		return "", no("Give between one and six jobs.")
-	}
-	main, model, err := a.mainAtWork(ctx, account)
-	if err != nil {
-		return "", err
 	}
 	lately, err := a.q.JobsLately(ctx, account.ID)
 	if err != nil {
@@ -270,7 +273,8 @@ wait:
 	return strings.Join(out, "\n\n---\n\n"), nil
 }
 
-// mainAtWork: only the main chat gives jobs, while it answers. T3 Code does not say which chat a call comes from.
+// mainAtWork: only the main chat gives jobs, while it answers. T3 Code does not say which chat a call comes from, and
+// every chat of an account has the same tools, so the others see this one too. Without an id, the call is from another chat.
 func (a *App) mainAtWork(ctx context.Context, account db.User) (id string, model json.RawMessage, err error) {
 	main, err := a.q.Main(ctx, account.ID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -289,7 +293,7 @@ func (a *App) mainAtWork(ctx context.Context, account db.User) (id string, model
 			return main, chat.Thread.ModelSelection, nil
 		}
 	}
-	return "", nil, problem{http.StatusConflict, "Only the chat called Assistant gives jobs to bots. If you are a bot, do the job yourself now. Otherwise do what you can, and say that the chat called Assistant can ask the bots."}
+	return "", nil, nil
 }
 
 func (a *App) writeJob(ctx context.Context, account db.User, main string, bot db.CatalogForRow, ask botJob) (db.BotJob, error) {

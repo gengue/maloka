@@ -6,7 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../components/ui/popover";
-import type { DraftId } from "../../composerDraftStore";
+import { type DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { cn } from "../../lib/utils";
 import { moveDraftToProject } from "../../lib/moveDraftToProject";
@@ -89,13 +89,15 @@ export function ChoosePlace({
   const primary = usePrimaryEnvironmentId();
   const projects = useProjects();
   const open = useNewThreadHandler();
+  const { getComposerDraft } = useComposerDraftStore.getState();
   const cloud = projects.find((one) => one.environmentId === primary);
   const computer = projects.find((one) => one.environmentId !== primary);
   const here = computer !== undefined && activeProjectRef?.environmentId === computer.environmentId;
   const choose = (project: typeof cloud) => {
     if (!project || project.environmentId === activeProjectRef?.environmentId) return;
     if (draftId !== null && moveDraftToProject(draftId, project)) return;
-    void open(scopeProjectRef(project.environmentId, project.id));
+    const prompt = (draftId && getComposerDraft(draftId)?.prompt) ?? "";
+    void open(scopeProjectRef(project.environmentId, project.id), { prompt }); // the bot's name goes along
   };
   const look = (on: boolean) => ({
     size: "sm" as const,
