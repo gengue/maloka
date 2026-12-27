@@ -72,24 +72,39 @@ func (a *App) removeKey(w http.ResponseWriter, r *http.Request, user db.User) er
 func (a *App) byKey(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		ctx := r.Context()
 		answering(w, r, func() error {
-			used, err := a.q.KeyUsed(ctx, hash(key))
-			if err != nil {
+			account, ok := a.keyHolder(r.Context(), key)
+			if !ok {
 				return problem{http.StatusUnauthorized, "This key is not valid."}
-			}
-			account, err := a.q.User(ctx, used.AccountID)
-			if err != nil {
-				return err
-			}
-			if account.Space {
-				// Whoever made it may have left the team space since.
-				if _, _, err := a.space(ctx, itoa(account.ID), db.User{ID: used.AuthorID}, "editor"); err != nil {
-					return problem{http.StatusUnauthorized, "This key is not valid."}
-				}
 			}
 			return h(w, r, account)
 		})
+	}
+}
+
+func (a *App) keyHolder(ctx context.Context, key string) (db.User, bool) {
+	used, err := a.q.KeyUsed(ctx, hash(key))
+	if err != nil {
+		return db.User{}, false
+	}
+	account, err := a.q.User(ctx, used.AccountID)
+	if err == nil && account.Space {
+		// Whoever made it may have left the team space since.
+		_, _, err = a.space(ctx, itoa(account.ID), db.User{ID: used.AuthorID}, "editor")
+	}
+	return account, err == nil
+}
+
+// modelRoutes let a program call the company's models with a key, in the form that OpenAI made common.
+func (a *App) modelRoutes(m *http.ServeMux) {
+	proxy := &ModelProxy{App: a, holder: a.keyHolder, alone: true}
+	toProvider := func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path, r.URL.RawPath = "/api"+r.URL.Path, ""
+		proxy.ServeHTTP(w, r)
+	}
+	m.HandleFunc("GET /v1/models", toProvider)
+	for path := range modelCalls {
+		m.HandleFunc("POST "+strings.TrimPrefix(path, "/api"), toProvider)
 	}
 }
 
@@ -107,16 +122,21 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request, account db.Use
 	if in.Text == "" || len(in.Text) > 200_000 || in.Chat != "" && !chatIDs.MatchString(in.Chat) || in.Bot != "" && in.Chat != "" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	q, first := t3.Question{Thread: in.Chat, Message: uuid(), Title: title(in.Text), Text: in.Text}, in.Chat == ""
+	// The same Idempotency-Key is the same message, so whoever got no answer can ask again.
+	once := cmp.Or(r.Header.Get("Idempotency-Key"), rand.Text())
+	if len(once) > 200 {
+		return problem{http.StatusBadRequest, "The request is not valid."}
+	}
+	q, first := t3.Question{Thread: in.Chat, Message: numbered(a.Secret, "api-message:"+once, account.ID), Title: title(in.Text), Text: in.Text}, in.Chat == ""
 	if first {
-		q.Thread = uuid()
+		q.Thread = numbered(a.Secret, "api-chat:"+once, account.ID)
 	}
 	if in.Bot != "" {
 		items, err := a.q.CatalogFor(r.Context(), account.ID)
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(items, func(i db.CatalogForRow) bool { return i.Kind == "bot" && i.Slug == in.Bot && i.Mine && i.Revision > 0 }) {
+		if !slices.ContainsFunc(items, func(i db.CatalogForRow) bool { return i.Slug == in.Bot && installedBot(i) }) {
 			return problem{http.StatusNotFound, "This account does not have that bot."}
 		}
 		q.Text = "$" + botPrefix + in.Bot + " " + q.Text
@@ -134,9 +154,9 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request, account db.Use
 	case <-time.After(patience):
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
-		return reply(w, chatView{q.Thread, "working", ""})
+		return reply(w, chatView{Chat: q.Thread, Status: "working"})
 	case o := <-done:
-		return showChat(w, q.Thread, true, o.answer, o.err)
+		return a.showChat(w, r, account, q.Thread, true, o.answer, o.err)
 	}
 }
 
@@ -153,28 +173,94 @@ func (a *App) readChat(w http.ResponseWriter, r *http.Request, account db.User) 
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	done, answer, err := t3.Last(ctx, address, token, id)
-	return showChat(w, id, done, answer, err)
+	return a.showChat(w, r, account, id, done, answer, err)
 }
+
+// stopChat ends what the assistant is doing in a chat.
+func (a *App) stopChat(w http.ResponseWriter, r *http.Request, account db.User) error {
+	id := r.PathValue("id")
+	if !chatIDs.MatchString(id) {
+		return problem{http.StatusNotFound, "Not found."}
+	}
+	defer a.envs.Use(account.ID)()
+	address, token, err := a.envs.Start(r.Context(), account.ID, false)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	if err := t3.Stop(ctx, address, token, id); errors.Is(err, t3.ErrChatGone) {
+		return problem{http.StatusNotFound, "Not found."}
+	} else if err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// listBots are those that a message can go to.
+func (a *App) listBots(w http.ResponseWriter, r *http.Request, account db.User) error {
+	items, err := a.q.CatalogFor(r.Context(), account.ID)
+	if err != nil {
+		return err
+	}
+	type view struct {
+		Bot         string `json:"bot"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+	}
+	bots := []view{}
+	for _, i := range items {
+		if installedBot(i) {
+			bots = append(bots, view{i.Slug, cmp.Or(i.Title, i.Slug), i.Description})
+		}
+	}
+	return reply(w, bots)
+}
+
+func installedBot(i db.CatalogForRow) bool { return i.Kind == "bot" && i.Mine && i.Revision > 0 }
 
 type chatView struct {
 	Chat   string `json:"chat"`
 	Status string `json:"status"` // working, done or failed
 	Answer string `json:"answer"`
+	Link   string `json:"link,omitempty"` // opens it in the app
 }
 
-func showChat(w http.ResponseWriter, id string, done bool, answer string, err error) error {
+func (a *App) showChat(w http.ResponseWriter, r *http.Request, account db.User, id string, done bool, answer string, err error) error {
+	view := chatView{Chat: id, Status: "done", Answer: answer}
 	switch {
 	case errors.Is(err, t3.ErrChatGone):
 		return problem{http.StatusNotFound, "Not found."}
 	case errors.Is(err, t3.ErrAsked):
-		return reply(w, chatView{id, "failed", strings.TrimPrefix(err.Error(), t3.ErrAsked.Error()+": ")})
+		view.Status, view.Answer = "failed", strings.TrimPrefix(err.Error(), t3.ErrAsked.Error()+": ")
 	case err != nil:
 		log.Println("api:", err)
 		return problem{http.StatusBadGateway, "The assistant did not start. Try again."}
 	case !done:
-		return reply(w, chatView{id, "working", ""})
+		view.Status = "working"
 	}
-	return reply(w, chatView{id, "done", answer})
+	view.Link = a.chatLink(r.Context(), account, id)
+	return reply(w, view)
+}
+
+// chatLink is empty if the assistant does not say where it is.
+func (a *App) chatLink(ctx context.Context, account db.User, chat string) string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	address, token, err := a.envs.Start(ctx, account.ID, false)
+	if err != nil {
+		return ""
+	}
+	environment, err := t3.Environment(ctx, address, token)
+	if err != nil || environment == "" {
+		return ""
+	}
+	link := a.AppURL + "/" + environment + "/" + chat
+	if account.Space {
+		link += "?space=" + itoa(account.ID)
+	}
+	return link
 }
 
 func uuid() string {

@@ -6,7 +6,7 @@ import { api, type Key } from "../shared/api";
 import { when } from "../shared/format";
 import { copy, failed, List, Row, Section, useApi } from "../shared/parts";
 
-/** Keys with which other programs talk to this account's assistant. */
+/** Keys with which other programs talk to this account's assistant and use its models. */
 export function Keys() {
   const [keys, reload] = useApi<Key[]>("keys");
   const [name, setName] = useState("");
@@ -15,7 +15,7 @@ export function Keys() {
   return (
     <Section title="API keys">
       <p className="text-muted-foreground text-sm">
-        Let another program talk to this assistant: <code>POST {location.origin}/v1/messages</code>
+        For other programs, at <code>{location.origin}/v1</code>
       </p>
       {fresh === "" ? null : (
         <div className="flex items-center gap-2">

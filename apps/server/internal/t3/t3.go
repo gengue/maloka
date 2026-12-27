@@ -64,8 +64,9 @@ func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, 
 
 // Question is a message for a chat. Its numbers are chosen by whoever asks, so asking again after a failure does no harm.
 type Question struct {
-	Thread, Message, Title, Text, Model string
-	Selection                           json.RawMessage // T3 Code's own way to say which model. Empty: Model
+	Thread, Message, Title, Text string
+	Models                       []string        // which it may use. A new chat takes the first
+	Selection                    json.RawMessage // T3 Code's own way to say which model. Empty: the chat's, or one of Models
 }
 
 var (
@@ -84,9 +85,11 @@ func Ask(ctx context.Context, address, token string, first bool, ask Question) (
 	if err != nil && !errors.Is(err, ErrChatGone) || errors.Is(err, ErrChatGone) && !first {
 		return "", err
 	}
-	var model any = map[string]string{"instanceId": "opencode", "model": "openrouter/" + ask.Model}
-	if len(ask.Selection) > 0 {
-		model = ask.Selection
+	model := ask.Selection
+	if len(model) == 0 {
+		if model, err = chat.model(ask.Models); err != nil && !chat.has(ask.Message) {
+			return "", err
+		}
 	}
 	switch {
 	case chat.has(ask.Message):
@@ -125,6 +128,47 @@ func Ask(ctx context.Context, address, token string, first bool, ask Question) (
 			return answer, err
 		}
 	}
+}
+
+// model is the one the chat has, or the first of those allowed if it has none of them.
+func (c Chat) model(allowed []string) (json.RawMessage, error) {
+	var has struct{ InstanceID, Model string }
+	json.Unmarshal(c.Thread.ModelSelection, &has)
+	if has.InstanceID != "" && has.InstanceID != "opencode" {
+		return nil, fmt.Errorf("%w: this chat uses a subscription of its own, so it only goes on in the app", ErrAsked)
+	}
+	if id, ok := strings.CutPrefix(has.Model, "openrouter/"); ok && slices.Contains(allowed, id) {
+		return c.Thread.ModelSelection, nil
+	}
+	return json.Marshal(map[string]string{"instanceId": "opencode", "model": "openrouter/" + allowed[0]})
+}
+
+// Environment is the name that T3 Code gives itself in its addresses.
+func Environment(ctx context.Context, address, token string) (string, error) {
+	var about struct{ EnvironmentID string }
+	err := request(ctx, address, token, "GET", "/.well-known/t3/environment", nil, &about)
+	return about.EnvironmentID, err
+}
+
+// Stop ends what a chat is doing, if anything.
+func Stop(ctx context.Context, address, token, thread string) error {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return err
+	}
+	defer t.conn.CloseNow()
+	chat, err := t.chat(ctx, thread)
+	if err != nil {
+		return err
+	}
+	for _, r := range chat.Runs {
+		if r.working() || r.Status == "queued" {
+			if err := t.command(ctx, map[string]any{"type": "run.interrupt", "threadId": thread, "runId": r.ID}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Create makes an empty chat.
@@ -378,7 +422,7 @@ type Chat struct {
 		DeletedAt, ArchivedAt *string
 		ModelSelection        json.RawMessage
 	}
-	Runs     []struct{ ID, UserMessageID, Status, RootNodeID string }
+	Runs     []run
 	Messages []written
 	Jobs     []Job                               `json:"subagents"`
 	Requests []struct{ ID, Kind, Status string } `json:"runtimeRequests"`
@@ -396,6 +440,8 @@ type Chat struct {
 		}
 	} `json:"turnItems"`
 }
+
+type run struct{ ID, UserMessageID, Status, RootNodeID string }
 
 type written struct {
 	ID, RunID, Role, Text, ScheduledTaskID string
@@ -424,11 +470,15 @@ func (c Chat) outcome(message string) (done bool, answer string, err error) {
 // Working says whether its agent is busy.
 func (c Chat) Working() bool {
 	for _, r := range c.Runs {
-		if slices.Contains([]string{"preparing", "starting", "running", "waiting"}, r.Status) {
+		if r.working() {
 			return true
 		}
 	}
 	return false
+}
+
+func (r run) working() bool {
+	return slices.Contains([]string{"preparing", "starting", "running", "waiting"}, r.Status)
 }
 
 // atWork is what its agent is doing.

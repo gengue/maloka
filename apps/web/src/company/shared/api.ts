@@ -115,6 +115,7 @@ export type RunningApp = {
   alwaysOn: boolean;
 };
 export type Offer = { id: string; name: string; input: number; output: number };
+export type OtherOffer = { id: string; name: string; gives: string[] };
 export type Schedule =
   | { type: "interval"; everyMs: number }
   | { type: "fixed_time"; timeOfDay: string; weekdays?: number[] };

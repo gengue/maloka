@@ -54,7 +54,7 @@ export function YouPage() {
           <Connections />
           <Apps />
           <Computers />
-          {isSimple() ? null : <Keys />}
+          <Keys />
         </>
       ) : null}
       {tab === "Usage" ? <UsageOf /> : null}

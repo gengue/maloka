@@ -36,6 +36,41 @@ check("and reads it back", (await (await file("/inbox/año 1.csv")).text()) === 
 check("a folder, a missing file and one outside are not found", (await file("/inbox")).status === 404 && (await file("/no")).status === 404 && (await file("/..%2f..%2f..%2fetc%2fpasswd")).status === 400 && (await file("/.memory.md")).status === 400);
 check("and nobody else's key sees it", (await file("/inbox/año 1.csv", other)).status === 404 && (await file("", "ws_no")).status === 401);
 check("a bot that is not there is refused", (await v1("messages", { text: "x", bot: "nope" })).status === 404);
+
+// What programs asked for: asking twice, stopping, and the models by themselves.
+const ask = (text, once) => realFetch(`${APP}/v1/messages`, { method: "POST", headers: { authorization: `Bearer ${key}`, "idempotency-key": once }, body: JSON.stringify({ text }) }).then((r) => r.json());
+const asked = [await ask("only once", "order-7"), await ask("only once", "order-7"), await ask("only once", "order-8")];
+check("a message sent again is the same one", asked[0].answer.includes("only once") && asked[0].chat === asked[1].chat && asked[0].chat !== asked[2].chat, asked);
+check("an answer says where to open it", new RegExp(`^${APP}/[0-9a-f-]{36}/${asked[0].chat}$`).test(asked[0].link), asked[0]);
+const slow = v1("messages", { text: 'CALL shell {"command":"sleep 50","description":"Wait"}', chat: asked[2].chat });
+await new Promise((r) => setTimeout(r, 6000));
+const stopped = await realFetch(`${APP}/v1/chats/${asked[2].chat}/stop`, { method: "POST", headers: { authorization: `Bearer ${key}` } });
+check("a program stops what it began", stopped.status === 204 && (await slow).body.status === "failed", await slow);
+check("a program sees the bots it can write to", Array.isArray((await v1("bots")).body), await v1("bots"));
+const chatModel = sql("select value->>0 from settings where key = 'models'") || "deepseek/deepseek-v4.1-flash";
+const complete = (body, pass) => v1("chat/completions", { model: chatModel, messages: [{ role: "user", content: "hello model" }], ...body }, pass);
+const bruno_ = sql("select id from users where email = 'bruno@example.test'");
+const spent = (model) => sql(`select count(*), coalesce(sum(usd), 0) from usage where user_id = ${bruno_} and model = '${model}'`);
+sql("delete from settings where key = 'more-models'");
+const before = spent(chatModel);
+const said = await complete({});
+check("a program calls a model with the same key, and it is written down", said.body.choices?.[0].message.content.includes("hello model") && spent(chatModel) !== before, said);
+check("not without a key, nor with a model the company does not allow", (await complete({}, "ws_no")).status === 401 && (await complete({ model: "test/painter" })).status === 403);
+check("only what exists and makes something else is added", (await ana.api("admin/settings", "PUT", { moreModels: [chatModel] })).status === 400 && (await bruno.api("admin/settings", "PUT", { moreModels: [] })).status === 403 && (await ana.api("admin/settings", "PUT", { models: ["test/painter"] })).status === 400);
+check("an administrator adds other kinds", (await ana.api("admin/settings", "PUT", { moreModels: ["test/painter", "test/meaning"] })).status === 204);
+const list = (await v1("models")).body.data.map((m) => m.id);
+check("a program finds them all", list.includes("test/painter") && list.includes(chatModel), list);
+const inChats = () => docker("exec", environment(bruno_), "sh", "-c", 'curl -s -H "Authorization: Bearer $OPENROUTER_API_KEY" http://platform:8090/api/v1/models');
+check("but chats do not offer them", inChats().includes(chatModel) && !inChats().includes("test/painter"));
+const painted = await v1("images/generations", { model: "test/painter", prompt: "a lighthouse" });
+check("a picture arrives whole, with its cost written down", painted.body.data?.[0].b64_json.length === 400_000 && spent("test/painter") === "1|0.04", spent("test/painter"));
+check("and so do embeddings", (await v1("embeddings", { model: "test/meaning", input: ["tide"] })).body.data?.[0].embedding.length === 512 && spent("test/meaning").startsWith("1|"), spent("test/meaning"));
+sql(`insert into spend_limits (kind, ref_id, period, usd) values ('user', ${bruno_}, 'day', 0.001) on conflict do nothing`);
+check("the person's limit holds for them too", (await v1("images", { model: "test/painter", prompt: "one more" })).status === 402);
+sql(`delete from spend_limits where kind = 'user' and ref_id = ${bruno_} and period = 'day'`);
+check("a key opens nothing else of the model's address", (await realFetch(`${APP}/v1/connectors/messages`, { method: "POST", headers: { authorization: `Bearer ${key}` } })).status !== 200 && (await realFetch(`${APP}/v1/company-memory`, { method: "POST", headers: { authorization: `Bearer ${key}` } })).status !== 200);
+await ana.api("admin/settings", "PUT", { moreModels: [] });
+
 check("nobody removes someone else's key", (await ana.api(`keys/${listed.at(-1).id}`, "DELETE")).status === 404);
 await bruno.api(`keys/${listed.at(-1).id}`, "DELETE");
 check("a deleted key stops working", (await v1("messages", { text: "x" })).status === 401);

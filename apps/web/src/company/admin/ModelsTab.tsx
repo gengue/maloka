@@ -3,8 +3,15 @@ import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { api, type Offer } from "../shared/api";
+import { api, type Offer, type OtherOffer } from "../shared/api";
 import { failed, List, Note, Row, Section, useApi } from "../shared/parts";
+
+const KINDS: Record<string, string> = {
+  image: "Images",
+  embeddings: "Embeddings",
+  rerank: "Rerank",
+  text: "Text",
+};
 
 const price = (usd: number) => `$${usd.toFixed(2)}`;
 
@@ -13,23 +20,44 @@ export function ModelsTab() {
   const [data, reload] = useApi<{
     offered: Offer[];
     chosen: string[];
+    others: OtherOffer[];
+    more: string[];
     names: Record<string, string>;
   }>("admin/models");
   const [search, setSearch] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   if (!data) return null;
-  const { chosen, names, offered } = data;
+  const { chosen, more, names, offered, others } = data;
   const save = (models: string[]) =>
     void api("admin/settings", "PUT", { models }).then(reload, failed);
+  const saveMore = (moreModels: string[]) =>
+    void api("admin/settings", "PUT", { moreModels }).then(reload, failed);
   const rename = ({ id, name }: { id: string; name: string }) =>
     void api("admin/settings", "PUT", { modelNames: { ...names, [id]: name } }).then(() => {
       setRenaming(undefined);
       reload();
     }, failed);
   const words = search.trim().toLowerCase();
-  const found = offered.filter(
-    (one) => !chosen.includes(one.id) && `${one.name} ${one.id}`.toLowerCase().includes(words),
+  const found = [
+    ...offered,
+    ...others.filter((other) => !offered.some((one) => one.id === other.id)),
+  ].filter(
+    (one) =>
+      !chosen.includes(one.id) &&
+      !more.includes(one.id) &&
+      `${one.name} ${one.id}`.toLowerCase().includes(words),
   );
+  const aboutOther = (id: string) => {
+    const model = others.find((one) => one.id === id);
+    return (
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{model?.name ?? id}</span>
+        <span className="block truncate text-muted-foreground text-xs">
+          {model?.gives.map((kind) => KINDS[kind] ?? kind).join(", ")}
+        </span>
+      </span>
+    );
+  };
   const about = (id: string) => {
     const model = offered.find((one) => one.id === id);
     return (
@@ -112,6 +140,25 @@ export function ModelsTab() {
           )}
         </List>
       </Section>
+      {more.length > 0 ? (
+        <Section title="Not for chats" about="Assistants and other programs can call them.">
+          <List>
+            {more.map((id) => (
+              <Row key={id}>
+                {aboutOther(id)}
+                <Button
+                  size="sm"
+                  variant="ghost-destructive"
+                  aria-label={`Remove ${id}`}
+                  onClick={() => saveMore(more.filter((one) => one !== id))}
+                >
+                  Remove
+                </Button>
+              </Row>
+            ))}
+          </List>
+        </Section>
+      ) : null}
       <Section title="Add a model">
         <Input
           type="search"
@@ -126,8 +173,14 @@ export function ModelsTab() {
           <List>
             {found.slice(0, 20).map((one) => (
               <Row key={one.id}>
-                {about(one.id)}
-                <Button size="sm" variant="outline" onClick={() => save([...chosen, one.id])}>
+                {"gives" in one ? aboutOther(one.id) : about(one.id)}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    "gives" in one ? saveMore([...more, one.id]) : save([...chosen, one.id])
+                  }
+                >
                   Add
                 </Button>
               </Row>

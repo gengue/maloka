@@ -37,9 +37,12 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("DELETE /company/keys/{id}", a.account("editor", a.removeKey))
 	m.HandleFunc("POST /v1/messages", a.byKey(a.sendMessage))
 	m.HandleFunc("GET /v1/chats/{id}", a.byKey(a.readChat))
+	m.HandleFunc("POST /v1/chats/{id}/stop", a.byKey(a.stopChat))
+	m.HandleFunc("GET /v1/bots", a.byKey(a.listBots))
 	m.HandleFunc("GET /v1/files", a.byKey(a.listWork))
 	m.HandleFunc("GET /v1/files/{path...}", a.byKey(a.readWork))
 	m.HandleFunc("PUT /v1/files/{path...}", a.byKey(a.upload))
+	a.modelRoutes(m)
 
 	m.HandleFunc("PUT /company/notices", a.account("viewer", a.setNotices))
 	m.HandleFunc("POST /company/feedback", a.signedIn(a.giveFeedback))

@@ -341,7 +341,7 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 
 var services = map[string]string{"google": "Google Chat", "clickup": "ClickUp", "email": "email"}
 
-// ask puts a question to an account's assistant, with the first model the account may use.
+// ask puts a question to an account's assistant, with the models the account may use.
 func (a *App) ask(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) {
 	models, err := a.modelsFor(ctx, account.ID)
 	if err != nil {
@@ -350,7 +350,7 @@ func (a *App) ask(ctx context.Context, account db.User, first bool, q t3.Questio
 	if len(models) == 0 {
 		return "", fmt.Errorf("%w: there is no model it may use", t3.ErrAsked)
 	}
-	q.Model = models[0]
+	q.Models = models
 	defer a.envs.Use(account.ID)()
 	address, token, err := a.envs.Start(ctx, account.ID, false)
 	if err != nil {

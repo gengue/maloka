@@ -21,6 +21,17 @@ type ModelProxy struct {
 	*App
 	// holder says whose pass it is. Without it, the pass has to be an environment's.
 	holder func(ctx context.Context, pass string) (db.User, bool)
+	// alone is for programs that call a model themselves, without an assistant.
+	alone bool
+}
+
+// modelCalls are the provider's addresses that say what a call cost in the answer itself.
+var modelCalls = map[string]string{
+	"/api/v1/chat/completions":   "chat/completions",
+	"/api/v1/embeddings":         "embeddings",
+	"/api/v1/rerank":             "rerank",
+	"/api/v1/images":             "images",
+	"/api/v1/images/generations": "images", // what OpenAI's libraries call it
 }
 
 // model is what we read of the provider's description. The rest passes through untouched.
@@ -29,7 +40,15 @@ type model struct {
 	Name       string   `json:"name"`
 	Parameters []string `json:"supported_parameters"`
 	Pricing    struct{ Prompt, Completion string }
-	raw        json.RawMessage
+	About      struct {
+		Outputs []string `json:"output_modalities"`
+	} `json:"architecture"`
+	raw json.RawMessage
+}
+
+// gives says whether any of these is among what the model answers with.
+func (m model) gives(kinds ...string) bool {
+	return slices.ContainsFunc(kinds, func(kind string) bool { return slices.Contains(m.About.Outputs, kind) })
 }
 
 // catalogue keeps the provider's list of models for a while.
@@ -97,11 +116,21 @@ func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusInternalServerError, "Try again")
 		return
 	}
+	more, err := p.moreModelsFor(r.Context(), user.ID)
+	if err != nil {
+		log.Println("models:", err)
+		refuse(w, http.StatusInternalServerError, "Try again")
+		return
+	}
+	call, isCall := modelCalls[r.URL.Path]
 	switch {
 	case r.Method == "GET" && (r.URL.Path == "/api/v1/models" || r.URL.Path == "/api/v1/models/user"):
+		if p.alone { // an assistant would offer them for its chats
+			models = slices.Concat(models, more)
+		}
 		p.models(w, r, models)
-	case r.Method == "POST" && r.URL.Path == "/api/v1/chat/completions":
-		p.complete(w, r, user, app, models)
+	case r.Method == "POST" && isCall:
+		p.call(w, r, user, app, slices.Concat(models, more), call)
 	default:
 		refuse(w, http.StatusNotFound, "Not available")
 	}
@@ -120,6 +149,16 @@ func (a *App) modelsFor(ctx context.Context, id int64) ([]string, error) {
 		return nil, err
 	}
 	models, err := a.envs.AllModels(ctx)
+	return allowedTo(groups, models), err
+}
+
+// moreModelsFor are those that assistants do not offer: for images, embeddings and the like.
+func (a *App) moreModelsFor(ctx context.Context, id int64) ([]string, error) {
+	groups, err := a.q.UserGroups(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	models, err := a.envs.MoreModels(ctx)
 	return allowedTo(groups, models), err
 }
 
@@ -160,7 +199,7 @@ func (c *catalogue) list(ctx context.Context, provider string) ([]model, error) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", provider+"/api/v1/models", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", provider+"/api/v1/models?output_modalities=all", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -187,10 +226,10 @@ func (c *catalogue) list(ctx context.Context, provider string) ([]model, error) 
 	return list, nil
 }
 
-func (p *ModelProxy) complete(w http.ResponseWriter, r *http.Request, user db.User, app *db.ProgramRow, allowed []string) {
+func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, app *db.ProgramRow, allowed []string, path string) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
 	if err != nil {
-		refuse(w, http.StatusRequestEntityTooLarge, "The conversation is too large")
+		refuse(w, http.StatusRequestEntityTooLarge, "The request is too large")
 		return
 	}
 	var body map[string]json.RawMessage
@@ -229,7 +268,7 @@ func (p *ModelProxy) complete(w http.ResponseWriter, r *http.Request, user db.Us
 			refuse(w, http.StatusTooManyRequests, "This app is using AI too much at once")
 			return
 		}
-	} else {
+	} else if !p.alone {
 		defer p.envs.Use(user.ID)()
 		if why := p.envs.full(r.Context(), user.ID); why != "" {
 			refuse(w, http.StatusForbidden, why)
@@ -242,7 +281,7 @@ func (p *ModelProxy) complete(w http.ResponseWriter, r *http.Request, user db.Us
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Minute)
 	defer cancel()
 	raw, _ = json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, "POST", p.OpenRouterURL+"/api/v1/chat/completions", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, "POST", p.OpenRouterURL+"/api/v1/"+path, bytes.NewReader(raw))
 	if err != nil {
 		refuse(w, http.StatusInternalServerError, "Try again")
 		return
@@ -259,13 +298,14 @@ func (p *ModelProxy) complete(w http.ResponseWriter, r *http.Request, user db.Us
 	w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
 	w.WriteHeader(res.StatusCode)
 	flush := http.NewResponseController(w)
-	var tail []byte
+	var head, tail []byte // the cost comes after a picture or before it
 	chunk := make([]byte, 32<<10)
 	for {
 		n, err := res.Body.Read(chunk)
 		if n > 0 {
 			w.Write(chunk[:n])
 			flush.Flush()
+			head = append(head, chunk[:min(n, 64<<10-len(head))]...)
 			if tail = append(tail, chunk[:n]...); len(tail) > 128<<10 {
 				tail = slices.Clone(tail[len(tail)-64<<10:])
 			}
@@ -279,6 +319,9 @@ func (p *ModelProxy) complete(w http.ResponseWriter, r *http.Request, user db.Us
 		return
 	}
 	u, ok := lastUsage(tail)
+	if !ok {
+		u, ok = lastUsage(head)
+	}
 	if !ok {
 		log.Printf("model call of user %d: the provider reported no cost", user.ID)
 	}
@@ -298,7 +341,7 @@ type usage struct {
 	Cost   float64 `json:"cost"`
 }
 
-// lastUsage finds the usage block, which the provider puts last both in streams and in plain answers.
+// lastUsage finds the last usage block, which the provider puts at the end of streams and of most plain answers.
 func lastUsage(tail []byte) (u usage, ok bool) {
 	key := []byte(`"usage":`)
 	for end := len(tail); ; {

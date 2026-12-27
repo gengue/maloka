@@ -57,8 +57,15 @@ func (a *App) changeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 	if err != nil {
 		return err
 	}
+	more, err := a.envs.MoreModels(r.Context())
+	if err != nil {
+		return err
+	}
+	if len(*in.Models) > 0 && !slices.ContainsFunc(*in.Models, func(m string) bool { return slices.Contains(allowed, m) }) {
+		return problem{http.StatusBadRequest, "Their assistants need a model too."}
+	}
 	for _, m := range *in.Models {
-		if !slices.Contains(allowed, m) {
+		if !slices.Contains(allowed, m) && !slices.Contains(more, m) {
 			return problem{http.StatusBadRequest, "That model is not on the company's list."}
 		}
 	}

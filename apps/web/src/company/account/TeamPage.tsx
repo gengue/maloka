@@ -8,7 +8,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { api, enter, type Role, type Space } from "../shared/api";
 import { Connections } from "./Connections";
 import { Keys } from "./Keys";
-import { isSimple, me } from "../shared/me";
+import { me } from "../shared/me";
 import { Memory } from "./Memory";
 import {
   Choice,
@@ -133,7 +133,7 @@ function Team({ id }: { id: number }) {
           <About key={space.about + space.name} space={space} onSaved={() => void reload()} />
           <Memory />
           <Connections />
-          {isSimple() ? null : <Keys />}
+          <Keys />
         </>
       )}
       <UsageOf />

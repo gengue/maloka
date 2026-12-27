@@ -49,18 +49,27 @@ func (e *Environments) AllModels(ctx context.Context) ([]string, error) {
 	return models, err
 }
 
+// MoreModels are for other programs and for what assistants make, such as pictures. Nobody chats with them.
+func (e *Environments) MoreModels(ctx context.Context) ([]string, error) {
+	return setting[[]string](ctx, e.q, "more-models")
+}
+
+// moreKinds are what those models answer with. Only kinds with an address in modelCalls.
+var moreKinds = []string{"image", "embeddings", "rerank"}
+
 func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.User) error {
 	ctx := r.Context()
 	var in struct {
 		Prompts      *[]Prompt
 		Announcement *string
 		Models       *[]string
+		MoreModels   *[]string
 		ModelNames   *map[string]string // what people see instead of the provider's name
 	}
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	if (in.Models != nil || in.ModelNames != nil) && !administers(user) {
+	if (in.Models != nil || in.MoreModels != nil || in.ModelNames != nil) && !administers(user) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
 	save := func(key string, value any) error {
@@ -104,7 +113,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			return problem{http.StatusBadRequest, "Choose at least one model."}
 		}
 		for _, id := range *in.Models {
-			if !slices.ContainsFunc(known, func(m model) bool { return m.ID == id }) {
+			if !slices.ContainsFunc(known, func(m model) bool { return m.ID == id && m.gives("text") }) {
 				return problem{http.StatusBadRequest, "There is no model " + id + "."}
 			}
 		}
@@ -115,6 +124,24 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			return err
 		}
 		if err := a.envs.Again(ctx); err != nil {
+			return err
+		}
+	}
+	if in.MoreModels != nil {
+		known, err := a.catalogue.list(ctx, a.OpenRouterURL)
+		if err != nil {
+			log.Println("models:", err)
+			return problem{http.StatusBadGateway, "The model provider does not answer."}
+		}
+		if len(*in.MoreModels) > 50 {
+			return problem{http.StatusBadRequest, "Up to 50 models."}
+		}
+		for _, id := range *in.MoreModels {
+			if !slices.ContainsFunc(known, func(m model) bool { return m.ID == id && m.gives(moreKinds...) }) {
+				return problem{http.StatusBadRequest, "There is no model " + id + "."}
+			}
+		}
+		if err := save("more-models", *in.MoreModels); err != nil {
 			return err
 		}
 	}
@@ -154,6 +181,10 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 	if err != nil {
 		return err
 	}
+	more, err := a.envs.MoreModels(r.Context())
+	if err != nil {
+		return err
+	}
 	names, err := setting[map[string]string](r.Context(), a.q, "model-names")
 	if err != nil {
 		return err
@@ -164,8 +195,16 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 		Input  float64 `json:"input"` // USD for a million tokens
 		Output float64 `json:"output"`
 	}
-	out := []offer{}
+	type otherOffer struct {
+		ID    string   `json:"id"`
+		Name  string   `json:"name"`
+		Gives []string `json:"gives"`
+	}
+	out, others := []offer{}, []otherOffer{}
 	for _, m := range known {
+		if m.gives(moreKinds...) || slices.Contains(more, m.ID) {
+			others = append(others, otherOffer{m.ID, m.Name, m.About.Outputs})
+		}
 		// An agent needs a model that can use tools.
 		if !slices.Contains(m.Parameters, "tools") && !slices.Contains(chosen, m.ID) {
 			continue
@@ -175,5 +214,6 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 		out = append(out, offer{m.ID, m.Name, input * 1e6, output * 1e6})
 	}
 	slices.SortFunc(out, func(x, y offer) int { return strings.Compare(x.Name, y.Name) })
-	return reply(w, map[string]any{"offered": out, "chosen": chosen, "names": names})
+	slices.SortFunc(others, func(x, y otherOffer) int { return strings.Compare(x.Name, y.Name) })
+	return reply(w, map[string]any{"offered": out, "chosen": chosen, "others": others, "more": append([]string{}, more...), "names": names})
 }

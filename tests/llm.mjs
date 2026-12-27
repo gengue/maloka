@@ -16,6 +16,7 @@ http.createServer(async (req, res) => {
   if (req.url === "/mcp/asks") return asks(req, res, body);
   if (outside(req, res, body)) return;
   if (req.method !== "POST") return res.setHeader("content-type", "application/json").end(readFileSync(new URL("models.json", import.meta.url)));
+  if (req.url.endsWith("/images")) return picture(res);
   if (req.url.endsWith("/embeddings")) return embeddings(res, JSON.parse(body).input);
   const { messages, tools = [], stream } = JSON.parse(body);
   if (text(messages[0]?.content).startsWith("A person who does not program describes a bot")) return bot(res, JSON.parse(text(messages[1].content)));
@@ -49,6 +50,9 @@ function bot(res, { wanted }) {
   const content = "```json\n" + JSON.stringify({ title: "Tide helper", description: "Tells the tides", body: `Your job: ${wanted}`, starters: ["When is low tide?"], needs: ["tide-table", "nothing"] }) + "\n```";
   res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
 }
+
+// A picture larger than what is kept of an answer, after its cost.
+const picture = (res) => res.setHeader("content-type", "application/json").end(JSON.stringify({ created: 1, usage: { prompt_tokens: 3, completion_tokens: 4, cost: 0.04 }, data: [{ b64_json: "A".repeat(400_000) }] }));
 
 // Texts with the same words have the same meaning here, and "vessel" means "ship".
 const wordsIn = (said) => said.toLowerCase().replaceAll("vessel", "ship").match(/[\p{L}\d]+/gu) ?? [];

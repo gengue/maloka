@@ -30,6 +30,10 @@ func (a *App) people(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	if err != nil {
 		return err
 	}
+	more, err := a.envs.MoreModels(r.Context())
+	if err != nil {
+		return err
+	}
 	on, err := a.envs.Running(r.Context())
 	if err != nil {
 		return err
@@ -46,7 +50,7 @@ func (a *App) people(w http.ResponseWriter, r *http.Request, _ db.User) error {
 		}
 		screens = screens || has
 	}
-	return reply(w, map[string]any{"screens": screens, "people": people, "groups": groups, "limits": limits, "running": running, "images": a.Images, "models": models})
+	return reply(w, map[string]any{"screens": screens, "people": people, "groups": groups, "limits": limits, "running": running, "images": a.Images, "models": slices.Concat(models, more)})
 }
 
 func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User) error {
