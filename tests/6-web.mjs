@@ -55,6 +55,22 @@ await page.getByText("Rename", { exact: true }).click();
 await page.keyboard.type("Lighthouse"); await page.keyboard.press("Enter");
 check("a chat takes another name", await page.getByRole("link", { name: /Lighthouse/ }).first().waitFor().then(() => true));
 
+// A chat that is finished with leaves the list, and comes back. So does a whole group.
+const lighthouse = page.getByRole("link", { name: /Lighthouse/ });
+await lighthouse.first().hover();
+await button(page, "Done: Lighthouse").click();
+check("a chat marked as done leaves the list", await lighthouse.first().waitFor({ state: "detached" }).then(() => true));
+await button(page, "Undo").click();
+check("and comes back with Undo", await lighthouse.first().waitFor().then(() => true));
+await button(page, "Mark all as done: Today").click();
+await lighthouse.first().waitFor({ state: "detached" });
+await button(page, "Done").click();
+check("a group is cleared at once, and its chats are under Done", await lighthouse.first().waitFor().then(() => true));
+await button(page, "Menu: Lighthouse").click({ force: true });
+await page.getByText("Bring back", { exact: true }).click();
+check("from where one comes back", await button(page, "Done: Lighthouse").waitFor({ state: "attached" }).then(() => true));
+await button(page, "Done").click();
+
 // The first page tells what waits for them, and what ended while they were elsewhere.
 const news = (text) => page.getByRole("list", { name: "For you" }).getByRole("link").filter({ hasText: text });
 await button(page, "New chat").click();

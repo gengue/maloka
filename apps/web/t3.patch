@@ -398,7 +398,7 @@ index f9132e4c..ca0693eb 100644
        return resolve(msg("Enter project path (e.g. ~/projects/my-app)"));
      case "submenu":
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 4e4d33e2..89299c0d 100644
+index 4e4d33e2..d1a2b835 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
 @@ -1,3 +1,6 @@
@@ -443,7 +443,7 @@ index 4e4d33e2..89299c0d 100644
    const sourceSelectionViewValue =
      addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
    const activeGroups =
-@@ -2266,12 +2277,12 @@ function OpenCommandPaletteDialog(props: {
+@@ -2266,11 +2277,11 @@ function OpenCommandPaletteDialog(props: {
          ? {
              allOptions: {
                rootGroups,
@@ -453,12 +453,10 @@ index 4e4d33e2..89299c0d 100644
            }
          : {}),
 -      projectSearchItems: projectSearchItems,
--      settingsSearchItems,
 +      projectSearchItems: isSimple() ? [] : projectSearchItems,
-+      settingsSearchItems: isSimple() ? [] : settingsSearchItems,
+       settingsSearchItems,
        threadSearchItems:
          isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
-           ? buildLinkedThreadActionItems(
 diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 index e8d4bd30..fca0b325 100644
 --- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx

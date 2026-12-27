@@ -5,12 +5,16 @@ import { isSimple, me } from "../shared/me";
 import { chatTitle, shareChat } from "../files/sharing";
 
 const SIMPLE: Record<string, string> = {
+  find: "Find in chat",
+  settle: "Done",
+  unsettle: "Bring back",
   pin: "Pin",
   unpin: "Unpin",
   snooze: "Remind me later",
   unsnooze: "Bring back now",
   "mark-unread": "Mark as unread",
   rename: "Rename",
+  "copy-thread": "Copy link",
   archive: "Archive",
   delete: "Delete",
 };

@@ -33,6 +33,7 @@ export function Inbox() {
   const threads = useVisibleThreadShells().filter(
     (thread) =>
       thread.archivedAt === null &&
+      thread.settledOverride !== "settled" &&
       thread.lineage.parentThreadId === null && // what a helper asks shows on the chat it helps
       !effectiveSnoozed(thread, { now }),
   );

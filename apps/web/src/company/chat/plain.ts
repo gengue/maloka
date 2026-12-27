@@ -31,7 +31,12 @@ export const detailsFor = <T extends Record<string, boolean>>(visible: T): T =>
     : visible;
 
 /** T3 Code's commands that mean something without knowing about code. */
-const COMMANDS = ["action:new-thread", "action:change-appearance", "find-current-thread"];
+const COMMANDS = [
+  "action:new-thread",
+  "action:change-appearance",
+  "action:change-theme",
+  "find-current-thread",
+];
 
 export const commandsFor = <T extends { value: string }>(items: T[]): T[] =>
   isSimple()

@@ -1,9 +1,13 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { resolveOlderSettledScopes } from "@t3tools/client-runtime/state/thread-list";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
+  CheckCheckIcon,
+  CheckIcon,
+  ChevronRightIcon,
   EllipsisIcon,
   LaptopIcon,
   type LucideIcon,
@@ -29,9 +33,12 @@ import {
   useSidebarMobile,
 } from "../../components/ui/sidebar";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
+import { undoLatestThreadAction, useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
 import { useThreadActionMenu } from "../../hooks/useThreadActionMenu";
+import { useThreadActions } from "../../hooks/useThreadActions";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -50,6 +57,9 @@ import { myPages } from "../shared/pages";
 import { failed, Tile } from "../shared/parts";
 
 const MOST_BOTS = 8;
+const SOME_DONE = 20;
+/** The groups that can be cleared at once: the others hold what someone chose to keep in sight. */
+const BY_DATE = ["Today", "Last 7 days", "Older"];
 const DAY = 24 * 60 * 60 * 1000;
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
@@ -75,15 +85,17 @@ export function SimpleSidebar() {
       ? "Needs you"
       : WORKING.has(thread.latestRun?.status ?? "")
         ? "Working"
-        : thread.pinnedAt !== null
-          ? "Pinned"
-          : later(thread)
-            ? "Later"
-            : lastUse(thread) >= today
-              ? "Today"
-              : lastUse(thread) >= today - 6 * DAY
-                ? "Last 7 days"
-                : "Older";
+        : isDone(thread)
+          ? "Done"
+          : thread.pinnedAt !== null
+            ? "Pinned"
+            : later(thread)
+              ? "Later"
+              : lastUse(thread) >= today
+                ? "Today"
+                : lastUse(thread) >= today - 6 * DAY
+                  ? "Last 7 days"
+                  : "Older";
   const used = Math.max(0, ...me.limits.map((limit) => limit.used));
   const pages = myPages().filter(({ to }) => to !== "/you");
   const onPage =
@@ -165,21 +177,22 @@ export function SimpleSidebar() {
                     </SidebarMenu>
                   </SidebarGroup>
                 ) : null}
-                {["Needs you", "Working", "Pinned", "Today", "Last 7 days", "Older", "Later"].map(
-                  (group) => {
-                    const own = threads.filter((thread) => groupOf(thread) === group);
-                    return own.length === 0 ? null : (
-                      <SidebarGroup key={group}>
+                {["Needs you", "Working", "Pinned", ...BY_DATE, "Later"].map((group) => {
+                  const own = threads.filter((thread) => groupOf(thread) === group);
+                  return own.length === 0 ? null : (
+                    <SidebarGroup key={group}>
+                      <div className="flex items-start justify-between">
                         <Heading>{group}</Heading>
-                        <SidebarMenu>
-                          {own.map((thread) => (
-                            <Chat key={thread.id} thread={thread} pathname={pathname} />
-                          ))}
-                        </SidebarMenu>
-                      </SidebarGroup>
-                    );
-                  },
-                )}
+                        {BY_DATE.includes(group) ? <AllDone group={group} threads={own} /> : null}
+                      </div>
+                      <SidebarMenu>
+                        {own.map((thread) => (
+                          <Chat key={thread.id} thread={thread} pathname={pathname} />
+                        ))}
+                      </SidebarMenu>
+                    </SidebarGroup>
+                  );
+                })}
                 {asked.length > 0 ? (
                   <SidebarGroup>
                     <Heading>Asked by Assistant</Heading>
@@ -190,9 +203,15 @@ export function SimpleSidebar() {
                     </SidebarMenu>
                   </SidebarGroup>
                 ) : null}
+                <Done
+                  threads={threads.filter((thread) => groupOf(thread) === "Done")}
+                  all={all}
+                  pathname={pathname}
+                />
               </>
             )}
           </SidebarContent>
+          <Undo />
           {used >= 0.8 ? (
             <p className="px-4 py-3 text-sidebar-muted-foreground text-xs">
               Monthly limit used: {Math.round(used * 100)} %
@@ -209,6 +228,112 @@ const Heading = ({ children }: { children: ReactNode }) => (
     {children}
   </h2>
 );
+
+/** Marks as done every chat of a group. They stay under Done, and Undo brings them back. */
+function AllDone({ group, threads }: { group: string; threads: EnvironmentThreadShell[] }) {
+  const settle = useSettle();
+  if (me.space?.role === "viewer") return null;
+  return (
+    <button
+      type="button"
+      aria-label={`Mark all as done: ${group}`}
+      title="Mark all as done"
+      onClick={() => threads.forEach((thread) => void settle(thread))}
+      className="mr-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground hover:bg-accent hover:text-foreground"
+    >
+      <CheckCheckIcon className="size-4" />
+    </button>
+  );
+}
+
+function useSettle() {
+  const { settleThread } = useThreadActions();
+  return async (thread: EnvironmentThreadShell) => {
+    const result = await settleThread(scopeThreadRef(thread.environmentId, thread.id));
+    if (result._tag === "Failure") failed(squashAtomCommandFailure(result));
+  };
+}
+
+/** Chats that are finished with, closed until asked for. T3 Code sends the older ones in pages. */
+function Done({
+  threads,
+  all,
+  pathname,
+}: {
+  threads: EnvironmentThreadShell[];
+  all: EnvironmentThreadShell[];
+  pathname: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [most, setMost] = useState(SOME_DONE);
+  const environmentIds = [...new Set(useProjects().map((project) => project.environmentId))];
+  const shelf = useOlderSettledShelf({
+    scopes: resolveOlderSettledScopes({ environmentIds }),
+    expanded: open,
+    visibleCount: most,
+  });
+  const listed = threads.filter(shelf.isListed).toSorted((a, b) => doneAt(b) - doneAt(a));
+  useOlderSettledShelfGrowth(shelf, listed);
+  const older = shelf.unloadedCount(all);
+  if (threads.length + older === 0) return null;
+  return (
+    <SidebarGroup>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex cursor-pointer items-center gap-1 px-2 pt-1 pb-1.5 font-semibold text-sidebar-muted-foreground text-xs hover:text-foreground"
+      >
+        Done
+        <ChevronRightIcon className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open ? (
+        <SidebarMenu>
+          {listed.slice(0, most).map((thread) => (
+            <Chat key={thread.id} thread={thread} pathname={pathname} />
+          ))}
+          {listed.length > most || older > 0 ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                className="text-sidebar-muted-foreground"
+                onClick={() => setMost(most + SOME_DONE)}
+              >
+                Show more
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
+        </SidebarMenu>
+      ) : null}
+    </SidebarGroup>
+  );
+}
+
+const UNDO = {
+  Settled: "Done",
+  Snoozed: "Put aside",
+  Unpinned: "Unpinned",
+  Archived: "Archived",
+  Discarded: "Discarded",
+};
+
+/** The way back from what was just done to a chat. */
+function Undo() {
+  const notice = useThreadUndoNotice((state) => state.notice);
+  if (!notice) return null;
+  return (
+    <p className="flex shrink-0 items-center justify-between px-4 py-2 text-sidebar-muted-foreground text-xs">
+      {UNDO[notice.action]}
+      {notice.count > 1 ? `: ${notice.count}` : null}
+      <button
+        type="button"
+        onClick={() => undoLatestThreadAction()}
+        className="ml-auto cursor-pointer font-medium text-foreground hover:underline"
+      >
+        Undo
+      </button>
+    </p>
+  );
+}
 
 /** What can be set, in place of the chats. */
 function AdminParts() {
@@ -423,6 +548,7 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
     if (result._tag === "Failure") failed(squashAtomCommandFailure(result));
   };
   const m = useMessages();
+  const settle = useSettle();
   const status = resolveThreadStatusPill({ thread });
   const open = (event: MouseEvent) => {
     event.preventDefault();
@@ -486,6 +612,17 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
           )}
         </span>
       </SidebarMenuButton>
+      {isDone(thread) || status?.pulse || me.space?.role === "viewer" ? null : (
+        <button
+          type="button"
+          aria-label={`Done: ${thread.title}`}
+          title="Done"
+          onClick={() => void settle(thread)}
+          className="absolute top-1.5 right-8 flex size-6 cursor-pointer items-center justify-center rounded-md bg-sidebar opacity-0 hover:bg-accent focus-visible:opacity-100 group-hover/chat:opacity-100 pointer-coarse:hidden"
+        >
+          <CheckIcon className="size-4" />
+        </button>
+      )}
       <button
         type="button"
         aria-label={`Menu: ${thread.title}`}
@@ -502,6 +639,11 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
 /** Put aside until a time that has not come. */
 const later = (thread: EnvironmentThreadShell) =>
   Boolean(thread.snoozedUntil) && Date.parse(String(thread.snoozedUntil)) > Date.now();
+
+/** T3 Code calls it settled: by hand, or by itself after a week without use. A new message brings it back. */
+const isDone = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";
+
+const doneAt = (thread: EnvironmentThreadShell) => Date.parse(thread.settledAt ?? thread.createdAt);
 
 const lastUse = (thread: EnvironmentThreadShell) =>
   Date.parse(thread.latestUserMessageAt ?? thread.createdAt);

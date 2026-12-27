@@ -15,7 +15,7 @@
 - **Models**: the environment only has a pass. The control plane swaps it for the real key, checks the model and the limits, and writes down the cost.
 - **Internet**: only through the control plane, which refuses private addresses.
 - **Interface**: each person chooses simple or advanced the first time. Advanced is T3 Code as it is; simple hides projects and git. The switch
-  is always in the sidebar.
+  is always in the sidebar. "Done" in the simple list is T3 Code's settle, which also happens by itself after seven days without use.
 - **Team spaces**: an account of its own that several people use, with its own environment, skills, integrations and limits. Members read, chat
   or own it. T3 Code itself refuses changes from those who only read, and taking someone out closes what they have open. T3 Code does not know
   who writes, so in a space each message starts with its author's name.
