@@ -17,7 +17,7 @@ import {
   SettingsIcon,
 } from "lucide-react";
 import { useMessages } from "gt-react";
-import { type MouseEvent, type ReactNode, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { resolveThreadStatusPill } from "../../components/Sidebar.logic";
@@ -38,6 +38,7 @@ import { useThreadActionMenu } from "../../hooks/useThreadActionMenu";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { registerSettleAndAdvance, settleAndAdvance } from "../../settleAndAdvance";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -68,6 +69,7 @@ export function SimpleSidebar() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const pathname = useLocation({ select: (location) => location.pathname });
   const newChat = useNewChat();
+  useSettling();
   const all = useVisibleThreadShells()
     .filter((thread) => thread.archivedAt === null)
     .toSorted((a, b) => lastUse(b) - lastUse(a));
@@ -231,14 +233,13 @@ const Heading = ({ children }: { children: ReactNode }) => (
 
 /** Marks as done every chat of a group. They stay under Done, and Undo brings them back. */
 function AllDone({ group, threads }: { group: string; threads: EnvironmentThreadShell[] }) {
-  const settle = useSettle();
   if (me.space?.role === "viewer") return null;
   return (
     <button
       type="button"
       aria-label={`Mark all as done: ${group}`}
       title="Mark all as done"
-      onClick={() => threads.forEach((thread) => void settle(thread))}
+      onClick={() => threads.forEach(settle)}
       className="mr-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground hover:bg-accent hover:text-foreground"
     >
       <CheckCheckIcon className="size-4" />
@@ -246,13 +247,26 @@ function AllDone({ group, threads }: { group: string; threads: EnvironmentThread
   );
 }
 
-function useSettle() {
+const STILL_WORKING = "This chat is still working. Try again when it finishes.";
+
+/** Lets anything mark a chat as done. It is here and not in the chat's row, which leaves the list before T3 Code has answered. */
+function useSettling() {
   const { settleThread } = useThreadActions();
-  return async (thread: EnvironmentThreadShell) => {
-    const result = await settleThread(scopeThreadRef(thread.environmentId, thread.id));
-    if (result._tag === "Failure") failed(squashAtomCommandFailure(result));
-  };
+  useEffect(
+    () =>
+      registerSettleAndAdvance((thread) => {
+        void settleThread(thread).then((result) => {
+          if (result._tag !== "Failure") return;
+          const error = squashAtomCommandFailure(result);
+          failed(/ is still /.test(String(error)) ? STILL_WORKING : error);
+        });
+      }),
+    [settleThread],
+  );
 }
+
+const settle = (thread: EnvironmentThreadShell) =>
+  settleAndAdvance(scopeThreadRef(thread.environmentId, thread.id));
 
 /** Chats that are finished with, closed until asked for. T3 Code sends the older ones in pages. */
 function Done({
@@ -446,7 +460,7 @@ function Bot({
             ) : null}
           </span>
           <span className="block truncate font-normal text-sidebar-muted-foreground text-xs">
-            {thread ? said(thread) : bot.description}
+            {thread ? chatTitle(thread.title) : bot.description}
           </span>
         </span>
         {status ? (
@@ -473,14 +487,6 @@ function Bot({
     </SidebarMenuItem>
   );
 }
-
-/** The last words in a chat, on one line and without marks. */
-const said = (thread: EnvironmentThreadShell) =>
-  chatTitle(thread.source.latestVisibleMessage?.text ?? thread.title)
-    .replace(/[*#`>_|]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120);
 
 /** The chat that gives work to bots. */
 function Main({ pathname }: { pathname: string }) {
@@ -513,11 +519,6 @@ function Main({ pathname }: { pathname: string }) {
         <Avatar icon={ASSISTANT} name="" className="size-10" busy={status?.pulse ?? false} />
         <span className="min-w-0 flex-1 text-left">
           <span className="block truncate font-medium text-sidebar-foreground">Assistant</span>
-          {main?.source.latestVisibleMessage ? (
-            <span className="block truncate font-normal text-sidebar-muted-foreground text-xs">
-              {said(main)}
-            </span>
-          ) : null}
         </span>
         {status ? <span className={`size-1.5 rounded-full ${status.dotClass}`} /> : null}
       </SidebarMenuButton>
@@ -548,7 +549,6 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
     if (result._tag === "Failure") failed(squashAtomCommandFailure(result));
   };
   const m = useMessages();
-  const settle = useSettle();
   const status = resolveThreadStatusPill({ thread });
   const open = (event: MouseEvent) => {
     event.preventDefault();
@@ -617,7 +617,7 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
           type="button"
           aria-label={`Done: ${thread.title}`}
           title="Done"
-          onClick={() => void settle(thread)}
+          onClick={() => settle(thread)}
           className="absolute top-1.5 right-8 flex size-6 cursor-pointer items-center justify-center rounded-md bg-sidebar opacity-0 hover:bg-accent focus-visible:opacity-100 group-hover/chat:opacity-100 pointer-coarse:hidden"
         >
           <CheckIcon className="size-4" />

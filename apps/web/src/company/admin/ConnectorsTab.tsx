@@ -277,8 +277,8 @@ export function NewConnector({
         label="Type"
         value={value.kind}
         options={[
-          ["mcp", "Tools for the assistant (MCP server)"],
-          ["api", "Service with an API, for skills"],
+          ["mcp", "Tools (MCP)"],
+          ["api", "API"],
           ...(own ? [] : [["cli", "Command-line program"] as const]),
         ]}
         onChange={(kind) =>

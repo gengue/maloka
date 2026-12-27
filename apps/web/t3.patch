@@ -735,7 +735,7 @@ index 4eb5246d..7411cfca 100644
      measuredHiddenBlockCount,
    });
 diff --git a/apps/web/src/components/chat/ComposerModelEffort.tsx b/apps/web/src/components/chat/ComposerModelEffort.tsx
-index b6e0bb6a..152f4980 100644
+index b6e0bb6a..c9e56047 100644
 --- a/apps/web/src/components/chat/ComposerModelEffort.tsx
 +++ b/apps/web/src/components/chat/ComposerModelEffort.tsx
 @@ -1,3 +1,4 @@
@@ -743,20 +743,16 @@ index b6e0bb6a..152f4980 100644
  import {
    buildTraitsTriggerDisplay,
    getDescriptorStringValue,
-@@ -161,8 +162,10 @@ export function describeComposerEffort(
+@@ -161,7 +162,7 @@ export function describeComposerEffort(
          )}
        >
          {word ? (
 -          <span data-composer-control-label className="max-w-24 truncate">
--            {word}
 +          <span data-composer-control-label className="max-w-40 truncate">
-+            {isSimple() && reasoning?.type === "select"
-+              ? `Thinking: ${String(word).toLowerCase()}`
-+              : word}
+             {word}
            </span>
          ) : glyph ? (
-           <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
-@@ -569,7 +572,7 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
+@@ -569,7 +570,7 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
        <div className="shrink-0 px-3 pt-2.5">
          <div className="flex h-8.25 -translate-y-px items-center gap-2 border-b border-border/70 pb-1.5 text-sm">
            <span dir="auto" className="max-w-2/3 shrink-0 truncate text-muted-foreground">

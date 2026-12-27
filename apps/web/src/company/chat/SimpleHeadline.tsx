@@ -99,7 +99,7 @@ export function Starters() {
   return (
     <>
       <Inbox />
-      <div className="grid max-h-60 grid-cols-2 gap-2.5 overflow-y-auto p-1 pt-5 sm:grid-cols-4">
+      <div className="grid max-h-72 grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2.5 overflow-y-auto p-1 pt-5">
         {prompts.map(({ title, text, icon }, n) => (
           <button
             key={title}

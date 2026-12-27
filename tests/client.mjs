@@ -26,6 +26,7 @@ export async function login(email, page = "/") {
     return { reply, url, body: await reply.text() };
   };
   let step = await go(`${APP}${page}`);
+  if (!/(^|\.)localhost$/.test(new URL(step.url).hostname)) throw new Error(`${APP} signs in elsewhere: the test password stays here`);
   const action = step.body.match(/<form[^>]*action="([^"]+)"/)[1].replaceAll("&amp;", "&");
   step = await go(new URL(action, step.url).href, {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ login: email, password: PASSWORD }),

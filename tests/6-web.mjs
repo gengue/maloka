@@ -36,7 +36,7 @@ check("the chat answers", await page.getByText("ECHO hello from the web").waitFo
 
 // What matters stays in sight: where it works, how much it thinks, what it has open and who helps.
 check("it shows where this chat works", await button(page, "Works in: Cloud").isVisible());
-check("and how much it thinks, by the model", await page.getByText(/^Thinking: /).first().waitFor().then(() => true));
+check("and how much it thinks, by the model", await page.getByRole("button", { name: /, Default$/ }).first().waitFor().then(() => true));
 await send(page, 'CALL subagent {"agent":"general","description":"Look up tides","prompt":"CALL shell {\\"command\\":\\"sleep 15\\",\\"description\\":\\"Wait\\"}"}');
 const details = page.locator("[data-thread-details-panel]").first();
 if (!(await details.isVisible())) await button(page, "Details").click();
@@ -59,7 +59,12 @@ check("a chat takes another name", await page.getByRole("link", { name: /Lightho
 const lighthouse = page.getByRole("link", { name: /Lighthouse/ });
 await lighthouse.first().hover();
 await button(page, "Done: Lighthouse").click();
-check("a chat marked as done leaves the list", await lighthouse.first().waitFor({ state: "detached" }).then(() => true));
+check("a chat whose helper still works is not done", await page.getByText("This chat is still working").first().waitFor().then(() => true));
+for (let n = 0; n < 20 && !(await button(page, "Undo").isVisible()); n++) {
+  await button(page, "Done: Lighthouse").click({ force: true, timeout: 1000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+}
+check("a chat marked as done leaves the list", (await lighthouse.count()) === 0);
 await button(page, "Undo").click();
 check("and comes back with Undo", await lighthouse.first().waitFor().then(() => true));
 await button(page, "Mark all as done: Today").click();
@@ -69,12 +74,12 @@ check("a group is cleared at once, and its chats are under Done", await lighthou
 await button(page, "Menu: Lighthouse").click({ force: true });
 await page.getByText("Bring back", { exact: true }).click();
 check("from where one comes back", await button(page, "Done: Lighthouse").waitFor({ state: "attached" }).then(() => true));
-await button(page, "Done").click();
 
 // The first page tells what waits for them, and what ended while they were elsewhere.
 const news = (text) => page.getByRole("list", { name: "For you" }).getByRole("link").filter({ hasText: text });
 await button(page, "New chat").click();
 await send(page, 'CALL shell {"command":"sleep 6; echo done","description":"Wait"}');
+await page.getByRole("link", { name: /sleep 6/ }).first().waitFor();
 await page.getByRole("link", { name: /Lighthouse/ }).first().click();
 await page.getByText("ECHO hello from the web").waitFor();
 await page.goto(APP);
@@ -86,9 +91,10 @@ await box(page).waitFor();
 check("what ended is told until it is read", await news("Finished").first().waitFor({ state: "detached" }).then(() => true));
 await page.getByRole("link", { name: /Lighthouse/ }).first().click();
 await page.getByText("ECHO hello from the web").waitFor();
-const terminal = page.getByRole("button", { name: "Terminal", exact: true });
-if (!(await terminal.isVisible())) await button(page, "Side panel").click();
-await terminal.click();
+const add = button(page, "Add panel surface"); // the panel still has the helper of before in it
+if (!(await add.isVisible())) await button(page, "Side panel").click();
+await add.click();
+await page.getByRole("menuitem", { name: /^Terminal/ }).click();
 await page.waitForTimeout(3000); // until its shell is there
 await page.keyboard.type("echo typed > typed.txt"); await page.keyboard.press("Enter");
 const typed = () => { try { return docker("exec", environment(sql("select id from users where email = 'carla@example.test'")), "cat", "/home/node/work/typed.txt"); } catch { return ""; } };
@@ -142,7 +148,7 @@ await page.keyboard.type("who are you"); await page.keyboard.press("Enter");
 check("a chat with a bot starts with it", await page.getByText(/ECHO .*bot-harbor.*who are you/s).first().waitFor().then(() => true));
 const talk = page.url();
 await button(page, "New chat").click();
-await page.getByRole("button", { name: /^Harbor\b.*ECHO/ }).click();
+await page.getByRole("button", { name: /^Harbor\b/ }).click();
 check("and goes on from the list of bots", await page.waitForURL(talk).then(() => true));
 await page.getByRole("button", { name: "New chat with Harbor" }).click({ force: true });
 check("where a new one can start too", await page.waitForURL((url) => url.href !== talk).then(() => true) && await box(page).getByText("Harbor").waitFor().then(() => true));
@@ -254,7 +260,8 @@ await button(admin, "Add").click();
 check("a colleague is added by name", await admin.getByRole("button", { name: "Remove carla@example.test" }).waitFor().then(() => true));
 await admin.getByRole("link", { name: "New chat" }).or(admin.getByRole("button", { name: "New chat" })).first().click();
 await send(admin, "who keeps watch");
-check("a message in a space says who wrote it", await admin.getByText(/ECHO .*: who keeps watch/).waitFor().then(() => true));
+// Its environment may still be starting.
+check("a message in a space says who wrote it", await admin.getByText(/ECHO .*: who keeps watch/).waitFor({ timeout: 60_000 }).then(() => true));
 
 await admin.getByRole("link", { name: /who keeps watch/ }).first().hover();
 await admin.getByRole("button", { name: /^Menu: .*who keeps watch/ }).click();
