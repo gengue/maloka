@@ -48,6 +48,7 @@ type Environments struct {
 	memory      func() room // of the server
 	capacity    capacity
 	ran         func(ctx context.Context, id int64, address, token string, tasks []t3.Task) error
+	joining     sync.Mutex
 }
 
 // hostname is what T3 Code's own apps call an environment.
@@ -300,6 +301,9 @@ func (e *Environments) connectNetwork(ctx context.Context, id int64) error {
 
 // connectTo makes a network where only its container and we are, and joins it.
 func (e *Environments) connectTo(ctx context.Context, name, kind string, id int64) error {
+	// Starting and watching can both find it missing, and Docker refuses the second one.
+	e.joining.Lock()
+	defer e.joining.Unlock()
 	var network struct{ Containers map[string]any }
 	err := e.docker.Do(ctx, "GET", "/networks/"+name, nil, &network)
 	if docker.Missing(err) {
