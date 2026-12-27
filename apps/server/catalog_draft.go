@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"platform/db"
 )
@@ -30,7 +32,9 @@ func (a *App) draftBot(w http.ResponseWriter, r *http.Request, user db.User) err
 	if in.Text = strings.TrimSpace(in.Text); in.Text == "" || len(in.Text) > 5_000 {
 		return problem{http.StatusBadRequest, "Say in a few words what the bot should do."}
 	}
-	items, err := a.q.CatalogFor(r.Context(), user.ID)
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+	items, err := a.q.CatalogFor(ctx, user.ID)
 	if err != nil {
 		return err
 	}
@@ -41,7 +45,7 @@ func (a *App) draftBot(w http.ResponseWriter, r *http.Request, user db.User) err
 		}
 	}
 	var out botDraft
-	if err := a.askJSON(r.Context(), user, draftRules, map[string]any{"wanted": in.Text, "skills": skills}, &out); err != nil {
+	if err := a.askJSON(ctx, user, draftRules, map[string]any{"wanted": in.Text, "skills": skills}, &out); err != nil {
 		log.Printf("a bot's draft for user %d: %v", user.ID, err)
 		return problem{http.StatusBadGateway, "It could not be written now. Try again, or fill it in yourself."}
 	}

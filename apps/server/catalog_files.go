@@ -91,7 +91,11 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 	if bots := botRules(botsOf(items)); bots != "" {
 		texts = append(texts, bots)
 	}
-	texts = append(texts, pageRules)
+	teams, err := e.q.UserGroups(ctx, id)
+	if err != nil {
+		return err
+	}
+	texts = append(texts, memoryRules(teams), pageRules)
 	_, screen, err := e.imageOf(ctx, user)
 	if err != nil {
 		return err

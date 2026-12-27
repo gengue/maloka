@@ -54,6 +54,13 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("PUT /company/files/{path...}", a.editor(a.saveCompanyFile))
 	m.HandleFunc("DELETE /company/files/{path...}", a.editor(a.removeCompanyFile))
 
+	m.HandleFunc("GET /company/notes", a.signedIn(a.notes))
+	m.HandleFunc("POST /company/notes", a.signedIn(a.writeNote))
+	m.HandleFunc("PUT /company/notes/{id}", a.signedIn(a.writeNote))
+	m.HandleFunc("DELETE /company/notes/{id}", a.signedIn(a.deleteNote))
+	m.HandleFunc("POST /company/notes/{id}/undo", a.signedIn(a.bringBack(true)))
+	m.HandleFunc("POST /company/notes/{id}/restore", a.signedIn(a.bringBack(false)))
+
 	m.HandleFunc("GET /company/usage", a.account("viewer", a.ownUsage))
 	m.HandleFunc("GET /company/export", a.account("editor", a.export))
 	m.HandleFunc("PUT /company/work/{path...}", a.account("editor", a.upload))

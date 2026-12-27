@@ -16,8 +16,10 @@ http.createServer(async (req, res) => {
   if (req.url === "/mcp/asks") return asks(req, res, body);
   if (outside(req, res, body)) return;
   if (req.method !== "POST") return res.setHeader("content-type", "application/json").end(readFileSync(new URL("models.json", import.meta.url)));
+  if (req.url.endsWith("/embeddings")) return embeddings(res, JSON.parse(body).input);
   const { messages, tools = [], stream } = JSON.parse(body);
   if (text(messages[0]?.content).startsWith("A person who does not program describes a bot")) return bot(res, JSON.parse(text(messages[1].content)));
+  if (text(messages[0]?.content).startsWith("A new note was added")) return oldNotes(res, JSON.parse(text(messages[1].content)));
   const lastUser = messages.findLastIndex((m) => m.role === "user" && !/^<system/.test(text(m.content)));
   const asked = text(messages[lastUser]?.content);
   const results = messages.slice(lastUser + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
@@ -43,6 +45,26 @@ http.createServer(async (req, res) => {
 function bot(res, { wanted }) {
   if (wanted.includes("BROKEN")) return res.writeHead(500).end();
   const content = "```json\n" + JSON.stringify({ title: "Tide helper", description: "Tells the tides", body: `Your job: ${wanted}`, starters: ["When is low tide?"], needs: ["tide-table", "nothing"] }) + "\n```";
+  res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
+}
+
+// Texts with the same words have the same meaning here, and "vessel" means "ship".
+const wordsIn = (said) => said.toLowerCase().replaceAll("vessel", "ship").match(/[\p{L}\d]+/gu) ?? [];
+function embeddings(res, input) {
+  const data = input.map((said, index) => {
+    const embedding = Array(512).fill(0);
+    for (const word of wordsIn(said.replace(/^Instruct:.*\nQuery: /, ""))) embedding[[...word].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) % 512, 7)] += 0.1;
+    return { index, embedding };
+  });
+  res.setHeader("content-type", "application/json").end(JSON.stringify({ data, usage: { prompt_tokens: 5, cost: 0.0001 } }));
+}
+
+// A note puts out of date those that start with the same three words.
+function oldNotes(res, note) {
+  if (note.new.includes("BROKEN")) return res.writeHead(500).end();
+  const start = (said) => wordsIn(said).slice(0, 3).join(" ");
+  const old = note.saved.filter((one) => start(one.text) === start(note.new)).map((one) => one.number);
+  const content = "```json\n" + JSON.stringify({ old }) + "\n```";
   res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
 }
 
