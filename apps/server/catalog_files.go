@@ -136,6 +136,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		"mcp":       map[string]any{"servers": opencode},
 		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]string{"baseURL": "http://platform:8090/api/v1"}}},
 	})
+	files["environment"] = []byte(strings.Join(cliEnv(connectors), "\n")) // what it was started with, or will be
 	files["t3/policy.json"] = encode(e.policy(models[0]))
 
 	root := e.shared(id, "catalog")
@@ -162,7 +163,8 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		if err == nil && string(old) == string(content) {
 			continue
 		}
-		if err == nil && name == "opencode.json" && !env.stale.Swap(true) {
+		// An environment from before there was such a file has none, and may be on without these variables.
+		if (err == nil && name == "opencode.json" || name == "environment" && (err == nil || len(content) > 0)) && !env.stale.Swap(true) {
 			go e.look(context.WithoutCancel(ctx), id, e.Idle)
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

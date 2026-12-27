@@ -18,7 +18,9 @@ services:
       EMAIL_FROM: assistant@example.test
       PROFILE_URL: http://llm:8090/people?email={email}
       PROFILE_TEMPLATE: "Job: {{.job}}"
-    depends_on: [llm, mail, copies]
+      SSL_CERT_DIR: /trust # besides the usual ones
+    volumes: ["trust:/trust:ro"]
+    depends_on: [llm, mail, copies, gitlab]
   copies:
     image: versity/versitygw:v1.12.0 # any storage that speaks S3
     entrypoint: [sh, -c, "mkdir -p /tmp/copies && exec docker-entrypoint.sh --access tests --secret only-for-tests posix /tmp"]
@@ -36,3 +38,14 @@ services:
     volumes: ["./tests:/test:ro"]
     ports: ["127.0.0.1:${OUTSIDE_PORT:-48184}:8090"]
     networks: [main]
+  gitlab:
+    image: "${ENVIRONMENT_IMAGES}" # for its git
+    init: true
+    user: root
+    entrypoint: ["node", "/test/gitlab.mjs"]
+    volumes: ["./tests:/test:ro", "trust:/trust"]
+    ports: ["127.0.0.1:${GITLAB_PORT:-48188}:443"]
+    networks: { main: { aliases: [git.example.test] } }
+
+volumes:
+  trust:
