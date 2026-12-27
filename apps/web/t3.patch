@@ -1195,7 +1195,7 @@ index 23fb7d6e..eff7e5dc 100644
        </Empty>
      );
 diff --git a/apps/web/src/components/settings/AddProviderInstanceDialog.tsx b/apps/web/src/components/settings/AddProviderInstanceDialog.tsx
-index cabf0015..aa7e5b6b 100644
+index cabf0015..728a5f57 100644
 --- a/apps/web/src/components/settings/AddProviderInstanceDialog.tsx
 +++ b/apps/web/src/components/settings/AddProviderInstanceDialog.tsx
 @@ -1,3 +1,5 @@
@@ -1204,19 +1204,18 @@ index cabf0015..aa7e5b6b 100644
  import { useAtomValue } from "@effect/atom-react";
  import { Radio as RadioPrimitive } from "@base-ui/react/radio";
  import { acpRegistryAgentConfig } from "@t3tools/client-runtime/acp-agents";
-@@ -305,6 +307,11 @@ export function AddProviderInstanceDialog({
+@@ -305,6 +307,10 @@ export function AddProviderInstanceDialog({
    const options = PROVIDER_OPTIONS.filter((option) =>
      isManagedDriverAllowed(managedPolicy, option.driverKind),
    );
 +  // In the simple view, what somebody has to install by hand comes after "More".
-+  const [showsAll, setShowsAll] = useState(!isSimple());
-+  const shownOptions = showsAll
-+    ? options
-+    : options.filter((option) => READY_ASSISTANTS.includes(option.driverKind));
++  const ready = options.filter((option) => READY_ASSISTANTS.includes(option.driverKind));
++  const [showsAll, setShowsAll] = useState(!isSimple() || ready.length === 0);
++  const shownOptions = showsAll ? options : ready;
    const agentsAllowed = isManagedDriverAllowed(managedPolicy, ACP_DRIVER_KIND);
    const addedDrivers = new Set<string>(
      deriveProviderInstanceRows(settings, serverProviders).map((row) => row.driver),
-@@ -314,8 +321,8 @@ export function AddProviderInstanceDialog({
+@@ -314,8 +320,8 @@ export function AddProviderInstanceDialog({
    const [choice, setChoice] = useState<Choice>(() => ({
      kind: "provider",
      driver:
@@ -1227,7 +1226,7 @@ index cabf0015..aa7e5b6b 100644
    }));
    // The tile Back returns to after an agent was opened from the list below the tiles.
    const [selectedDriver, setSelectedDriver] = useState(
-@@ -342,7 +349,7 @@ export function AddProviderInstanceDialog({
+@@ -342,7 +348,7 @@ export function AddProviderInstanceDialog({
  
    const registry = useAcpRegistrySearch(
      environmentId,
@@ -1236,7 +1235,7 @@ index cabf0015..aa7e5b6b 100644
    );
    const isPreparingAgent = registry.preparingId !== null;
  
-@@ -587,16 +594,27 @@ export function AddProviderInstanceDialog({
+@@ -587,16 +593,27 @@ export function AddProviderInstanceDialog({
              <WizardPanel>
                {step === 0 ? (
                  <div className="grid gap-6">

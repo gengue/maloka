@@ -50,7 +50,7 @@ export function useSendOnceAwake<How extends readonly unknown[]>({
   };
 }
 
-/** What goes with the text, by name: enough to see that it is still the same. */
+/** What goes with the text, by name and size: enough to see that it is still the same. */
 const attached = (draft: ComposerThreadDraftState | null) =>
   draft === null
     ? []
@@ -63,4 +63,4 @@ const attached = (draft: ComposerThreadDraftState | null) =>
         ...draft.threadContexts,
         ...draft.environmentContexts,
         ...(draft.replyTo === null ? [] : [draft.replyTo]),
-      ].map((one) => ("id" in one ? one.id : one));
+      ].map((one) => ("id" in one ? [one.id, "sizeBytes" in one && one.sizeBytes] : one));
