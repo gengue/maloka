@@ -189,7 +189,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	switch {
 	case !slices.Contains([]string{"context", "skill", "routine", "bot"}, in.Kind), in.Kind != "skill" && in.Kind != "bot" && len(in.Files) > 0, in.Kind == "skill" && len(in.Needs) > 0:
 		return problem{http.StatusBadRequest, "The request is not valid."}
-	case !slugFormat.MatchString(in.Slug) || len(in.Slug) > 60 || in.Kind == "skill" && strings.HasPrefix(in.Slug, botPrefix):
+	case !slugFormat.MatchString(in.Slug) || len(in.Slug) > 60 || in.Kind == "skill" && (strings.HasPrefix(in.Slug, botPrefix) || strings.HasPrefix(in.Slug, toolPrefix)):
 		return problem{http.StatusBadRequest, "Use lowercase letters, numbers and hyphens in the name."}
 	case in.Kind != "context" && (in.Description == "" || in.Body == ""), len(in.Title) > 100, len(in.Description) > 1024,
 		size > 1<<20, len(in.Files) > 200, len(in.Needs) > 20, len(in.Schedule) > 2000, len(in.Settings) > 60_000, !iconOK(in.Settings), len(in.Settings) > 0 && in.Settings[0] != '{':

@@ -41,7 +41,7 @@ import {
   NotConnected,
 } from "../shared/parts";
 
-const ACCESS: Record<Access, string> = {
+export const ACCESS: Record<Access, string> = {
   account: "Each person signs in",
   key: "Each person adds their own key",
   company: "One key for the whole company",
@@ -57,13 +57,14 @@ const OWN_ACCESS: [Access, string][] = [
 ];
 
 export function ConnectorsTab() {
-  const [connectors, reload] = useApi<Connector[]>("admin/connectors");
+  const [all, reload] = useApi<Connector[]>("admin/connectors");
   const [people] = useApi<People>("admin/people");
   const [known] = useApi<Known[]>("admin/connectors/known");
   const [mine] = useApi<Connector[]>("connectors");
   const [adding, setAdding] = useState<Known | true>();
   const [text, setText] = useState("");
-  if (!connectors) return null;
+  if (!all) return null;
+  const connectors = all.filter((one) => !one.command); // those have a page of their own
   const words = text.trim().toLowerCase();
   const fits = (...said: string[]) => said.join(" ").toLowerCase().includes(words);
   const there = families(connectors).filter(([name, parts]) =>
@@ -475,7 +476,7 @@ export function NewConnector({
   );
 }
 
-const Callback = () => (
+export const Callback = () => (
   <span className="my-1.5 flex gap-2">
     <Input readOnly aria-label="Redirect address" value={CALLBACK} />
     <Button type="button" variant="outline" onClick={() => void copy(CALLBACK)}>
@@ -485,7 +486,7 @@ const Callback = () => (
 );
 
 /** A step, with its links to click and our address to copy. */
-const Step = ({ text }: { text: string }) =>
+export const Step = ({ text }: { text: string }) =>
   text.split(/(\{callback\}|https:\/\/\S+)/).map((piece) =>
     piece === "{callback}" ? (
       <Callback key={piece} />

@@ -4,17 +4,26 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 
 	"platform/db"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // WriteCatalog puts what a person may use where their environment reads it.
 // Files are rewritten in place: a running OpenCode notices that, but not a link that changes.
 func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
+	env := e.of(id)
+	env.catalog.Lock() // before reading, so that what is written last is what was true last
+	defer env.catalog.Unlock()
 	user, err := e.q.User(ctx, id)
 	if err != nil {
 		return err
@@ -98,9 +107,18 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 	// Claude Code puts the file named after "@" in its place, and OpenCode is told about it in its settings.
 	files["publish"] = []byte(publishScript)
 	files["RULES.md"] = []byte(rules + "\n\n@" + memoryFile + "\n")
-	if len(cliEnv(connectors)) > 0 {
+	if slices.ContainsFunc(connectors, func(c db.ConnectorsForRow) bool { return c.Kind == "cli" }) {
 		files["ca.pem"] = e.authorities
 	}
+	tools, err := e.q.ToolsHere(ctx, runtime.GOARCH)
+	if err != nil {
+		return err
+	}
+	programs, err := toolFiles(connectors, tools, files)
+	if err != nil {
+		return err
+	}
+	files["profile.d/programs.sh"] = []byte("PATH=\"$PATH:/catalog/bin\"\n") // a login shell starts with a PATH of its own
 	opencode, codex, claude := connectorFiles(connectors)
 	if screen {
 		addScreen(opencode, &codex, claude)
@@ -116,15 +134,23 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 	})
 	files["t3/policy.json"] = encode(e.policy(models[0]))
 
-	env := e.of(id)
-	env.catalog.Lock()
-	defer env.catalog.Unlock()
 	root := e.shared(id, "catalog")
-	if err := os.MkdirAll(filepath.Join(root, "skills"), 0o755); err != nil {
-		return err
+	keep := maps.Clone(files)
+	for name := range programs {
+		keep[name] = nil
 	}
-	if err := prune(root, "skills", files); err != nil {
-		return err
+	for _, dir := range []string{"skills", "bin", "programs"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			return err
+		}
+		if err := prune(root, dir, keep); err != nil {
+			return err
+		}
+	}
+	for name, tool := range programs {
+		if err := e.place(ctx, tool, filepath.Join(root, name)); err != nil && !errors.Is(err, pgx.ErrNoRows) { // it was changed a moment ago, and its turn comes
+			return err
+		}
 	}
 	for name, content := range files {
 		path := filepath.Join(root, name)
@@ -138,7 +164,11 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, content, 0o644); err != nil {
+		write := func() error { return os.WriteFile(path, content, 0o644) }
+		if strings.HasPrefix(name, "bin/") { // may be starting right now
+			write = func() error { return writeWhole(path, content) }
+		}
+		if err := write(); err != nil {
 			return err
 		}
 	}

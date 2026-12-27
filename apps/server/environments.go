@@ -31,7 +31,7 @@ import (
 const (
 	envPort   = 3773
 	envUser   = 1000 // the unprivileged account inside the image
-	layoutTag = "6"  // raise it when createContainer changes, so existing environments are made again
+	layoutTag = "7"  // raise it when createContainer changes, so existing environments are made again
 )
 
 // Environments owns one T3 Code per person: a container, a volume and a private network without a way out.
@@ -43,6 +43,7 @@ type Environments struct {
 	mu          sync.Mutex
 	all         map[int64]*environment
 	folder      sync.Mutex  // held while writing the company folder
+	tools       sync.Mutex  // held while using the copies of uploaded programs
 	authorities []byte      // that an environment trusts: the usual ones and our way out
 	memory      func() room // of the server
 	capacity    capacity
@@ -364,11 +365,13 @@ func (e *Environments) createContainer(ctx context.Context, id int64, image, tag
 		"Mounts": []any{
 			map[string]any{"Type": "volume", "Source": e.volume(id), "Target": "/home/node", "VolumeOptions": map[string]any{"Labels": map[string]string{e.Prefix: "home"}}},
 			mount("/catalog", folder+"/catalog", true), mount("/handoff", folder+"/handoff", false), mount("/company", "company", true),
+			mount("/etc/profile.d", folder+"/catalog/profile.d", true),
 		},
 	}
 	env := []string{"OPENROUTER_API_KEY=" + pass, "TZ=" + e.TimeZone,
 		"HTTP_PROXY=" + proxy, "HTTPS_PROXY=" + proxy, "http_proxy=" + proxy, "https_proxy=" + proxy,
 		"NO_PROXY=platform,localhost,127.0.0.1", "no_proxy=platform,localhost,127.0.0.1",
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/catalog/bin",
 		"NODE_USE_ENV_PROXY=1"} // or T3 Code itself, which is a Node program, does not use the proxy
 	env = append(env, extra...)
 	if e.Runtime != "" {

@@ -107,6 +107,10 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /company/admin/connectors", a.admin(a.addConnector(false)))
 	m.HandleFunc("DELETE /company/admin/connectors/{id}", a.admin(a.removeConnector(false)))
 
+	m.HandleFunc("POST /company/admin/tools/read", a.admin(a.readTool))
+	m.HandleFunc("POST /company/admin/tools", a.admin(a.addTool))
+	m.HandleFunc("PUT /company/admin/tools/{id}", a.admin(a.changeTool))
+
 	m.HandleFunc("GET /company/admin/channels", a.admin(a.channels))
 	m.HandleFunc("POST /company/admin/channels", a.admin(a.addChannel))
 	m.HandleFunc("DELETE /company/admin/channels/{id}", a.admin(a.removeChannel))

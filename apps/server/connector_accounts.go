@@ -114,6 +114,12 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 		log.Printf("connector %s: %v", c.Slug, err)
 		return page, "refused", nil
 	}
+	if door.Exchange != nil {
+		if token, err = door.Exchange.ask(clientFor(r.Context(), c.OwnerID), door.Exchange.Address, "access_token", token.AccessToken); err != nil {
+			log.Printf("connector %s: %v", c.Slug, err)
+			return page, "refused", nil
+		}
+	}
 	kin, err := a.kin(r.Context(), user, c, door)
 	if err != nil {
 		return page, "", err

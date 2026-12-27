@@ -281,20 +281,21 @@ select id from users where id = any(sqlc.arg(ids)::bigint[]) and not space;
 -- "ready": nothing is missing for this person to use it.
 select c.*, (c.access in ('open', 'company') or exists (
   select 1 from connections n where n.connector_id = c.id
-    and n.user_id is not distinct from case when c.access = 'shared' then null else $1::bigint end))::bool as ready
-from connectors c
+    and n.user_id is not distinct from case when c.access = 'shared' then null else $1::bigint end))::bool as ready, coalesce(t.command, '')::text as command
+from connectors c left join tools t on t.connector_id = c.id
 where c.owner_id = $1
   or (c.owner_id is null and (c.group_id is null or c.group_id in (select m.group_id from group_members m where m.user_id = $1)))
 order by c.title;
 
 -- name: Connectors :many
-select c.*, (select count(*) from connections n where n.connector_id = c.id) as people from connectors c where c.owner_id is null order by c.title;
+select c.*, (select count(*) from connections n where n.connector_id = c.id) as people, coalesce(t.command, '')::text as command, coalesce(t.updated_at, 'epoch')::timestamptz as updated_at
+from connectors c left join tools t on t.connector_id = c.id where c.owner_id is null order by c.title;
 
 -- name: Connector :one
 select * from connectors where id = $1;
 
 -- name: AddConnector :one
-insert into connectors (group_id, slug, title, url, access, header, kind, owner_id, env, spec, about, family) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id;
+insert into connectors (group_id, slug, title, url, access, header, kind, owner_id, env, spec, about, family, hosts) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce(sqlc.narg(hosts)::text[], '{}')) returning id;
 
 -- name: Family :many
 -- Those of the company that share a sign-in with this one, itself among them.
@@ -705,3 +706,29 @@ with given as (update programs set allowed = '{}' where programs.id = sqlc.arg(i
 update shares s set account_id = sqlc.arg(account_id), author_id = sqlc.arg(account_id),
   source = case when exists (select 1 from shares o where o.account_id = sqlc.arg(account_id) and o.kind = 'app' and o.source = s.source and o.id <> s.id) then s.source || '-' || left(s.id, 6) else s.source end
 from given where s.id = given.share_id;
+
+-- name: SetConnectorHosts :exec
+update connectors set hosts = $2 where id = $1;
+
+-- name: SetTool :exec
+insert into tools (connector_id, command, settings, description, body, files) values ($1, $2, $3, $4, $5, $6)
+on conflict (connector_id) do update set settings = excluded.settings, description = excluded.description, body = excluded.body, files = excluded.files, updated_at = now();
+
+-- name: Tool :one
+select * from tools where connector_id = $1;
+
+-- name: ToolsHere :many
+-- Those that run on this server's processor.
+select sqlc.embed(t), b.hash from tools t join tool_builds b on b.connector_id = t.connector_id where b.arch in ('', sqlc.arg(arch)::text);
+
+-- name: ClearToolBuilds :exec
+delete from tool_builds where connector_id = $1;
+
+-- name: AddToolBuild :exec
+insert into tool_builds (connector_id, arch, hash, content) values ($1, $2, $3, $4);
+
+-- name: ToolBuild :one
+select content from tool_builds where connector_id = $1 and hash = $2 limit 1;
+
+-- name: ToolHashes :many
+select hash from tool_builds;
