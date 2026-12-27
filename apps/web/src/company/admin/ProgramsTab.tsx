@@ -40,9 +40,12 @@ import {
 import { ACCESS, Callback, Step } from "./ConnectorsTab";
 
 /** The files of a program, and what else the server has to know. */
-const packed = (files: File[], more?: object) => {
+type Source = { address: string; key: string; seen?: string };
+type Origin = { files: File[]; source?: Source };
+
+const packed = ({ files, source }: Origin, more?: object) => {
   const form = new FormData();
-  if (more) form.append("form", JSON.stringify(more));
+  if (more || source) form.append("form", JSON.stringify({ ...more, source }));
   for (const file of files) form.append("file", file);
   return form;
 };
@@ -53,25 +56,46 @@ export function ProgramsTab() {
   const [connectors, reload] = useApi<Connector[]>("admin/connectors");
   const [mine] = useApi<Connector[]>("connectors");
   const [people] = useApi<People>("admin/people");
-  const [adding, setAdding] = useState<{ files: File[]; found: UploadedProgram }>();
+  const [adding, setAdding] = useState<{ from: Origin; found: UploadedProgram }>();
+  const [asking, setAsking] = useState<Connector | true>();
   const [busy, setBusy] = useState(false);
   if (!connectors) return null;
-  const programs = connectors.filter((one) => one.command);
-  const read = async (files: File[]) => {
-    if (files.length === 0) return;
+  const programs = connectors.filter((one) => one.command && !one.partOf);
+  const read = async (from: Origin) => {
+    if (from.files.length === 0 && !from.source) return;
     setBusy(true);
     try {
-      setAdding({ files, found: await api("admin/tools/read", "POST", packed(files)) });
+      const found = await api<UploadedProgram>("admin/tools/read", "POST", packed(from));
+      setAdding({
+        from:
+          from.source && found.seen
+            ? { files: [], source: { ...from.source, seen: found.seen } }
+            : from,
+        found,
+      });
+      setAsking(undefined);
     } catch (error) {
       failed(error);
     }
     setBusy(false);
   };
+  const tell = async (path: string, method: string, body?: object) => {
+    setBusy(true);
+    try {
+      await api(path, method, body);
+      setAsking(undefined);
+      done("Up to date");
+    } catch (error) {
+      failed(error);
+    }
+    setBusy(false);
+    await reload();
+  };
   const change = async (id: number, files: File[]) => {
     if (files.length === 0) return;
     setBusy(true);
     try {
-      await api(`admin/tools/${id}`, "PUT", packed(files));
+      await api(`admin/tools/${id}`, "PUT", packed({ files }));
       done("Updated");
       await reload();
     } catch (error) {
@@ -80,11 +104,16 @@ export function ProgramsTab() {
     setBusy(false);
   };
   const upload = (
-    <PickFiles
-      label={busy ? "Uploading…" : "Upload program"}
-      disabled={busy}
-      onPick={(files) => void read(files)}
-    />
+    <div className="flex flex-wrap gap-2">
+      <PickFiles
+        label={busy ? "Uploading…" : "Upload program"}
+        disabled={busy}
+        onPick={(files) => void read({ files })}
+      />
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => setAsking(true)}>
+        From an address
+      </Button>
+    </div>
   );
   return (
     <>
@@ -101,9 +130,14 @@ export function ProgramsTab() {
                 <Tile icon={TerminalIcon} name={one.title} hue={hueOf(one.title)} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">
-                    {one.title} <code className="text-muted-foreground text-xs">{one.command}</code>
+                    {one.title}{" "}
+                    <code className="text-muted-foreground text-xs">
+                      {[one, ...connectors.filter((other) => other.partOf === one.id)]
+                        .map((each) => each.command)
+                        .join(", ")}
+                    </code>
                   </p>
-                  <p className="truncate text-muted-foreground text-xs">
+                  <p className="text-muted-foreground text-xs">
                     {[
                       one.groupId === null
                         ? "Everyone"
@@ -113,12 +147,17 @@ export function ProgramsTab() {
                         ? `${count(one.people)} connected`
                         : "",
                       one.updatedAt ? `Updated ${day(one.updatedAt)}` : "",
+                      one.source ? "Updates by itself" : "",
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
+                  {one.trouble ? (
+                    <p className="text-destructive text-xs">Not updated: {one.trouble}</p>
+                  ) : null}
                 </div>
-                {one.access === "shared" && mine?.some((my) => my.id === one.id && !my.ready) ? (
+                {one.access === "shared" &&
+                mine?.some((my) => (my.id === one.id || my.partOf === one.id) && !my.ready) ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -132,6 +171,15 @@ export function ProgramsTab() {
                   disabled={busy}
                   onPick={(files) => void change(one.id, files)}
                 />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={`Updates: ${one.title}`}
+                  disabled={busy}
+                  onClick={() => setAsking(one)}
+                >
+                  Updates
+                </Button>
                 <Button
                   size="sm"
                   variant="ghost-destructive"
@@ -149,6 +197,19 @@ export function ProgramsTab() {
           <div>{upload}</div>
         </>
       )}
+      {asking ? (
+        <FromAddress
+          program={asking === true ? undefined : asking}
+          busy={busy}
+          onClose={() => setAsking(undefined)}
+          onNow={(id) => void tell(`admin/tools/${id}/update`, "POST")}
+          onSave={(source) =>
+            asking === true
+              ? void read({ files: [], source })
+              : void tell(`admin/tools/${asking.id}/source`, "PUT", source)
+          }
+        />
+      ) : null}
       {adding ? (
         <NewProgram
           {...adding}
@@ -163,13 +224,88 @@ export function ProgramsTab() {
   );
 }
 
+/** Where a program comes from, for a new one or for one that is there. */
+function FromAddress({
+  program,
+  busy,
+  onClose,
+  onNow,
+  onSave,
+}: {
+  program: Connector | undefined;
+  busy: boolean;
+  onClose: () => void;
+  onNow: (id: number) => void;
+  onSave: (source: Source) => void;
+}) {
+  const [address, setAddress] = useState(program?.source ?? "");
+  const [key, setKey] = useState("");
+  const same = Boolean(program?.source) && address.trim() === program?.source;
+  return (
+    <Dialog open onOpenChange={(open) => open || onClose()}>
+      <DialogPopup>
+        <form
+          className="contents"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSave({ address, key });
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{program ? `Updates of ${program.title}` : "From an address"}</DialogTitle>
+            <DialogDescription>
+              A new version there reaches everyone within the hour.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <Labeled label="Address of the zip">
+              <Input
+                autoFocus
+                type="url"
+                required={!program?.source}
+                placeholder="https://example.com/latest/program.zip"
+                value={address}
+                onChange={(event) => setAddress(event.target.value)}
+              />
+            </Labeled>
+            <Labeled label="Key to download it, if it needs one">
+              <Input
+                type="password"
+                autoComplete="off"
+                placeholder={same ? "Unchanged" : ""}
+                value={key}
+                onChange={(event) => setKey(event.target.value)}
+              />
+            </Labeled>
+          </DialogPanel>
+          <DialogFooter>
+            {program?.source ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => onNow(program.id)}
+              >
+                Update now
+              </Button>
+            ) : null}
+            <Button type="submit" disabled={busy}>
+              {busy ? "Looking…" : program ? "Save" : "Next"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
 function NewProgram({
-  files,
+  from,
   found,
   groups,
   onClose,
 }: {
-  files: File[];
+  from: Origin;
   found: UploadedProgram;
   groups: Group[];
   onClose: () => void;
@@ -192,6 +328,7 @@ function NewProgram({
     ([access]) => !signsIn(access) || (found.entry.authorize && found.entry.token),
   );
   const steps = found.steps ?? [];
+  const environments = found.environments ?? [];
   return (
     <Dialog open onOpenChange={(open) => open || onClose()}>
       <DialogPopup>
@@ -201,19 +338,22 @@ function NewProgram({
             event.preventDefault();
             setBusy(true);
             const hosts = value.hosts.split(/\s+/).filter(Boolean);
-            api("admin/tools", "POST", packed(files, { ...value, hosts })).then(
-              onClose,
-              (error) => {
-                setBusy(false);
-                failed(error);
-              },
-            );
+            api("admin/tools", "POST", packed(from, { ...value, hosts })).then(onClose, (error) => {
+              setBusy(false);
+              failed(error);
+            });
           }}
         >
           <DialogHeader>
             <DialogTitle>New program</DialogTitle>
             <DialogDescription>
-              The assistant runs it as <code>{value.command}</code>.
+              The assistant runs it as <code>{value.command}</code>
+              {environments.map((one) => (
+                <span key={one.command}>
+                  , or <code>{one.command}</code> for {one.title}
+                </span>
+              ))}
+              .
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -233,34 +373,38 @@ function NewProgram({
                 onChange={(event) => set({ about: event.target.value })}
               />
             </Labeled>
-            <div className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">How do people connect?</span>
-              <Choice
-                label="How do people connect?"
-                value={value.access}
-                options={accesses}
-                onChange={(access) => set({ access: access as Access })}
-              />
-            </div>
-            {value.access === "open" ? null : (
+            {found.defined ? null : (
               <>
-                <Labeled label="Variable it reads its key from">
-                  <Input
-                    required
-                    placeholder="TOOL_TOKEN"
-                    value={value.env}
-                    onChange={(event) => set({ env: event.target.value })}
+                <div className="flex flex-col gap-1.5 text-sm">
+                  <span className="font-medium">How do people connect?</span>
+                  <Choice
+                    label="How do people connect?"
+                    value={value.access}
+                    options={accesses}
+                    onChange={(access) => set({ access: access as Access })}
                   />
-                </Labeled>
-                <Labeled label="Addresses that get the key, one per line">
-                  <Textarea
-                    required
-                    rows={2}
-                    placeholder="https://api.example.com"
-                    value={value.hosts}
-                    onChange={(event) => set({ hosts: event.target.value })}
-                  />
-                </Labeled>
+                </div>
+                {value.access === "open" ? null : (
+                  <>
+                    <Labeled label="Variable it reads its key from">
+                      <Input
+                        required
+                        placeholder="TOOL_TOKEN"
+                        value={value.env}
+                        onChange={(event) => set({ env: event.target.value })}
+                      />
+                    </Labeled>
+                    <Labeled label="Addresses that get the key, one per line">
+                      <Textarea
+                        required
+                        rows={2}
+                        placeholder="https://api.example.com"
+                        value={value.hosts}
+                        onChange={(event) => set({ hosts: event.target.value })}
+                      />
+                    </Labeled>
+                  </>
+                )}
               </>
             )}
             {value.access === "company" ? (
@@ -326,6 +470,18 @@ function NewProgram({
                   onChange={(id) => set({ groupId: id === "" ? null : Number(id) })}
                 />
               </div>
+            ) : null}
+            {found.defined && value.access !== "open" ? (
+              <details className="text-muted-foreground text-xs">
+                <summary className="cursor-pointer">Where people's keys go</summary>
+                <ul className="mt-1.5 space-y-0.5 break-all">
+                  {[found, ...environments]
+                    .flatMap((one) => one.hosts ?? [])
+                    .map((host) => (
+                      <li key={host}>{host}</li>
+                    ))}
+                </ul>
+              </details>
             ) : null}
           </DialogPanel>
           <DialogFooter>

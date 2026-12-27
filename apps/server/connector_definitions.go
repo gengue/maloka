@@ -39,6 +39,19 @@ type Definition struct {
 	Command  string            `yaml:"command" json:"command,omitempty"`   // what one types; the name of the file unless said
 	Hosts    []string          `yaml:"hosts" json:"hosts,omitempty"`       // the addresses that get the key, each only from its path on
 	Settings map[string]string `yaml:"settings" json:"settings,omitempty"` // variables it always runs with, none of them a secret
+
+	Environments []Environment `yaml:"environments" json:"environments,omitempty"` // more places where the same program works
+	Defined      bool          `yaml:"-" json:"defined,omitempty"`                 // there is a program.yaml
+}
+
+// Environment is one more place where a program works, with a command of its own. People connect to all of them at once. It takes
+// nothing from the first one, so that what is meant for one never reaches the other by an oversight.
+type Environment struct {
+	Name     string            `yaml:"name" json:"title"`
+	Command  string            `yaml:"-" json:"command"`
+	Hosts    []string          `yaml:"hosts" json:"hosts"`
+	Settings map[string]string `yaml:"settings" json:"-"`
+	Exchange *Exchange         `yaml:"exchange" json:"-"`
 }
 
 // Part is one server of a system that has several.
@@ -62,8 +75,8 @@ func readDefinition(raw []byte) (d Definition, err error) {
 	}
 	at, err := url.Parse(d.Address)
 	switch {
-	case d.Command != "" || len(d.Hosts) > 0 || len(d.Settings) > 0:
-		return d, errors.New("command, hosts and settings are for a program.yaml")
+	case d.Command != "" || len(d.Hosts) > 0 || len(d.Settings) > 0 || len(d.Environments) > 0:
+		return d, errors.New("command, hosts, settings and environments are for a program.yaml")
 	case d.Name == "", !slices.Contains([]string{"mcp", "api", "cli"}, d.Kind), !slices.Contains([]string{"open", "company", "key", "account", "shared"}, d.SignIn):
 		return d, errors.New("name, kind or sign-in is missing or wrong")
 	case err != nil || at.Host == "" || at.Scheme != "https" && at.Scheme != "http" || at.User != nil:
@@ -99,6 +112,17 @@ func readProgramFile(raw []byte) (d Definition, err error) {
 		return d, errors.New("oauth has to say authorize and token")
 	case d.Command != "" && !commandFormat.MatchString(d.Command):
 		return d, errors.New("command can only have lowercase letters, numbers and hyphens")
+	case len(d.Environments) > 5 || len(d.Environments) > 0 && (!whichSignsIn(d.SignIn) || d.OAuth.Exchange == nil):
+		return d, errors.New("environments are for programs that people sign in to with an exchange, and there can be five more")
+	}
+	d.Defined = true
+	for _, one := range d.Environments {
+		if slug(one.Name) == "" || one.Exchange == nil {
+			return d, errors.New("each environment needs a name and an exchange")
+		}
+		if err := checkRun(d.SignIn, d.Env, one.Hosts, one.Settings); err != nil {
+			return d, err
+		}
 	}
 	return d, checkRun(d.SignIn, d.Env, d.Hosts, d.Settings)
 }

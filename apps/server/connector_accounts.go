@@ -12,6 +12,7 @@ import (
 
 	"platform/db"
 
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 )
 
@@ -114,12 +115,6 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 		log.Printf("connector %s: %v", c.Slug, err)
 		return page, "refused", nil
 	}
-	if door.Exchange != nil {
-		if token, err = door.Exchange.ask(clientFor(r.Context(), c.OwnerID), door.Exchange.Address, "access_token", token.AccessToken); err != nil {
-			log.Printf("connector %s: %v", c.Slug, err)
-			return page, "refused", nil
-		}
-	}
 	kin, err := a.kin(r.Context(), user, c, door)
 	if err != nil {
 		return page, "", err
@@ -127,20 +122,25 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 	// People can allow only some of what was asked. A part without its permissions stays unconnected.
 	given, some := token.Extra("scope").(string)
 	allowed := strings.Fields(given)
-	joined := 0
+	wrong = "permissions"
+	joined, refused := []joining{}, []db.Connector{}
 	for _, one := range kin {
-		if len(kin) > 1 && some && slices.ContainsFunc(one.door.Scopes, func(scope string) bool { return !slices.Contains(allowed, scope) }) {
+		its := token
+		if x := one.door.Exchange; x != nil { // each gives its own key, and one may not know the person
+			if its, err = x.ask(clientFor(r.Context(), one.OwnerID), x.Address, "access_token", token.AccessToken); err != nil {
+				log.Printf("connector %s: %v", one.Slug, err)
+				wrong, refused = "refused", append(refused, one.Connector)
+				continue
+			}
+		} else if len(kin) > 1 && some && slices.ContainsFunc(one.door.Scopes, func(scope string) bool { return !slices.Contains(allowed, scope) }) {
 			continue
 		}
-		if err := a.connect(r, user, one.Connector, signedInAs{*token, time.Now()}); err != nil {
-			return page, "", err
-		}
-		joined++
+		joined = append(joined, joining{one.Connector, signedInAs{*its, time.Now()}})
 	}
-	if joined == 0 {
-		return page, "permissions", nil
+	if len(joined) == 0 {
+		return page, wrong, nil
 	}
-	return page, "", nil
+	return page, "", a.connect(r, user, joined, refused)
 }
 
 type relative struct {
@@ -177,13 +177,34 @@ func (a *App) kin(ctx context.Context, user db.User, c db.Connector, door Door) 
 	return out, nil
 }
 
-func (a *App) connect(r *http.Request, user db.User, c db.Connector, secret any) error {
-	whose := holder(c.Access, user.ID)
-	if err := a.q.Connect(r.Context(), db.ConnectParams{ConnectorID: c.ID, UserID: whose, Secret: a.seal(secret, ofHolder(c.ID, whose))}); err != nil {
+type joining struct {
+	db.Connector
+	secret any
+}
+
+// connect keeps the keys of one sign-in, all at once. Where it was refused, a key from before goes: it may be of another account.
+func (a *App) connect(r *http.Request, user db.User, joined []joining, refused []db.Connector) error {
+	whose, who := holder(joined[0].Access, user.ID), person(r, user)
+	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
+		q := a.q.WithTx(tx)
+		for _, one := range joined {
+			if err := q.Connect(r.Context(), db.ConnectParams{ConnectorID: one.ID, UserID: whose, Secret: a.seal(one.secret, ofHolder(one.ID, whose))}); err != nil {
+				return err
+			}
+			if err := q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &who.ID, Action: "connect", Target: one.Slug}); err != nil {
+				return err
+			}
+		}
+		for _, one := range refused {
+			if err := q.Disconnect(r.Context(), db.DisconnectParams{ConnectorID: one.ID, UserID: whose}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
-	who := person(r, user)
-	a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &who.ID, Action: "connect", Target: c.Slug})
 	if whose == nil {
 		return a.spread(r.Context())
 	}
@@ -203,7 +224,7 @@ func (a *App) giveKey(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if c.Access != "key" || !validKey(in.Key) {
 		return problem{http.StatusBadRequest, "The key is not valid."}
 	}
-	if err := a.connect(r, user, c, in.Key); err != nil {
+	if err := a.connect(r, user, []joining{{c, in.Key}}, nil); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

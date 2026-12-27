@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -20,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -338,6 +340,7 @@ func TestChecks(t *testing.T) {
 	})
 	t.Run("18 program with a key in a variable", func(t *testing.T) { checkProgram(t, a, ana, bruno, add) })
 	t.Run("18b uploaded program", func(t *testing.T) { checkTool(t, a, ana, bruno) })
+	t.Run("18c program from an address", func(t *testing.T) { checkToolUpdates(t, a, ana, bruno) })
 	t.Run("19 call from another system", func(t *testing.T) { checkHook(t, a, bruno) })
 	t.Run("20 company signs in once", func(t *testing.T) {
 		add(t, map[string]any{"title": "Company notes", "url": sim + "/dcr/mcp", "access": "shared"})
@@ -740,6 +743,80 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 		t.Error("another program:", status)
 	}
 	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", c.ID), nil)
+
+	// The same program in two environments: one sign-in, a key of its own in each, and none goes to the other's addresses.
+	delete(files, "other_linux.sh")
+	files["tide_linux.sh"] = "#!/bin/sh\necho \"$TOOL_PLACE $TOOL_TOKEN\"\n"
+	more := func(exchange string) string {
+		return about + "environments:\n  - name: Trial\n    hosts: [" + at + "/trial]\n    settings: {TOOL_PLACE: trial}\n    exchange: {address: \"" + exchange + "\", key: own_key}\n"
+	}
+	enter := func(exchange string) {
+		t.Helper()
+		files["program.yaml"] = more(exchange)
+		if status, out := ana.upload(t, "POST", "/company/admin/tools", form, files); status/100 != 2 {
+			t.Fatal(status, out)
+		}
+	}
+	runs := func(command string) string {
+		t.Helper()
+		if err := a.envs.WriteCatalog(ctx, bruno.id); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := os.ReadFile(root(bruno) + "/bin/" + command)
+		out, _ := exec.Command("sh", "-c", strings.ReplaceAll(string(raw), "/catalog/", root(bruno)+"/")).CombinedOutput()
+		return strings.TrimSpace(string(out))
+	}
+	enter(sim + "/exchange?place=trial")
+	before := counts()["exchange"]
+	bruno.signIn(t, "Tide tool")
+	if !bruno.find(t, "Tide tool Trial").Ready || counts()["exchange"] != before+2 {
+		t.Error("not connected to both, each with its key")
+	}
+	if one, other := runs("tide"), runs("tide-trial"); one != "it's here held-for-tide-by-the-workspace" || other != "trial held-for-tide-trial-by-the-workspace" {
+		t.Error(one, "|", other)
+	}
+	for _, c := range []struct {
+		word, path string
+		gets       bool
+	}{{"tide", "/me", true}, {"tide", "/trial", false}, {"tide-trial", "/trial", true}, {"tide-trial", "/me", false}} {
+		word = "held-for-" + c.word + "-by-the-workspace"
+		if got, out := send(bruno, c.path); strings.HasSuffix(got, ".sig-of-bruno") != c.gets {
+			t.Error(c, got, out)
+		}
+	}
+	skill, _ := os.ReadFile(root(bruno) + "/skills/program-tide-tool/SKILL.md")
+	if _, err := os.Stat(root(bruno) + "/skills/program-tide-tool-trial"); err == nil || !strings.Contains(string(skill), "`tide-trial`: Tide tool Trial") {
+		t.Error("its skill:", string(skill))
+	}
+	first := bruno.find(t, "Tide tool")
+	files["tide_linux.sh"] = "#!/bin/sh\necho \"new $TOOL_PLACE\"\n"
+	if status, out := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", first.ID), nil, files); status/100 != 2 || runs("tide") != "new it's here" || runs("tide-trial") != "new trial" {
+		t.Error("a new version for both:", status, out, runs("tide"), runs("tide-trial"))
+	}
+	files["program.yaml"] = about
+	if status, _ := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", first.ID), nil, files); status != 409 {
+		t.Error("an environment less:", status)
+	}
+	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", first.ID), nil)
+	if out := runs("tide-trial"); out != "" {
+		t.Error("the other environment is still there:", out)
+	}
+
+	// Who is not known in one of them is connected to the other, and a key from before does not stay there.
+	enter(sim + "/nowhere")
+	trial := ana.find(t, "Tide tool Trial").ID
+	if err := a.q.Connect(ctx, db.ConnectParams{ConnectorID: trial, UserID: &bruno.id, Secret: []byte("of another account")}); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", trial), nil); status != 404 {
+		t.Error("an environment was removed alone:", status)
+	}
+	bruno.signIn(t, "Tide tool")
+	if bruno.find(t, "Tide tool Trial").Ready || !strings.Contains(runs("tide-trial"), "Tide tool Trial is not connected") {
+		t.Error("connected where it was refused")
+	}
+	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", bruno.find(t, "Tide tool").ID), nil)
+
 	if out := run(bruno); !strings.Contains(out, "no such file") {
 		t.Error(out)
 	}
@@ -749,6 +826,184 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	if left, _ := os.ReadDir(a.SharedDir + "/tools"); len(left) > 0 {
 		t.Error("its files are still there")
 	}
+}
+
+// checkToolUpdates: a program that comes from an address, and what happens when what is there is wrong.
+func checkToolUpdates(t *testing.T, a *App, ana, bruno *tester) {
+	ctx := context.Background()
+	zipped := func(version, more string) []byte {
+		var raw bytes.Buffer
+		z := zip.NewWriter(&raw)
+		for name, content := range map[string]string{"wind.sh": "#!/bin/sh\necho " + version + "\n", "SKILL.md": "---\nname: wind\ndescription: When someone asks for wind.\n---\nRun wind.",
+			"program.yaml": "name: Wind\nsign-in: company\nenv: WIND_TOKEN\nhosts: [https://api.example.test/v1" + more + "]\n"} {
+			file, _ := z.Create(name)
+			io.WriteString(file, content)
+		}
+		z.Close()
+		return raw.Bytes()
+	}
+	var content atomic.Pointer[any] // what is at the address, or the status it answers
+	var sent atomic.Int32
+	leaked := make(chan string, 100)
+	serve := func(h http.HandlerFunc) string {
+		s := httptest.NewUnstartedServer(h)
+		cert, ca := testCert(t)
+		s.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+		s.StartTLS()
+		t.Cleanup(s.Close)
+		way := http.DefaultTransport.(*http.Transport)
+		if way.TLSClientConfig == nil || way.TLSClientConfig.RootCAs == nil {
+			way.TLSClientConfig = &tls.Config{RootCAs: x509.NewCertPool()}
+		}
+		way.TLSClientConfig.RootCAs.AddCert(ca)
+		return fmt.Sprintf("https://localhost:%d", s.Listener.Addr().(*net.TCPAddr).Port)
+	}
+	storage := serve(func(w http.ResponseWriter, r *http.Request) {
+		leaked <- r.Header.Get("Authorization")
+		now := *content.Load()
+		if status, ok := now.(int); ok {
+			w.WriteHeader(status)
+			return
+		}
+		raw := now.([]byte)
+		tag := fmt.Sprintf(`"%x"`, sha256.Sum256(raw))
+		w.Header().Set("ETag", tag)
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		sent.Add(1)
+		w.Write(raw)
+	})
+	at := serve(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer download-key" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		http.Redirect(w, r, storage+"/file", http.StatusFound)
+	}) + "/latest"
+
+	set := func(v any) { content.Store(&v) }
+	set(zipped("one", ""))
+	form := func(key string) map[string]any {
+		return map[string]any{"title": "Wind", "command": "wind", "access": "company", "key": "wind-key-1234", "env": "WIND_TOKEN", "hosts": []string{"https://api.example.test/v1"},
+			"source": map[string]string{"address": at, "key": key}}
+	}
+	if status, out := ana.upload(t, "POST", "/company/admin/tools/read", form("wrong"), nil); status != 502 || !strings.Contains(out, "403") {
+		t.Error("a wrong key:", status, out)
+	}
+	if status, out := ana.upload(t, "POST", "/company/admin/tools/read", form("download-key"), nil); status != 200 || !strings.Contains(out, `"command":"wind"`) {
+		t.Fatal(status, out)
+	}
+	changed := form("download-key")
+	changed["source"].(map[string]string)["seen"] = "another"
+	if status, out := ana.upload(t, "POST", "/company/admin/tools", changed, nil); status != 409 {
+		t.Error("not the file that was shown:", status, out)
+	}
+	<-leaked
+	if status, out := ana.upload(t, "POST", "/company/admin/tools", form("download-key"), nil); status/100 != 2 {
+		t.Fatal(status, out)
+	}
+	if got := <-leaked; got != "" {
+		t.Error("the key went on to another host:", got)
+	}
+	view := func() (c connectorView) {
+		t.Helper()
+		_, raw := ana.do(t, "GET", "/company/admin/connectors", nil)
+		if strings.Contains(string(raw), "download-key") {
+			t.Error("the web gets the key")
+		}
+		var all []connectorView
+		json.Unmarshal(raw, &all)
+		return all[slices.IndexFunc(all, func(c connectorView) bool { return c.Command == "wind" })]
+	}
+	has := func(p *tester) string {
+		t.Helper()
+		if err := a.envs.WriteCatalog(ctx, p.id); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := os.ReadFile(a.envs.shared(p.id, "catalog") + "/programs/wind")
+		return strings.TrimSpace(strings.TrimPrefix(string(raw), "#!/bin/sh\necho "))
+	}
+	c := view()
+	if c.Source != at || has(bruno) != "one" {
+		t.Error(c, has(bruno))
+	}
+	update := func(want int) {
+		t.Helper()
+		if status, out := ana.do(t, "POST", fmt.Sprintf("/company/admin/tools/%d/update", c.ID), nil); status != want {
+			t.Error(status, string(out))
+		}
+	}
+
+	// The same file is not sent again, and a new one is there for everyone.
+	before := sent.Load()
+	update(204)
+	if sent.Load() != before {
+		t.Error("sent again")
+	}
+	set(zipped("two", ""))
+	update(204)
+	if has(bruno) != "two" || has(ana) != "two" {
+		t.Error("not updated:", has(bruno))
+	}
+
+	// Whatever is wrong, the one there is stays, and it says why. Then it goes on.
+	for want, wrong := range map[string]any{"500": 500, "no zip": []byte("<html>"), "other addresses": zipped("three", ", https://evil.example.test")} {
+		set(wrong)
+		if update(map[bool]int{true: 409, false: 502}[want == "other addresses"]); !strings.Contains(view().Trouble, want) || has(bruno) != "two" {
+			t.Errorf("%s: %+v %s", want, view(), has(bruno))
+		}
+	}
+	set(zipped("four", ""))
+	if _, err := a.pool.Exec(ctx, "update tools set checked_at = now() - interval '2 hours' where connector_id = $1", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if due := must(a.q.ToolsToCheck(ctx)); !slices.Equal(due, []int64{c.ID}) {
+		t.Error("to look at:", due)
+	}
+	update(204)
+	if due := must(a.q.ToolsToCheck(ctx)); view().Trouble != "" || has(bruno) != "four" || len(due) != 0 {
+		t.Error(view(), has(bruno), due)
+	}
+
+	// What went wrong is forgotten once a look goes well, also without a new file.
+	if err := a.q.SetToolTrouble(ctx, db.SetToolTroubleParams{ConnectorID: c.ID, Trouble: "Disk full."}); err != nil {
+		t.Fatal(err)
+	}
+	if update(204); view().Trouble != "" {
+		t.Error(view())
+	}
+
+	// Inside the company's network, an address cannot lead to another one.
+	away := &http.Request{URL: must(url.Parse("https://other.example.test/x")), Header: http.Header{}}
+	if from := []*http.Request{{URL: must(url.Parse(at))}}; downloads(ctx, "localhost").CheckRedirect(away, from) == nil {
+		t.Error("it goes on to another place")
+	}
+
+	// An older one put by hand stays until there is something newer at the address.
+	if status, out := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", c.ID), nil, map[string]string{"wind.zip": string(zipped("two", ""))}); status/100 != 2 {
+		t.Error(status, out)
+	}
+	if update(204); has(bruno) != "two" {
+		t.Error("the bad one came back:", has(bruno))
+	}
+
+	// Its address: only an administrator changes it, a wrong one changes nothing, and without a new key the old one stays.
+	source := func(p *tester, address string) int {
+		status, _ := p.do(t, "PUT", fmt.Sprintf("/company/admin/tools/%d/source", c.ID), map[string]string{"address": address})
+		return status
+	}
+	if got := []int{source(bruno, ""), source(ana, "http://localhost/x"), source(ana, strings.Replace(at, "/latest", "/other", 1)), source(ana, at)}; !slices.Equal(got, []int{403, 400, 502, 204}) {
+		t.Error(got)
+	}
+	if view().Source != at || has(bruno) != "four" {
+		t.Error(view(), has(bruno))
+	}
+	if source(ana, "") != 204 || view().Source != "" {
+		t.Error("still updates")
+	}
+	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", c.ID), nil)
 }
 
 func checkHook(t *testing.T, a *App, p *tester) {

@@ -45,6 +45,9 @@ type connectorView struct {
 	// Only of an uploaded program.
 	Command   string     `json:"command,omitempty"`
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Source    string     `json:"source,omitempty"`
+	Trouble   string     `json:"trouble,omitempty"` // why it did not update
+	PartOf    *int64     `json:"partOf,omitempty"`  // the program that it is another environment of
 }
 
 func (a *App) myConnectors(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -54,7 +57,7 @@ func (a *App) myConnectors(w http.ResponseWriter, r *http.Request, user db.User)
 	}
 	out := []connectorView{}
 	for _, c := range list {
-		out = append(out, connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Command: c.Command})
+		out = append(out, connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Command: c.Command, PartOf: c.PartOf})
 	}
 	return reply(w, out)
 }
@@ -68,7 +71,7 @@ func (a *App) connectors(w http.ResponseWriter, r *http.Request, _ db.User) erro
 	for _, c := range list {
 		one := connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Title: c.Title, URL: c.Url, Access: c.Access, People: c.People, About: c.About, Family: c.Family, Command: c.Command}
 		if c.Command != "" {
-			one.UpdatedAt = &c.UpdatedAt
+			one.UpdatedAt, one.Source, one.Trouble, one.PartOf = &c.UpdatedAt, c.Source, c.Trouble, c.PartOf
 		}
 		out = append(out, one)
 	}
@@ -276,10 +279,14 @@ func (a *App) removeConnector(own bool) handler {
 		if err != nil {
 			return err
 		}
+		if c.PartOf != nil { // it goes with the first one
+			return pgx.ErrNoRows
+		}
 		family, err := a.q.Family(r.Context(), which.ID)
 		if err != nil {
 			return err
 		}
+		family = slices.DeleteFunc(family, func(one db.Connector) bool { return one.PartOf != nil && *one.PartOf == c.ID }) // they go with it
 		held, err := a.q.ConnectionsOf(r.Context(), which.ID)
 		if err != nil {
 			return err

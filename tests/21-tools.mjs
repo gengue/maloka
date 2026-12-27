@@ -80,6 +80,50 @@ check("a new version is there at once, and the person is still connected", insid
 check("another program is not a version of it", (await send("PUT", `admin/tools/${(await view(bruno)).id}`, [file("other", "#!/bin/sh\n"), skill])).status === 409);
 check("nothing started again", started() === before);
 
+// Updates by itself. The server's own tests fetch from an address: here there is none with a certificate.
+const dialog = page.getByRole("dialog"), address = dialog.getByLabel("Address of the zip");
+await page.getByRole("button", { name: "From an address" }).click();
+await address.fill("https://nowhere.example.test/latest.zip");
+await shot(page, "5-address");
+await dialog.getByRole("button", { name: "Next" }).click();
+check("an address where nothing answers is told", await page.getByText("Nothing answers at nowhere.example.test.").first().waitFor().then(() => true));
+await page.keyboard.press("Escape"); await dialog.waitFor({ state: "detached" });
+sql("update tools set source = 'https://nowhere.example.test/latest.zip', checked_at = now()");
+await page.reload();
+await page.getByText("Updates by itself").waitFor();
+await page.getByRole("button", { name: "Updates: Tide tables" }).click();
+await dialog.getByRole("button", { name: "Update now" }).click();
+check("a failed update says why, and the old one goes on", await page.getByText("Not updated: Nothing answers").waitFor().then(() => true) && inside("tide high").startsWith("tide two high"));
+await page.keyboard.press("Escape"); await dialog.waitFor({ state: "detached" });
+await shot(page, "6-trouble");
+await page.getByRole("button", { name: "Updates: Tide tables" }).click();
+await address.fill(""); await dialog.getByRole("button", { name: "Save" }).click();
+await dialog.waitFor({ state: "detached" });
+check("without an address it no longer updates", await page.getByText("Updates by itself").waitFor({ state: "detached" }).then(() => true) && !(await ana.api("admin/connectors")).body.some((c) => c.source));
+
+// One with a program.yaml asks little, and says where the keys go. This one works in two environments.
+const about = file("program.yaml", `name: Reef\nsign-in: account\nenv: REEF_TOKEN\nhosts: [https://api.example.test/reef]
+oauth: {authorize: https://accounts.example.test/authorize, token: https://accounts.example.test/token, exchange: {address: https://auth.example.test/key}}
+environments:\n  - name: Trial\n    hosts: [https://trial.example.test/reef]\n    exchange: {address: https://auth-trial.example.test/key}\n`);
+await pick(page, "Upload program", [file("reef", "#!/bin/sh\necho reef\n"), skill, about]);
+await dialog.getByText("reef-trial").waitFor();
+check("it does not ask what the files say", await dialog.getByLabel("Variable it reads its key from").count() === 0 && await dialog.getByLabel("Addresses that get the key").count() === 0 && await dialog.getByRole("combobox", { name: "How do people connect?" }).count() === 0);
+await dialog.getByText("Where people's keys go").click();
+check("and shows where the keys go", await dialog.getByText("https://trial.example.test/reef").isVisible());
+await shot(page, "7-defined");
+await dialog.getByLabel("Client ID").fill("reef-app");
+await dialog.getByRole("button", { name: "Add", exact: true }).click();
+await page.getByText("reef, reef-trial").waitFor();
+await shot(page, "8-environments");
+check("each environment has its command", ["reef", "reef-trial"].every((one) => inside(one).includes("is not connected")), inside("reef-trial"));
+await hers.reload();
+await hers.getByText("Reef, Reef Trial").waitFor();
+check("and there is one thing to connect", await hers.getByRole("button", { name: "Connect", exact: true }).count() === 1);
+await shot(hers, "9-connect-both");
+await page.getByRole("button", { name: "Remove: Reef" }).click();
+await page.getByText("reef, reef-trial").waitFor({ state: "detached" });
+check("both go together", inside("reef-trial").startsWith("exit 127"), inside("reef-trial"));
+
 // Only for one team.
 const group = (await ana.api("admin/people")).body.groups.find((g) => g.name === "Tide team").id;
 const made = await send("POST", "admin/tools", [file("harbor", "#!/bin/sh\necho harbor\n"), skill], { title: "Harbor", about: "", command: "harbor", access: "open", groupId: group });
