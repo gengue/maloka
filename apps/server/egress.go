@@ -88,12 +88,12 @@ func (e *Egress) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(list) > 0 {
 		w.WriteHeader(http.StatusOK)
-		in, _, err := http.NewResponseController(w).Hijack()
+		in, buffered, err := http.NewResponseController(w).Hijack()
 		if err != nil {
 			log.Printf("egress of user %d: %v", user.ID, err)
 			return
 		}
-		e.open(in, user, r.Host, list)
+		e.open(resumed{in, buffered}, user, r.Host, list)
 		return
 	}
 	out, err := publicOnly.DialContext(r.Context(), "tcp", r.Host)
@@ -133,6 +133,14 @@ func (e *Egress) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 	io.Copy(in, out)
 }
+
+// resumed is a connection of which something may have been read already: a quick program starts before we take it over.
+type resumed struct {
+	net.Conn
+	read io.Reader
+}
+
+func (c resumed) Read(p []byte) (int, error) { return c.read.Read(p) }
 
 // reaches says whether an app may go where a request does. For CONNECT Go puts the target in the URL's host as well.
 func reaches(row db.ProgramRow, r *http.Request) bool {

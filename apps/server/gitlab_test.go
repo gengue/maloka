@@ -2,10 +2,12 @@ package main
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/http"
@@ -129,6 +131,29 @@ func (p as) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
+// eager sends its first words to the proxy and to the site at once.
+type eager struct {
+	net.Conn
+	ask  string
+	read *bufio.Reader
+}
+
+func (c *eager) Write(p []byte) (int, error) {
+	_, err := c.Conn.Write(append([]byte(c.ask), p...))
+	c.ask = ""
+	return len(p), err
+}
+
+func (c *eager) Read(p []byte) (int, error) {
+	if c.read == nil {
+		c.read = bufio.NewReader(c.Conn)
+		if res, err := http.ReadResponse(c.read, &http.Request{Method: "CONNECT"}); err != nil || res.StatusCode != http.StatusOK {
+			return 0, fmt.Errorf("%v %v", res, err)
+		}
+	}
+	return c.read.Read(p)
+}
+
 func checkGitLab(t *testing.T, a *App, ana, bruno *tester) {
 	site := fakeGitLab(t)
 	list, err := a.definitions()
@@ -202,6 +227,17 @@ func checkGitLab(t *testing.T, a *App, ana, bruno *tester) {
 		if out, err := run(bruno, "glab", "api", "user"); err != nil || !strings.Contains(out, `"bruno"`) {
 			t.Error(err, out)
 		}
+	}
+
+	// A program may start TLS before it has our answer.
+	to, err := net.Dial("tcp", egressAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer to.Close()
+	first := &eager{Conn: to, ask: "CONNECT " + host + ":443 HTTP/1.1\r\nHost: " + host + ":443\r\nProxy-Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("env:"+bruno.pass)) + "\r\n\r\n"}
+	if err := tls.Client(first, &tls.Config{InsecureSkipVerify: true}).Handshake(); err != nil {
+		t.Error(err)
 	}
 
 	find := func(p *tester, address string) (int, string) {
