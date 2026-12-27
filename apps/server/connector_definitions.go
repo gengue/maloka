@@ -112,13 +112,13 @@ func readProgramFile(raw []byte) (d Definition, err error) {
 		return d, errors.New("oauth has to say authorize and token")
 	case d.Command != "" && !commandFormat.MatchString(d.Command):
 		return d, errors.New("command can only have lowercase letters, numbers and hyphens")
-	case len(d.Environments) > 5 || len(d.Environments) > 0 && !whichSignsIn(d.SignIn):
-		return d, errors.New("environments are for programs that people sign in to, and there can be five more")
+	case len(d.Environments) > 5 || len(d.Environments) > 0 && (!whichSignsIn(d.SignIn) || d.OAuth.Exchange == nil):
+		return d, errors.New("environments are for programs that people sign in to with an exchange, and there can be five more")
 	}
 	d.Defined = true
 	for _, one := range d.Environments {
-		if slug(one.Name) == "" || (one.Exchange == nil) != (d.OAuth.Exchange == nil) {
-			return d, errors.New("each environment needs a name, and an exchange if oauth has one")
+		if slug(one.Name) == "" || one.Exchange == nil {
+			return d, errors.New("each environment needs a name and an exchange")
 		}
 		if err := checkRun(d.SignIn, d.Env, one.Hosts, one.Settings); err != nil {
 			return d, err

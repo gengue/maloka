@@ -798,8 +798,15 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 		t.Error("the other environment is still there:", out)
 	}
 
-	// Who is not known in one of them is connected to the other.
+	// Who is not known in one of them is connected to the other, and a key from before does not stay there.
 	enter(sim + "/nowhere")
+	trial := ana.find(t, "Tide tool Trial").ID
+	if err := a.q.Connect(ctx, db.ConnectParams{ConnectorID: trial, UserID: &bruno.id, Secret: []byte("of another account")}); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", trial), nil); status != 404 {
+		t.Error("an environment was removed alone:", status)
+	}
 	bruno.signIn(t, "Tide tool")
 	if bruno.find(t, "Tide tool Trial").Ready || !strings.Contains(runs("tide-trial"), "Tide tool Trial is not connected") {
 		t.Error("connected where it was refused")

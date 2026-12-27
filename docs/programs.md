@@ -67,7 +67,7 @@ One program can work in several environments. The top of `program.yaml` is the u
         hosts: [https://api.staging.example.com/v1]
         settings:
           TIDE_REGION: test
-        exchange:                 # needed if oauth has one
+        exchange:                 # needed here and in oauth: each environment gives its own key
           address: https://auth.staging.example.com/google
           renew: https://auth.staging.example.com/refresh
           key: token
@@ -77,5 +77,7 @@ environments, and all of them use the same client.
 
 Each has its own command, `tide` and `tide-staging`, and its own key, which only goes to its addresses. People connect once, and are connected wherever the system knows them.
 The assistant uses the first unless asked for another, and is told to say which one an answer is from. Someone who should not use one of them has to be kept out by the system itself.
+
+Files of the skill that run the program, like a script, have to take the command to use. Say so in `SKILL.md`.
 
 To add or take away an environment, remove the program and add it again.

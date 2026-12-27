@@ -156,7 +156,8 @@ export function ProgramsTab() {
                     <p className="text-destructive text-xs">Not updated: {one.trouble}</p>
                   ) : null}
                 </div>
-                {one.access === "shared" && mine?.some((my) => my.id === one.id && !my.ready) ? (
+                {one.access === "shared" &&
+                mine?.some((my) => (my.id === one.id || my.partOf === one.id) && !my.ready) ? (
                   <Button
                     size="sm"
                     variant="outline"

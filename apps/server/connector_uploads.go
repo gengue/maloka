@@ -173,6 +173,9 @@ func (a *App) tool(ctx context.Context, id int64) (c db.Connector, t db.Tool, er
 	if c, err = a.q.Connector(ctx, id); err != nil {
 		return c, t, err
 	}
+	if c.PartOf != nil { // it changes with the first one
+		return c, t, pgx.ErrNoRows
+	}
 	t, err = a.q.Tool(ctx, id)
 	return c, t, err
 }

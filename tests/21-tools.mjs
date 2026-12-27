@@ -102,8 +102,8 @@ check("without an address it no longer updates", await page.getByText("Updates b
 
 // One with a program.yaml asks little, and says where the keys go. This one works in two environments.
 const about = file("program.yaml", `name: Reef\nsign-in: account\nenv: REEF_TOKEN\nhosts: [https://api.example.test/reef]
-oauth: {authorize: https://accounts.example.test/authorize, token: https://accounts.example.test/token}
-environments:\n  - name: Trial\n    hosts: [https://trial.example.test/reef]\n`);
+oauth: {authorize: https://accounts.example.test/authorize, token: https://accounts.example.test/token, exchange: {address: https://auth.example.test/key}}
+environments:\n  - name: Trial\n    hosts: [https://trial.example.test/reef]\n    exchange: {address: https://auth-trial.example.test/key}\n`);
 await pick(page, "Upload program", [file("reef", "#!/bin/sh\necho reef\n"), skill, about]);
 await dialog.getByText("reef-trial").waitFor();
 check("it does not ask what the files say", await dialog.getByLabel("Variable it reads its key from").count() === 0 && await dialog.getByLabel("Addresses that get the key").count() === 0 && await dialog.getByRole("combobox", { name: "How do people connect?" }).count() === 0);

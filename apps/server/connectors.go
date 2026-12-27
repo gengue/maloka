@@ -57,7 +57,7 @@ func (a *App) myConnectors(w http.ResponseWriter, r *http.Request, user db.User)
 	}
 	out := []connectorView{}
 	for _, c := range list {
-		out = append(out, connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Command: c.Command})
+		out = append(out, connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Command: c.Command, PartOf: c.PartOf})
 	}
 	return reply(w, out)
 }
@@ -278,6 +278,9 @@ func (a *App) removeConnector(own bool) handler {
 		c, err := a.q.Connector(r.Context(), which.ID)
 		if err != nil {
 			return err
+		}
+		if c.PartOf != nil { // it goes with the first one
+			return pgx.ErrNoRows
 		}
 		family, err := a.q.Family(r.Context(), which.ID)
 		if err != nil {
