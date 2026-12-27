@@ -55,11 +55,12 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		Prompts      *[]Prompt
 		Announcement *string
 		Models       *[]string
+		ModelNames   *map[string]string // what people see instead of the provider's name
 	}
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	if in.Models != nil && !administers(user) {
+	if (in.Models != nil || in.ModelNames != nil) && !administers(user) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
 	save := func(key string, value any) error {
@@ -117,6 +118,27 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			return err
 		}
 	}
+	if in.ModelNames != nil {
+		models, err := a.envs.AllModels(ctx)
+		if err != nil {
+			return err
+		}
+		names := map[string]string{}
+		for id, name := range *in.ModelNames {
+			if name = strings.TrimSpace(name); len(name) > 60 {
+				return problem{http.StatusBadRequest, "That name is too long."}
+			}
+			if name != "" && slices.Contains(models, id) {
+				names[id] = name
+			}
+		}
+		if err := save("model-names", names); err != nil {
+			return err
+		}
+		if err := a.spread(ctx); err != nil {
+			return err
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -129,6 +151,10 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 		return problem{http.StatusBadGateway, "The model provider does not answer."}
 	}
 	chosen, err := a.envs.AllModels(r.Context())
+	if err != nil {
+		return err
+	}
+	names, err := setting[map[string]string](r.Context(), a.q, "model-names")
 	if err != nil {
 		return err
 	}
@@ -149,5 +175,5 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 		out = append(out, offer{m.ID, m.Name, input * 1e6, output * 1e6})
 	}
 	slices.SortFunc(out, func(x, y offer) int { return strings.Compare(x.Name, y.Name) })
-	return reply(w, map[string]any{"offered": out, "chosen": chosen})
+	return reply(w, map[string]any{"offered": out, "chosen": chosen, "names": names})
 }

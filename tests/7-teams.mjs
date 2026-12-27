@@ -86,6 +86,13 @@ const other = models.offered.find((m) => !models.chosen.includes(m.id)) ?? model
 check("a chosen one reaches people", (await ana.api("admin/settings", "PUT", { models: [other.id, ...models.chosen.filter((m) => m !== other.id)] })).status === 204 && (await me(bruno)).models[0] === other.id, (await me(bruno)).models);
 await ana.api("admin/settings", "PUT", { models: models.chosen });
 
+// A name of the company's own for a model, wherever people pick one.
+const named = (id) => JSON.parse(inside(id, "cat /catalog/opencode.json")).providers.openrouter.models;
+const usual = models.chosen[0], brunoId = sql("select id from users where email = 'bruno@example.test'");
+check("a member does not name models", (await bruno.api("admin/settings", "PUT", { modelNames: { [usual]: "Mine" } })).status === 403);
+check("an administrator does, and an unknown model is left out", (await ana.api("admin/settings", "PUT", { modelNames: { [usual]: " Harbor AI ", "no/such": "Ghost" } })).status === 204 && JSON.stringify((await ana.api("admin/models")).body.names) === JSON.stringify({ [usual]: "Harbor AI" }));
+check("the name reaches everyone", named(brunoId)[usual]?.name === "Harbor AI" && !named(brunoId)["no/such"], named(brunoId));
+
 // One's own.
 const files = await realFetch(`${APP}/company/export?space=${space}`, { headers: { cookie: ana.cookie } });
 check("the files download together", files.headers.get("content-type") === "application/x-tar" && (await files.arrayBuffer()).byteLength > 500);
