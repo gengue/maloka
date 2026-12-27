@@ -249,7 +249,7 @@ func (e *Environments) policy(model string) map[string]any {
 		},
 		"limits": map[string]any{
 			"connect": false, "telemetry": false, "webhookTasks": false, "previewTunnel": false, "linkedEnvironments": false,
-			"updates":   map[string]string{"mode": "off"},
+			"updates": map[string]string{"mode": "off"},
 		},
 	}
 }
