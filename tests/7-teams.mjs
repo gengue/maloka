@@ -86,6 +86,29 @@ const other = models.offered.find((m) => !models.chosen.includes(m.id)) ?? model
 check("a chosen one reaches people", (await ana.api("admin/settings", "PUT", { models: [other.id, ...models.chosen.filter((m) => m !== other.id)] })).status === 204 && (await me(bruno)).models[0] === other.id, (await me(bruno)).models);
 await ana.api("admin/settings", "PUT", { models: models.chosen });
 
+// A name of the company's own for a model, wherever people pick one.
+// The change of models above starts Bruno's assistant again, so this waits for it.
+const named = async (id) => {
+  for (let n = 0; ; n++) {
+    const file = inside(id, "cat /catalog/opencode.json");
+    if (file.startsWith("{") || n > 60) return JSON.parse(file).providers.openrouter.models;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+};
+const usual = models.chosen[0], brunoId = sql("select id from users where email = 'bruno@example.test'");
+check("a member does not name models", (await bruno.api("admin/settings", "PUT", { modelNames: { [usual]: "Mine" } })).status === 403);
+check("an administrator does, and an unknown model is left out", (await ana.api("admin/settings", "PUT", { modelNames: { [usual]: " Harbor AI ", "no/such": "Ghost" } })).status === 204 && JSON.stringify((await ana.api("admin/models")).body.names) === JSON.stringify({ [usual]: "Harbor AI" }));
+// Of a model that is not in use now.
+sql(`update settings set value = value || '{"gone/model": "Pier AI"}' where key = 'model-names'`);
+await ana.api("admin/settings", "PUT", { modelNames: { [usual]: "Harbor AI" } });
+const names = (await ana.api("admin/models")).body.names;
+check("naming one keeps the others' names", names[usual] === "Harbor AI" && names["gone/model"] === "Pier AI", names);
+const offered = await named(brunoId);
+check("but only a model in use is offered", !offered["gone/model"], offered);
+await ana.api("admin/settings", "PUT", { modelNames: { "gone/model": "" } });
+check("an empty name gives back the provider's", !("gone/model" in (await ana.api("admin/models")).body.names));
+check("the name reaches everyone", offered[usual]?.name === "Harbor AI" && !offered["no/such"], offered);
+
 // One's own.
 const files = await realFetch(`${APP}/company/export?space=${space}`, { headers: { cookie: ana.cookie } });
 check("the files download together", files.headers.get("content-type") === "application/x-tar" && (await files.arrayBuffer()).byteLength > 500);

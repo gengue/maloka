@@ -96,6 +96,21 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		return err
 	}
 	texts = append(texts, memoryRules(teams), pageRules)
+	// Whoever cannot use the company's default starts with the first of theirs.
+	theirs := allowedTo(teams, models)
+	if len(theirs) > 0 {
+		models = theirs
+	}
+	given, err := setting[map[string]string](ctx, e.q, "model-names")
+	if err != nil {
+		return err
+	}
+	names := map[string]any{} // OpenCode adds any model it finds here, so only those the person can use
+	for _, id := range theirs {
+		if given[id] != "" {
+			names[id] = map[string]string{"name": given[id]}
+		}
+	}
 	_, screen, err := e.imageOf(ctx, user)
 	if err != nil {
 		return err
@@ -134,7 +149,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		"disabled_providers": []string{"opencode"}, // its free models are not among those the company allows, and may learn from what they read
 		"model":              "openrouter/" + models[0], "instructions": []string{"/catalog/RULES.md", memoryFile},
 		"mcp":       map[string]any{"servers": opencode},
-		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]string{"baseURL": "http://platform:8090/api/v1"}}},
+		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]string{"baseURL": "http://platform:8090/api/v1"}, "models": names}},
 	})
 	files["environment"] = []byte(strings.Join(cliEnv(connectors), "\n")) // what it was started with, or will be
 	files["t3/policy.json"] = encode(e.policy(models[0]))

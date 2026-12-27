@@ -65,6 +65,9 @@ func (a *App) changeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 	if err := a.q.SetGroupModels(r.Context(), db.SetGroupModelsParams{ID: pathID(r), Models: *in.Models}); err != nil {
 		return err
 	}
+	if err := a.spread(r.Context()); err != nil {
+		return err
+	}
 	name, err := a.q.GroupName(r.Context(), pathID(r))
 	if err != nil {
 		return err

@@ -119,6 +119,11 @@ func (a *App) modelsFor(ctx context.Context, id int64) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	models, err := a.envs.AllModels(ctx)
+	return allowedTo(groups, models), err
+}
+
+func allowedTo(groups []db.UserGroupsRow, models []string) []string {
 	var allowed []string
 	limited := false
 	for _, g := range groups {
@@ -126,10 +131,9 @@ func (a *App) modelsFor(ctx context.Context, id int64) ([]string, error) {
 		allowed = append(allowed, g.Models...)
 	}
 	if !limited {
-		return a.envs.AllModels(ctx)
+		return models
 	}
-	models, err := a.envs.AllModels(ctx)
-	return slices.DeleteFunc(slices.Clone(models), func(m string) bool { return !slices.Contains(allowed, m) }), err
+	return slices.DeleteFunc(slices.Clone(models), func(m string) bool { return !slices.Contains(allowed, m) })
 }
 
 func (p *ModelProxy) models(w http.ResponseWriter, r *http.Request, allowed []string) {
