@@ -25,8 +25,12 @@ export function Notes({ groupId }: { groupId: number | null }) {
   });
   const [shown, more] = useSome(found, asked);
   if (!all) return null;
-  const change = (path: string, method: string, body?: object) =>
-    api(path, method, body).then(reload);
+  const change = async (path: string, method: string, body?: object) => {
+    await api(path, method, body);
+    await reload();
+    // What a new note puts out of date goes a few seconds later.
+    if (body) setTimeout(() => void reload(), 6000);
+  };
   const undo = (id: number) => change(`notes/${id}/undo`, "POST").catch(failed);
   const remove = (id: number) =>
     change(`notes/${id}`, "DELETE").then(() => {
@@ -49,7 +53,9 @@ export function Notes({ groupId }: { groupId: number | null }) {
           ? "Everyone's assistant knows this and adds to it."
           : "Every assistant in the team knows this and adds to it."}
       </p>
-      {here.length > 5 ? <Search label="Search" value={asked} onChange={setAsked} /> : null}
+      {here.length > 5 || asked !== "" ? (
+        <Search label="Search" value={asked} onChange={setAsked} />
+      ) : null}
       {found.length > 0 ? (
         <List>
           {shown.map((note) => (
@@ -63,7 +69,9 @@ export function Notes({ groupId }: { groupId: number | null }) {
           ))}
         </List>
       ) : (
-        <Note>{here.length > 0 ? "Nothing found." : "Nothing yet. It fills up as people chat."}</Note>
+        <Note>
+          {here.length > 0 ? "Nothing found." : "Nothing yet. It fills up as people chat."}
+        </Note>
       )}
       {more}
       <form
@@ -153,7 +161,12 @@ function Line({
           >
             <PencilIcon />
           </Button>
-          <Button size="icon-sm" variant="ghost" aria-label={`Delete: ${note.text}`} onClick={onDelete}>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={`Delete: ${note.text}`}
+            onClick={onDelete}
+          >
             <Trash2Icon />
           </Button>
         </div>

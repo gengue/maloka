@@ -22,7 +22,7 @@ const boxed = t3For(ana.cookie); await boxed.online; await boxed.ask("Hello");
 const inside = (who, command) => docker("exec", environment(id[who]), "sh", "-c", command);
 check("the three harnesses have it", ["opencode.json", "codex.toml", "claude-mcp.json"].every((f) => inside("bruno", `cat /catalog/${f}`).includes("http://platform:8090/memory")));
 const rules = inside("bruno", "cat /catalog/RULES.md");
-check("the rules name the person's teams, not others'", rules.includes("their teams (") && rules.includes("Sail team") && !rules.includes("Dock team"));
+check("the rules name the person's teams, not others'", rules.includes("Sail team") && !rules.includes("Dock team"));
 const script = `const chunks=[];process.stdin.on("data",c=>chunks.push(c)).on("end",async()=>{const r=await fetch("http://platform:8090/memory",{method:"POST",headers:{authorization:"Bearer "+process.env.OPENROUTER_API_KEY},body:Buffer.concat(chunks)});console.log(await r.text())})`;
 const mcp = (who, method, params) => JSON.parse(inside(who, `echo ${Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })).toString("base64")} | base64 -d | node -e '${script}'`)).result;
 const call = (who, name, args) => { const r = mcp(who, "tools/call", { name, arguments: args }); return (r.isError ? "NO " : "") + r.content[0].text; };
@@ -32,24 +32,34 @@ check("the choices are one's own teams and the company", JSON.stringify(tools.fi
 // Saving.
 const tell = (who, text, whom = "Sail team") => call(who, "remember", { text, who: whom });
 const live = () => sql("select text from notes where ended_at is null order by id").split("\n");
-check("a note is saved for the team", tell("bruno", "The red ship leaves on Monday") === "Saved for Sail team.");
+const until = async (is) => { for (let i = 0; i < 40; i++) { if (is()) return true; await new Promise((r) => setTimeout(r, 250)); } return false; };
+const began = Date.now();
+check("a note is saved for the team, and nobody waits for a model", tell("bruno", "The red ship leaves on Monday") === "Saved for Sail team." && live().length === 1 && Date.now() - began < 3000);
+check("it gets its meaning afterwards", await until(() => sql("select count(*) from notes where meaning is not null") === "1"));
 check("in the chat it works too", (await chat.ask(`CALL execute ${JSON.stringify({ code: `return await tools.memory.recall({query: "red ship"})` })}`)).text.includes("leaves on Monday"));
 check("a colleague finds it, with who and when", /leaves on Monday \(note \d+, for Sail team, by .+, \d{4}-/.test(call("carla", "recall", { query: "when does the red vessel go" })));
 check("another team does not, nor an administrator", call("ana", "recall", { query: "red ship" }) === "Nothing found." && (await ana.api("notes")).body.every((n) => n.groupId !== sail));
 check("nobody writes for a team they are not in", tell("ana", "The red ship sank").startsWith("NO Say who needs it") && (await ana.api("notes", "POST", { groupId: sail, text: "x y" })).status === 403);
-check("what is newer takes its place, whoever wrote it", tell("carla", "The red ship leaves on Tuesday").includes("in place of") && live().join() === "The red ship leaves on Tuesday", live());
-check("the same twice is there once", tell("bruno", "The red ship leaves on Tuesday").includes("knew it already") && live().length === 1);
-check("what is private stays out, and the assistant hears why", tell("bruno", "Carla has a salary of 9").includes("someone's pay"));
-check("so does a password, without asking a model", tell("bruno", "The password is hunter2").includes("never saved"));
-check("what cannot be checked is not saved", tell("bruno", "BROKEN mast").includes("could not be checked") && live().length === 1);
-check("checking has its cost on the person's account", Number(sql(`select count(*) from usage where user_id = ${id.bruno} and model = 'qwen/qwen3-embedding-8b'`)) > 0);
+tell("carla", "The red ship leaves on Tuesday");
+check("what is newer takes its place, whoever wrote it", await until(() => live().join() === "The red ship leaves on Tuesday"), live());
+tell("bruno", "The red ship leaves on Tuesday");
+check("the same twice is there once", await until(() => live().join() === "The red ship leaves on Tuesday"), live());
+await bruno.api(`notes/${sql("select max(id) from notes")}/undo`, "POST"); // back to hers
+
+check("a password is refused", tell("bruno", "The password is hunter2").includes("never saved"));
+tell("bruno", "BROKEN mast"); await new Promise((r) => setTimeout(r, 1000));
+check("a note stays when the model does not answer", live().includes("BROKEN mast"));
+sql("delete from notes where text = 'BROKEN mast'");
+check("its cost is on the person's account", Number(sql(`select count(*) from usage where user_id = ${id.bruno} and model = 'qwen/qwen3-embedding-8b'`)) > 0);
 
 // The company's.
 tell("bruno", "The harbor office closes at five", "Whole company");
 check("everyone finds the company's", call("ana", "recall", { query: "harbor office" }).includes("for Whole company"));
-check("news replace what a colleague said", tell("carla", "The harbor office closes at six", "Whole company").includes("in place of") && live().length === 2, live());
-tell("ana", "The harbor office closes at five", "Whole company");
-check("an editor's stays beside a newer one", tell("carla", "The harbor office closes at seven", "Whole company") === "Saved for Whole company." && live().length === 3, live());
+tell("carla", "The harbor office closes at six", "Whole company");
+check("news replace what a colleague said", await until(() => live().length === 2 && live().at(-1).endsWith("six")), live());
+tell("ana", "The harbor office closes at five", "Whole company"); await until(() => live().length === 2);
+tell("carla", "The harbor office closes at seven", "Whole company"); await new Promise((r) => setTimeout(r, 1500));
+check("an editor's stays beside a newer one", live().length === 3, live());
 const note = async (who, text) => (await who.api("notes")).body.find((n) => n.text.includes(text));
 sql(`update notes set author_id = ${id.bruno} where text like '%closes at five' and ended_at is null`);
 const five = await note(carla, "closes at five");
@@ -58,16 +68,16 @@ check("an editor does", (await note(ana, "closes at five")).canChange && (await 
 const theirs = await note(bruno, "Tuesday");
 check("another team's cannot even be guessed", (await ana.api(`notes/${theirs.id}`, "PUT", { text: "z z" })).status === 404 && (await ana.api(`notes/${theirs.id}/undo`, "POST")).status === 404 && call("ana", "forget", { note: theirs.id }).includes("no such note"));
 
-const racing = Array.from({ length: 4 }, (_, i) => `The blue ship leaves on day ${i}`);
+const racing = Array.from({ length: 4 }, (_, i) => `Blue ship ${i} leaves at dawn`);
 const raced = await Promise.all(racing.map((text) => bruno.api("notes", "POST", { groupId: sail, text })));
-check("several at once are all there", raced.every((r) => r.status === 200) && live().filter((t) => t.includes("blue ship")).length === 4);
-const blue = (await bruno.api("notes")).body.filter((n) => n.text.includes("blue ship"));
-const edits = await Promise.all([1, 2, 3].map((n) => bruno.api(`notes/${blue[0].id}`, "PUT", { text: `The blue ship is late ${n}` })));
+check("several at once are all there", raced.every((r) => r.status === 200) && live().filter((t) => t.includes("Blue ship")).length === 4);
+const blue = (await bruno.api("notes")).body.filter((n) => n.text.includes("Blue ship"));
+const edits = await Promise.all([1, 2, 3].map((n) => bruno.api(`notes/${blue.find((n) => n.text.includes("ship 0")).id}`, "PUT", { text: `Blue ship 0 is late by ${n}` })));
 check("of three who correct the same, one wins and the others hear it", edits.map((r) => r.status).sort().join() === "200,409,409" && live().filter((t) => t.includes("is late")).length === 1, edits);
-const wrong = await bruno.api(`notes/${blue[1].id}`, "DELETE");
-const back = [await bruno.api(`notes/${blue[1].id}/restore`, "POST"), await bruno.api(`notes/${blue[1].id}/restore`, "POST")];
+const wrong = await bruno.api(`notes/${blue.find((n) => n.text.includes("ship 1")).id}`, "DELETE");
+const back = [await bruno.api(`notes/${blue.find((n) => n.text.includes("ship 1")).id}/restore`, "POST"), await bruno.api(`notes/${blue.find((n) => n.text.includes("ship 1")).id}/restore`, "POST")];
 check("bringing back twice does it once", wrong.status === 200 && back.map((r) => r.status).join() === "200,409");
-sql("delete from notes where text like 'The blue ship%'");
+sql("delete from notes where text like 'Blue ship%'");
 
 // The provider does not answer: words are enough, and the numbers come later.
 sql("update notes set meaning = null");
@@ -76,7 +86,7 @@ check("notes without numbers get them", sql("select count(*) from notes where en
 
 // Limits.
 await ana.api("admin/limits", "PUT", { kind: "user", refId: id.bruno, period: "day", usd: 0 });
-check("over the limit it still finds by words, and saves nothing", call("bruno", "recall", { query: "red ship" }).includes("Tuesday") && tell("bruno", "Buoys are green").includes("could not be checked"));
+check("over the limit it still finds by words", call("bruno", "recall", { query: "red ship" }).includes("Tuesday"));
 await ana.api("admin/limits", "PUT", { kind: "user", refId: id.bruno, period: "day", usd: null });
 
 // In a team space only the company's.

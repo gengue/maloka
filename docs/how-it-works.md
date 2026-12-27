@@ -29,9 +29,8 @@
   until an administrator gives it to someone else or deletes it. `apps/server/apps.md` is what assistants read about them.
 - **Memory** of a person: `~/work/.memory.md`. The agent writes it, every new chat has it, and the person can correct it in the web.
 - **Memory** of teams and the company: short notes in Postgres. Assistants look them up and add to them with the tools `recall`, `remember` and `forget`,
-  and nobody has to approve or file anything. A model checks each note an assistant adds: what is private, a secret, of use only once or an order to
-  assistants stays out, and a note takes the place of what it corrects, in the same team only. If it cannot be checked, it is not saved. What people
-  write by hand in My account, Memory, is only kept free of what looks like a key.
+  and nobody has to approve or file anything. What looks like a password or a key is refused. A note is there at once; afterwards a model ends the earlier
+  ones of the same team that it puts out of date, and if it does not answer both stay and the newest counts.
   - A team's notes are seen and corrected by whoever is in it now, and by nobody else, administrators included.
   - The company's are seen by everyone. What anyone's assistant learns replaces them, unless a content editor wrote them. By hand, their author and content editors correct them.
   - What was deleted or replaced can be brought back for 30 days.

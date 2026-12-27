@@ -18,7 +18,7 @@ http.createServer(async (req, res) => {
   if (req.method !== "POST") return res.setHeader("content-type", "application/json").end(readFileSync(new URL("models.json", import.meta.url)));
   if (req.url.endsWith("/embeddings")) return embeddings(res, JSON.parse(body).input);
   const { messages, tools = [], stream } = JSON.parse(body);
-  if (text(messages[0]?.content).startsWith("You look after notes")) return checkNote(res, JSON.parse(text(messages[1].content)));
+  if (text(messages[0]?.content).startsWith("A new note was added")) return oldNotes(res, JSON.parse(text(messages[1].content)));
   const lastUser = messages.findLastIndex((m) => m.role === "user" && !/^<system/.test(text(m.content)));
   const asked = text(messages[lastUser]?.content);
   const results = messages.slice(lastUser + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
@@ -51,13 +51,12 @@ function embeddings(res, input) {
   res.setHeader("content-type", "application/json").end(JSON.stringify({ data, usage: { prompt_tokens: 5, cost: 0.0001 } }));
 }
 
-// Nothing about pay is for others, and a note replaces the one that starts with the same three words.
-function checkNote(res, note) {
+// A note puts out of date those that start with the same three words.
+function oldNotes(res, note) {
   if (note.new.includes("BROKEN")) return res.writeHead(500).end();
   const start = (said) => wordsIn(said).slice(0, 3).join(" ");
-  const same = note.saved.find((one) => one.text === note.new)?.number ?? 0;
-  const verdict = { ok: !/salary/i.test(note.new), why: "about someone's pay", same, replaces: note.saved.filter((one) => start(one.text) === start(note.new)).map((one) => one.number) };
-  const content = "```json\n" + JSON.stringify(verdict) + "\n```";
+  const old = note.saved.filter((one) => start(one.text) === start(note.new)).map((one) => one.number);
+  const content = "```json\n" + JSON.stringify({ old }) + "\n```";
   res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
 }
 

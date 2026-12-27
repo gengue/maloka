@@ -750,7 +750,7 @@ where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from
 select count(*) from notes where author_id = $1 and created_at > now() - interval '1 hour';
 
 -- name: AddNote :one
-insert into notes (group_id, text, meaning, author_id) values ($1, $2, $3, $4) returning id;
+insert into notes (group_id, text, author_id) values ($1, $2, $3) returning id;
 
 -- name: SetMeaning :exec
 update notes set meaning = $2 where id = $1;
@@ -774,6 +774,3 @@ select pg_advisory_xact_lock(18, coalesce(sqlc.narg(group_id)::bigint, 0)::int);
 -- name: InTeam :one
 select (sqlc.narg(group_id)::bigint is null or exists (
   select 1 from group_members m where m.group_id = sqlc.narg(group_id) and m.user_id = sqlc.arg(user_id)))::bool;
-
--- name: NewestNote :one
-select coalesce(max(id), 0)::bigint from notes where group_id is not distinct from sqlc.narg(group_id);

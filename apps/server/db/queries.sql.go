@@ -303,23 +303,17 @@ func (q *Queries) AddKey(ctx context.Context, arg AddKeyParams) error {
 }
 
 const addNote = `-- name: AddNote :one
-insert into notes (group_id, text, meaning, author_id) values ($1, $2, $3, $4) returning id
+insert into notes (group_id, text, author_id) values ($1, $2, $3) returning id
 `
 
 type AddNoteParams struct {
 	GroupID  *int64 `json:"groupId"`
 	Text     string `json:"text"`
-	Meaning  []byte `json:"meaning"`
 	AuthorID int64  `json:"authorId"`
 }
 
 func (q *Queries) AddNote(ctx context.Context, arg AddNoteParams) (int64, error) {
-	row := q.db.QueryRow(ctx, addNote,
-		arg.GroupID,
-		arg.Text,
-		arg.Meaning,
-		arg.AuthorID,
-	)
+	row := q.db.QueryRow(ctx, addNote, arg.GroupID, arg.Text, arg.AuthorID)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -2403,17 +2397,6 @@ func (q *Queries) NeededBy(ctx context.Context, slug string) ([]string, error) {
 		return nil, err
 	}
 	return items, nil
-}
-
-const newestNote = `-- name: NewestNote :one
-select coalesce(max(id), 0)::bigint from notes where group_id is not distinct from $1
-`
-
-func (q *Queries) NewestNote(ctx context.Context, groupID *int64) (int64, error) {
-	row := q.db.QueryRow(ctx, newestNote, groupID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
 }
 
 const nextChannelMessage = `-- name: NextChannelMessage :one
