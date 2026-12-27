@@ -79,6 +79,9 @@ await button(page, "Chat").first().click();
 await box(page).getByText("Harbor").waitFor();
 await page.keyboard.type("who are you"); await page.keyboard.press("Enter");
 check("a chat with a bot starts with it", await page.getByText(/ECHO .*bot-harbor.*who are you/s).first().waitFor().then(() => true));
+await page.goto(`${APP}/skills#bots`);
+await button(page, "Chat").first().click(); // and not asked anything: see the advanced view below
+await box(page).getByText("Harbor").waitFor();
 
 await page.getByRole("link", { name: "Automations" }).click();
 await button(page, "Use template").first().click();
@@ -137,6 +140,7 @@ await page.getByRole("button", { name: "Remove: My weather" }).click();
 await page.getByRole("button", { name: "Remove: My weather" }).waitFor({ state: "detached" });
 await account(page, "Switch to advanced view");
 check("the advanced way is T3 Code's own", await page.locator("h1", { hasText: "What should we build" }).waitFor().then(() => true));
+check("a bot that was only opened is not among the drafts", (await page.getByTestId("sidebar-draft-row").filter({ hasText: /harbor/i }).count()) === 0);
 await button(page, "Company").click();
 await page.getByRole("menuitem", { name: "Marketplace" }).click();
 check("with the company's pages at hand", await page.getByPlaceholder("Search").last().waitFor().then(() => true));

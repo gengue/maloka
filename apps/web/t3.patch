@@ -682,6 +682,28 @@ index 0933370c..bdf48343 100644
              onAddSideChat={props.onAddSideChat}
              browserAvailable={props.browserAvailable}
              terminalAvailable={props.terminalAvailable}
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 849b8a65..1333470a 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -279,7 +279,7 @@ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+ import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+ import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+ import {
+-  composerDraftHasUserContent,
++  composerDraftIsWritten,
+   DraftId,
+   useComposerDraftStore,
+   usePromotingDraftThreadKeys,
+@@ -2513,7 +2513,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+           (scopedProjectKeys === null ||
+             scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
+           (draftTerminalLabel(session, draftTerminalLabels) !== null ||
+-            composerDraftHasUserContent(store.draftsByThreadKey[draftKey])),
++            composerDraftIsWritten(store.draftsByThreadKey[draftKey])),
+       ),
+   );
+   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
 index f41cb0a2..57944ffe 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
@@ -1547,6 +1569,37 @@ index f3f3e4d7..bbe8924e 100644
        <div className={cn(isElectron && "drag-region")}>
          <SidebarUtilityMenu />
        </div>
+diff --git a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
+index d075aa79..98ffc3ec 100644
+--- a/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
++++ b/apps/web/src/components/sidebar/SidebarDraftBlock.tsx
+@@ -25,7 +25,7 @@ import { usePendingKeyOwners } from "../chat/pendingKeys";
+ import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
+ import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
+ import {
+-  composerDraftHasUserContent,
++  composerDraftIsWritten,
+   DraftId,
+   useComposerDraftStore,
+   type ComposerThreadDraftState,
+@@ -301,7 +301,7 @@ function listedDraftComposer(draftId: string | null): ComposerThreadDraftState |
+   const store = useComposerDraftStore.getState();
+   const session = store.draftThreadsByThreadKey[draftId];
+   const composer = store.draftsByThreadKey[draftId];
+-  return session && session.promotedTo == null && composer && composerDraftHasUserContent(composer)
++  return session && session.promotedTo == null && composer && composerDraftIsWritten(composer)
+     ? composer
+     : null;
+ }
+@@ -344,7 +344,7 @@ export function useSidebarDrafts(
+           draftTerminalLabel(session, terminalLabels) !== null ||
+           (draftKey === routeDraftId
+             ? routeDraftComposer !== null
+-            : composerDraftHasUserContent(store.draftsByThreadKey[draftKey]));
++            : composerDraftIsWritten(store.draftsByThreadKey[draftKey]));
+         if (isListed) listed.push([draftKey, session]);
+       }
+       listed.sort(([, left], [, right]) => right.createdAt.localeCompare(left.createdAt));
 diff --git a/apps/web/src/components/threadSidebarWidth.ts b/apps/web/src/components/threadSidebarWidth.ts
 index cd4e6a1c..08d4b0b1 100644
 --- a/apps/web/src/components/threadSidebarWidth.ts
@@ -1589,6 +1642,24 @@ index 987c4c09..6a8ce300 100644
          {context ? <span className="text-sm">{context}</span> : null}
        </div>
        <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
+diff --git a/apps/web/src/composerDraftStore.ts b/apps/web/src/composerDraftStore.ts
+index 427f4c63..f953f99f 100644
+--- a/apps/web/src/composerDraftStore.ts
++++ b/apps/web/src/composerDraftStore.ts
+@@ -593,6 +593,13 @@ export function composerDraftHasUserContent(
+   return /\S/.test(draft.prompt) || composerDraftHasNonPromptContent(draft);
+ }
+ 
++/** False too for a bot that was opened and not asked: a click on it writes only its name. */
++export function composerDraftIsWritten(draft: ComposerThreadDraftState | null | undefined) {
++  return composerDraftHasUserContent(
++    draft && { ...draft, prompt: draft.prompt.replace(/^\s*\$bot-[\w-]+\s*$/, "") },
++  );
++}
++
+ export interface DraftSessionState {
+   threadId: ThreadId;
+   environmentId: EnvironmentId;
 diff --git a/apps/web/src/composerPlaceholder.ts b/apps/web/src/composerPlaceholder.ts
 index ebdc6b57..f1a93e73 100644
 --- a/apps/web/src/composerPlaceholder.ts
@@ -1616,6 +1687,35 @@ index d074b443..b3f6702a 100644
    readSecondarySnapshot: readDesktopSecondaryBootstraps,
 -} = createDesktopBootstrapsReader(() => window.desktopBridge);
 +} = createDesktopBootstrapsReader(() => window.desktopBridge ?? thisComputer);
+diff --git a/apps/web/src/hooks/useHandleNewThread.ts b/apps/web/src/hooks/useHandleNewThread.ts
+index 47717dff..59fc388d 100644
+--- a/apps/web/src/hooks/useHandleNewThread.ts
++++ b/apps/web/src/hooks/useHandleNewThread.ts
+@@ -10,7 +10,7 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+ import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
+ import { type AnyRouter, useRouter } from "@tanstack/react-router";
+ import {
+-  composerDraftHasUserContent,
++  composerDraftIsWritten,
+   markPromotedDraftThreadByRef,
+   type DraftId,
+   type DraftThreadEnvMode,
+@@ -141,12 +141,12 @@ export function createNewThreadHandler(router: AnyRouter) {
+     const hasContent = (id: DraftId) =>
+       hasPendingKeys(id) ||
+       countPreparingComposerImages(id) > 0 ||
+-      composerDraftHasUserContent(getComposerDraft(id));
++      composerDraftIsWritten(getComposerDraft(id));
+     // Never over text the user wrote: a draft can gain some while this awaits.
+     const seedPrompt = (draftId: DraftId) => {
+-      if (options?.prompt === undefined) return;
+       if (hasContent(draftId)) return;
+-      setPrompt(draftId, options.prompt);
++      // Without a prompt this takes away the name of a bot that was opened and not asked.
++      setPrompt(draftId, options?.prompt ?? "");
+     };
+     const currentRouteTarget = getCurrentRouteTarget();
+     const carrySourceShell =
 diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
 index ceb0a186..79f020a9 100644
 --- a/apps/web/src/hooks/useThreadActionMenu.ts

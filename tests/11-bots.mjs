@@ -55,7 +55,7 @@ for (let i = 0; i < 60 && !late; i++) {
 }
 check("its answer arrives in the main chat", !!late);
 const other = await chat.ask(give("from elsewhere"));
-check("another chat does not give jobs", other.text.includes("Only the chat called Assistant"), other);
+check("another chat does not give jobs", other.text.includes("Do it yourself in this chat"), other);
 chat.client.close();
 await bruno.api(`catalog/${porter.id}`, "DELETE");
 check("deleted, the assistant forgets it", !inside("cat /catalog/RULES.md").includes(porter.slug));
