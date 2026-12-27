@@ -40,7 +40,7 @@ type model struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
 	Parameters []string `json:"supported_parameters"`
-	Pricing    struct{ Prompt, Completion string }
+	Pricing    struct{ Prompt, Completion, Request string }
 	About      struct {
 		Outputs []string `json:"output_modalities"`
 	} `json:"architecture"`
@@ -356,6 +356,8 @@ func (a *App) overLimit(ctx context.Context, id int64) (bool, error) {
 type usage struct {
 	Input  int64    `json:"prompt_tokens"`
 	Output int64    `json:"completion_tokens"`
+	Total  int64    `json:"total_tokens"`
+	Units  int64    `json:"search_units"` // what some models that put results in order are paid by
 	Cost   *float64 `json:"cost"`
 }
 
@@ -376,7 +378,12 @@ func (a *App) costOf(ctx context.Context, id string, u usage) float64 {
 		return 0
 	}
 	input, output := known[at].prices()
-	return float64(u.Input)*input + float64(u.Output)*output
+	unit, _ := strconv.ParseFloat(known[at].Pricing.Request, 64)
+	tokens := u.Input
+	if tokens == 0 {
+		tokens = u.Total - u.Output
+	}
+	return float64(tokens)*input + float64(u.Output)*output + float64(u.Units)*unit
 }
 
 // lastUsage finds the last usage block, which the provider puts at the end of streams and of most plain answers.

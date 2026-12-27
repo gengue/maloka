@@ -40,7 +40,7 @@ func TestCostWithoutTheProvidersWord(t *testing.T) {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		io.WriteString(w, `{"data":[{"id":"a/one","pricing":{"prompt":"0.5","completion":"2"}}]}`)
+		io.WriteString(w, `{"data":[{"id":"a/one","pricing":{"prompt":"0.5","completion":"2"}},{"id":"a/sorter","pricing":{"prompt":"0","completion":"0","request":"0.25"}}]}`)
 	}))
 	defer provider.Close()
 	a := &App{}
@@ -52,6 +52,9 @@ func TestCostWithoutTheProvidersWord(t *testing.T) {
 	for range 2 { // the second time the list is old and there is no other
 		if got := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1}); got != 3 {
 			t.Error("got", got)
+		}
+		if got := a.costOf(t.Context(), "a/sorter", usage{Total: 150, Units: 2}); got != 0.5 {
+			t.Error("by search units, got", got)
 		}
 		answers, a.catalogue.at = false, time.Time{}
 	}
