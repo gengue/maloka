@@ -55,10 +55,10 @@ function Members({ id }: { id: number }) {
               <Button
                 size="sm"
                 variant="ghost-destructive"
-                aria-label={`Take out ${one.email}`}
+                aria-label={`Remove ${one.email}`}
                 onClick={() => set(one.email, false)}
               >
-                Take out
+                Remove
               </Button>
             )}
           </Row>

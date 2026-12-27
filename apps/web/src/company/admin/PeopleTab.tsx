@@ -277,7 +277,7 @@ function Together({
           ) : null}
           {inside.length > 0 ? (
             <PickTeam
-              label="Take out of team"
+              label="Remove from team"
               teams={inside}
               onPick={(leave) => change({ leave })}
             />
@@ -501,7 +501,7 @@ function PersonForm({
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label={`Take out of ${group.name}`}
+              aria-label={`Remove from ${group.name}`}
               onClick={() => join(group.id, false, false)}
             >
               <XIcon />

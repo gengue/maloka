@@ -1699,10 +1699,15 @@ index ceb0a186..79f020a9 100644
        if (!api) return;
        if (
 diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
-index a6ecc56e..40d7c888 100644
+index a6ecc56e..3886e161 100644
 --- a/apps/web/src/rightPanelStore.ts
 +++ b/apps/web/src/rightPanelStore.ts
-@@ -30,6 +30,7 @@ const RIGHT_PANEL_KINDS = [
+@@ -1,3 +1,4 @@
++import { isSimple } from "./company/shared/me";
+ import {
+   parseScopedThreadKey,
+   scopedThreadKey,
+@@ -30,6 +31,7 @@ const RIGHT_PANEL_KINDS = [
    "pull-request",
    "pull-requests",
    "subagents",
@@ -1710,7 +1715,7 @@ index a6ecc56e..40d7c888 100644
    "issue",
    "thread",
    "linked-thread",
-@@ -94,6 +95,8 @@ export type RightPanelSurface =
+@@ -94,6 +96,8 @@ export type RightPanelSurface =
      }
    | { id: "pull-requests"; kind: "pull-requests" }
    | { id: "subagents"; kind: "subagents" }
@@ -1719,7 +1724,17 @@ index a6ecc56e..40d7c888 100644
    /**
     * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
     * the reference lives in the id so several issues can stay open as peer tabs.
-@@ -362,6 +365,8 @@ const singletonSurface = (
+@@ -336,7 +340,8 @@ const EMPTY_THREAD_STATE: ThreadRightPanelState = {
+ };
+ 
+ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
+-  inlineOpen: true,
++  // Open, the details push the chat aside. The simple view opens them with a click.
++  inlineOpen: !isSimple(),
+   popoverOpen: false,
+ };
+ 
+@@ -362,6 +367,8 @@ const singletonSurface = (
        return { id: "pull-requests", kind };
      case "subagents":
        return { id: "subagents", kind };
@@ -1728,6 +1743,15 @@ index a6ecc56e..40d7c888 100644
      case "device":
        return { id: "device", kind };
    }
+@@ -558,7 +565,7 @@ const updateThreadPanelVisibilityMap = (
+ ): Record<string, ThreadPanelVisibility> => {
+   const current = byThreadKey[threadKey] ?? DEFAULT_THREAD_PANEL_VISIBILITY;
+   const next = updater(current);
+-  if (next.inlineOpen && !next.popoverOpen) {
++  if (next.inlineOpen === DEFAULT_THREAD_PANEL_VISIBILITY.inlineOpen && !next.popoverOpen) {
+     if (!(threadKey in byThreadKey)) return byThreadKey;
+     const { [threadKey]: _removed, ...rest } = byThreadKey;
+     return rest;
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
 index ba416ab7..0de9b59d 100644
 --- a/apps/web/src/routes/__root.tsx
@@ -1850,7 +1874,7 @@ index b96f7465..9696cb92 100644
      return null;
    }
 diff --git a/packages/shared/src/themePalettes.ts b/packages/shared/src/themePalettes.ts
-index d57ca1e6..ce9a691e 100644
+index d57ca1e6..4ef7f03e 100644
 --- a/packages/shared/src/themePalettes.ts
 +++ b/packages/shared/src/themePalettes.ts
 @@ -1,4 +1,12 @@
@@ -1892,7 +1916,7 @@ index d57ca1e6..ce9a691e 100644
 +    input: "#c9d7d0",
 +    accent: "#ee6c3f",
 +    accentForeground: "#10291d",
-+    focus: "#b83a14",
++    focus: "#14523a",
 +    secondary: "#f4f7f5",
 +    muted: "#f4f7f5",
 +    mutedForeground: "#51665a",

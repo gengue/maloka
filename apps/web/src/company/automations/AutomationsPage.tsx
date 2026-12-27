@@ -3,7 +3,7 @@ import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-tas
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
-import { AlarmClockIcon, EllipsisIcon } from "lucide-react";
+import { AlarmClockIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -152,7 +152,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
           size="sm"
           onClick={() => setDraft({ title: "", prompt: "", needs: [], schedule: MORNING })}
         >
-          New
+          <PlusIcon /> New
         </Button>
       }
     >
@@ -358,7 +358,7 @@ function TellMe() {
   return (
     <Row>
       <div className="min-w-0 flex-1">
-        <p>Message me when one finishes</p>
+        <p>Notify me when done</p>
         <p className="text-muted-foreground text-xs">
           {how === ""
             ? `First write to "${first}" in Google Chat, so it can write to you.`
@@ -366,7 +366,7 @@ function TellMe() {
         </p>
       </div>
       <Switch
-        aria-label="Message me when one finishes"
+        aria-label="Notify me when done"
         checked={on}
         onCheckedChange={(next) => void change(next)}
       />

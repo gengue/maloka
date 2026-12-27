@@ -65,8 +65,8 @@ function Form({
               label="Who can use it?"
               value={closed ? "people" : "company"}
               options={[
-                ["people", "Only teams and people I choose"],
-                ["company", "Everyone in the company"],
+                ["people", "Specific people"],
+                ["company", "Everyone"],
               ]}
               onChange={(value) => setClosed(value === "people")}
             />
@@ -96,7 +96,7 @@ function Form({
                               setPeople(people.with(n, { ...who, given }))
                             }
                           />
-                          Give it to the whole team
+                          Add it for the whole team
                         </label>
                       ) : null}
                     </div>

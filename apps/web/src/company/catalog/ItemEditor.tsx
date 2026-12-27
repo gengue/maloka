@@ -184,8 +184,8 @@ export function ItemEditor({
                   label="Who can see it?"
                   value={mine ? "me" : String(value.groupId ?? "")}
                   options={[
-                    ...(mayBePrivate ? [["me", "Only me, until I share it"] as const] : []),
-                    ["", "Company"],
+                    ...(mayBePrivate ? [["me", "Only me"] as const] : []),
+                    ["", "Everyone"],
                     ...catalog.groups.map((group) => [String(group.id), group.name] as const),
                   ]}
                   onChange={(id) => {
@@ -199,7 +199,7 @@ export function ItemEditor({
               // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is a child
               <label className="flex items-center gap-3 text-sm">
                 <Switch checked={everyone} onCheckedChange={setEveryone} />
-                Give it to everyone, without them adding it
+                Add it for everyone automatically
               </label>
             ) : null}
           </DialogPanel>

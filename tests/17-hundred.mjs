@@ -59,7 +59,7 @@ await pick(page, "Add to team", "Legal");
 const inside = async (name) => { const { people, groups } = (await ana.api("admin/people")).body; return people.filter((one) => one.groups.includes(groups.find((g) => g.name === name).id)).length; };
 await page.waitForTimeout(800);
 check("many enter a team at once", (await inside("Legal")) === 20, await inside("Legal"));
-await pick(page, "Take out of team", "Legal");
+await pick(page, "Remove from team", "Legal");
 await page.waitForTimeout(800);
 check("and leave it", (await inside("Legal")) === 10, await inside("Legal"));
 await button(page, "Monthly limit").click();

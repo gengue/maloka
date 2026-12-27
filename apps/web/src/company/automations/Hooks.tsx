@@ -22,8 +22,8 @@ export function Hooks() {
   if (!hooks) return null;
   return (
     <Section
-      title="Started by another app"
-      about="A form, a shop or any other system can start a task by calling an address (a webhook)."
+      title="Start from another app"
+      about="Let another app, such as a form or a shop, start a task."
     >
       {hooks.length > 0 ? (
         <List>

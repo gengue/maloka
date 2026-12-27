@@ -26,7 +26,6 @@ export function Page({
   hue,
   about,
   actions,
-  wide = false,
   children,
 }: {
   title: string;
@@ -35,7 +34,6 @@ export function Page({
   /** What the page is for, in one sentence. */
   about?: string | undefined;
   actions?: ReactNode;
-  wide?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -45,7 +43,7 @@ export function Page({
         {actions}
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <WorkspacePageContainer width={wide ? "wide" : "readable"} className="pt-2">
+        <WorkspacePageContainer width="wide" className="pt-2">
           <div className="flex items-center gap-4 pb-2">
             {icon ? (
               <Tile
@@ -174,14 +172,9 @@ export function Tabs<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <ToggleGroup
-      value={[value]}
-      onValueChange={(next) => next[0] && onChange(next[0] as T)}
-      size="sm"
-      variant="outline"
-    >
+    <ToggleGroup value={[value]} onValueChange={(next) => next[0] && onChange(next[0] as T)}>
       {options.map((option) => (
-        <Toggle key={option} value={option}>
+        <Toggle key={option} value={option} className="h-7 px-2.5 text-sm sm:px-3">
           {labels[option] ?? option}
         </Toggle>
       ))}

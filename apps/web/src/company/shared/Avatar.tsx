@@ -1,4 +1,4 @@
-import { UploadIcon } from "lucide-react";
+import { ShuffleIcon, UploadIcon } from "lucide-react";
 import { type CSSProperties, type ReactNode, useId, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -62,9 +62,9 @@ const SHAPES: Record<string, { body: ReactNode; eyes?: number }> = {
   sun: { body: <polygon points={around(10, 39, 31)} /> },
   house: {
     body: (
-      <path d="M50 14C57 14 61.5 18 65 25C71 38 82 53 95 68C102 76.5 98 87 88 87H81.5Q77 87 77 82.5V65A11 11 0 0 0 55 65V82Q55 87 50 87Q45 87 45 82V65A11 11 0 0 0 23 65V82.5Q23 87 18.5 87H12C2 87 -2 76.5 5 68C18 53 29 38 35 25C38.5 18 43 14 50 14Z" />
+      <path d="M50 22C56 22 60 26 63.5 32.5 68 42 74 50 81 59 88 68 85 80 75 80H68V79A18 16 0 0 0 32 79V80H25C15 80 12 68 19 59 26 50 32 42 36.5 32.5 40 26 44 22 50 22Z" />
     ),
-    eyes: 39,
+    eyes: 53,
   },
   bean: {
     body: (
@@ -260,6 +260,16 @@ export function PickAvatar({
         >
           Change look
         </Button>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="outline"
+          aria-label="Surprise me"
+          title="Surprise me"
+          onClick={() => onChange(anyFace())}
+        >
+          <ShuffleIcon />
+        </Button>
         <PickFiles
           label={
             <>
@@ -318,6 +328,13 @@ export function PickAvatar({
       ) : null}
     </div>
   );
+}
+
+const anyOf = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)]!;
+
+function anyFace(): string {
+  const shape = anyOf(names(SHAPES).filter((one) => one !== "house"));
+  return `face:${shape}:${anyOf(names(COLORS))}:${anyOf(names(EYES))}`;
 }
 
 /** A picture cut to a square and made small, because everyone's list carries it. */

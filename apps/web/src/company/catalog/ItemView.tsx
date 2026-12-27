@@ -103,7 +103,7 @@ export function ItemView({
             </Section>
           ) : null}
           <details className="rounded-xl border px-4 py-2 text-sm">
-            <summary className="cursor-pointer">Instructions it follows</summary>
+            <summary className="cursor-pointer">Instructions</summary>
             <p className="mt-2 whitespace-pre-wrap">{item.body}</p>
           </details>
           {Object.entries(item.files).map(([name, content]) => (
@@ -134,7 +134,7 @@ export function ItemView({
         <DialogFooter>
           {onChoose ? (
             <Button variant={item.mine ? "ghost" : "default"} onClick={onChoose}>
-              {item.mine ? "Take out of mine" : "Add"}
+              {item.mine ? "Remove" : "Add"}
             </Button>
           ) : null}
           {item.canPublish ? (
@@ -146,7 +146,7 @@ export function ItemView({
                     void api<Revision[]>(`catalog/${item.id}/history`).then(setVersions, failed)
                   }
                 >
-                  Past versions
+                  Version history
                 </Button>
               )}
               {item.revision === 0 || (item.private && item.role !== "own") ? null : (

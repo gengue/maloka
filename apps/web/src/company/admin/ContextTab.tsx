@@ -105,7 +105,7 @@ export function ContextEditor({
               void api<Revision[]>(`catalog/${item.id}/history`).then(setVersions, failed)
             }
           >
-            Past versions
+            Version history
           </Button>
         ) : null}
         {text.trim() === body.trim() ? null : (

@@ -148,7 +148,7 @@ export function ScreenView({
             onClick={() => control(!mine)}
           >
             {mine ? <MonitorIcon /> : <HandIcon />}
-            {mine ? "Give back" : "Take control"}
+            {mine ? "Give back control" : "Take control"}
           </Button>
         )}
       </div>

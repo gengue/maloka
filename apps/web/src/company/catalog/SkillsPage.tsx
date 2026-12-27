@@ -58,7 +58,7 @@ export function SkillsPage() {
   return catalog ? (
     <Marketplace catalog={catalog} reload={reload} />
   ) : (
-    <Page title="Marketplace" icon={StoreIcon} wide>
+    <Page title="Marketplace" icon={StoreIcon}>
       {null}
     </Page>
   );
@@ -111,7 +111,6 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
     <Page
       title="Marketplace"
       icon={StoreIcon}
-      wide
       about="Bots to ask, and skills and connections for your assistant."
       actions={
         <Menu>
@@ -305,11 +304,11 @@ function Card({
   onUse: () => void;
 }) {
   const audience = item.everyone
-    ? "Everyone has it"
+    ? "Everyone"
     : group || item.teams.length > 0
       ? [group, ...item.teams].filter(Boolean).join(", ")
       : !item.private
-        ? "For anyone"
+        ? "Everyone"
         : item.role === "own"
           ? "Yours"
           : "Shared with you";
@@ -381,10 +380,10 @@ function Card({
 }
 
 const FROM = [
-  ["", "From anyone"],
-  ["company", "For everyone"],
-  ["teams", "From my teams"],
-  ["own", "For chosen people"],
+  ["", "All"],
+  ["company", "Everyone"],
+  ["teams", "My teams"],
+  ["own", "Specific people"],
 ] as const;
 const WHOSE: Record<string, (item: Item) => boolean> = {
   "": () => true,

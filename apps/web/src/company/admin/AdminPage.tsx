@@ -72,12 +72,7 @@ export function AdminPage() {
   const Show = SHOW[id];
   if (!part || !Show) {
     return (
-      <Page
-        title="Admin"
-        icon={ShieldIcon}
-        about={`How ${me.product} works for your company.`}
-        wide
-      >
+      <Page title="Admin" icon={ShieldIcon} about={`How ${me.product} works for your company.`}>
         <Overview />
       </Page>
     );
@@ -326,7 +321,7 @@ function Members({ group, data, act }: { group: number; data: People; act: Act }
             <Button
               size="xs"
               variant="secondary"
-              title="Take out"
+              title="Remove"
               onClick={() => move(one.email, false)}
             >
               {one.name || one.email}

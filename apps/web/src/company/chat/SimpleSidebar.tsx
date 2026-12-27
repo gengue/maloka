@@ -12,7 +12,7 @@ import {
   SettingsIcon,
 } from "lucide-react";
 import { useMessages } from "gt-react";
-import { type MouseEvent, type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, useRef, useState } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { resolveThreadStatusPill } from "../../components/Sidebar.logic";
@@ -56,12 +56,11 @@ export function SimpleSidebar() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const pathname = useLocation({ select: (location) => location.pathname });
   const newChat = useNewChat();
-  const threads = useVisibleThreadShells()
-    .filter(
-      (thread) =>
-        !ofMain(thread) && thread.archivedAt === null && thread.lineage.parentThreadId === null,
-    )
+  const all = useVisibleThreadShells()
+    .filter((thread) => thread.archivedAt === null)
     .toSorted((a, b) => lastUse(b) - lastUse(a));
+  const threads = all.filter((thread) => !ofMain(thread) && thread.lineage.parentThreadId === null);
+  const asked = all.filter((thread) => thread.id.startsWith("bot-")).slice(0, 6);
   const today = new Date().setHours(0, 0, 0, 0);
   const groupOf = (thread: EnvironmentThreadShell) =>
     needsMe(thread)
@@ -148,7 +147,7 @@ export function SimpleSidebar() {
                     <Main pathname={pathname} />
                   </SidebarMenu>
                 </SidebarGroup>
-                {pathname === "/skills" ? null : <Bots />}
+                <Bots />
                 {["Needs you", "Working", "Pinned", "Today", "Last 7 days", "Older", "Later"].map(
                   (group) => {
                     const own = threads.filter((thread) => groupOf(thread) === group);
@@ -164,6 +163,16 @@ export function SimpleSidebar() {
                     );
                   },
                 )}
+                {asked.length > 0 ? (
+                  <SidebarGroup>
+                    <Heading>Asked by Assistant</Heading>
+                    <SidebarMenu>
+                      {asked.map((thread) => (
+                        <Chat key={thread.id} thread={thread} pathname={pathname} />
+                      ))}
+                    </SidebarMenu>
+                  </SidebarGroup>
+                ) : null}
               </>
             )}
           </SidebarContent>
@@ -281,59 +290,44 @@ function Bots() {
   );
 }
 
-/** The chat that gives work to bots, and below it what each bot is doing. */
+/** The chat that gives work to bots. */
 function Main({ pathname }: { pathname: string }) {
   const navigate = useNavigate();
   const environmentId = usePrimaryEnvironmentId();
   const threads = useVisibleThreadShells().filter((thread) => thread.archivedAt === null);
-  const [busy, setBusy] = useState(false);
-  const active = /\/(main|bot)-/.test(pathname);
+  const opening = useRef(false);
   const main = threads.find((thread) => thread.id.startsWith("main-"));
   const open = async () => {
-    if (environmentId === null) return;
-    setBusy(true);
+    if (environmentId === null || opening.current) return;
+    opening.current = true;
     try {
       const id = main?.id ?? (await api<{ id: string }>("main", "POST")).id;
       await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId: id } });
     } catch (error) {
       failed(error);
     }
-    setBusy(false);
+    opening.current = false;
   };
   if (!main && me.space?.role === "viewer") return null;
   const status = main ? resolveThreadStatusPill({ thread: main }) : null;
   return (
-    <>
-      <SidebarMenuItem>
-        <SidebarMenuButton
-          data-goes
-          disabled={busy}
-          isActive={pathname.includes("/main-")}
-          className="h-auto gap-3 rounded-xl py-2"
-          onClick={() => void open()}
-        >
-          <Avatar icon={ASSISTANT} name="" className="size-10" busy={status?.pulse ?? false} />
-          <span className="min-w-0 flex-1 text-left">
-            <span className="block truncate font-medium text-sidebar-foreground">Assistant</span>
-            <span className="block truncate font-normal text-sidebar-muted-foreground text-xs">
-              One chat for everything
-            </span>
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        data-goes
+        isActive={pathname.includes("/main-")}
+        className="h-auto gap-3 rounded-xl py-2"
+        onClick={() => void open()}
+      >
+        <Avatar icon={ASSISTANT} name="" className="size-10" busy={status?.pulse ?? false} />
+        <span className="min-w-0 flex-1 text-left">
+          <span className="block truncate font-medium text-sidebar-foreground">Assistant</span>
+          <span className="block truncate font-normal text-sidebar-muted-foreground text-xs">
+            One chat for everything
           </span>
-          {status ? <span className={`size-1.5 rounded-full ${status.dotClass}`} /> : null}
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-      {active ? (
-        <div className="ml-4 border-l pl-1">
-          {threads
-            .filter((thread) => thread.id.startsWith("bot-"))
-            .toSorted((a, b) => lastUse(b) - lastUse(a))
-            .slice(0, 6)
-            .map((thread) => (
-              <Chat key={thread.id} thread={thread} pathname={pathname} />
-            ))}
-        </div>
-      ) : null}
-    </>
+        </span>
+        {status ? <span className={`size-1.5 rounded-full ${status.dotClass}`} /> : null}
+      </SidebarMenuButton>
+    </SidebarMenuItem>
   );
 }
 
