@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
+import { getProviderSummary } from "@t3tools/client-runtime/provider-status";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { useMessages } from "gt-react";
 import { lazy, Suspense, useRef, useState } from "react";
 
 import { ProviderInstanceIcon } from "../../components/chat/ProviderInstanceIcon";
@@ -38,6 +40,7 @@ export function Subscriptions() {
   const [adding, setAdding] = useState(false);
   const added = useRef<ProviderInstanceId>(null);
   const navigate = useNavigate();
+  const m = useMessages();
   if (environmentId === null) return null;
   const own = (Object.keys(OWN) as (keyof typeof OWN)[]).flatMap((driver) => {
     const provider = providers.find((one) => one.driver === driver && one.enabled);
@@ -84,7 +87,10 @@ export function Subscriptions() {
                   className="flex flex-1 items-center justify-between"
                 >
                   {one.displayName ?? one.driver}
-                  <ChevronRightIcon className="size-4 text-muted-foreground" />
+                  <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                    {getProviderSummary(one, m).headline}
+                    <ChevronRightIcon className="size-4" />
+                  </span>
                 </Link>
               </Row>
             ))}
