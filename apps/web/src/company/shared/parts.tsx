@@ -173,9 +173,13 @@ export function Tabs<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <ToggleGroup value={[value]} onValueChange={(next) => next[0] && onChange(next[0] as T)}>
+    <ToggleGroup
+      className="max-w-full overflow-x-auto"
+      value={[value]}
+      onValueChange={(next) => next[0] && onChange(next[0] as T)}
+    >
       {options.map((option) => (
-        <Toggle key={option} value={option} className="h-7 px-2.5 text-sm sm:px-3">
+        <Toggle key={option} value={option} className="h-7 shrink-0 px-2.5 text-sm sm:px-3">
           {labels[option] ?? option}
         </Toggle>
       ))}

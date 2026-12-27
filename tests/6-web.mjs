@@ -205,7 +205,7 @@ check("feedback is sent", await page.getByText("Sent. Thank you!").first().waitF
 await button(page, "Connections").click();
 check("their own subscriptions can be connected", await page.getByText("ChatGPT account").first().waitFor().then(() => true) && await page.getByText("Claude account").first().waitFor().then(() => true));
 await button(page, "Add account").click();
-check("so can any assistant T3 Code runs", await page.getByRole("radio", { name: /Cursor/ }).waitFor().then(() => true) && await page.getByRole("radio", { name: /Copilot/ }).isVisible());
+check("so can any assistant T3 Code runs", await page.getByRole("radio", { name: /Grok/ }).waitFor().then(() => true) && await page.getByRole("radio", { name: /Copilot/ }).isVisible());
 await page.keyboard.press("Escape");
 await page.getByRole("dialog").waitFor({ state: "detached" });
 await button(page, "Add connection").click();
@@ -269,9 +269,10 @@ await admin.getByLabel("Add people").fill("carla");
 await admin.getByRole("button", { name: /carla@example.test/ }).click();
 await button(admin, "Add").click();
 check("a colleague is added by name", await admin.getByRole("button", { name: "Remove carla@example.test" }).waitFor().then(() => true));
+// Its environment is off, as after a while without use: the message waits for it.
+docker("stop", "-t", "1", environment((await boss.api("me")).body.spaces.find((s) => s.name === "Night watch").id));
 await admin.getByRole("link", { name: "New chat" }).or(admin.getByRole("button", { name: "New chat" })).first().click();
 await send(admin, "who keeps watch");
-// Its environment may still be starting.
 check("a message in a space says who wrote it", await admin.getByText(/ECHO .*: who keeps watch/).waitFor({ timeout: 60_000 }).then(() => true));
 
 await admin.getByRole("link", { name: /who keeps watch/ }).first().hover();

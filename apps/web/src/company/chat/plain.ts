@@ -63,7 +63,7 @@ export const FOR_CODE: Record<string, true> = Object.fromEntries(
     // Appearance
     "environment-identification thread-details-items sidebar-row-layout composer-context html-preview-width",
     // New chats
-    "add-project-starts-in ghq-clone-layout auto-settle-merged-threads keep-threads-with-pull-requests",
+    "new-projects new-threads add-project-starts-in ghq-clone-layout auto-settle-merged-threads keep-threads-with-pull-requests",
   ]
     .flatMap((ids) => ids.split(" "))
     .map((id) => [id, true]),
