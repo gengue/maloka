@@ -157,6 +157,9 @@ await button(page, "Chat").first().click(); // and not asked anything: see the a
 await box(page).getByText("Harbor").waitFor();
 
 await page.getByRole("link", { name: "Automations" }).click();
+await page.getByRole("button", { name: /^Weekly report/ }).first().click();
+check("a ready automation only needs saving", (await page.getByRole("dialog").locator("textarea").first().inputValue()).length > 20);
+await page.keyboard.press("Escape");
 await button(page, "Use template").first().click();
 await button(page, "Save").click();
 await page.getByRole("main").getByRole("button", { name: "Menu: Morning tides" }).click();
@@ -201,6 +204,10 @@ await button(page, "Send").click();
 check("feedback is sent", await page.getByText("Sent. Thank you!").first().waitFor().then(() => true));
 await button(page, "Connections").click();
 check("their own subscriptions can be connected", await page.getByText("ChatGPT account").first().waitFor().then(() => true) && await page.getByText("Claude account").first().waitFor().then(() => true));
+await button(page, "Add account").click();
+check("so can any assistant T3 Code runs", await page.getByRole("radio", { name: /Grok/ }).waitFor().then(() => true) && await page.getByRole("radio", { name: /Copilot/ }).isVisible());
+await page.keyboard.press("Escape");
+await page.getByRole("radio", { name: /Grok/ }).waitFor({ state: "detached" });
 await button(page, "Add connection").click();
 await page.getByRole("combobox", { name: "Type" }).click();
 await page.getByRole("option", { name: /^API/ }).click();
@@ -211,6 +218,10 @@ await button(page, "Add").click();
 check("a person adds their own integration", await page.getByRole("button", { name: "Remove: My weather" }).waitFor().then(() => true));
 await page.getByRole("button", { name: "Remove: My weather" }).click();
 await page.getByRole("button", { name: "Remove: My weather" }).waitFor({ state: "detached" });
+await button(page, "Preferences").click();
+await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "New chats" }).click();
+check("how new chats start is a setting in the simple view", await page.getByText("Permissions", { exact: true }).first().waitFor().then(() => true) && !(await page.locator("body").innerText()).includes("Clone"));
+await page.goto(`${APP}/you`);
 await account(page, "Switch to advanced view");
 check("the advanced way is T3 Code's own", await page.locator("h1", { hasText: "What should we build" }).waitFor().then(() => true));
 check("a bot that was only opened is not among the drafts", (await page.getByTestId("sidebar-draft-row").filter({ hasText: /harbor/i }).count()) === 0);
@@ -268,10 +279,14 @@ await admin.getByLabel("Add people").fill("carla");
 await admin.getByRole("button", { name: /carla@example.test/ }).click();
 await button(admin, "Add").click();
 check("a colleague is added by name", await admin.getByRole("button", { name: "Remove carla@example.test" }).waitFor().then(() => true));
+// Its environment is off, as after a while without use: the message waits for it.
+const troublesBefore = troubles.length;
+docker("stop", "-t", "1", environment((await boss.api("me")).body.spaces.find((s) => s.name === "Night watch").id));
 await admin.getByRole("link", { name: "New chat" }).or(admin.getByRole("button", { name: "New chat" })).first().click();
 await send(admin, "who keeps watch");
-// Its environment may still be starting.
 check("a message in a space says who wrote it", await admin.getByText(/ECHO .*: who keeps watch/).waitFor({ timeout: 60_000 }).then(() => true));
+// The browser notes that it was off. Anything else in between still counts.
+troubles.push(...troubles.splice(troublesBefore).filter((t) => !t.includes("502 (Bad Gateway)")));
 
 await admin.getByRole("link", { name: /who keeps watch/ }).first().hover();
 await admin.getByRole("button", { name: /^Menu: .*who keeps watch/ }).click();

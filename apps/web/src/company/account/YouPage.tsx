@@ -1,10 +1,13 @@
 import { Link } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
 import { SettingsIcon } from "lucide-react";
 import { useState } from "react";
 
 import { NotificationSettings } from "../../components/settings/NotificationSettings";
 import { SettingsScopeProvider } from "../../components/settings/SettingsScopeContext";
 import { SettingsGroup } from "../../components/settings/SettingsGroup";
+import { SettingsSectionIcon } from "../../components/settings/SettingsSidebarNav";
+import { SETTINGS_NAV_LABELS, settingsNavGroups } from "../../components/settings/settingsSearch";
 import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/textarea";
 import { signOut } from "./AccountMenu";
@@ -102,15 +105,16 @@ function About() {
 function Preferences() {
   return (
     <>
+      {isSimple() ? <SettingsPages /> : null}
       <List>
-        <Row>
-          <div className="flex-1">
-            <p>Appearance, chat, shortcuts, voice</p>
-          </div>
-          <Button size="sm" variant="outline" render={<Link to="/settings/appearance" />}>
-            Open
-          </Button>
-        </Row>
+        {isSimple() ? null : (
+          <Row>
+            <span className="flex-1">Appearance, chat, shortcuts, voice</span>
+            <Button size="sm" variant="outline" render={<Link to="/settings/appearance" />}>
+              Open
+            </Button>
+          </Row>
+        )}
         <Row>
           <div className="flex-1">
             <p>View</p>
@@ -141,3 +145,20 @@ function Preferences() {
     </>
   );
 }
+
+/** T3 Code's own settings, a page each. */
+const SettingsPages = () => {
+  const words = useMessages();
+  return (
+    <nav aria-label="Settings" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      {settingsNavGroups(false)
+        .flatMap((group) => group.paths)
+        .map((to) => (
+          <Button key={to} variant="outline" className="justify-start" render={<Link to={to} />}>
+            <SettingsSectionIcon to={to} />
+            {words(SETTINGS_NAV_LABELS[to])}
+          </Button>
+        ))}
+    </nav>
+  );
+};

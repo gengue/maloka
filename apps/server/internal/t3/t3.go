@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -22,8 +23,10 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-// Transport keeps connections to environments open between requests.
-var Transport = &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second}
+// Transport keeps connections to environments open between requests. They are on this same machine, so one that
+// takes longer to connect went down by itself, and has to be turned on again.
+var Transport = &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second,
+	DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext}
 
 type Task struct {
 	ID, Title, LastRunStatus string
