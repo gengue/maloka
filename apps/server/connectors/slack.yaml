@@ -1,0 +1,13 @@
+name: Slack
+about: Search, read and send messages. Each person signs in once, and the assistant sees only what they can see
+kind: mcp
+address: https://mcp.slack.com/mcp
+sign-in: account
+help: https://docs.slack.dev/ai/slack-mcp-server/
+oauth:
+  # The same as in the link below. channels:read and channels:history are also for what the company learns from channels.
+  scopes: [channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read, mpim:history, search:read.public, search:read.private, search:read.im, search:read.mpim, search:read.files, search:read.users, users:read, chat:write]
+steps:
+  # The app as Slack describes them (a manifest). It does not sign people in to an app without a bot, so there is one that does nothing.
+  - "Create an app in your company's workspace, with everything already filled in: https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22Assistant%22%7D%2C%22features%22%3A%7B%22bot_user%22%3A%7B%22display_name%22%3A%22Assistant%22%7D%7D%2C%22oauth_config%22%3A%7B%22redirect_urls%22%3A%5B%22{callback}%22%5D%2C%22pkce_enabled%22%3Atrue%2C%22scopes%22%3A%7B%22bot%22%3A%5B%22users%3Aread%22%5D%2C%22user%22%3A%5B%22channels%3Aread%22%2C%22channels%3Ahistory%22%2C%22groups%3Aread%22%2C%22groups%3Ahistory%22%2C%22im%3Aread%22%2C%22im%3Ahistory%22%2C%22mpim%3Aread%22%2C%22mpim%3Ahistory%22%2C%22search%3Aread.public%22%2C%22search%3Aread.private%22%2C%22search%3Aread.im%22%2C%22search%3Aread.mpim%22%2C%22search%3Aread.files%22%2C%22search%3Aread.users%22%2C%22users%3Aread%22%2C%22chat%3Awrite%22%5D%7D%7D%2C%22settings%22%3A%7B%22is_mcp_enabled%22%3Atrue%7D%7D"
+  - Paste here its client ID and secret. They are in Basic Information.

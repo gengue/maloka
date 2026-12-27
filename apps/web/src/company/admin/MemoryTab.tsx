@@ -1,12 +1,14 @@
 import { Link } from "@tanstack/react-router";
+import { MessagesSquareIcon } from "lucide-react";
 import { useEffect } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
 import { Notes } from "../account/Notes";
 import { api } from "../shared/api";
+import { hueOf } from "../shared/Avatar";
 import { day, money } from "../shared/format";
-import { failed, List, Note, Row, Section, useApi, useSome } from "../shared/parts";
+import { failed, List, Row, Section, Tile, useApi, useSome } from "../shared/parts";
 
 /** A group that is read, or was. The numbers are of the last 30 days. */
 type Group = {
@@ -21,30 +23,35 @@ type Group = {
   usd: number;
 };
 type Read = { working: boolean; groups: Group[] };
-type Open = { connected: boolean; groups: { place: string; name: string; everyone: boolean }[] };
+/** A chat app that the company can learn from, and the groups that this administrator can choose there. */
+type Source = {
+  title: string;
+  /** How the places of its groups begin. */
+  places: string;
+  /** 0: the company has not set it up. */
+  connector: number;
+  connected: boolean;
+  trouble: string;
+  groups: { place: string; name: string; everyone: boolean }[];
+};
 type Removed = { id: number; text: string; source: string; endedAt: string; name: string };
 
 /** What the company remembers, and the chat groups it learns from. */
 export function MemoryTab() {
   const [read, reload] = useApi<Read>("admin/listening");
-  const [open] = useApi<Open>("admin/listening/open");
+  const [sources] = useApi<Source[]>("admin/listening/open");
   useEffect(() => {
     const timer = setInterval(() => void reload(), 5000);
     return () => clearInterval(timer);
   }, [reload]);
-  if (!read || !open) return null;
+  if (!read || !sources) return null;
   const known = new Map(read.groups.map((group) => [group.place, group]));
-  // Also those that are on, or left notes, and that this administrator cannot choose now.
-  const names = new Map(
-    read.groups.filter((one) => one.active || one.notes > 0).map((one) => [one.place, one.name]),
-  );
-  for (const { place, name } of open.groups) names.set(place, name);
-  const rows = [...names].toSorted(([, a], [, b]) => a.localeCompare(b));
   const act = (path: string, method: string, body?: object) =>
     api(path, method, body).then(reload, failed);
   const turn = (place: string, name: string, on: boolean) => {
-    // Google does not tell who an audience is.
-    const everyone = !on || (open.groups.find((one) => one.place === place)?.everyone ?? false);
+    // Google Chat does not tell who can join some of them.
+    const offered = sources.flatMap((source) => source.groups);
+    const everyone = !on || (offered.find((one) => one.place === place)?.everyone ?? false);
     if (
       !everyone &&
       !confirm(`Can everyone in the company join ${name}? Everyone will see its notes.`)
@@ -55,10 +62,11 @@ export function MemoryTab() {
   const state = read.groups.map((one) => `${one.notes} ${one.readAt}`).join();
   return (
     <>
-      <Section title="Learn from Google Chat" about="Open groups, read every night.">
-        {rows.length > 0 ? (
-          <List>
-            {rows.map(([place, name]) => (
+      <Section title="Learn from chats" about="Open groups that you are in. Read every night.">
+        {sources.map((source) => (
+          <List key={source.title}>
+            <SourceRow source={source} />
+            {rowsOf(source, read.groups).map(([place, name]) => (
               <GroupRow
                 key={place}
                 name={name}
@@ -68,18 +76,7 @@ export function MemoryTab() {
               />
             ))}
           </List>
-        ) : open.connected ? (
-          <Note>No open groups.</Note>
-        ) : null}
-        {open.connected ? null : (
-          <Button
-            variant="outline"
-            className="self-start"
-            render={<Link to="/you" hash="connections" />}
-          >
-            Connect Google Chat
-          </Button>
-        )}
+        ))}
         {read.groups.some((one) => one.active) ? (
           <Button
             size="sm"
@@ -97,6 +94,58 @@ export function MemoryTab() {
       </Section>
       <RemovedNotes key={`removed ${state}`} onRestore={reload} />
     </>
+  );
+}
+
+/** Its groups by name. Also those that are on, or left notes, and that this administrator cannot choose now. */
+function rowsOf(source: Source, all: Group[]) {
+  const names = new Map(
+    all
+      .filter((one) => one.place.startsWith(source.places) && (one.active || one.notes > 0))
+      .map((one) => [one.place, one.name]),
+  );
+  for (const { place, name } of source.groups) names.set(place, name);
+  return [...names].toSorted(([, a], [, b]) => a.localeCompare(b));
+}
+
+/** Whose connection it is read with, and where to change it. */
+function SourceRow({ source }: { source: Source }) {
+  const { title, connector, connected, trouble, groups } = source;
+  return (
+    <Row>
+      <Tile icon={MessagesSquareIcon} name={title} hue={hueOf(title)} />
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{title}</span>
+        {trouble ? (
+          <span className="block text-destructive text-sm">{trouble}</span>
+        ) : connected && groups.length === 0 ? (
+          <span className="block text-muted-foreground text-sm">No open groups.</span>
+        ) : null}
+      </span>
+      {connected ? (
+        <Button size="sm" variant="ghost" render={<Link to="/you" hash="connections" />}>
+          Your connection
+        </Button>
+      ) : connector ? (
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label={`Connect ${title}`}
+          render={<a href={`/company/connectors/${connector}/sign-in`} />}
+        >
+          Connect
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label={`Set up ${title}`}
+          render={<Link to="/admin" hash="integrations" />}
+        >
+          Set up
+        </Button>
+      )}
+    </Row>
   );
 }
 
