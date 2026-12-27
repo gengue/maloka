@@ -6,6 +6,7 @@ import { APP, check, docker, environment, login, realFetch, t3For } from "./clie
 
 const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
 const site = "https://git.example.test", branch = `high-tide-${Date.now()}`;
+const folder = `tables-${Date.now()}`; // T3 Code remembers for a minute that a folder had no repository
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
 const id = Object.fromEntries((await ana.api("admin/people")).body.people.map((p) => [p.email.split("@")[0], p.id]));
 const clean = async () => { for (const c of (await ana.api("admin/connectors")).body) if (/GitLab/.test(c.title)) await ana.api(`admin/connectors/${c.id}`, "DELETE"); };
@@ -57,23 +58,23 @@ const starts = async (ready) => { for (let i = 0; i < 60; i++) { try { if (ready
 await starts((env) => env.includes("GITLAB_HOST=git.example.test"));
 const chat = t3For(bruno.cookie); await chat.online;
 const run = async (command) => (await chat.ask(`CALL shell ${JSON.stringify({ command, description: "x" })}`)).text;
-const cloned = await run("rm -rf ~/work/tables; cd ~/work && git clone -q git@git.example.test:tides/tables.git && ls tables/skills");
+const cloned = await run(`cd ~/work && git clone -q git@git.example.test:tides/tables.git ${folder} && ls ${folder}/skills`);
 check("the assistant clones it, also with the address for SSH", cloned.includes("tide"), cloned);
-const pushed = await run(`cd ~/work/tables && git checkout -q -b ${branch} && echo high > tide.txt && git add . && git -c user.name=Bruno -c user.email=bruno@example.test commit -qm 'High tide' && git push -q -u origin ${branch} && glab mr create --title 'High tide' --description 'It rises.' --yes 2>&1`);
+const pushed = await run(`cd ~/work/${folder} && git checkout -q -b ${branch} && echo high > tide.txt && git add . && git -c user.name=Bruno -c user.email=bruno@example.test commit -qm 'High tide' && git push -q -u origin ${branch} && glab mr create --title 'High tide' --description 'It rises.' --yes 2>&1`);
 check("and opens a merge request with glab", pushed.includes("/merge_requests/"), pushed);
 const status = await run("glab auth status 2>&1; env | grep -c gitlab-key-of; grep -rl gitlab-key-of ~/.config ~/work /catalog 2>/dev/null; echo end");
 check("glab knows who it is, and the key is nowhere in there", /as bruno/.test(status) && !status.includes("gitlab-key-of") && /\n0\s+end/.test(status), status);
 
 // T3 Code's own pages, for people who write code.
 chat.use();
-const made = await fetch("/api/projects/mutate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "project.create", commandId: crypto.randomUUID(), projectId: "tables", title: "tables", workspaceRoot: "/home/node/work/tables", createdAt: new Date().toISOString() }) });
-check("the repository is a project", made.ok || (await (await fetch("/api/projects")).json()).projects.some((one) => one.id === "tables"), made.status);
+const made = await fetch("/api/projects/mutate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "project.create", commandId: crypto.randomUUID(), projectId: folder, title: "tables", workspaceRoot: `/home/node/work/${folder}`, createdAt: new Date().toISOString() }) });
+check("the repository is a project", made.ok, made.status);
 await bruno.api("me", "PATCH", { mode: "advanced" });
 await his.goto(`${APP}/settings/source-control`);
+check("T3 Code sees the sign-in", await his.getByText(/^Authenticated as/).first().waitFor().then(() => true, () => false), (await his.locator("body").innerText()).split("Source control providers").pop());
 await shot(his, "6-settings");
-check("T3 Code sees the sign-in", await his.getByText("bruno").first().waitFor().then(() => true));
 await his.goto(`${APP}/pull-requests`);
-check("and lists the merge requests", await his.getByRole("main").getByText("High tide").first().waitFor().then(() => true, () => false), await his.locator("body").innerText());
+check("and lists the merge requests", await his.getByRole("main").getByText("High tide").first().waitFor().then(() => true, () => false), await his.getByRole("main").innerText());
 await shot(his, "7-requests");
 await his.getByRole("main").getByText("High tide").first().click();
 check("and shows one", await his.getByText("It rises.").first().waitFor().then(() => true, () => false));
@@ -87,7 +88,7 @@ check("skills are read from it, by who has access", found.ok && (await found.tex
 
 await clean();
 await starts((env) => !env.includes("GITLAB_HOST"));
-const after = await run("cd ~/work/tables && git ls-remote origin 2>&1 | head -3; rm -rf ~/work/tables");
+const after = await run(`cd ~/work/${folder} && git ls-remote origin 2>&1 | head -3; rm -rf ~/work/${folder}`);
 check("once removed, nothing gets in", !after.includes("refs/heads"), after);
 await bruno.api("me", "PATCH", { mode: "simple" });
 await browser.close(); process.exit();
