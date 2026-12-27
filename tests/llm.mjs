@@ -16,7 +16,9 @@ http.createServer(async (req, res) => {
   if (req.url === "/mcp/asks") return asks(req, res, body);
   if (outside(req, res, body)) return;
   if (req.method !== "POST") return res.setHeader("content-type", "application/json").end(readFileSync(new URL("models.json", import.meta.url)));
+  if (req.url.endsWith("/embeddings")) return embeddings(res, JSON.parse(body).input);
   const { messages, tools = [], stream } = JSON.parse(body);
+  if (text(messages[0]?.content).startsWith("You look after notes")) return checkNote(res, JSON.parse(text(messages[1].content)));
   const lastUser = messages.findLastIndex((m) => m.role === "user" && !/^<system/.test(text(m.content)));
   const asked = text(messages[lastUser]?.content);
   const results = messages.slice(lastUser + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
@@ -37,6 +39,27 @@ http.createServer(async (req, res) => {
     res.write(`data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", ...part })}\n\n`);
   res.end("data: [DONE]\n\n");
 }).listen(8090);
+
+// Texts with the same words have the same meaning here, and "vessel" means "ship".
+const wordsIn = (said) => said.toLowerCase().replaceAll("vessel", "ship").match(/[\p{L}\d]+/gu) ?? [];
+function embeddings(res, input) {
+  const data = input.map((said, index) => {
+    const embedding = Array(512).fill(0);
+    for (const word of wordsIn(said.replace(/^Instruct:.*\nQuery: /, ""))) embedding[[...word].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) % 512, 7)] += 0.1;
+    return { index, embedding };
+  });
+  res.setHeader("content-type", "application/json").end(JSON.stringify({ data, usage: { prompt_tokens: 5, cost: 0.0001 } }));
+}
+
+// Nothing about pay is for others, and a note replaces the one that starts with the same three words.
+function checkNote(res, note) {
+  if (note.new.includes("BROKEN")) return res.writeHead(500).end();
+  const start = (said) => wordsIn(said).slice(0, 3).join(" ");
+  const same = note.saved.find((one) => one.text === note.new)?.number ?? 0;
+  const verdict = { ok: !/salary/i.test(note.new), why: "about someone's pay", same, replaces: note.saved.filter((one) => start(one.text) === start(note.new)).map((one) => one.number) };
+  const content = "```json\n" + JSON.stringify(verdict) + "\n```";
+  res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
+}
 
 // A connector that knows one thing, and tells which key it was asked with. Backwards: the platform hides a key that comes back.
 const backwards = (text) => [...text].reverse().join("");

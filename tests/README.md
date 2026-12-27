@@ -23,6 +23,7 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `19-roles` | What each role may and may not do, also in Chrome |
 | `20-server` | Limits of processors and space, what goes off when memory is short, and bringing everything back on another server |
 | `21-tools` | Programs that an administrator uploads, also in Chrome |
+| `22-memory` | What teams and the company remember, also in Chrome |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 
 By hand:

@@ -80,7 +80,7 @@ func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) erro
 	}
 	name := slug(in.Title)
 	switch {
-	case name == "" || name == botsServer || len(in.Title) > 40:
+	case name == "" || ourServer(name) || len(in.Title) > 40:
 		return problem{http.StatusBadRequest, "The name is not valid."}
 	case len(in.About) > 300:
 		return problem{http.StatusBadRequest, "The description is too long."}

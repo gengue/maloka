@@ -8,13 +8,41 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { WORK_FOLDER } from "../files/files";
 import { me } from "../shared/me";
-import { done, failed, Section } from "../shared/parts";
+import { done, failed, Section, Tabs } from "../shared/parts";
 import { useNewChat } from "../chat/SimpleSidebar";
+import { Notes } from "./Notes";
 
 const FILE = { cwd: WORK_FOLDER, relativePath: ".memory.md" };
 
 const INTERVIEW =
   "Get to know me. Ask me up to six short questions, one at a time, about my work, what I do every week, who I work with and how I like your answers. Skip what you already know. At the end, save what will help you later in your memory and suggest two things you could do for me.";
+
+const COMPANY = "company";
+
+/** All that is remembered: about this person, in each of their teams and in the company. */
+export function MemoryTab() {
+  const [whose, setWhose] = useState("me");
+  const teams = me.groups.map((group) => String(group.id));
+  return (
+    <>
+      <Tabs
+        value={whose}
+        options={["me", ...teams, COMPANY]}
+        labels={{
+          me: "Me",
+          [COMPANY]: "Company",
+          ...Object.fromEntries(me.groups.map((group) => [group.id, group.name])),
+        }}
+        onChange={setWhose}
+      />
+      {whose === "me" ? (
+        <Memory />
+      ) : (
+        <Notes key={whose} groupId={whose === COMPANY ? null : Number(whose)} />
+      )}
+    </>
+  );
+}
 
 /** What the assistant wrote down about whoever it works for, to read and correct. */
 export function Memory() {

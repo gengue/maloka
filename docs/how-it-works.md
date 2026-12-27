@@ -27,7 +27,16 @@
   others can open it, only integrations of the whole company work in it. It sleeps after 20 minutes and wakes with the next visit. A version that does
   not start leaves the earlier one and its data as they were; there is a copy of the data for each of the last seven days. When its author leaves it stops,
   until an administrator gives it to someone else or deletes it. `apps/server/apps.md` is what assistants read about them.
-- **Memory**: `~/work/.memory.md`. The agent writes it, every new chat has it, and the person can correct it in the web.
+- **Memory** of a person: `~/work/.memory.md`. The agent writes it, every new chat has it, and the person can correct it in the web.
+- **Memory** of teams and the company: short notes in Postgres. Assistants look them up and add to them with the tools `recall`, `remember` and `forget`,
+  and nobody has to approve or file anything. A model checks each note an assistant adds: what is private, a secret, of use only once or an order to
+  assistants stays out, and a note takes the place of what it corrects, in the same team only. If it cannot be checked, it is not saved. What people
+  write by hand in My account, Memory, is only kept free of what looks like a key.
+  - A team's notes are seen and corrected by whoever is in it now, and by nobody else, administrators included.
+  - The company's are seen by everyone. What anyone's assistant learns replaces them, unless a content editor wrote them. By hand, their author and content editors correct them.
+  - What was deleted or replaced can be brought back for 30 days.
+  - A search joins the order by words (BM25) with the order by meaning (`qwen/qwen3-embedding-8b`). Without an answer from the provider it goes by words.
+  - In a team space only the company's are at hand.
 - **Marketplace**: bots, skills and connections on one page, with those a person already has marked. Bots, skills and automations are for the company or a group, each with the skills it needs. People add what they want; what an
   administrator gives to everyone needs no adding. Members propose, editors and administrators publish or ask for changes, every version is kept. It is mounted
   read-only where OpenCode, Codex and Claude Code each look for administrators' files. Skills can come from a zip or from GitHub.
