@@ -1,8 +1,12 @@
 package main
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"platform/db"
 )
@@ -26,5 +30,29 @@ func TestAllowedTo(t *testing.T) {
 		if got := allowedTo(teams, company); !slices.Equal(got, one.want) {
 			t.Errorf("%v: got %v, want %v", one.teams, got, one.want)
 		}
+	}
+}
+
+func TestCostWithoutTheProvidersWord(t *testing.T) {
+	answers := true
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !answers {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		io.WriteString(w, `{"data":[{"id":"a/one","pricing":{"prompt":"0.5","completion":"2"}}]}`)
+	}))
+	defer provider.Close()
+	a := &App{}
+	a.OpenRouterURL = provider.URL
+	said := 0.0
+	if got := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1, Cost: &said}); got != 0 {
+		t.Error("what the provider says comes first, got", got)
+	}
+	for range 2 { // the second time the list is old and there is no other
+		if got := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1}); got != 3 {
+			t.Error("got", got)
+		}
+		answers, a.catalogue.at = false, time.Time{}
 	}
 }
