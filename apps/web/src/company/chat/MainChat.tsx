@@ -76,8 +76,12 @@ export function useMyBots(): Item[] {
   );
 }
 
+/** A chat where a bot does what the main chat asked. The first ones were not its subthreads, and their id says it. */
+export const askedByMain = (thread: EnvironmentThreadShell) =>
+  isMain(thread.lineage.parentThreadId ?? "") || thread.id.startsWith("bot-");
+
 export const atWork = (thread: EnvironmentThreadShell) =>
-  thread.id.startsWith("bot-") && WORKING.has(thread.latestRun?.status ?? "");
+  askedByMain(thread) && WORKING.has(thread.latestRun?.status ?? "");
 
 function AtWork() {
   const bots = useMyBots();
@@ -87,7 +91,7 @@ function AtWork() {
   const working = threads.filter(
     (thread) =>
       atWork(thread) ||
-      (thread.id.startsWith("bot-") &&
+      (askedByMain(thread) &&
         asked !== "" &&
         (thread.latestRun?.requestedAt ?? "") >= asked),
   );

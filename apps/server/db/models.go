@@ -36,9 +36,6 @@ type BotJob struct {
 	Revision  int64     `json:"revision"`
 	Main      string    `json:"main"`
 	Chat      string    `json:"chat"`
-	First     bool      `json:"first"`
-	Text      string    `json:"text"`
-	State     string    `json:"state"`
 	At        time.Time `json:"at"`
 }
 

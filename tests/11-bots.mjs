@@ -40,20 +40,32 @@ const give = (request, more = {}) => `CALL execute ${JSON.stringify({ code: `ret
 const first = await chat.ask(give("open the gate"), main);
 check("it asks the bot and gets its answer", first.text.includes("Porter answers:") && first.text.includes("open the gate"), first);
 const job = () => JSON.parse(sql(`select row_to_json(j) from (select * from bot_jobs where account_id = ${id} order by id desc limit 1) j`));
+const messages = (thread) => new Promise((r) => { const stop = chat.client.thread(thread, (c) => { r(c.messages); setTimeout(() => stop()); }); });
 const one = job();
-check("the bot got all of its definition", one.first && one.text.includes("second edition") && one.text.includes("nine doors") && one.state === "told", one);
+const [brief] = await messages(one.chat);
+check("the bot works in a subthread, with all of its definition", one.chat.startsWith("thread:delegated-task:") && brief.text.includes("second edition") && brief.text.includes("nine doors"), { one, brief });
 await chat.ask(give("close it"), main);
-check("the next job goes to the same chat", job().chat === one.chat && !job().first && job().text === "close it", job());
+const asked = (await messages(one.chat)).filter((m) => m.role === "user");
+check("the next job goes to the same chat", job().chat === one.chat && asked.length === 2 && asked[1].text === "close it", asked);
+await new Promise((r) => setTimeout(r, 4000));
+check("an answer that came in time does not come again", (await messages(main)).filter((m) => m.role === "user").length === 2, await messages(main));
 const slow = await chat.ask(give('CALL shell {"command":"sleep 22; echo late-7","description":"x"}'), main);
 check("a long job does not hold the person up", slow.text.includes("still working"), slow);
 const again = await chat.ask(give("and now"), main);
 check("a busy bot says so", again.text.includes("still working on what it was asked before"), again);
-let late;
-for (let i = 0; i < 60 && !late; i++) {
-  await new Promise((r) => setTimeout(r, 1000));
-  late = await new Promise((r) => { const stop = chat.client.thread(main, (c) => { r(c.messages.find((m) => m.text.startsWith("Porter answers:") && m.text.includes("late-7"))); setTimeout(() => stop()); }); });
-}
-check("its answer arrives in the main chat", !!late);
+const late = async (word) => {
+  const found = async () => (await messages(main)).filter((m) => m.role === "user" && m.text.includes(word) && !m.text.startsWith("CALL"));
+  for (let i = 0; i < 60 && !(await found()).length; i++) await new Promise((r) => setTimeout(r, 1000));
+  await new Promise((r) => setTimeout(r, 4000));
+  return found();
+};
+const seven = await late("late-7");
+check("its answer arrives in the main chat, once", seven.length === 1, seven);
+await chat.ask(`${give('CALL shell {"command":"sleep 18; echo late-8","description":"x"}')}\nCALL shell {"command":"sleep 12","description":"x"}`, main);
+const eight = await late("late-8");
+check("also when the bot ends while the main chat does something else", eight.length === 1, eight);
+await chat.ask(give("start over", { fresh: true }), main);
+check("asked to forget, it starts another chat", job().chat !== one.chat, job());
 const other = await chat.ask(give("from elsewhere"));
 check("another chat does not give jobs", other.text.includes("Do it yourself in this chat"), other);
 chat.client.close();

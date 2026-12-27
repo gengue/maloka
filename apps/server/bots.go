@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"platform/db"
@@ -22,14 +21,13 @@ import (
 )
 
 // An account has one main chat, which gives work to bots with one tool, ask_bots. The platform, not the model, starts
-// each bot with its exact definition, keeps one chat for each, and brings late answers to the main chat as a message.
+// each bot with its exact definition, in a subthread of the main chat that it keeps. T3 Code brings late answers.
 
 const (
 	botsServer  = "bots"           // the tool's name in the harnesses, so no integration may have it
 	botPatience = 15 * time.Second // after this the person can write again, and answers arrive as messages
 	mostJobs    = 30               // of one account in ten minutes, against loops
 	mainPrefix  = "main-"
-	jobPrefix   = "bot-" // the web keeps chats named like this out of the list
 )
 
 type botJob struct {
@@ -191,11 +189,16 @@ func askBots(bots []db.CatalogForRow) map[string]any {
 
 func (a *App) giveJobs(ctx context.Context, account db.User, bots []db.CatalogForRow, jobs []botJob) (string, error) {
 	no := func(text string) error { return problem{http.StatusConflict, text} }
-	main, model, err := a.mainAtWork(ctx, account)
+	defer a.envs.Use(account.ID)()
+	address, token, err := a.envs.Start(ctx, account.ID, false)
 	if err != nil {
 		return "", err
 	}
-	if main == "" { // not an error, and without the name of the other chat: models went looking for it
+	main, err := a.mainChat(ctx, account, address, token)
+	if err != nil {
+		return "", err
+	}
+	if !main.Working() { // not an error, and without the name of the other chat: models went looking for it
 		return "Do it yourself in this chat.", nil
 	}
 	seen := map[string]bool{}
@@ -219,53 +222,53 @@ func (a *App) giveJobs(ctx context.Context, account db.User, bots []db.CatalogFo
 		return "", no("Too many jobs in a short time. Tell the person, and wait for their next message.")
 	}
 
-	// An answer goes in this reply or, once nobody waits for it, in a message: never both, never neither.
-	var mu sync.Mutex
-	closed := false
-	answers := make([]string, len(jobs))
-	ready := make(chan struct{}, len(jobs))
-	for n, j := range jobs {
+	out, given := []string{}, map[string]string{} // by the job's id, the bot's name
+	for _, j := range jobs {
 		bot := bots[slices.IndexFunc(bots, func(b db.CatalogForRow) bool { return b.Slug == j.Bot })]
-		job, err := a.writeJob(ctx, account, main, bot, j)
-		if errors.As(err, new(problem)) {
-			answers[n] = err.Error()
-			ready <- struct{}{}
+		job, err := a.giveJob(ctx, account, address, token, main, bot, j)
+		if err != nil {
+			if !errors.As(err, new(problem)) {
+				log.Printf("job for bot %d: %v", bot.ID, err)
+			}
+			out = append(out, bot.Title+" did not get it: "+err.Error())
 			continue
 		}
+		given[job] = bot.Title
+	}
+	done := map[string]t3.Job{}
+	for end := time.Now().Add(botPatience); len(done) < len(given) && time.Now().Before(end) && ctx.Err() == nil; {
+		time.Sleep(time.Second)
+		now, err := t3.Read(ctx, address, token, main.Thread.ID)
 		if err != nil {
-			return "", err
+			log.Println("jobs:", err)
+			break
 		}
-		go a.finishJob(context.WithoutCancel(ctx), account, bot.Title, job, model, func(text string) bool {
-			mu.Lock()
-			defer mu.Unlock()
-			if closed {
-				return false
+		for _, job := range now.Jobs {
+			if given[job.ID] != "" && job.Done() {
+				done[job.ID] = job
 			}
-			answers[n] = text
-			ready <- struct{}{}
-			return true
-		})
-	}
-	patience := time.After(botPatience)
-wait:
-	for range jobs {
-		select {
-		case <-ready:
-		case <-patience:
-			break wait
 		}
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	closed = true
+
+	// An answer goes in this reply or T3 Code brings it in a message: never both, never neither.
+	heard := ctx.Err() == nil
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
 	var waiting []string
-	out := []string{}
-	for n, j := range jobs {
-		if answers[n] == "" {
-			waiting = append(waiting, j.Bot)
-		} else {
-			out = append(out, answers[n])
+	for id, name := range given {
+		job, ok := done[id]
+		if ok && heard {
+			err := t3.Take(ctx, address, token, main, id)
+			if err == nil {
+				out = append(out, name+" answers:\n\n"+job.Answer())
+				continue
+			}
+			log.Printf("%s: %v", id, err)
 		}
+		if err := t3.Bring(ctx, address, token, main, id); err != nil {
+			log.Printf("%s: %v", id, err)
+		}
+		waiting = append(waiting, name)
 	}
 	if len(waiting) > 0 {
 		out = append(out, strings.Join(waiting, ", ")+": still working. The answer arrives here as a message. Say so and end your turn.")
@@ -273,44 +276,55 @@ wait:
 	return strings.Join(out, "\n\n---\n\n"), nil
 }
 
-// mainAtWork: only the main chat gives jobs, while it answers. T3 Code does not say which chat a call comes from, and
-// every chat of an account has the same tools, so the others see this one too. Without an id, the call is from another chat.
-func (a *App) mainAtWork(ctx context.Context, account db.User) (id string, model json.RawMessage, err error) {
+// mainChat: only this chat gives jobs, while it answers. T3 Code does not say which chat a call comes from, and every
+// chat of an account has the same tools, so the others see this one too. If it is not working, the call is from another.
+func (a *App) mainChat(ctx context.Context, account db.User, address, token string) (t3.Chat, error) {
 	main, err := a.q.Main(ctx, account.ID)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", nil, err
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && main == "" {
+		return t3.Chat{}, nil
 	}
-	if main != "" {
-		address, token, err := a.envs.Start(ctx, account.ID, false)
-		if err != nil {
-			return "", nil, err
-		}
-		chat, err := t3.Read(ctx, address, token, main)
-		if err != nil && !errors.Is(err, t3.ErrChatGone) {
-			return "", nil, err
-		}
-		if chat.Working() {
-			return main, chat.Thread.ModelSelection, nil
-		}
+	if err != nil {
+		return t3.Chat{}, err
 	}
-	return "", nil, nil
+	chat, err := t3.Read(ctx, address, token, main)
+	if errors.Is(err, t3.ErrChatGone) {
+		return t3.Chat{}, nil
+	}
+	return chat, err
 }
 
-func (a *App) writeJob(ctx context.Context, account db.User, main string, bot db.CatalogForRow, ask botJob) (db.BotJob, error) {
-	job := db.AddJobParams{AccountID: account.ID, ItemID: bot.ID, Revision: bot.Revision, Main: main, Text: strings.TrimSpace(ask.Request)}
-	last, err := a.q.LastJob(ctx, db.LastJobParams{AccountID: account.ID, ItemID: bot.ID, Main: main})
+// giveJob goes on in the bot's subthread, if it has one that finished its first job with the definition of now.
+func (a *App) giveJob(ctx context.Context, account db.User, address, token string, main t3.Chat, bot db.CatalogForRow, ask botJob) (id string, err error) {
+	last, err := a.q.LastJob(ctx, db.LastJobParams{AccountID: account.ID, ItemID: bot.ID, Main: main.Thread.ID})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return db.BotJob{}, err
+		return "", err
 	}
-	if err == nil && last.State == "working" && time.Since(last.At) < time.Hour {
-		return db.BotJob{}, problem{http.StatusConflict, bot.Title + " is still working on what it was asked before. If you are " + bot.Title + ", that is this job: do it yourself now. Otherwise ask it again once its answer arrives here."}
+	busy, ready := false, false
+	for _, job := range main.Jobs {
+		if job.ChildThreadID == last.Chat {
+			busy = busy || !job.Done()
+			ready = ready || job.Result != nil
+		}
 	}
-	if err == nil && last.Revision == bot.Revision && !ask.Fresh {
-		job.Chat = last.Chat
-	} else {
-		job.Chat, job.First, job.Text = jobPrefix+uuid(), true, botBrief(bot)+"\n\n# First job\n\n"+job.Text
+	if busy && time.Since(last.At) < time.Hour {
+		return "", problem{http.StatusConflict, bot.Title + " is still working on what it was asked before. If you are " + bot.Title + ", that is this job: do it yourself now. Otherwise ask it again once its answer arrives here."}
 	}
-	return a.q.AddJob(ctx, job)
+	goOn := ready && !busy && last.Revision == bot.Revision && !ask.Fresh
+	if goOn {
+		if _, err := t3.Read(ctx, address, token, last.Chat); errors.Is(err, t3.ErrChatGone) {
+			goOn = false
+		} else if err != nil {
+			return "", err
+		}
+	}
+	q := t3.Question{Thread: last.Chat, Message: uuid(), Title: bot.Title, Text: strings.TrimSpace(ask.Request), Selection: main.Thread.ModelSelection}
+	if !goOn {
+		q.Thread, q.Text = t3.Subthread(uuid()), botBrief(bot)+"\n\n# First job\n\n"+q.Text
+	}
+	if err := a.q.AddJob(ctx, db.AddJobParams{AccountID: account.ID, ItemID: bot.ID, Revision: bot.Revision, Main: main.Thread.ID, Chat: q.Thread}); err != nil {
+		return "", err
+	}
+	return t3.Give(ctx, address, token, main, !goOn, q)
 }
 
 // botBrief is all of a bot. Small models skip files they are only told about, so the texts are here, complete.
@@ -335,62 +349,6 @@ func botBrief(bot db.CatalogForRow) string {
 		text += "\n\nSkills to use: " + strings.Join(bot.Needs, ", ") + "."
 	}
 	return text + "\n\nFiles that a job names are in the current folder. Open them with a command before you say that you cannot."
-}
-
-// finishJob waits for the bot, which uses the main chat's model, and hands its answer over: to whoever waits, or else to the main chat.
-func (a *App) finishJob(ctx context.Context, account db.User, name string, job db.BotJob, model json.RawMessage, hand func(text string) bool) {
-	text, err := a.asks(ctx, account, job.First, t3.Question{Thread: job.Chat, Message: numbered(a.Secret, "job", job.ID), Title: name, Text: job.Text, Selection: model})
-	if err != nil {
-		log.Printf("job %d: %v", job.ID, err)
-		text = "could not finish: " + err.Error()
-	}
-	text = name + " answers:\n\n" + text
-	if hand == nil || !hand(text) {
-		for tries := range 5 {
-			if err = a.tellMain(ctx, account, job, text); err == nil || errors.Is(err, t3.ErrChatGone) {
-				break
-			}
-			log.Printf("job %d: %v", job.ID, err)
-			time.Sleep(time.Duration(tries+1) * 5 * time.Second)
-		}
-		if err != nil && !errors.Is(err, t3.ErrChatGone) {
-			return // the next start of this server tries again
-		}
-	}
-	if _, err := a.q.JobTold(ctx, job.ID); err != nil {
-		log.Printf("job %d: %v", job.ID, err)
-	}
-}
-
-func (a *App) tellMain(ctx context.Context, account db.User, job db.BotJob, text string) error {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	defer a.envs.Use(account.ID)()
-	address, token, err := a.envs.Start(ctx, account.ID, false)
-	if err != nil {
-		return err
-	}
-	return t3.Tell(ctx, address, token, t3.Question{Thread: job.Main, Message: numbered(a.Secret, "told", job.ID), Text: text})
-}
-
-// resumeJobs goes on with what bots were doing when the server stopped. Asking again with the same numbers does no harm.
-func (a *App) resumeJobs(ctx context.Context) {
-	jobs, err := a.q.UnfinishedJobs(ctx)
-	if err != nil {
-		log.Println("jobs:", err)
-	}
-	for _, job := range jobs {
-		account, err := a.q.User(ctx, job.AccountID)
-		if err != nil || account.DisabledAt != nil {
-			continue
-		}
-		revision, err := a.q.Revision(ctx, job.Revision)
-		if err != nil {
-			log.Printf("job %d: %v", job.ID, err)
-			continue
-		}
-		go a.finishJob(ctx, account, cmp.Or(revision.Title, "The bot"), job, nil, nil)
-	}
 }
 
 // ---- Who has a bot or a skill ----

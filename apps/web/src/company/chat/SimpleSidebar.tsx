@@ -39,7 +39,7 @@ import { myAdmin } from "../admin/admin";
 import { ASSISTANT, Avatar } from "../shared/Avatar";
 import { useFace } from "./ChatFace";
 import { Logo } from "../shared/Logo";
-import { atWork, useMyBots, WORKING } from "./MainChat";
+import { askedByMain, atWork, isMain, useMyBots, WORKING } from "./MainChat";
 import { me } from "../shared/me";
 import { chatTitle } from "../files/sharing";
 import { SpaceMenu } from "../account/SpaceMenu";
@@ -60,7 +60,7 @@ export function SimpleSidebar() {
     .filter((thread) => thread.archivedAt === null)
     .toSorted((a, b) => lastUse(b) - lastUse(a));
   const threads = all.filter((thread) => !ofMain(thread) && thread.lineage.parentThreadId === null);
-  const asked = all.filter((thread) => thread.id.startsWith("bot-")).slice(0, 6);
+  const asked = all.filter(askedByMain).slice(0, 6);
   const today = new Date().setHours(0, 0, 0, 0);
   const groupOf = (thread: EnvironmentThreadShell) =>
     needsMe(thread)
@@ -332,7 +332,7 @@ function Main({ pathname }: { pathname: string }) {
 }
 
 /** Made by the platform: the main chat and those of the bots it asks. */
-const ofMain = (thread: EnvironmentThreadShell) => /^(main|bot)-/.test(thread.id);
+const ofMain = (thread: EnvironmentThreadShell) => isMain(thread.id) || askedByMain(thread);
 
 function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: string }) {
   const face = useFace(thread.id, thread.title);

@@ -119,7 +119,6 @@ func main() {
 	go app.backups.Watch(ctx)
 	go app.resume(ctx)
 	go app.mailboxes(ctx)
-	go app.resumeJobs(ctx)
 
 	serve := func(addr string, h http.Handler) *http.Server {
 		s := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}

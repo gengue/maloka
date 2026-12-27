@@ -241,8 +241,8 @@ func (q *Queries) AddItemPerson(ctx context.Context, arg AddItemPersonParams) er
 	return err
 }
 
-const addJob = `-- name: AddJob :one
-insert into bot_jobs (account_id, item_id, revision, main, chat, first, text) values ($1, $2, $3, $4, $5, $6, $7) returning id, account_id, item_id, revision, main, chat, first, text, state, at
+const addJob = `-- name: AddJob :exec
+insert into bot_jobs (account_id, item_id, revision, main, chat) values ($1, $2, $3, $4, $5)
 `
 
 type AddJobParams struct {
@@ -251,34 +251,17 @@ type AddJobParams struct {
 	Revision  int64  `json:"revision"`
 	Main      string `json:"main"`
 	Chat      string `json:"chat"`
-	First     bool   `json:"first"`
-	Text      string `json:"text"`
 }
 
-func (q *Queries) AddJob(ctx context.Context, arg AddJobParams) (BotJob, error) {
-	row := q.db.QueryRow(ctx, addJob,
+func (q *Queries) AddJob(ctx context.Context, arg AddJobParams) error {
+	_, err := q.db.Exec(ctx, addJob,
 		arg.AccountID,
 		arg.ItemID,
 		arg.Revision,
 		arg.Main,
 		arg.Chat,
-		arg.First,
-		arg.Text,
 	)
-	var i BotJob
-	err := row.Scan(
-		&i.ID,
-		&i.AccountID,
-		&i.ItemID,
-		&i.Revision,
-		&i.Main,
-		&i.Chat,
-		&i.First,
-		&i.Text,
-		&i.State,
-		&i.At,
-	)
-	return i, err
+	return err
 }
 
 const addKey = `-- name: AddKey :exec
@@ -1974,18 +1957,6 @@ func (q *Queries) ItemRole(ctx context.Context, arg ItemRoleParams) (string, err
 	return column_1, err
 }
 
-const jobTold = `-- name: JobTold :execrows
-update bot_jobs set state = 'told' where id = $1 and state = 'working'
-`
-
-func (q *Queries) JobTold(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.Exec(ctx, jobTold, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const jobsLately = `-- name: JobsLately :one
 select count(*) from bot_jobs where account_id = $1 and at > now() - interval '10 minutes'
 `
@@ -2095,7 +2066,7 @@ func (q *Queries) Keys(ctx context.Context, accountID int64) ([]KeysRow, error) 
 }
 
 const lastJob = `-- name: LastJob :one
-select id, account_id, item_id, revision, main, chat, first, text, state, at from bot_jobs where account_id = $1 and item_id = $2 and main = $3 order by id desc limit 1
+select id, account_id, item_id, revision, main, chat, at from bot_jobs where account_id = $1 and item_id = $2 and main = $3 order by id desc limit 1
 `
 
 type LastJobParams struct {
@@ -2114,9 +2085,6 @@ func (q *Queries) LastJob(ctx context.Context, arg LastJobParams) (BotJob, error
 		&i.Revision,
 		&i.Main,
 		&i.Chat,
-		&i.First,
-		&i.Text,
-		&i.State,
 		&i.At,
 	)
 	return i, err
@@ -4308,41 +4276,6 @@ func (q *Queries) ToolsHere(ctx context.Context, arch string) ([]ToolsHereRow, e
 			&i.Tool.Files,
 			&i.Tool.UpdatedAt,
 			&i.Hash,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const unfinishedJobs = `-- name: UnfinishedJobs :many
-select id, account_id, item_id, revision, main, chat, first, text, state, at from bot_jobs where state = 'working' and at > now() - interval '1 day' order by id
-`
-
-func (q *Queries) UnfinishedJobs(ctx context.Context) ([]BotJob, error) {
-	rows, err := q.db.Query(ctx, unfinishedJobs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []BotJob{}
-	for rows.Next() {
-		var i BotJob
-		if err := rows.Scan(
-			&i.ID,
-			&i.AccountID,
-			&i.ItemID,
-			&i.Revision,
-			&i.Main,
-			&i.Chat,
-			&i.First,
-			&i.Text,
-			&i.State,
-			&i.At,
 		); err != nil {
 			return nil, err
 		}
