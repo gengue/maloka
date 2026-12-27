@@ -208,6 +208,17 @@ type ItemPerson struct {
 	Given   bool   `json:"given"`
 }
 
+type Note struct {
+	ID         int64      `json:"id"`
+	GroupID    *int64     `json:"groupId"`
+	Text       string     `json:"text"`
+	Meaning    []byte     `json:"meaning"`
+	AuthorID   int64      `json:"authorId"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	EndedAt    *time.Time `json:"endedAt"`
+	ReplacedBy *int64     `json:"replacedBy"`
+}
+
 type Notice struct {
 	AccountID int64     `json:"accountId"`
 	UserID    int64     `json:"userId"`

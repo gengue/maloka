@@ -100,8 +100,29 @@ func listed(bots []db.CatalogForRow) (out string) {
 	return out
 }
 
-// botsTool speaks the part of MCP that a server with one tool needs, without sessions or streams.
 func (a *App) botsTool(w http.ResponseWriter, r *http.Request, account db.User) error {
+	bots := func() ([]db.CatalogForRow, error) {
+		items, err := a.q.CatalogFor(r.Context(), account.ID)
+		return botsOf(items), err
+	}
+	return speakMCP(w, r, botsServer, func() ([]any, error) {
+		have, err := bots()
+		return []any{askBots(have)}, err
+	}, func(_ string, arguments json.RawMessage) (string, error) {
+		var in struct{ Jobs []botJob }
+		if err := json.Unmarshal(arguments, &in); err != nil {
+			return "", problem{http.StatusBadRequest, "The arguments are not valid."}
+		}
+		have, err := bots()
+		if err != nil {
+			return "", err
+		}
+		return a.giveJobs(r.Context(), account, have, in.Jobs)
+	})
+}
+
+// speakMCP is the part of MCP that a server with only tools needs, without sessions or streams.
+func speakMCP(w http.ResponseWriter, r *http.Request, name string, tools func() ([]any, error), call func(name string, arguments json.RawMessage) (string, error)) error {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return nil
@@ -111,7 +132,7 @@ func (a *App) botsTool(w http.ResponseWriter, r *http.Request, account db.User) 
 		Method string
 		Params struct {
 			ProtocolVersion, Name string
-			Arguments             struct{ Jobs []botJob }
+			Arguments             json.RawMessage
 		}
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
@@ -125,19 +146,17 @@ func (a *App) botsTool(w http.ResponseWriter, r *http.Request, account db.User) 
 	switch in.Method {
 	case "initialize":
 		answer["result"] = map[string]any{"protocolVersion": cmp.Or(in.Params.ProtocolVersion, "2025-06-18"), "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": map[string]string{"name": botsServer, "version": "1"}}
+			"serverInfo": map[string]string{"name": name, "version": "1"}}
 	case "ping":
 		answer["result"] = map[string]any{}
-	case "tools/list", "tools/call":
-		items, err := a.q.CatalogFor(r.Context(), account.ID)
+	case "tools/list":
+		list, err := tools()
 		if err != nil {
 			return err
 		}
-		if in.Method == "tools/list" {
-			answer["result"] = map[string]any{"tools": []any{askBots(botsOf(items))}}
-			break
-		}
-		text, err := a.giveJobs(r.Context(), account, botsOf(items), in.Params.Arguments.Jobs)
+		answer["result"] = map[string]any{"tools": list}
+	case "tools/call":
+		text, err := call(in.Params.Name, in.Params.Arguments)
 		var refused problem
 		if err != nil && !errors.As(err, &refused) {
 			return err
