@@ -1,13 +1,8 @@
-import { Link } from "@tanstack/react-router";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
 import { useEffect } from "react";
 
 import { Button } from "../../components/ui/button";
-import { useVisibleThreadShells } from "../../state/entities";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { Avatar } from "../shared/Avatar";
 import { type Catalog, CHANGED, type Item } from "../shared/api";
 import { useApi } from "../shared/parts";
@@ -19,9 +14,9 @@ export const nameFor = (skill: string) => named.get(skill);
 
 export const isMain = (thread: string) => thread.startsWith("main-");
 
-/** By the box of the main chat: which bots are working, or what one could ask them. */
+/** By the box of the main chat, while it is empty: what one could ask the bots. T3 Code shows in the chat which are working. */
 export function MainChat({ empty, write }: { empty: boolean; write: (text: string) => void }) {
-  return empty ? <Ideas write={write} /> : <AtWork />;
+  return empty ? <Ideas write={write} /> : null;
 }
 
 function Ideas({ write }: { write: (text: string) => void }) {
@@ -82,39 +77,3 @@ export const askedByMain = (thread: EnvironmentThreadShell) =>
 
 export const atWork = (thread: EnvironmentThreadShell) =>
   askedByMain(thread) && WORKING.has(thread.latestRun?.status ?? "");
-
-function AtWork() {
-  const bots = useMyBots();
-  const threads = useVisibleThreadShells();
-  // Those at work, and those who answered the last question.
-  const asked = threads.find((thread) => isMain(thread.id))?.latestUserMessageAt ?? "";
-  const working = threads.filter(
-    (thread) =>
-      atWork(thread) ||
-      (askedByMain(thread) &&
-        asked !== "" &&
-        (thread.latestRun?.requestedAt ?? "") >= asked),
-  );
-  if (working.length === 0) return null;
-  return (
-    <div className="flex flex-wrap gap-2 pt-2" role="status">
-      {working.map((thread) => (
-        <Button
-          key={thread.id}
-          size="sm"
-          variant="outline"
-          className="rounded-full font-normal"
-          render={
-            <Link
-              to="/$environmentId/$threadId"
-              params={buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id))}
-            />
-          }
-        >
-          <Avatar {...faceIn(bots, thread.title)} className="size-5" busy={atWork(thread)} />
-          {atWork(thread) ? `${thread.title} is working…` : `${thread.title} answered`}
-        </Button>
-      ))}
-    </div>
-  );
-}

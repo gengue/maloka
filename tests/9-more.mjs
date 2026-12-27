@@ -60,7 +60,10 @@ const answer = call("apis/weather/days/1?unit=c", "-X POST -d wind");
 check("a script calls it without the key, also when the answer repeats it", answer.includes('"path":"/api/v3/days/1?unit=c"') && answer.includes('"key":"[hidden]"') && answer.includes('"body":"wind"') && answer.includes('"method":"POST"'), answer);
 check("but not outside its address", !call("apis/weather/../../mcp").includes("/mcp\"") && !call("apis/weather/%2e%2e/secret").includes("/api/v3/secret"), call("apis/weather/%2e%2e/secret"));
 check("it is not one of the MCP servers", !call("connectors/weather").includes("path") && !inside("cat /catalog/*.json").includes("apis/weather"));
-check("the assistant knows how, and not the key", inside("cat /catalog/*.md /catalog/*/*.md 2>/dev/null; true").includes("http://platform:8090/apis/weather/") && !inside("cat -r /catalog 2>/dev/null; grep -r weather-secret /catalog; env").includes("weather-secret"));
+// His environment starts again to have it as a tool too.
+const knows = () => inside("cat /catalog/*.md /catalog/*/*.md 2>/dev/null; true").includes("http://platform:8090/apis/weather/");
+for (let i = 0; i < 30 && !knows(); i++) await new Promise((r) => setTimeout(r, 1000));
+check("the assistant knows how, and not the key", knows() && !inside("cat -r /catalog 2>/dev/null; grep -r weather-secret /catalog; env").includes("weather-secret"));
 check("people do not sign in to an API", (await ana.api("admin/connectors", "POST", { kind: "api", title: "X", url: "http://llm:8090/api/v3", access: "account" })).status === 400);
 const mine = async () => (await bruno.api("connectors")).body;
 const weather = (await mine()).find((c) => c.title === "Weather");
