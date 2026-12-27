@@ -15,6 +15,12 @@ RUN set -eu; \
   base="https://github.com/pingdotgg/t3code/releases/download/v${T3_VERSION}"; \
   cd /tmp; curl -fsSLO "$base/$f"; curl -fsSL "$base/SHA256SUMS" | grep -E "[ *]$f\$" | sha256sum -c -; \
   mkdir -p /opt/t3; tar -xzf "$f" -C /opt/t3 --strip-components=1; rm "$f"; ln -s /opt/t3/t3 /usr/local/bin/t3
+# T3 Code needs it for GitLab.
+ARG GLAB_VERSION=1.133.0
+RUN set -eu; \
+  f="glab_${GLAB_VERSION}_linux_$(dpkg --print-architecture).tar.gz"; base="https://gitlab.com/gitlab-org/cli/-/releases/v${GLAB_VERSION}/downloads"; \
+  mkdir /tmp/glab; cd /tmp/glab; curl -fsSLO "$base/$f"; curl -fsSL "$base/checksums.txt" | grep -E "[ *]$f\$" | sha256sum -c -; \
+  tar -xzf "$f" bin/glab; mv bin/glab /usr/local/bin/glab; cd /; rm -r /tmp/glab
 # Each harness reads the same catalog from the place it reserves for administrators.
 RUN mkdir -p /etc/codex /etc/claude-code/.claude /etc/opencode /handoff && chown node /handoff \
   && ln -s /catalog/skills /etc/opencode/skills && ln -s /catalog/opencode.json /etc/opencode/opencode.json \

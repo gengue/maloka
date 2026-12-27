@@ -31,6 +31,7 @@ type Definition struct {
 	OAuth   Entry  `yaml:"oauth" json:"entry"`             // only if the system does not say it by itself
 
 	OwnAddress bool     `yaml:"own-address" json:"ownAddress,omitempty"` // every company has its own; the one here is an example
+	SelfHosted bool     `yaml:"self-hosted" json:"selfHosted,omitempty"` // a company may have its own; the address is the usual one
 	Steps      []string `yaml:"steps" json:"steps,omitempty"`            // what to do there first. {callback} is our address
 	Parts      []Part   `yaml:"parts" json:"parts,omitempty"`            // several servers with one sign-in
 	Chosen     bool     `yaml:"-" json:"chosen"`                         // from CONNECTIONS_DIR: this company starts with it
@@ -109,7 +110,7 @@ func readProgramFile(raw []byte) (d Definition, err error) {
 	switch {
 	case !slices.Contains([]string{"open", "company", "key", "account", "shared"}, d.SignIn):
 		return d, errors.New("sign-in is missing or wrong")
-	case d.Address != "" || d.Header != "" || d.OpenAPI != "" || len(d.Parts) > 0 || d.OwnAddress || d.Kind != "" && d.Kind != "cli":
+	case d.Address != "" || d.Header != "" || d.OpenAPI != "" || len(d.Parts) > 0 || d.OwnAddress || d.SelfHosted || d.Kind != "" && d.Kind != "cli":
 		return d, errors.New("it has something that is not for programs")
 	case whichSignsIn(d.SignIn) && (d.OAuth.AuthURL == "" || d.OAuth.TokenURL == ""):
 		return d, errors.New("oauth has to say authorize and token")

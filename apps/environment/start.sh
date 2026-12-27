@@ -21,6 +21,13 @@ if [ -n "$last" ] && [ "$last" != "$T3_VERSION" ] && [ -d .t3 ]; then
   fi
 fi
 echo "$T3_VERSION" > .t3-version
+# T3 Code looks for GitLab sign-ins in glab's settings. The token here is a stand-in, never a key.
+for site in ${GITLAB_SITES:-}; do
+  host=${site%%/*}
+  under=${site#"$host"}
+  glab config set --host "$host" token "$GITLAB_TOKEN" && glab config set --host "$host" git_protocol https \
+    && glab config set --host "$host" subfolder "${under#/}" || true
+done
 # For those who may only read in a team space. Written first, because the other one says that both are there.
 t3 auth session issue --token-only --ttl 365d --label reader --scope orchestration:read --scope filesystem:read > /handoff/token.tmp
 mv /handoff/token.tmp /handoff/reads

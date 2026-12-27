@@ -1,0 +1,16 @@
+name: GitLab (glab)
+about: Repositories and merge requests with git and glab, for people who write code
+kind: cli
+address: https://gitlab.com
+self-hosted: true
+env: GITLAB_TOKEN
+sign-in: account
+help: https://docs.gitlab.com/integration/oauth_provider/
+oauth:
+  authorize: /oauth/authorize
+  token: /oauth/token
+  revoke: /oauth/revoke
+  scopes: [api, write_repository]
+steps:
+  - "In GitLab, under Applications in the Admin area or in your group's settings, add one with the scopes api and write_repository and this redirect address: {callback}"
+  - Write your GitLab's address here, and paste the application's ID and secret.

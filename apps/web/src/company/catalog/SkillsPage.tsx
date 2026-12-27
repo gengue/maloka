@@ -406,7 +406,7 @@ const WHOSE: Record<string, (item: Item) => boolean> = {
 const TRUST =
   "A colleague made this. It works with your files and connections, and they can change it later. Add it?";
 
-/** Brings skills written elsewhere, from a public GitHub repository or a zip. */
+/** Brings skills written elsewhere, from a repository or a zip. */
 function Import({ onClose, onPick }: { onClose: () => void; onPick: (found: Found) => void }) {
   const [address, setAddress] = useState("");
   const [found, setFound] = useState<Found[]>();
@@ -436,8 +436,8 @@ function Import({ onClose, onPick }: { onClose: () => void; onPick: (found: Foun
               required
               type="url"
               className="flex-1"
-              aria-label="GitHub address"
-              placeholder="https://github.com/…"
+              aria-label="GitHub or GitLab address"
+              placeholder="GitHub or GitLab address"
               value={address}
               onChange={(event) => setAddress(event.target.value)}
             />

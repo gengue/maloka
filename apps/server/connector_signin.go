@@ -52,6 +52,16 @@ type Entry struct {
 	Exchange *Exchange `json:"exchange,omitempty" yaml:"exchange"`
 }
 
+// at completes the addresses that are only a path, for systems that each company can have on a site of its own.
+func (e Entry) at(site *url.URL) Entry {
+	for _, one := range []*string{&e.AuthURL, &e.TokenURL, &e.RevokeURL} {
+		if strings.HasPrefix(*one, "/") {
+			*one = site.JoinPath(*one).String()
+		}
+	}
+	return e
+}
+
 // Exchange is for a system where people sign in with an account of somewhere else, and that gives its own key for it. Both
 // addresses are sent JSON and answer with a key, a "refresh_token" and, unless the key says it, when it ends ("expires_in").
 type Exchange struct {
@@ -145,8 +155,8 @@ func findDoor(ctx context.Context, client *http.Client, address, app, product st
 	us, err := oauthex.RegisterClient(ctx, server.RegistrationEndpoint, &oauthex.ClientRegistrationMetadata{
 		ClientName: product, RedirectURIs: []string{app + "/connected"}, TokenEndpointAuthMethod: method, ApplicationType: kind,
 		GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"}, Scope: strings.Join(d.Scopes, " ")}, client)
-	if err != nil {
-		return d, err
+	if err != nil { // some let their administrator turn this off
+		return d, fmt.Errorf("%w: %w", errNeedsApplication, err)
 	}
 	d.ClientID, d.ClientSecret, d.Style = us.ClientID, us.ClientSecret, oauth2.AuthStyleInParams
 	if cmp.Or(us.TokenEndpointAuthMethod, method) == "client_secret_basic" {

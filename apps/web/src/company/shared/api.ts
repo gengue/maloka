@@ -208,6 +208,8 @@ export type Known = {
   entry: SignInAt;
   /** The address is an example: every company has its own. */
   ownAddress?: boolean;
+  /** Some companies have their own; the address is the usual one. */
+  selfHosted?: boolean;
   /** What to do there first. {callback} is our address. */
   steps?: string[];
   /** Several servers with one sign-in. */
