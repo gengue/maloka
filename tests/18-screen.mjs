@@ -109,7 +109,8 @@ for (const [mode, width, from] of [["simple", 1440, "Details"], ["advanced", 144
       const details = page.locator("[data-thread-details-panel]").first();
       await page.getByRole("button", { name: "Details", exact: true }).waitFor();
       if (!(await details.isVisible())) await page.getByRole("button", { name: "Details", exact: true }).click();
-      await details.getByRole("button", { name: /^Screen/ }).click();
+      await details.getByRole("button", { name: "More" }).click();
+      await page.getByRole("menuitem", { name: "Screen" }).click();
     } else {
       await page.getByRole("button", { name: "Side panel", exact: true }).or(page.getByRole("button", { name: /right panel/i })).first().click();
       await page.getByRole("button", { name: /^Screen/ }).or(page.getByRole("menuitem", { name: /^Screen/ })).first().click();

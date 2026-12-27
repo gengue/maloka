@@ -161,16 +161,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
           <Empty
             icon={AlarmClockIcon}
             title="Tasks that run on their own"
-            actions={EXAMPLES.map((example) => (
-              <Button
-                key={example.title}
-                size="sm"
-                variant="outline"
-                onClick={() => setDraft({ ...example, needs: [], schedule: MORNING })}
-              >
-                {example.title}
-              </Button>
-            ))}
+            actions={<Examples onPick={setDraft} />}
           >
             For example a summary every morning. Start from one of these, or write your own.
           </Empty>
@@ -332,16 +323,52 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   );
 }
 
-const EXAMPLES = [
+// What the person has to add stands at the end.
+const EXAMPLES: Draft[] = [
   {
     title: "Morning summary",
     prompt: "Summarize what is on for today and what is still open from yesterday.",
+    needs: [],
+    schedule: MORNING,
+  },
+  {
+    title: "Weekly report",
+    prompt:
+      "Write a short report of what was done this week, what is still open and what comes next.",
+    needs: [],
+    schedule: { type: "fixed_time", timeOfDay: "16:00", weekdays: [5] },
   },
   {
     title: "Follow the news",
-    prompt: "Search for news from the last day about . Give me the five that matter, with links.",
+    prompt:
+      "Search for news from the last day about the topic below. Give me the five that matter, with links.\n\nTopic: ",
+    needs: [],
+    schedule: MORNING,
+  },
+  {
+    title: "Watch a page",
+    prompt:
+      "Open the page below and compare it with the copy you saved last time in the folder watched-pages. Tell me what changed, and save the new copy.\n\nPage: ",
+    needs: [],
+    schedule: MORNING,
   },
 ];
+
+const Examples = ({ onPick }: { onPick: (example: Draft) => void }) => (
+  <div className="flex flex-wrap gap-2">
+    {EXAMPLES.map((example) => (
+      <Button
+        key={example.title}
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => onPick(example)}
+      >
+        {example.title}
+      </Button>
+    ))}
+  </div>
+);
 
 function TellMe() {
   const { how, first } = me.notices;
@@ -426,6 +453,9 @@ function Editor({
             <DialogTitle>{value.task ? value.title : "New automation"}</DialogTitle>
           </DialogHeader>
           <DialogPanel>
+            {!value.task && value.title === "" && value.prompt === "" ? (
+              <Examples onPick={setValue} />
+            ) : null}
             <Labeled label="Name">
               <Input
                 autoFocus
