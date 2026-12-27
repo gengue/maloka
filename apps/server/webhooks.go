@@ -85,12 +85,6 @@ func (a *App) called(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	account, err := a.q.User(r.Context(), hook.AccountID)
-	author, err2 := a.q.User(r.Context(), hook.AuthorID)
-	if err != nil || err2 != nil || account.DisabledAt != nil || author.DisabledAt != nil {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
 	if hook.Lately >= hooksHourly {
 		w.Header().Set("Retry-After", "3600")
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -98,7 +92,7 @@ func (a *App) called(w http.ResponseWriter, r *http.Request) {
 	}
 	// A delivery that comes again is answered, and not done again unless it failed.
 	thread := numbered(a.Secret, "hook:"+itoa(hook.ID)+":"+delivery, 0)
-	added, err := a.q.AddHookCall(r.Context(), db.AddHookCallParams{HookID: hook.ID, Delivery: delivery, ThreadID: thread})
+	added, err := a.q.AddHookCall(r.Context(), db.AddHookCallParams{HookID: hook.ID, Delivery: delivery, ThreadID: thread, Body: body})
 	if err != nil {
 		log.Println("hook:", err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -108,18 +102,38 @@ func (a *App) called(w http.ResponseWriter, r *http.Request) {
 	if added == 0 {
 		return
 	}
-	ctx := context.WithoutCancel(r.Context())
-	go func() {
-		state := "done"
-		_, err := a.asks(ctx, account, true, t3.Question{Thread: thread, Message: numbered(a.Secret, "hook-message:"+itoa(hook.ID)+":"+delivery, 0), Title: hook.Title, Text: hookText(hook.Text, body)})
-		if err != nil {
-			log.Printf("hook %d: %v", hook.ID, err)
-			state = "failed"
-		}
-		if err := a.q.EndHookCall(ctx, db.EndHookCallParams{HookID: hook.ID, Delivery: delivery, State: state}); err != nil {
-			log.Println("hook:", err)
-		}
-	}()
+	go a.answerHook(context.WithoutCancel(r.Context()), db.HookCallsLeftRow{
+		Hook: db.Hook{ID: hook.ID, AccountID: hook.AccountID, Title: hook.Title, Text: hook.Text}, Delivery: delivery, ThreadID: thread, Body: body})
+}
+
+func (a *App) answerHook(ctx context.Context, c db.HookCallsLeftRow) {
+	state := "done"
+	account, err := a.q.User(ctx, c.Hook.AccountID)
+	if err == nil {
+		_, err = a.asks(ctx, account, true, t3.Question{Thread: c.ThreadID, Message: numbered(a.Secret, "hook-message:"+itoa(c.Hook.ID)+":"+c.Delivery, 0), Title: c.Hook.Title, Text: hookText(c.Hook.Text, c.Body)})
+	}
+	if ctx.Err() != nil {
+		return // the server is ending: the next one does it
+	}
+	if err != nil {
+		log.Printf("hook %d: %v", c.Hook.ID, err)
+		state = "failed"
+	}
+	if err := a.q.EndHookCall(ctx, db.EndHookCallParams{HookID: c.Hook.ID, Delivery: c.Delivery, State: state}); err != nil {
+		log.Println("hook:", err)
+	}
+}
+
+// resumeHooks does what was accepted before a restart. It looks before new calls can arrive, or it would do those twice.
+func (a *App) resumeHooks(ctx context.Context) error {
+	if err := a.q.DropHookCalls(ctx); err != nil {
+		return err
+	}
+	left, err := a.q.HookCallsLeft(ctx)
+	for _, c := range left {
+		go a.answerHook(ctx, c)
+	}
+	return err
 }
 
 // hookText keeps what the person asked apart from what arrived, which anyone may have written.

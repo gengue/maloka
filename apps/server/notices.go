@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"log"
@@ -156,16 +158,50 @@ func (a *App) email(to, markdown string) error {
 	message := "From: " + a.EmailFrom + "\r\nTo: " + to + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", strings.Join(strings.Fields(subject), " ")) +
 		"\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" +
 		strings.TrimLeft(body, "\r\n") + "\r\n" + a.AppURL + "\r\n"
-	var who smtp.Auth
+	return deliver(server, a.EmailFrom, to, message)
+}
+
+var mailPatience = 30 * time.Second
+
+// deliver is smtp.SendMail with an end: a mail server that does not answer would hold back everything else.
+func deliver(server *url.URL, from, to, message string) error {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(server.Hostname(), cmp.Or(server.Port(), "587")), mailPatience)
+	if err != nil {
+		return err
+	}
+	conn.SetDeadline(time.Now().Add(mailPatience))
+	c, err := smtp.NewClient(conn, server.Hostname())
+	if err != nil {
+		conn.Close()
+		return err
+	}
+	defer c.Close()
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: server.Hostname()}); err != nil {
+			return err
+		}
+	}
 	if server.User != nil {
 		password, _ := server.User.Password()
-		who = smtp.PlainAuth("", server.User.Username(), password, server.Hostname())
+		// It refuses to send the password without TLS.
+		if err := c.Auth(smtp.PlainAuth("", server.User.Username(), password, server.Hostname())); err != nil {
+			return err
+		}
 	}
-	port := server.Port()
-	if port == "" {
-		port = "587"
+	if err := errors.Join(c.Mail(from), c.Rcpt(to)); err != nil {
+		return err
 	}
-	return smtp.SendMail(net.JoinHostPort(server.Hostname(), port), who, a.EmailFrom, []string{to}, []byte(message))
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write([]byte(message)); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return c.Quit()
 }
 
 // asText writes Markdown the way plain emails do.

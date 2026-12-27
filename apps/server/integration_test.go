@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"platform/db"
+	"platform/internal/t3"
 )
 
 var sim = os.Getenv("INTEG_SIM")
@@ -1093,6 +1094,99 @@ func checkHook(t *testing.T, a *App, p *tester) {
 	if got := send(`{"last":1}`, hook.Secret); got != 429 {
 		t.Error("no limit:", got)
 	}
+
+	// In a team space it works as long as whoever made it can work there, and so do keys.
+	ctx := context.Background()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := a.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var made db.Hook
+	if err := a.pool.QueryRow(ctx, "select id, author_id from hooks where address = $1", hash(hook.Address[strings.LastIndex(hook.Address, "/")+1:])).Scan(&made.ID, &made.AuthorID); err != nil {
+		t.Fatal(err)
+	}
+	var space int64
+	if err := a.pool.QueryRow(ctx, "insert into users (email, name, space) values ('hooks space', 'Hooks', true) returning id").Scan(&space); err != nil {
+		t.Fatal(err)
+	}
+	asked = make(chan string, 100)
+	standInAssistant(a, asked)
+	exec("delete from hook_calls where hook_id = $1", made.ID)
+	exec("update hooks set account_id = $2 where id = $1", made.ID, space)
+	exec("insert into api_keys (account_id, author_id, name, token_hash) values ($1, $2, 'k', $3)", space, made.AuthorID, hash("space key"))
+	works := func(n int) (bool, bool) {
+		_, err := a.q.KeyUsed(ctx, hash("space key"))
+		return send(fmt.Sprintf(`{"space":%d}`, n), hook.Secret) == 202, err == nil
+	}
+	for i, one := range []struct {
+		change string
+		may    bool
+	}{
+		{"insert into space_members (space_id, user_id, role) values ($1, $2, 'editor')", true},
+		{"update space_members set role = 'viewer' where space_id = $1 and user_id = $2", false},
+		{"update space_members set role = 'owner' where space_id = $1 and user_id = $2", true},
+		{"delete from space_members where space_id = $1 and user_id = $2", false},
+	} {
+		exec(one.change, space, made.AuthorID)
+		if called, read := works(i); called != one.may || read != one.may {
+			t.Error(one.change, called, read)
+		}
+	}
+
+	// What a restart cut short is done afterwards, but not for whoever left.
+	left := func() (n int, state string) {
+		t.Helper()
+		if err := a.pool.QueryRow(ctx, "select count(*) filter (where state = 'working' or body is not null), max(state) filter (where delivery = 'cut') from hook_calls where hook_id = $1", made.ID).Scan(&n, &state); err != nil {
+			t.Fatal(err)
+		}
+		return n, state
+	}
+	settled := func() string {
+		t.Helper()
+		for range 100 {
+			if n, state := left(); n == 0 {
+				return state
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("still working")
+		return ""
+	}
+	exec("insert into hook_calls (hook_id, delivery, thread_id, body) values ($1, 'cut', 't', 'x')", made.ID)
+	if err := a.resumeHooks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := settled(); got != "failed" {
+		t.Error("done for whoever left:", got)
+	}
+	exec("delete from hook_calls where delivery = 'cut'")
+	exec("insert into space_members (space_id, user_id, role) values ($1, $2, 'editor')", space, made.AuthorID)
+	began, end := make(chan bool), make(chan bool)
+	defer close(end)
+	a.asks = func(context.Context, db.User, bool, t3.Question) (string, error) {
+		began <- true
+		<-end
+		return "", nil
+	}
+	if got := send("before the restart", hook.Secret); got != 202 {
+		t.Fatal(got)
+	}
+	<-began // and the server ends here
+	exec("update hook_calls set delivery = 'cut' where hook_id = $1 and state = 'working'", made.ID)
+	asked = make(chan string, 1)
+	standInAssistant(a, asked)
+	if err := a.resumeHooks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := settled(); got != "done" {
+		t.Error("lost in the restart:", got)
+	}
+	if text := <-asked; !strings.Contains(text, "before the restart") {
+		t.Error(text)
+	}
+	exec("delete from users where id = $1", space)
 }
 
 func pemFile(t *testing.T, cert *x509.Certificate) string {

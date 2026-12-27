@@ -118,6 +118,9 @@ func main() {
 		log.Println("programs with a key will not work:", err)
 	}
 	app.google = provider(config.GoogleURL)
+	if err := app.resumeHooks(ctx); err != nil {
+		log.Println("hooks:", err)
+	}
 	go app.envs.Watch(ctx)
 	go app.programs.Watch(ctx)
 	go app.backups.Watch(ctx)
