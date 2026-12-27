@@ -218,3 +218,22 @@ html[data-mode="simple"] {
     transform: scaleY(1);
   }
 }
+
+/* In both views. The border of a field is the theme's "input", and some themes give there the color of the field itself:
+   with some of the text's color it is seen in any theme. */
+html:root,
+html [data-app-sidebar] {
+  --contrast-input: color-mix(
+    in srgb,
+    color-mix(
+      in srgb,
+      color-mix(in srgb, var(--input), var(--foreground) 20%) var(--appearance-contrast-base),
+      transparent
+    ),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
+}
+/* A box to check has nothing but its border, the same as T3 Code's round ones. */
+[data-slot="checkbox"]:not([aria-invalid="true"]) {
+  border-color: color-mix(in srgb, var(--foreground) 55%, transparent);
+}
