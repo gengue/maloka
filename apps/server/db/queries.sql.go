@@ -1151,6 +1151,18 @@ func (q *Queries) Connector(ctx context.Context, id int64) (Connector, error) {
 	return i, err
 }
 
+const connectorSecret = `-- name: ConnectorSecret :one
+select secret from connectors where id = $1 for share
+`
+
+// It stays as it is until the end of the transaction.
+func (q *Queries) ConnectorSecret(ctx context.Context, id int64) ([]byte, error) {
+	row := q.db.QueryRow(ctx, connectorSecret, id)
+	var secret []byte
+	err := row.Scan(&secret)
+	return secret, err
+}
+
 const connectors = `-- name: Connectors :many
 select c.id, c.group_id, c.slug, c.title, c.url, c.access, c.header, c.secret, c.kind, c.owner_id, c.env, c.spec, c.about, c.family, c.hosts, c.part_of, (select count(*) from connections n where n.connector_id = c.id) as people, coalesce(t.command, '')::text as command, coalesce(t.updated_at, 'epoch')::timestamptz as updated_at,
   coalesce(t.source, '')::text as source, coalesce(t.trouble, '')::text as trouble
@@ -1461,6 +1473,15 @@ type DisconnectParams struct {
 
 func (q *Queries) Disconnect(ctx context.Context, arg DisconnectParams) error {
 	_, err := q.db.Exec(ctx, disconnect, arg.ConnectorID, arg.UserID)
+	return err
+}
+
+const disconnectAll = `-- name: DisconnectAll :exec
+delete from connections where connector_id = $1
+`
+
+func (q *Queries) DisconnectAll(ctx context.Context, connectorID int64) error {
+	_, err := q.db.Exec(ctx, disconnectAll, connectorID)
 	return err
 }
 
@@ -3519,6 +3540,21 @@ type SetEveryoneParams struct {
 
 func (q *Queries) SetEveryone(ctx context.Context, arg SetEveryoneParams) error {
 	_, err := q.db.Exec(ctx, setEveryone, arg.ID, arg.Everyone)
+	return err
+}
+
+const setFamily = `-- name: SetFamily :exec
+update connectors set family = $2 where id = $1 or part_of = $1
+`
+
+type SetFamilyParams struct {
+	ID     int64  `json:"id"`
+	Family string `json:"family"`
+}
+
+// Of a program and its other environments.
+func (q *Queries) SetFamily(ctx context.Context, arg SetFamilyParams) error {
+	_, err := q.db.Exec(ctx, setFamily, arg.ID, arg.Family)
 	return err
 }
 

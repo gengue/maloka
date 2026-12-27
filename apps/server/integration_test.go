@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -733,7 +734,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 		t.Error(out)
 	}
 	files["program.yaml"] = strings.Replace(about, "/exchange,", "/elsewhere,", 1)
-	if status, _ := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", c.ID), nil, files); status != 409 {
+	if status, _ := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", c.ID), nil, files); status != 428 {
 		t.Error("another way to sign in:", status)
 	}
 	files["program.yaml"] = about
@@ -793,9 +794,43 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	if status, out := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", first.ID), nil, files); status/100 != 2 || runs("tide") != "new it's here" || runs("tide-trial") != "new trial" {
 		t.Error("a new version for both:", status, out, runs("tide"), runs("tide-trial"))
 	}
-	files["program.yaml"] = about
-	if status, _ := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", first.ID), nil, files); status != 409 {
-		t.Error("an environment less:", status)
+
+	// Its environments can change with the same client, if the administrator knows that people connect again where it changed.
+	change := func(yaml string, reconnect bool) int {
+		files["program.yaml"] = yaml
+		status, _ := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", first.ID), map[string]any{"reconnect": reconnect}, files)
+		return status
+	}
+	if got := []int{change(about, false), change(about, true)}; !slices.Equal(got, []int{428, 204}) {
+		t.Error("an environment less:", got)
+	}
+	if runs("tide-trial") != "" || !bruno.find(t, "Tide tool").Ready {
+		t.Error("the one that stays is not as it was")
+	}
+	if got := []int{change(more(sim+"/exchange?place=trial"), false), change(more(sim+"/exchange?place=trial"), true)}; !slices.Equal(got, []int{428, 204}) {
+		t.Error("an environment more:", got)
+	}
+	if !bruno.find(t, "Tide tool").Ready || bruno.find(t, "Tide tool Trial").Ready {
+		t.Error("only the new one has to be connected")
+	}
+	if status := change(strings.Replace(more(sim+"/exchange?place=trial"), sim+"/exchange,", `"`+sim+`/exchange?place=new",`, 1), true); status != 204 || bruno.find(t, "Tide tool").Ready {
+		t.Error("a key from the other place stays:", status)
+	}
+	before = counts()["exchange"]
+	bruno.signIn(t, "Tide tool")
+	if !bruno.find(t, "Tide tool Trial").Ready || counts()["exchange"] != before+2 {
+		t.Error("the client was not kept")
+	}
+	leaving := about[:strings.Index(about, "  exchange:")] + "  revoke: " + sim + "/elsewhere/revoke\n"
+	for _, yaml := range []string{strings.Replace(about, "/manual/token", "/elsewhere/token", 1), leaving} {
+		if status := change(yaml, true); status != 409 {
+			t.Error("the client's secret would go to another place:", status)
+		}
+	}
+	old, _ := a.q.Connector(t.Context(), first.ID)
+	old.Secret = append([]byte{}, old.Secret[1:]...)
+	if err := a.connect(httptest.NewRequest("GET", "/", nil), db.User{}, []joining{{old, "late"}}, nil); !errors.Is(err, errMoved) {
+		t.Error("a sign-in from before the change is kept:", err)
 	}
 	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", first.ID), nil)
 	if out := runs("tide-trial"); out != "" {

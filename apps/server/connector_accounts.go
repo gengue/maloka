@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -140,7 +142,12 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 	if len(joined) == 0 {
 		return page, wrong, nil
 	}
-	return page, "", a.connect(r, user, joined, refused)
+	if err := a.connect(r, user, joined, refused); errors.Is(err, errMoved) {
+		return page, "again", nil
+	} else if err != nil {
+		return page, "", err
+	}
+	return page, "", nil
 }
 
 type relative struct {
@@ -182,12 +189,20 @@ type joining struct {
 	secret any
 }
 
+var errMoved = problem{http.StatusConflict, "This connection just changed. Connect again."}
+
 // connect keeps the keys of one sign-in, all at once. Where it was refused, a key from before goes: it may be of another account.
 func (a *App) connect(r *http.Request, user db.User, joined []joining, refused []db.Connector) error {
 	whose, who := holder(joined[0].Access, user.ID), person(r, user)
 	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
 		for _, one := range joined {
+			// People may connect to it in another way since the sign-in began, and a key from the old place must not reach the new one.
+			if now, err := q.ConnectorSecret(r.Context(), one.ID); errors.Is(err, pgx.ErrNoRows) || (err == nil && !bytes.Equal(now, one.Secret)) {
+				return errMoved
+			} else if err != nil {
+				return err
+			}
 			if err := q.Connect(r.Context(), db.ConnectParams{ConnectorID: one.ID, UserID: whose, Secret: a.seal(one.secret, ofHolder(one.ID, whose))}); err != nil {
 				return err
 			}

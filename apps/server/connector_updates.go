@@ -112,7 +112,7 @@ func (a *App) update(ctx context.Context, was db.Tool, from source) error {
 	switch {
 	case err != nil:
 	case changed:
-		if err = a.replaceTool(ctx, c, t, up, &up.from); err == nil {
+		if err = a.replaceTool(ctx, c, t, up, &up.from, false); err == nil {
 			err = a.q.AddAudit(ctx, db.AddAuditParams{Action: "update program", Target: c.Slug})
 		}
 	default:

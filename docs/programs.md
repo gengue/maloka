@@ -24,7 +24,8 @@ new file is there, everyone has it at once, and new people start with it. People
 If the download fails, or the file has something wrong, the version there is stays and the list says why. The server tries again an hour later. These need an administrator:
 
 - The new version sends its key to other addresses: upload it by hand.
-- People connect to it in another way: remove the program and add it again.
+- It has other environments, or exchanges the sign-in elsewhere: upload it by hand. The client is kept, and people connect again.
+- People sign in somewhere else, or not at all: remove the program and add it again.
 
 A version that arrives well but does not work is not noticed. Upload the one before with "New version": it stays until there is another file at the address.
 Whoever can change that file decides what runs in everyone's environment, so keep it where only your releases can write.
@@ -80,4 +81,5 @@ The assistant uses the first unless asked for another, and is told to say which 
 
 Files of the skill that run the program, like a script, have to take the command to use. Say so in `SKILL.md`.
 
-To add or take away an environment, remove the program and add it again.
+To add, take away or change an environment, use "New version". The sign-in client is kept, so there is no secret to copy, and people connect again where it changed.
+An update by address never does this.
