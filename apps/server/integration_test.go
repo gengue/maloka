@@ -748,7 +748,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	delete(files, "other_linux.sh")
 	files["tide_linux.sh"] = "#!/bin/sh\necho \"$TOOL_PLACE $TOOL_TOKEN\"\n"
 	more := func(exchange string) string {
-		return about + "environments:\n  - name: Trial\n    hosts: [" + at + "/trial]\n    settings: {TOOL_PLACE: trial}\n    exchange: {address: " + exchange + ", key: own_key}\n"
+		return about + "environments:\n  - name: Trial\n    hosts: [" + at + "/trial]\n    settings: {TOOL_PLACE: trial}\n    exchange: {address: \"" + exchange + "\", key: own_key}\n"
 	}
 	enter := func(exchange string) {
 		t.Helper()
@@ -758,6 +758,10 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 		}
 	}
 	runs := func(command string) string {
+		t.Helper()
+		if err := a.envs.WriteCatalog(ctx, bruno.id); err != nil {
+			t.Fatal(err)
+		}
 		raw, _ := os.ReadFile(root(bruno) + "/bin/" + command)
 		out, _ := exec.Command("sh", "-c", strings.ReplaceAll(string(raw), "/catalog/", root(bruno)+"/")).CombinedOutput()
 		return strings.TrimSpace(string(out))

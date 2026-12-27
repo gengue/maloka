@@ -94,6 +94,7 @@ await page.getByText("Updates by itself").waitFor();
 await page.getByRole("button", { name: "Updates: Tide tables" }).click();
 await dialog.getByRole("button", { name: "Update now" }).click();
 check("a failed update says why, and the old one goes on", await page.getByText("Not updated: Nothing answers").waitFor().then(() => true) && inside("tide high").startsWith("tide two high"));
+await page.keyboard.press("Escape"); await dialog.waitFor({ state: "detached" });
 await shot(page, "6-trouble");
 await page.getByRole("button", { name: "Updates: Tide tables" }).click();
 await address.fill(""); await dialog.getByRole("button", { name: "Save" }).click();

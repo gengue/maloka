@@ -137,7 +137,7 @@ export function ProgramsTab() {
                         .join(", ")}
                     </code>
                   </p>
-                  <p className="truncate text-muted-foreground text-xs">
+                  <p className="text-muted-foreground text-xs">
                     {[
                       one.groupId === null
                         ? "Everyone"
