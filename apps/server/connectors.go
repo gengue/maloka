@@ -180,11 +180,11 @@ func (a *App) addConnector(own bool) handler {
 			all = nil
 			for _, part := range in.Parts {
 				at, err := url.Parse(part.Address)
-				if slug(part.Name) == "" || ourServer(slug(part.Name)) || len(part.Name) > 40 || len(part.About) > 300 || err != nil || at.Host == "" || at.User != nil || at.Scheme != "https" && at.Scheme != "http" || len(part.Scopes) == 0 {
+				if slug(part.Name) == "" || ourServer(slug(part.Name)) || !part.validKind() || len(part.Name) > 40 || len(part.About) > 300 || err != nil || at.Host == "" || at.User != nil || at.Scheme != "https" && at.Scheme != "http" || len(part.Scopes) == 0 {
 					return problem{http.StatusBadRequest, "The name or the address is not valid."}
 				}
 				mine, door := row, secret.(Door)
-				mine.Slug, mine.Title, mine.Url, mine.About, door.Scopes = slug(part.Name), part.Name, part.Address, part.About, part.Scopes
+				mine.Slug, mine.Title, mine.Url, mine.About, mine.Kind, door.Scopes = slug(part.Name), part.Name, part.Address, part.About, cmp.Or(part.Kind, "mcp"), part.Scopes
 				all = append(all, one{mine, door})
 			}
 		}
@@ -262,7 +262,9 @@ func (a *App) familyDoor(ctx context.Context, family string, parts []Part) (c db
 		return c, door, missing
 	}
 	for _, part := range parts {
-		if !slices.ContainsFunc(known[its].Parts, func(one Part) bool { return one.Address == part.Address && slices.Equal(one.Scopes, part.Scopes) }) {
+		if !slices.ContainsFunc(known[its].Parts, func(one Part) bool {
+			return one.Address == part.Address && one.Kind == part.Kind && slices.Equal(one.Scopes, part.Scopes)
+		}) {
 			return c, door, missing
 		}
 	}
@@ -342,32 +344,6 @@ func connectorFiles(list []db.ConnectorsForRow) (opencode map[string]any, codex 
 	add(botsServer, "/"+botsServer)
 	add(memoryServer, "/"+memoryServer)
 	return opencode, toml.String(), claude
-}
-
-// Names of tools that only read start like this. What does not fit is asked about, which is the safe side.
-// ponytail: names, because asking each server which tools only read needs the person's sign-in every time this is written.
-var readers = []string{"get", "list", "search", "find", "read", "fetch", "filter", "download"}
-
-// askBeforeWriting are OpenCode's rules for connectors, which it would let write in every mode. In "Acts on its own" T3 Code
-// adds a later rule that allows everything, so these count only in the modes that ask.
-func askBeforeWriting(list []db.ConnectorsForRow) []map[string]string {
-	rules := []map[string]string{}
-	add := func(tools, effect string) {
-		rules = append(rules, map[string]string{"action": tools, "resource": "*", "effect": effect})
-	}
-	for _, c := range list {
-		if !c.Ready || c.Kind != "mcp" || ourServer(c.Slug) {
-			continue
-		}
-		add(c.Slug+"_*", "ask")
-		for _, verb := range readers {
-			add(c.Slug+"_"+verb+"*", "allow")
-			add(c.Slug+"_"+c.Slug+"_"+verb+"*", "allow") // some repeat their own name
-		}
-		add(c.Slug+"_*_or_*", "ask") // like get_or_create
-		add(c.Slug+"_*_and_*", "ask")
-	}
-	return rules
 }
 
 // apiRules tells the assistant which addresses it may call without a key.

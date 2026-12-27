@@ -1,8 +1,7 @@
 name: Google Workspace
 about: Gmail, Calendar, Drive and Chat. Each person signs in once, and the assistant sees only what they can see
 kind: mcp
-# /mcp/v1self leaves out what Google asks the person about first, such as sending mail. Chat has the whole /mcp/v1, because
-# sending is only there.
+# /mcp/v1self leaves out what Google asks the person about first, such as sending. Messages in Chat go through its normal API.
 address: https://gmailmcp.googleapis.com/mcp/v1self
 sign-in: account
 help: https://developers.google.com/workspace/guides/configure-mcp-servers
@@ -33,12 +32,16 @@ parts:
     scopes: [https://www.googleapis.com/auth/drive.readonly, https://www.googleapis.com/auth/drive.file]
     steps: ["Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com,drivemcp.googleapis.com"]
   - name: Google Chat
-    about: Find and read messages, and send them
-    address: https://chatmcp.googleapis.com/mcp/v1
-    scopes: [https://www.googleapis.com/auth/chat.spaces.readonly, https://www.googleapis.com/auth/chat.memberships.readonly, https://www.googleapis.com/auth/chat.messages.readonly, https://www.googleapis.com/auth/chat.messages.create]
-    steps:
-      - "Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=chat.googleapis.com,chatmcp.googleapis.com"
-      - "To send messages, fill in the Chat app and turn off its interactive features: https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat"
+    about: Find and read messages
+    address: https://chatmcp.googleapis.com/mcp/v1self
+    scopes: [https://www.googleapis.com/auth/chat.spaces.readonly, https://www.googleapis.com/auth/chat.memberships.readonly, https://www.googleapis.com/auth/chat.messages.readonly]
+    steps: ["Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=chat.googleapis.com,chatmcp.googleapis.com"]
+  - name: Google Chat sending
+    about: Send messages as the person
+    kind: api
+    address: https://chat.googleapis.com/v1
+    scopes: [https://www.googleapis.com/auth/chat.spaces.readonly, https://www.googleapis.com/auth/chat.messages.create]
+    steps: ["Fill in the Chat app and turn off its interactive features: https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat"]
   - name: Google Docs
     about: Read and edit documents
     address: https://docsmcp.googleapis.com/mcp/v1self

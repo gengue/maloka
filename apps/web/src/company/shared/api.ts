@@ -220,6 +220,7 @@ export type Known = {
 export type Part = {
   title: string;
   about: string;
+  kind?: string;
   url: string;
   scopes: string[];
   off?: boolean;
