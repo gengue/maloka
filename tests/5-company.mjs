@@ -92,8 +92,11 @@ check("an agent that was already there uses it too", told.text.includes("terces-
 again.client.close();
 
 // What asks before it writes: OpenCode where the person chose to be asked, and some services by themselves.
+// His agent starts again to know it, as soon as it has nothing to do.
+const started = () => { try { return docker("inspect", "-f", "{{.State.StartedAt}}", environment(id.bruno)); } catch { return before; } };
+const before = docker("inspect", "-f", "{{.State.StartedAt}}", environment(id.bruno));
 await add({ title: "Messages", access: "open", url: "http://llm:8090/mcp/asks" });
-await sleep(15_000);
+for (let n = 0; n < 120 && started() === before; n++) await sleep(1000);
 const asking = t3For(bruno.cookie);
 await asking.online;
 const use = async (mode, tool, args) => {
