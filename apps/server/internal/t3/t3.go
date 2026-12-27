@@ -151,24 +151,87 @@ func Read(ctx context.Context, address, token, id string) (Chat, error) {
 	return t.chat(ctx, id)
 }
 
-// Tell leaves a message in a chat, after whatever it is doing, and does not wait for an answer.
-func Tell(ctx context.Context, address, token string, ask Question) error {
+// Job is work that a chat gave to a subthread of its own. Its result stays empty until the first time it is done.
+type Job struct {
+	ID, ChildThreadID, Status string
+	Result                    *string
+}
+
+func (j Job) Done() bool {
+	return slices.Contains([]string{"completed", "failed", "cancelled", "interrupted"}, j.Status)
+}
+
+func (j Job) Answer() string {
+	if j.Result == nil {
+		return "It could not finish: " + j.Status
+	}
+	return *j.Result
+}
+
+const (
+	jobID     = "node:delegated-task:"   // with the number of the command that gave it
+	subthread = "thread:delegated-task:" // with the number of the command that started it
+)
+
+// Subthread is the id of the chat that Give starts with a number.
+func Subthread(number string) string { return subthread + number }
+
+// Give starts a subthread of a chat that is answering, or goes on with one of its own. Whoever gives a job also has to
+// Take its answer or let T3 Code Bring it: until then it may stay where it is.
+func Give(ctx context.Context, address, token string, parent Chat, first bool, ask Question) (job string, err error) {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return "", err
+	}
+	defer t.conn.CloseNow()
+	if first {
+		number := strings.TrimPrefix(ask.Thread, subthread)
+		run, node := parent.atWork()
+		err := t.commandAs(ctx, number, map[string]any{"type": "delegated_task.request", "createdBy": "agent", "creationSource": "mcp",
+			"parentThreadId": parent.Thread.ID, "parentRunId": run, "parentNodeId": node, "task": ask.Text, "title": ask.Title, "modelSelection": ask.Selection,
+			"runtimeMode": "full-access", "interactionMode": "default", "completionWake": waits})
+		if err != nil {
+			return "", err
+		}
+		return jobID + number, nil
+	}
+	err = t.commandAs(ctx, ask.Message, map[string]any{"type": "message.dispatch", "threadId": ask.Thread, "messageId": ask.Message, "text": ask.Text,
+		"attachments": []any{}, "createdBy": "agent", "creationSource": "mcp", "senderThreadId": parent.Thread.ID, "modelSelection": ask.Selection,
+		"dispatchMode": map[string]string{"type": "start_immediately"}})
+	if err != nil {
+		return "", err
+	}
+	job = jobID + ask.Message
+	_ = t.wake(ctx, parent, job, waits) // if it fails, the answer only comes sooner
+	return job, nil
+}
+
+// What T3 Code does with an answer while the chat that asked is still working.
+const waits, comes = "settled_only", "always"
+
+func (t *connection) wake(ctx context.Context, parent Chat, job, how string) error {
+	return t.command(ctx, map[string]any{"type": "delegated_task.wake-policy", "parentThreadId": parent.Thread.ID, "taskId": job, "completionWake": how})
+}
+
+// Bring makes T3 Code bring the answer to a job as a message, also if it is there already.
+func Bring(ctx context.Context, address, token string, parent Chat, job string) error {
 	t, err := dial(ctx, address, token)
 	if err != nil {
 		return err
 	}
 	defer t.conn.CloseNow()
-	chat, err := t.chat(ctx, ask.Thread)
-	if err != nil || chat.has(ask.Message) {
+	return t.wake(ctx, parent, job, comes)
+}
+
+// Take tells T3 Code that a chat which is answering has the result of a job, so that it does not come again as a message.
+func Take(ctx context.Context, address, token string, parent Chat, job string) error {
+	t, err := dial(ctx, address, token)
+	if err != nil {
 		return err
 	}
-	how := "start_immediately"
-	if chat.Working() {
-		how = "queue_after_active"
-	}
-	return t.command(ctx, map[string]any{"type": "message.dispatch", "threadId": ask.Thread, "messageId": ask.Message, "text": ask.Text,
-		"attachments": []any{}, "createdBy": "agent", "creationSource": "mcp",
-		"dispatchMode": map[string]string{"type": how}})
+	defer t.conn.CloseNow()
+	run, _ := parent.atWork()
+	return t.command(ctx, map[string]any{"type": "delegated_task.completion-delivery.acknowledge", "parentThreadId": parent.Thread.ID, "taskId": job, "observedByRunId": run})
 }
 
 // Last says how the last message of a chat went.
@@ -311,11 +374,13 @@ func request(ctx context.Context, address, token, method, path string, body, int
 
 type Chat struct {
 	Thread struct {
+		ID                    string
 		DeletedAt, ArchivedAt *string
 		ModelSelection        json.RawMessage
 	}
-	Runs     []struct{ ID, UserMessageID, Status string }
+	Runs     []struct{ ID, UserMessageID, Status, RootNodeID string }
 	Messages []written
+	Jobs     []Job                               `json:"subagents"`
 	Requests []struct{ ID, Kind, Status string } `json:"runtimeRequests"`
 	Agents   []struct {
 		Name struct {
@@ -364,6 +429,16 @@ func (c Chat) Working() bool {
 		}
 	}
 	return false
+}
+
+// atWork is what its agent is doing.
+func (c Chat) atWork() (run, node string) {
+	for _, r := range c.Runs {
+		if r.Status == "running" {
+			run, node = r.ID, r.RootNodeID
+		}
+	}
+	return run, node
 }
 
 func (c Chat) run(message string) (id, status string) {
@@ -432,7 +507,11 @@ func dial(ctx context.Context, address, token string) (*connection, error) {
 }
 
 func (t *connection) command(ctx context.Context, command map[string]any) error {
-	command["commandId"] = rand.Text()
+	return t.commandAs(ctx, rand.Text(), command)
+}
+
+func (t *connection) commandAs(ctx context.Context, number string, command map[string]any) error {
+	command["commandId"] = number
 	return t.call(ctx, "orchestration.dispatchCommand", command, nil)
 }
 

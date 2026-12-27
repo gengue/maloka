@@ -36,6 +36,9 @@
   - What was deleted or replaced can be brought back for 30 days.
   - A search joins the order by words (BM25) with the order by meaning (`qwen/qwen3-embedding-8b`). Without an answer from the provider it goes by words.
   - In a team space only the company's are at hand.
+- **Main chat**: the chat called Assistant gives jobs to bots with the tool `ask_bots`. Each bot works in a T3 Code subthread of that chat, which starts
+  with its whole definition and is kept for its next jobs, until the bot changes. The tool waits 15 seconds for the answers. T3 Code brings later ones, and
+  the bot's questions, to the main chat as a message. A chat that a person starts with a bot is a normal chat.
 - **Marketplace**: bots, skills and connections on one page, with those a person already has marked. Bots, skills and automations are for the company or a group, each with the skills it needs. People add what they want; what an
   administrator gives to everyone needs no adding. Members propose, editors and administrators publish or ask for changes, every version is kept. It is mounted
   read-only where OpenCode, Codex and Claude Code each look for administrators' files. Skills can come from a zip or from GitHub.

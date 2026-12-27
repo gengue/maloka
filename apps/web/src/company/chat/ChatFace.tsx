@@ -37,7 +37,10 @@ export function useFace(chat: string, title: string) {
   const bots = useMyBots();
   const slug = useChatBots((known) => known[chat]) ?? botIn(title);
   if (chat.startsWith("main-")) return { icon: ASSISTANT, name: "", title: "Assistant" };
-  if (chat.startsWith("bot-")) return { ...faceIn(bots, title), title };
+  const subthread = chat.startsWith("thread:delegated-task:");
+  if (chat.startsWith("bot-") || (subthread && bots.some((one) => one.title === title))) {
+    return { ...faceIn(bots, title), title };
+  }
   if (!slug) return { icon: undefined, name: "", title: undefined };
   const bot = bots.find((one) => one.slug === slug);
   return { icon: bot?.settings.icon, name: slug, title: bot?.title ?? nameFor(`bot-${slug}`) };

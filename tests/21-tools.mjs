@@ -82,7 +82,8 @@ check("another program is not a version of it", (await send("PUT", `admin/tools/
 check("nothing started again", started() === before);
 
 // Updates by itself. The server's own tests fetch from an address: here there is none with a certificate.
-const dialog = page.getByRole("dialog"), address = dialog.getByLabel("Address of the zip");
+// Notices are dialogs too, with a data-type.
+const dialog = page.locator("[role=dialog]:not([data-type])"), address = dialog.getByLabel("Address of the zip");
 await page.getByRole("button", { name: "From an address" }).click();
 await address.fill("https://nowhere.example.test/latest.zip");
 await shot(page, "5-address");

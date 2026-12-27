@@ -601,20 +601,14 @@ select main from environments where user_id = $1;
 -- name: SetMain :exec
 insert into environments (user_id, main) values ($1, $2) on conflict (user_id) do update set main = excluded.main;
 
--- name: AddJob :one
-insert into bot_jobs (account_id, item_id, revision, main, chat, first, text) values ($1, $2, $3, $4, $5, $6, $7) returning *;
+-- name: AddJob :exec
+insert into bot_jobs (account_id, item_id, revision, main, chat) values ($1, $2, $3, $4, $5);
 
 -- name: LastJob :one
 select * from bot_jobs where account_id = $1 and item_id = $2 and main = $3 order by id desc limit 1;
 
 -- name: JobsLately :one
 select count(*) from bot_jobs where account_id = $1 and at > now() - interval '10 minutes';
-
--- name: JobTold :execrows
-update bot_jobs set state = 'told' where id = $1 and state = 'working';
-
--- name: UnfinishedJobs :many
-select * from bot_jobs where state = 'working' and at > now() - interval '1 day' order by id;
 
 -- name: AppsOf :one
 select apps from environments where user_id = $1;
