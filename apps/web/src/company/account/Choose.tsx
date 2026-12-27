@@ -16,7 +16,7 @@ export function Choose() {
       mode: "advanced",
       icon: CodeXmlIcon,
       name: "Advanced",
-      text: "Everything in Simple, plus code, terminal and Git",
+      text: "Everything in Simple, plus code and Git",
     },
   ] as const;
   return (

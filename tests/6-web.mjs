@@ -68,6 +68,17 @@ await page.waitForURL(/\/\w[\w-]*\/[\w-]+$/);
 await page.goto(APP);
 await box(page).waitFor();
 check("what ended is told until it is read", await news("Finished").first().waitFor({ state: "detached" }).then(() => true));
+await page.getByRole("link", { name: /Lighthouse/ }).first().click();
+await page.getByText("ECHO hello from the web").waitFor();
+const terminal = page.getByRole("button", { name: "Terminal", exact: true });
+if (!(await terminal.isVisible())) await button(page, "Side panel").click();
+await terminal.click();
+await page.waitForTimeout(3000); // until its shell is there
+await page.keyboard.type("echo typed > typed.txt"); await page.keyboard.press("Enter");
+const typed = () => { try { return docker("exec", environment(sql("select id from users where email = 'carla@example.test'")), "cat", "/home/node/work/typed.txt"); } catch { return ""; } };
+for (let n = 0; n < 10 && typed() !== "typed"; n++) await page.waitForTimeout(1000);
+check("a terminal opens beside the chat, where the chat works", typed() === "typed");
+await page.goto(APP);
 const theirs = t3For(who.cookie);
 await theirs.online;
 theirs.use();

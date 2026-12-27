@@ -1,12 +1,13 @@
 import { isSimple } from "../shared/me";
 
-/** What of T3 Code's side panel serves someone who does not program, by T3 Code's name for it. */
-const PANEL: Record<string, [name: string, what: string]> = {
-  Browser: ["Browser", "Watch the assistant browse, or take over."],
-  Screen: ["Screen", "Watch the assistant use programs, or take over."],
-  Subagents: ["Helpers", "Subagents working on parts of this."],
-  Files: ["Files", "Everything in the assistant's folder."],
-  "Side chat": ["Side chat", "Ask something else without interrupting."],
+/** What of T3 Code's side panel is offered in the simple view, by T3 Code's name for it, and its name there. */
+const PANEL: Record<string, string> = {
+  Browser: "Browser",
+  Screen: "Screen",
+  Files: "Files",
+  Terminal: "Terminal",
+  Subagents: "Helpers",
+  "Side chat": "Side chat",
 };
 
 const NO_HELPERS = { disabledReason: "None at work in this chat yet." };
@@ -16,8 +17,8 @@ export function panelFor<T extends { label: string }>(actions: readonly T[]): T[
   return actions
     .filter((action) => action.label in PANEL)
     .map((action) => {
-      const [label, what] = PANEL[action.label]!;
-      return { ...action, label, what, ...(label === "Helpers" ? NO_HELPERS : {}) };
+      const label = PANEL[action.label]!;
+      return { ...action, label, ...(label === "Helpers" ? NO_HELPERS : {}) };
     });
 }
 
