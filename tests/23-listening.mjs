@@ -1,4 +1,4 @@
-// What the company learns from groups in Google Chat: only open ones, only those chosen, and nothing twice. Needs tests/compose.yaml. With OUT, screenshots go there.
+// What the company learns from groups in Google Chat and Slack: only open ones, only those chosen, and nothing twice. Needs tests/compose.yaml. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -6,12 +6,13 @@ import { APP, check, docker, login, PREFIX, realFetch, sql } from "./client.mjs"
 
 const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
-const clean = () => sql("delete from notes; delete from listened; delete from settings where key in ('memory-tidied', 'company-audiences'); delete from connectors where slug = 'harbor-chat'");
+const clean = () => sql("delete from notes; delete from listened; delete from settings where key in ('memory-tidied', 'company-audiences'); delete from connectors where slug in ('harbor-chat', 'harbor-slack')");
 clean();
 sql("update users set role = 'member' where email = 'bruno@example.test'");
 const boss = sql("select id from users where email = 'ana@example.test'");
 
-const groups = (some) => realFetch(`http://localhost:${process.env.OUTSIDE_PORT ?? 48184}/groups`, { method: "POST", body: JSON.stringify(some) });
+const outside = (path) => (some) => realFetch(`http://localhost:${process.env.OUTSIDE_PORT ?? 48184}/${path}`, { method: "POST", body: JSON.stringify(some) });
+const groups = outside("groups"), channels = outside("channels");
 const ago = (hours) => new Date(Date.now() - hours * 3600_000).toISOString();
 const write = (group, id, hours, text, more = {}) => ({ name: `spaces/${group}/messages/${id}`, text, createTime: ago(hours), sender: { type: "HUMAN" }, thread: { name: `spaces/${group}/threads/${id.split(".")[0]}` }, ...more });
 const anyone = { accessState: "DISCOVERABLE", audience: "audiences/default" };
@@ -34,7 +35,8 @@ await groups({
   ...group("sport", "Sport", anyone, [write("sport", "a.a", 5, "FACT Football is on Friday")]),
 });
 
-const turn = (who, place, on = true) => who.api("admin/listening", "PUT", { place: `spaces/${place}`, on });
+const turn = (who, place, on = true) => who.api("admin/listening", "PUT", { place: place.includes("slack/") ? place : `spaces/${place}`, on });
+const source = async (title) => (await ana.api("admin/listening/open")).body.find((one) => one.title === title);
 const list = async () => (await ana.api("admin/listening")).body;
 const until = async (is) => { for (let i = 0; i < 60; i++) { if (await is()) return true; await new Promise((r) => setTimeout(r, 250)); } return false; };
 const live = () => sql("select text from notes where ended_at is null order by id").split("\n").filter(Boolean);
@@ -53,20 +55,27 @@ const say = async (id, text, access = anyone) => {
   await pause(1200); await readAgain(); await pause(1000);
 };
 
-check("without a connection it offers none", JSON.stringify((await ana.api("admin/listening/open")).body) === '{"connected":false,"groups":[]}' && (await turn(ana, "news")).status === 409);
+const bare = (await ana.api("admin/listening/open")).body;
+check("without a connection it names the apps, and offers no group", bare.map((one) => one.title).join() === "Google Chat,Slack" && bare.every((one) => !one.connected && one.connector === 0 && one.groups.length === 0) && (await turn(ana, "news")).status === 409, bare);
 // Ana's sign-in at Google, sealed the way the server does it.
 const secret = docker("exec", `${PREFIX}-platform-1`, "sh", "-c", "printf %s \"$APP_SECRET\"");
 const seal = (value, about) => {
   const nonce = randomBytes(12), box = createCipheriv("aes-256-gcm", createHash("sha256").update(`connectors:${secret}`).digest(), nonce).setAAD(Buffer.from(about));
   return `'\\x${Buffer.concat([nonce, box.update(JSON.stringify(value)), box.final(), box.getAuthTag()]).toString("hex")}'`;
 };
-const door = { ClientID: "x", AuthURL: "https://x.test/a", TokenURL: "https://x.test/t", Scopes: ["https://www.googleapis.com/auth/chat.messages.readonly"] };
-const connector = sql("insert into connectors (slug, title, url, access, kind) values ('harbor-chat', 'Harbor chat', 'http://llm:8090/mcp', 'account', 'mcp') returning id").split("\n")[0];
-sql(`update connectors set secret = ${seal(door, `connector:${connector}`)} where id = ${connector}`);
-const connect = (token) => sql(`insert into connections (connector_id, user_id, secret) values (${connector}, ${boss}, ${seal({ access_token: token, At: new Date() }, `connection:${connector}:${boss}`)}) on conflict (connector_id, user_id) do update set secret = excluded.secret`);
+// The company's connection to an app, and how Ana signs in to it.
+const connection = (slug, scope) => {
+  const door = { ClientID: "x", AuthURL: "https://x.test/a", TokenURL: "https://x.test/t", Scopes: [scope] };
+  const id = sql(`insert into connectors (slug, title, url, access, kind) values ('${slug}', '${slug}', 'http://llm:8090/mcp', 'account', 'mcp') returning id`).split("\n")[0];
+  sql(`update connectors set secret = ${seal(door, `connector:${id}`)} where id = ${id}`);
+  const connect = (token) => sql(`insert into connections (connector_id, user_id, secret) values (${id}, ${boss}, ${seal({ access_token: token, At: new Date() }, `connection:${id}:${boss}`)}) on conflict (connector_id, user_id) do update set secret = excluded.secret`);
+  return [id, connect];
+};
+const [connector, connect] = connection("harbor-chat", "https://www.googleapis.com/auth/chat.messages.readonly");
+check("one that the company set up only needs a sign-in", (await source("Google Chat")).connector === Number(connector) && !(await source("Google Chat")).connected);
 connect("persons-token");
 
-const open = (await ana.api("admin/listening/open")).body;
+const open = await source("Google Chat");
 check("only groups that anyone in the company can join are offered", open.groups.map((g) => g.name).join() === "Harbor news,Sport", open);
 check("none is on", (await list()).groups.length === 0);
 check("the others cannot be turned on either", (await Promise.all(["board", "invited", "guests"].map((g) => turn(ana, g)))).every((r) => r.status === 403) && (await turn(ana, "news/messages")).status === 400);
@@ -74,8 +83,8 @@ check("only administrators choose", (await turn(bruno, "news")).status === 403 &
 
 const crew = { accessState: "DISCOVERABLE", audience: "audiences/crew" };
 await groups(group("crew", "Crew", crew));
-check("of an audience that Google does not explain, an administrator has to say that it is everyone", (await turn(ana, "crew")).status === 409 && (await ana.api("admin/listening/open")).body.groups.find((g) => g.name === "Crew").everyone === false);
-check("once is enough", (await ana.api("admin/listening", "PUT", { place: "spaces/crew", on: true, everyone: true })).status === 204 && (await ana.api("admin/listening/open")).body.groups.find((g) => g.name === "Crew").everyone);
+check("of an audience that Google does not explain, an administrator has to say that it is everyone", (await turn(ana, "crew")).status === 409 && (await source("Google Chat")).groups.find((g) => g.name === "Crew").everyone === false);
+check("once is enough", (await ana.api("admin/listening", "PUT", { place: "spaces/crew", on: true, everyone: true })).status === 204 && (await source("Google Chat")).groups.find((g) => g.name === "Crew").everyone);
 await quiet(); sql("delete from listened"); await groups(group("crew", "Crew", { accessState: "PRIVATE" }));
 check("one is turned on", (await turn(ana, "news")).status === 204 && await quiet());
 await until(() => live().length === 3);
@@ -124,6 +133,34 @@ sql(`delete from connections where connector_id = ${connector}`); await readAgai
 check("without the connection it says who has to connect", (await list()).groups[0].trouble.endsWith("has to connect Google Chat again."));
 connect("persons-token"); await readAgain();
 
+// Slack, next to it.
+const stamp = (hours) => (Date.now() / 1000 - hours * 3600).toFixed(6);
+const channel = (id, name, messages = [], more = {}) => ({ [id]: { id, name, is_channel: true, is_private: false, is_archived: false, is_ext_shared: false, messages, ...more } });
+const old = stamp(35 * 24), asked = stamp(33 * 24), answered = stamp(3), five_ = stamp(30);
+const deck = [
+  { ts: old, text: "FACT The old mast is wood" },
+  { ts: asked, thread_ts: asked, latest_reply: answered, text: "Shall <@U1> buy ropes &amp; sails?" },
+  { ts: stamp(31), subtype: "channel_join", text: "FACT Someone joined" },
+  { ts: five_, text: "FACT The deck is washed by <@U1>, see <https://x.test/deck|the plan>" },
+  { ts: answered, thread_ts: asked, text: "YES" },
+];
+await channels({ ...channel("C1", "deck", deck), ...channel("C2", "captains", [], { is_private: true }), ...channel("C3", "partners", [], { is_ext_shared: true }), ...channel("C4", "galley", [{ ts: stamp(2), text: "FACT Soup is on Monday" }]) });
+const [, connectSlack] = connection("harbor-slack", "channels:history");
+connectSlack("slack-token");
+check("of Slack only open channels are offered, page by page", (await source("Slack")).groups.map((g) => g.name).join() === "#deck,#galley", await source("Slack"));
+check("the others cannot be turned on either, nor what is not a place", (await Promise.all(["slack/C2", "slack/C3"].map((c) => turn(ana, c)))).every((r) => r.status === 403) && (await turn(ana, "slack/C1.x")).status === 400 && (await ana.api("admin/listening", "PUT", { place: "elsewhere/C1", on: true })).status === 400);
+check("a channel is turned on", (await turn(ana, "slack/C1")).status === 204 && await until(() => live().some((t) => t.startsWith("The deck"))) && await quiet());
+check("with names and links as words, and a late answer with what it answers", live().includes("The deck is washed by @Bruno Sailor, see the plan (https://x.test/deck)") && live().includes("Agreed: Shall @Bruno Sailor buy ropes & sails?") && !live().some((t) => /mast|joined/.test(t)), live());
+check("each note opens its message", sql("select source from notes where text like 'The deck%'") === `https://harbor.slack.test/archives/C1/p${five_.replace(".", "")}` && sql("select source from notes where text like 'Agreed: Shall @%'").endsWith(`?cid=C1&thread_ts=${asked}`));
+const messages = () => list().then(({ groups }) => groups.find((g) => g.place === "slack/C1").messages);
+const before = await messages(); await readAgain();
+check("nothing of Slack is read twice", before === 2 && (await messages()) === 2, before);
+connectSlack("ended");
+check("a key that Slack no longer takes asks for a new sign-in", !(await source("Slack")).connected && (await source("Google Chat")).connected);
+await readAgain();
+check("and says whose, and where", (await list()).groups.find((g) => g.place === "slack/C1").trouble.endsWith("has to connect Slack again."));
+connectSlack("slack-token"); await readAgain();
+
 // The page.
 await ana.api("me", "PATCH", { mode: "simple" });
 const browser = await chromium.launch({ channel: "chrome" });
@@ -140,6 +177,7 @@ check("what is on and what is not", await page.getByRole("switch", { name: "Harb
 await page.getByRole("button", { name: "Keep this" }).first().waitFor(); await shot("contradiction");
 const kept = await page.getByRole("listitem").filter({ hasText: "per booking" }).getByRole("button", { name: "Keep this" }).click().then(() => until(() => !live().some((t) => t.endsWith("per traveler"))));
 check("one click keeps one", kept && live().some((t) => t.endsWith("per booking")) && await until(async () => (await named("per booking")).against === null));
+check("each app has its own list", await page.getByRole("list").filter({ hasText: "Slack" }).getByRole("switch").count() === 2 && await page.getByRole("list").filter({ hasText: "Google Chat" }).getByRole("switch", { name: "#deck" }).count() === 0);
 await sport.click(); await page.getByText("Football is on Friday").waitFor(); await shot("two");
 check("its notes appear by themselves", live().includes("Football is on Friday"));
 await sport.click(); await page.getByRole("button", { name: "Remove its note" }).click();
@@ -150,6 +188,12 @@ check("and come back", await until(() => live().includes("Football is on Friday"
 await page.setViewportSize({ width: 390, height: 800 }); await shot("phone");
 check("it fits a phone", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 check("the page has no errors", troubles.length === 0, troubles);
+
+sql("delete from connectors where slug = 'harbor-slack'"); await page.reload();
+await page.getByRole("link", { name: "Set up Slack" }).or(page.getByRole("button", { name: "Set up Slack" })).click();
+await page.getByRole("button", { name: /^Slack/ }).click(); await page.getByLabel("Client ID").waitFor(); await page.setViewportSize({ width: 1280, height: 900 }); await shot("set-up");
+const manifest = JSON.parse(new URL(await page.getByRole("link", { name: "Open" }).first().getAttribute("href")).searchParams.get("manifest_json"));
+check("an app without a connection leads to setting it up, with the app ready to create", manifest.oauth_config.redirect_urls.join() === `${APP}/connected` && manifest.oauth_config.scopes.user.includes("channels:history"), manifest);
 
 await turn(ana, "news", false);
 await say("l.l", "FACT Nobody listens");

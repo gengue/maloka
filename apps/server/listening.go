@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -19,11 +18,10 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// The company learns from groups in Google Chat that anyone in it can join. Administrators turn on each one. Every night a
+// The company learns from groups in its chat apps that anyone in it can join. Administrators turn on each one. Every night a
 // model takes the few lasting facts out of what was written, and once a week it looks over what is there.
 
 const (
-	readChats    = "https://www.googleapis.com/auth/chat.messages.readonly"
 	readAt       = 4                   // of the night, in TimeZone
 	firstReading = 30 * 24 * time.Hour // how far back a new group is read
 	tidyEvery    = 7 * 24 * time.Hour
@@ -38,135 +36,97 @@ type Listening struct {
 	working atomic.Bool
 }
 
-// ---- Google Chat ----
+// ---- Where people write ----
+
+// chatApp is one that the company can learn from. Another one needs a source, a line here and a file in connectors.
+type chatApp struct {
+	Title  string // as in connectors
+	places string // how its groups begin in "listened", so that it is known whose they are
+	scope  string // what a connection has to allow to read them
+	read   func(l *Listening, key string) chatSource
+}
+
+var chatApps = []chatApp{
+	{"Google Chat", "spaces/", "https://www.googleapis.com/auth/chat.messages.readonly", newGoogleChat},
+	{"Slack", "slack/", "channels:history", newSlack},
+}
+
+func appOf(place string) (chatApp, bool) {
+	at := slices.IndexFunc(chatApps, func(app chatApp) bool { return strings.HasPrefix(place, app.places) })
+	if at < 0 {
+		return chatApp{}, false
+	}
+	return chatApps[at], true
+}
+
+// chatSource reads one of them as one person, with their own connection.
+type chatSource interface {
+	// groups are the open ones that this person is in.
+	groups(ctx context.Context) ([]chatGroup, error)
+	group(ctx context.Context, place string) (chatGroup, error)
+	// messages are in order, the answers in threads too.
+	messages(ctx context.Context, place string, after, before time.Time) ([]chatMessage, error)
+	thread(ctx context.Context, place, thread string) ([]chatMessage, error)
+}
 
 type chatGroup struct {
-	Name, DisplayName   string
-	ExternalUserAllowed bool
-	AccessSettings      struct{ AccessState, Audience string }
-}
-
-// open: anyone in the company can find it and join without being asked, and nobody from outside is in it.
-func (g chatGroup) open() bool {
-	return g.AccessSettings.AccessState == "DISCOVERABLE" && g.AccessSettings.Audience != "" && !g.ExternalUserAllowed
-}
-
-// Google names an audience, but not who is in it. Its own default is everyone; for another, an administrator says so once.
-const googleEveryone = "audiences/default"
-
-func (l *Listening) forEveryone(ctx context.Context, g chatGroup) (bool, error) {
-	known, err := setting[[]string](ctx, l.q, "company-audiences")
-	return g.AccessSettings.Audience == googleEveryone || slices.Contains(known, g.AccessSettings.Audience), err
+	Place, Name string
+	Open        bool   // anyone in the company can find it and join without being asked, and nobody from outside is in it
+	Audience    string // who "anyone" is, if the app does not say that it is the whole company. An administrator says so once
 }
 
 type chatMessage struct {
-	Name, Text           string
-	CreateTime           time.Time
-	ThreadReply          bool
-	Thread               struct{ Name string }
-	Sender               struct{ Type string }
-	PrivateMessageViewer *struct{ Name string } // only this person sees it
+	Text, Thread, Link string
+	At                 time.Time
+	Reply              bool
 }
 
-func (m chatMessage) counts() bool {
-	return m.PrivateMessageViewer == nil && strings.TrimSpace(m.Text) != ""
+var (
+	errNotConnected = errors.New("it is not connected")
+	errNotInGroup   = errors.New("not in this group")
+)
+
+func (l *Listening) forEveryone(ctx context.Context, g chatGroup) (bool, error) {
+	known, err := setting[[]string](ctx, l.q, "company-audiences")
+	return g.Audience == "" || slices.Contains(known, g.Audience), err
 }
 
-// link opens it in Google Chat. Its name is spaces/GROUP/messages/THREAD.MESSAGE.
-func (m chatMessage) link() string {
-	group, id, _ := strings.Cut(strings.TrimPrefix(m.Name, "spaces/"), "/messages/")
-	thread, message, ok := strings.Cut(id, ".")
-	if !ok {
-		return "https://chat.google.com/room/" + group
-	}
-	return "https://chat.google.com/room/" + group + "/" + thread + "/" + message
-}
-
-// chat reads as one person, with their own connection to Google Chat.
-type chat struct {
-	address, key string
-}
-
-var errNoChat = errors.New("Google Chat is not connected.")
-
-func (l *Listening) chatOf(ctx context.Context, user int64) (*chat, error) {
+// connection is the person's own to this app, if the company has one. Without its key, they still have to sign in.
+func (l *Listening) connection(ctx context.Context, app chatApp, user int64) (id int64, key string, err error) {
 	connectors, err := l.q.ConnectorsFor(ctx, user)
 	if err != nil {
-		return nil, err
+		return 0, "", err
 	}
 	for _, c := range connectors {
-		if c.Access != "account" || c.OwnerID != nil || !c.Ready {
+		if c.Access != "account" || c.OwnerID != nil {
 			continue
 		}
 		var door Door
 		if err := l.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
-			return nil, err
+			return 0, "", err
 		}
-		if !slices.Contains(door.Scopes, readChats) {
+		if !slices.Contains(door.Scopes, app.scope) {
+			continue
+		}
+		id = c.ID
+		if !c.Ready {
 			continue
 		}
 		key, err := l.tokenOf(ctx, c, &user, "")
 		if ended(err) {
-			return nil, errNoChat
+			return id, "", errNotConnected
 		}
-		return &chat{l.GoogleChatURL + "/v1/", "Bearer " + key}, err
+		return id, key, err
 	}
-	return nil, errNoChat
+	return id, "", errNotConnected
 }
 
-func (c *chat) group(ctx context.Context, name string) (g chatGroup, err error) {
-	err = fetch(ctx, "GET", c.address+name, c.key, nil, &g)
-	return g, err
-}
-
-// open are the groups that this person is in and anyone may join. Google says who may only when asked for one of them.
-func (c *chat) open(ctx context.Context) ([]chatGroup, error) {
-	var all []chatGroup
-	for page := ""; ; {
-		var some struct {
-			Spaces        []chatGroup
-			NextPageToken string
-		}
-		ask := url.Values{"pageSize": {"1000"}, "filter": {`spaceType = "SPACE"`}, "pageToken": {page}}
-		if err := fetch(ctx, "GET", c.address+"spaces?"+ask.Encode(), c.key, nil, &some); err != nil {
-			return nil, err
-		}
-		all = append(all, some.Spaces...)
-		if page = some.NextPageToken; page == "" {
-			break
-		}
+func (l *Listening) sourceOf(ctx context.Context, app chatApp, user int64) (chatSource, error) {
+	_, key, err := l.connection(ctx, app, user)
+	if err != nil {
+		return nil, err
 	}
-	each, ctx := errgroup.WithContext(ctx)
-	each.SetLimit(8)
-	for i := range all {
-		each.Go(func() (err error) {
-			all[i], err = c.group(ctx, all[i].Name)
-			return err
-		})
-	}
-	err := each.Wait()
-	return slices.DeleteFunc(all, func(g chatGroup) bool { return !g.open() }), err
-}
-
-func (c *chat) messages(ctx context.Context, group, filter string) (all []chatMessage, err error) {
-	for page := ""; ; {
-		var some struct {
-			Messages      []chatMessage
-			NextPageToken string
-		}
-		ask := url.Values{"pageSize": {"200"}, "orderBy": {"createTime asc"}, "filter": {filter}, "pageToken": {page}}
-		if err := fetch(ctx, "GET", c.address+group+"/messages?"+ask.Encode(), c.key, nil, &some); err != nil {
-			return nil, err
-		}
-		for _, m := range some.Messages {
-			if m.counts() {
-				all = append(all, m)
-			}
-		}
-		if page = some.NextPageToken; page == "" {
-			return all, nil
-		}
-	}
+	return app.read(l, key), nil
 }
 
 // ---- Every night ----
@@ -234,16 +194,20 @@ func (l *Listening) readGroup(ctx context.Context, g db.ListenedRow, zone *time.
 	if user.DisabledAt != nil || !administers(user) {
 		return problem{http.StatusConflict, g.Reader + " no longer looks after this. Turn it off and on again."}
 	}
-	google, err := l.chatOf(ctx, user.ID)
-	if err == errNoChat {
-		return problem{http.StatusConflict, g.Reader + " has to connect Google Chat again."}
+	app, ok := appOf(g.Place)
+	if !ok {
+		return fmt.Errorf("no app has %s", g.Place)
 	}
-	if err != nil {
-		return err
+	from, err := l.sourceOf(ctx, app, user.ID)
+	var now chatGroup
+	if err == nil {
+		// Before every reading: who may join can change at any time.
+		now, err = from.group(ctx, g.Place)
 	}
-	// Before every reading: who may join can change at any time.
-	now, err := google.group(ctx, g.Place)
-	if status, ok := errors.AsType[httpStatus](err); ok && (status.code == http.StatusForbidden || status.code == http.StatusNotFound) {
+	if err == errNotConnected {
+		return problem{http.StatusConflict, g.Reader + " has to connect " + app.Title + " again."}
+	}
+	if err == errNotInGroup {
 		return problem{http.StatusConflict, g.Reader + " is not in this group any more."}
 	}
 	if err != nil {
@@ -253,20 +217,20 @@ func (l *Listening) readGroup(ctx context.Context, g db.ListenedRow, zone *time.
 	if err != nil {
 		return err
 	}
-	if !now.open() || !everyone {
+	if !now.Open || !everyone {
 		return problem{http.StatusConflict, "Not everyone can join this group any more, so it is not read."}
 	}
 	end := time.Now().Add(-time.Second)
-	written, err := google.messages(ctx, g.Place, fmt.Sprintf(`createTime > "%s" AND createTime < "%s"`, g.ReadTo.UTC().Format(time.RFC3339Nano), end.UTC().Format(time.RFC3339Nano)))
+	written, err := from.messages(ctx, g.Place, g.ReadTo, end)
 	if err != nil {
 		return err
 	}
 	for _, part := range inParts(written, zone) {
-		// Google's key lasts an hour at most, and many days can take longer.
-		if google, err = l.chatOf(ctx, user.ID); err != nil {
+		// A key can last an hour, and many days can take longer.
+		if from, err = l.sourceOf(ctx, app, user.ID); err != nil {
 			return err
 		}
-		if err := l.learn(ctx, google, g, user, part, written); err != nil {
+		if err := l.learn(ctx, from, g, user, part, written); err != nil {
 			return err
 		}
 	}
@@ -277,9 +241,9 @@ func (l *Listening) readGroup(ctx context.Context, g db.ListenedRow, zone *time.
 func inParts(all []chatMessage, zone *time.Location) (parts [][]chatMessage) {
 	day, length := "", 0
 	for i, m := range all {
-		this := m.CreateTime.In(zone).Format(time.DateOnly)
+		this := m.At.In(zone).Format(time.DateOnly)
 		size := min(len(m.Text), longestRead)
-		together := i > 0 && m.CreateTime.Equal(all[i-1].CreateTime) // or the second would count as read with the first
+		together := i > 0 && m.At.Equal(all[i-1].At) // or the second would count as read with the first
 		if this != day || length+size > mostRead && !together {
 			parts, day, length = append(parts, nil), this, 0
 		}
@@ -290,7 +254,7 @@ func inParts(all []chatMessage, zone *time.Location) (parts [][]chatMessage) {
 }
 
 // learn saves what one part has. The notes and how far the group was read go together, so that nothing is read twice.
-func (l *Listening) learn(ctx context.Context, google *chat, g db.ListenedRow, user db.User, part, written []chatMessage) error {
+func (l *Listening) learn(ctx context.Context, from chatSource, g db.ListenedRow, user db.User, part, written []chatMessage) error {
 	spent := 0.0
 	ctx = context.WithValue(ctx, spentKey{}, &spent)
 	type message struct {
@@ -300,15 +264,15 @@ func (l *Listening) learn(ctx context.Context, google *chat, g db.ListenedRow, u
 		Earlier bool      `json:"earlier,omitempty"`
 	}
 	said := []message{}
-	before, err := l.earlier(ctx, google, g, part, written)
+	before, err := l.earlier(ctx, from, g, part, written)
 	if err != nil {
 		return err
 	}
 	for _, m := range before[:min(len(before), 40)] {
-		said = append(said, message{-1, m.CreateTime, shortened(m.Text, 1000), true})
+		said = append(said, message{-1, m.At, shortened(m.Text, 1000), true})
 	}
 	for i, m := range part {
-		said = append(said, message{i, m.CreateTime, shortened(m.Text, longestRead), false})
+		said = append(said, message{i, m.At, shortened(m.Text, longestRead), false})
 	}
 	var found struct {
 		Notes []struct {
@@ -322,7 +286,7 @@ func (l *Listening) learn(ctx context.Context, google *chat, g db.ListenedRow, u
 		err = l.askJSON(ctx, user, nightTask, about, &found)
 	}
 	if err == errNoJSON { // one strange day must not stop those after it
-		log.Printf("listening: %s: %s is left out: %v", g.Name, part[0].CreateTime.Format(time.DateOnly), err)
+		log.Printf("listening: %s: %s is left out: %v", g.Name, part[0].At.Format(time.DateOnly), err)
 	} else if err != nil {
 		return err
 	}
@@ -347,13 +311,13 @@ func (l *Listening) learn(ctx context.Context, google *chat, g db.ListenedRow, u
 					until = pgtype.Date{Time: day, Valid: true}
 				}
 			}
-			id, err := q.AddHeardNote(ctx, db.AddHeardNoteParams{Text: text, AuthorID: user.ID, ListenedID: &g.ID, Source: part[n.Message].link(), Until: until})
+			id, err := q.AddHeardNote(ctx, db.AddHeardNoteParams{Text: text, AuthorID: user.ID, ListenedID: &g.ID, Source: part[n.Message].Link, Until: until})
 			if err != nil {
 				return err
 			}
 			ids = append(ids, id)
 		}
-		return q.ReadTo(ctx, db.ReadToParams{ID: g.ID, ReadTo: part[len(part)-1].CreateTime})
+		return q.ReadTo(ctx, db.ReadToParams{ID: g.ID, ReadTo: part[len(part)-1].At})
 	})
 	if err != nil {
 		return err
@@ -367,21 +331,21 @@ func (l *Listening) learn(ctx context.Context, google *chat, g db.ListenedRow, u
 }
 
 // earlier is what the threads of a part said before it, without which "yes, do it" means nothing.
-func (l *Listening) earlier(ctx context.Context, google *chat, g db.ListenedRow, part, written []chatMessage) (out []chatMessage, err error) {
+func (l *Listening) earlier(ctx context.Context, from chatSource, g db.ListenedRow, part, written []chatMessage) (out []chatMessage, err error) {
 	seen := map[string]bool{}
 	for _, m := range part {
-		if !m.ThreadReply || seen[m.Thread.Name] {
+		if !m.Reply || seen[m.Thread] {
 			continue
 		}
-		seen[m.Thread.Name] = true
-		if slices.ContainsFunc(part, func(o chatMessage) bool { return o.Thread.Name == m.Thread.Name && !o.ThreadReply }) {
+		seen[m.Thread] = true
+		if slices.ContainsFunc(part, func(o chatMessage) bool { return o.Thread == m.Thread && !o.Reply }) {
 			continue // it began in this part
 		}
-		thread, err := google.messages(ctx, g.Place, "thread.name = "+m.Thread.Name)
+		thread, err := from.thread(ctx, g.Place, m.Thread)
 		if err != nil {
 			return nil, err
 		}
-		thread = slices.DeleteFunc(thread, func(o chatMessage) bool { return !o.CreateTime.Before(part[0].CreateTime) })
+		thread = slices.DeleteFunc(thread, func(o chatMessage) bool { return !o.At.Before(part[0].At) })
 		if len(thread) > 10 { // how it began, and the last of it
 			thread = append(thread[:1:1], thread[len(thread)-9:]...)
 		}
@@ -460,34 +424,56 @@ func (l *Listening) list(w http.ResponseWriter, r *http.Request, _ db.User) erro
 	return reply(w, map[string]any{"working": l.working.Load(), "groups": groups})
 }
 
+// open are the apps, and of those that this administrator is connected to, the groups to choose from.
 func (l *Listening) open(w http.ResponseWriter, r *http.Request, user db.User) error {
 	type group struct {
 		Place    string `json:"place"`
 		Name     string `json:"name"`
-		Everyone bool   `json:"everyone"` // known, and not only what Google calls open
+		Everyone bool   `json:"everyone"` // known, and not only what the app calls open
 	}
-	out := []group{}
-	google, err := l.chatOf(r.Context(), user.ID)
-	if err == errNoChat {
-		return reply(w, map[string]any{"connected": false, "groups": out})
+	type offer struct {
+		Title     string  `json:"title"`
+		Places    string  `json:"places"`
+		Connector int64   `json:"connector"` // 0: the company has not set it up
+		Connected bool    `json:"connected"`
+		Trouble   string  `json:"trouble"`
+		Groups    []group `json:"groups"`
 	}
-	if err != nil {
+	out := make([]offer, len(chatApps))
+	each, ctx := errgroup.WithContext(r.Context())
+	for i, app := range chatApps {
+		each.Go(func() error {
+			one := &out[i]
+			*one = offer{Title: app.Title, Places: app.places, Groups: []group{}}
+			id, key, err := l.connection(ctx, app, user.ID)
+			one.Connector = id
+			var groups []chatGroup
+			if err == nil {
+				groups, err = app.read(l, key).groups(ctx)
+			}
+			if err == errNotConnected {
+				return nil
+			}
+			one.Connected = true
+			if err != nil { // the others may still answer
+				log.Printf("listening: %s: %v", app.Title, err)
+				one.Trouble = app.Title + " does not answer."
+				return nil
+			}
+			for _, g := range groups {
+				everyone, err := l.forEveryone(ctx, g)
+				if err != nil {
+					return err
+				}
+				one.Groups = append(one.Groups, group{g.Place, g.Name, everyone})
+			}
+			return nil
+		})
+	}
+	if err := each.Wait(); err != nil {
 		return err
 	}
-	groups, err := google.open(r.Context())
-	if err != nil {
-		log.Println("listening:", err)
-		return problem{http.StatusBadGateway, "Google Chat does not answer."}
-	}
-	for _, g := range groups {
-		everyone, err := l.forEveryone(r.Context(), g)
-		if err != nil {
-			return err
-		}
-		out = append(out, group{g.Name, g.DisplayName, everyone})
-	}
-	slices.SortFunc(out, func(a, b group) int { return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
-	return reply(w, map[string]any{"connected": true, "groups": out})
+	return reply(w, out)
 }
 
 func (l *Listening) choose(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -506,22 +492,23 @@ func (l *Listening) choose(w http.ResponseWriter, r *http.Request, user db.User)
 		}
 		return l.noted(w, r, user, "stop reading", in.Place)
 	}
-	if id, ok := strings.CutPrefix(in.Place, "spaces/"); !ok || id == "" || strings.ContainsAny(id, "/?#%.") {
+	app, ok := appOf(in.Place)
+	if id := strings.TrimPrefix(in.Place, app.places); !ok || id == "" || strings.ContainsAny(id, "/?#%.") {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	google, err := l.chatOf(ctx, user.ID)
-	if err == errNoChat {
-		return problem{http.StatusConflict, err.Error()}
+	from, err := l.sourceOf(ctx, app, user.ID)
+	var g chatGroup
+	if err == nil {
+		g, err = from.group(ctx, in.Place)
 	}
-	if err != nil {
-		return err
+	if err == errNotConnected {
+		return problem{http.StatusConflict, app.Title + " is not connected."}
 	}
-	g, err := google.group(ctx, in.Place)
 	if err != nil {
 		log.Println("listening:", err)
-		return problem{http.StatusBadGateway, "Google Chat does not answer."}
+		return problem{http.StatusBadGateway, app.Title + " does not answer."}
 	}
-	if !g.open() {
+	if !g.Open {
 		return problem{http.StatusForbidden, "Only groups that everyone can join."}
 	}
 	if known, err := l.forEveryone(ctx, g); err != nil {
@@ -531,17 +518,17 @@ func (l *Listening) choose(w http.ResponseWriter, r *http.Request, user db.User)
 	} else if !known {
 		all, err := setting[[]string](ctx, l.q, "company-audiences")
 		if err == nil {
-			err = l.q.SetSetting(ctx, db.SetSettingParams{Key: "company-audiences", Value: encode(append(all, g.AccessSettings.Audience))})
+			err = l.q.SetSetting(ctx, db.SetSettingParams{Key: "company-audiences", Value: encode(append(all, g.Audience))})
 		}
 		if err != nil {
 			return err
 		}
 	}
-	if err := l.q.Listen(ctx, db.ListenParams{Place: in.Place, Name: g.DisplayName, ReaderID: user.ID, Since: time.Now().Add(-firstReading)}); err != nil {
+	if err := l.q.Listen(ctx, db.ListenParams{Place: in.Place, Name: g.Name, ReaderID: user.ID, Since: time.Now().Add(-firstReading)}); err != nil {
 		return err
 	}
 	l.wake()
-	return l.noted(w, r, user, "read", g.DisplayName)
+	return l.noted(w, r, user, "read", g.Name)
 }
 
 func (l *Listening) wake() {

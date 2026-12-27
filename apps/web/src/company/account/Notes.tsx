@@ -74,9 +74,7 @@ export function Notes({ groupId }: { groupId: number | null }) {
           ))}
         </List>
       ) : (
-        <Note>
-          {here.length > 0 ? "Nothing found." : "Nothing yet."}
-        </Note>
+        <Note>{here.length > 0 ? "Nothing found." : "Nothing yet."}</Note>
       )}
       {more}
       <form
