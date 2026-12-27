@@ -47,12 +47,11 @@
 - **Integrations**: MCP servers an administrator adds, open, with the company's key, or with each person's key or sign-in. Agents reach them
   through the control plane, which adds the key; it never enters an environment. An environment starts again when its integrations change, once
   its agent has finished.
-  With OpenCode, a chat in "Ask every time" asks before a connector's tool writes; which only read is told by their names. A server that asks
-  the person by itself (MCP elicitation) is refused at once there, because T3 Code does not show it yet.
-  An API works the same way: skills and scripts call it through the control plane, without its key. People and team spaces can add their own
+  With OpenCode, a server that asks the person by itself (MCP elicitation) is refused at once, because T3 Code does not show it yet.
+  An API works the same way: it is one tool that takes a method, a path and a body, and scripts call it through the control plane, without its key. People and team spaces can add their own
   integrations; those only reach the internet, never the server's own network.
   `apps/server/connectors/*.yaml` are the ones an administrator only has to set up, with the steps to follow. `CONNECTIONS_DIR` adds those a company starts
-  with. One file can describe several servers that share a sign-in, like Google's (`parts`). Parts left out can be added later, with the same client. That is only for systems whose renewal key stays the
+  with. One file can describe several servers that share a sign-in, like Google's (`parts`). A part can also be a plain API (`kind: api`): messages in Google Chat are sent that way. Parts left out can be added later, with the same client. That is only for systems whose renewal key stays the
   same after it is used.
 - **Programs**: command-line programs that an administrator uploads with the skill that explains them, for everyone or a team. People sign in once, and the
   key stays outside the environment, as with integrations. See [programs](programs.md).

@@ -58,11 +58,14 @@ type Environment struct {
 type Part struct {
 	Name    string   `yaml:"name" json:"title"`
 	About   string   `yaml:"about" json:"about"`
+	Kind    string   `yaml:"kind" json:"kind,omitempty"` // mcp unless said, or api
 	Address string   `yaml:"address" json:"url"`
 	Scopes  []string `yaml:"scopes" json:"scopes"`
 	Off     bool     `yaml:"off" json:"off,omitempty"`     // not marked in the form
 	Steps   []string `yaml:"steps" json:"steps,omitempty"` // what to do there for it
 }
+
+func (p Part) validKind() bool { return p.Kind == "" || p.Kind == "mcp" || p.Kind == "api" }
 
 //go:embed connectors/*.yaml
 var known embed.FS
@@ -89,8 +92,8 @@ func readDefinition(raw []byte) (d Definition, err error) {
 		return d, errors.New("parts are for mcp with sign-in: account, and oauth has to say authorize and token")
 	}
 	for _, p := range d.Parts {
-		if at, err := url.Parse(p.Address); p.Name == "" || err != nil || at.Host == "" || len(p.Scopes) == 0 {
-			return d, errors.New("a part needs a name, an address and scopes")
+		if at, err := url.Parse(p.Address); p.Name == "" || !p.validKind() || err != nil || at.Host == "" || len(p.Scopes) == 0 {
+			return d, errors.New("a part needs a name, an address and scopes, and its kind is mcp or api")
 		}
 	}
 	return d, nil

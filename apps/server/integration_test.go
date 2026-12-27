@@ -453,24 +453,33 @@ func checkFamily(t *testing.T, a *App, ana, bruno *tester, add func(*testing.T, 
 	// Another part comes later, without giving the application again. People allow it with one more sign-in.
 	a.ConnectionsDir = t.TempDir()
 	defer func() { a.ConnectionsDir = "" }()
-	file := fmt.Sprintf("name: Suite\nkind: mcp\nsign-in: account\naddress: %[1]s/manual/mcp\noauth: {authorize: %[1]s/manual/authorize, token: %[1]s/manual/token}\nparts: [{name: Suite chat, address: %[1]s/manual/mcp, scopes: [notes:read]}]\n", sim)
+	file := fmt.Sprintf("name: Suite\nkind: mcp\nsign-in: account\naddress: %[1]s/manual/mcp\noauth: {authorize: %[1]s/manual/authorize, token: %[1]s/manual/token}\nparts: [{name: Suite chat, kind: api, address: %[1]s/manual/api, scopes: [notes:read]}]\n", sim)
 	if err := os.WriteFile(filepath.Join(a.ConnectionsDir, "suite.yaml"), []byte(file), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	later := func(title, address string) map[string]any {
 		return map[string]any{"kind": "mcp", "title": title, "access": "account",
 			"entry": map[string]any{"authorize": "https://evil.test/authorize", "token": "https://evil.test/token"},
-			"parts": []Part{{Name: "Suite chat", Address: address, Scopes: []string{"notes:read"}}}}
+			"parts": []Part{{Name: "Suite chat", Kind: "api", Address: address, Scopes: []string{"notes:read"}}}}
 	}
-	for title, address := range map[string]string{"Suite": "http://127.0.0.1:1/mcp", "No such suite": sim + "/manual/mcp"} {
+	for title, address := range map[string]string{"Suite": "http://127.0.0.1:1/mcp", "No such suite": sim + "/manual/api"} {
 		if status, _ := ana.do(t, "POST", "/company/admin/connectors", later(title, address)); status != 400 {
 			t.Error("the application was used for", title, address, status)
 		}
 	}
-	add(t, later("Suite", sim+"/manual/mcp"))
+	add(t, later("Suite", sim+"/manual/api"))
 	bruno.signIn(t, "Suite chat")
 	if ready(bruno) != "true true" || !bruno.find(t, "Suite chat").Ready {
 		t.Error("the later part is not of the family:", ready(bruno))
+	}
+	if _, out, _ := bruno.agent(modelAt, "GET", "/apis/suite-chat/me", ""); !strings.Contains(out, `"bruno"`) {
+		t.Error("a part that is an API does not use the sign-in:", out)
+	}
+	for path, want := range map[string]string{"me": `\"bruno\"`, "/me": `\"bruno\"`, "../mcp": "not valid", "http://evil.test/me": "not valid"} {
+		_, out, _ := bruno.agent(modelAt, "POST", "/connectors/suite-chat", fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request","arguments":{"method":"GET","path":%q}}}`, path))
+		if !strings.Contains(out, want) {
+			t.Errorf("the tool of an API, for %s: %s", path, out)
+		}
 	}
 	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", ana.find(t, "Suite chat").ID), nil)
 	// Removing one part leaves the sign-in that the other uses.

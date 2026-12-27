@@ -91,7 +91,7 @@ const told = await again.ask('CALL execute {"code":"return await tools[\\"own-ti
 check("an agent that was already there uses it too", told.text.includes("terces-onurb"), told);
 again.client.close();
 
-// What asks before it writes: OpenCode where the person chose to be asked, and some services by themselves.
+// When it asks is for T3 Code to decide. Some services ask by themselves.
 // His agent starts again to know it, as soon as it has nothing to do.
 const started = () => { try { return docker("inspect", "-f", "{{.State.StartedAt}}", environment(id.bruno)); } catch { return before; } };
 const before = docker("inspect", "-f", "{{.State.StartedAt}}", environment(id.bruno));
@@ -122,10 +122,8 @@ const sent = await use("full-access", ["messages", "send_message"], { text: "hi"
 check("a service whose question cannot be shown says so at once, instead of waiting", sent.kinds === "" && sent.text.includes("BLOCKED"), sent);
 const form = (name) => inside("bruno", `curl -s -m 9 -X POST -H "Authorization: Bearer $OPENROUTER_API_KEY" -d '${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "send_message", arguments: { text: "hi" }, _meta: { "io.modelcontextprotocol/clientInfo": { name }, "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } } } } })}' http://platform:8090/connectors/messages`);
 check("the other harnesses can show it", form("claude-code").includes("input_required") && form("opencode").includes("BLOCKED"), form("claude-code"));
-const read = await use("approval-required", ["messages", "list_messages"], {});
-check("reading is not asked about", read.kinds === "" && read.text.includes("NO MESSAGES"), read);
 const wrote = await use("approval-required", ["own-tides", "next_tide"], {});
-check("in the mode that asks, what may write is", wrote.kinds !== "" && wrote.text.includes("noon"), wrote);
+check("we add no questions of our own", wrote.kinds === "" && wrote.text.includes("noon"), wrote);
 asking.client.close();
 await bruno.api(`connectors/${own.id}/key`, "DELETE");
 check("disconnecting takes it away", !ask("bruno", "own-tides").includes("noon"));

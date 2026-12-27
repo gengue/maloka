@@ -133,9 +133,8 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		"$schema": "https://opencode.ai/config.json", "autoupdate": false,
 		"disabled_providers": []string{"opencode"}, // its free models are not among those the company allows, and may learn from what they read
 		"model":              "openrouter/" + models[0], "instructions": []string{"/catalog/RULES.md", memoryFile},
-		"mcp":         map[string]any{"servers": opencode},
-		"permissions": askBeforeWriting(connectors),
-		"providers":   map[string]any{"openrouter": map[string]any{"settings": map[string]string{"baseURL": "http://platform:8090/api/v1"}}},
+		"mcp":       map[string]any{"servers": opencode},
+		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]string{"baseURL": "http://platform:8090/api/v1"}}},
 	})
 	files["t3/policy.json"] = encode(e.policy(models[0]))
 
