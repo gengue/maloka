@@ -19,6 +19,7 @@ import {
   type Connector,
   type Group,
   type People,
+  Refused,
   type UploadedProgram,
 } from "../shared/api";
 import { hueOf } from "../shared/Avatar";
@@ -54,7 +55,7 @@ const signsIn = (access: Access) => access === "account" || access === "shared";
 
 export function ProgramsTab() {
   const [connectors, reload] = useApi<Connector[]>("admin/connectors");
-  const [mine] = useApi<Connector[]>("connectors");
+  const [mine, reloadMine] = useApi<Connector[]>("connectors");
   const [people] = useApi<People>("admin/people");
   const [adding, setAdding] = useState<{ from: Origin; found: UploadedProgram }>();
   const [asking, setAsking] = useState<Connector | true>();
@@ -91,15 +92,17 @@ export function ProgramsTab() {
     setBusy(false);
     await reload();
   };
-  const change = async (id: number, files: File[]) => {
+  const change = async (id: number, files: File[], reconnect = false): Promise<void> => {
     if (files.length === 0) return;
     setBusy(true);
     try {
-      await api(`admin/tools/${id}`, "PUT", packed({ files }));
+      await api(`admin/tools/${id}`, "PUT", packed({ files }, { reconnect }));
       done("Updated");
-      await reload();
+      await Promise.all([reload(), reloadMine()]);
     } catch (error) {
-      failed(error);
+      if (error instanceof Refused && error.status === 428) {
+        if (confirm(`${error.message} Go on?`)) return change(id, files, true);
+      } else failed(error);
     }
     setBusy(false);
   };

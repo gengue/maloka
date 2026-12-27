@@ -783,3 +783,14 @@ select pg_advisory_xact_lock(18, coalesce(sqlc.narg(group_id)::bigint, 0)::int);
 -- name: InTeam :one
 select (sqlc.narg(group_id)::bigint is null or exists (
   select 1 from group_members m where m.group_id = sqlc.narg(group_id) and m.user_id = sqlc.arg(user_id)))::bool;
+
+-- name: ConnectorSecret :one
+-- It stays as it is until the end of the transaction.
+select secret from connectors where id = $1 for share;
+
+-- name: SetFamily :exec
+-- Of a program and its other environments.
+update connectors set family = $2 where id = $1 or part_of = $1;
+
+-- name: DisconnectAll :exec
+delete from connections where connector_id = $1;
