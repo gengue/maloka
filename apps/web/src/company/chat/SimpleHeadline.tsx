@@ -14,6 +14,7 @@ import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { Button } from "../../components/ui/button";
 import type { DraftId } from "../../composerDraftStore";
 import { ASSISTANT, Avatar } from "../shared/Avatar";
+import { Inbox } from "./Inbox";
 import { useMyBots } from "./MainChat";
 import { me } from "../shared/me";
 import { failed, Tile } from "../shared/parts";
@@ -89,27 +90,30 @@ const EXAMPLES: { title: string; text: string; icon: LucideIcon }[] = [
 ];
 const HUES = [285, 52, 165, 232];
 
-/** Under the box of a new chat: what one could ask. Choosing one writes it, to be finished. */
+/** Under the box of a new chat: what is new in one's chats, and what one could ask. Choosing one writes it, to be finished. */
 export function Starters() {
   const chat = useNewChat();
   const prompts: { title: string; text: string; icon?: LucideIcon }[] = me.prompts?.length
     ? me.prompts
     : EXAMPLES;
   return (
-    <div className="grid max-h-60 grid-cols-2 gap-2.5 overflow-y-auto p-1 pt-5 sm:grid-cols-4">
-      {prompts.map(({ title, text, icon }, n) => (
-        <button
-          key={title}
-          type="button"
-          title={text}
-          className="company-card company-lift flex cursor-pointer flex-col items-start gap-3 rounded-2xl border bg-card p-3.5 text-left font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring"
-          onClick={() => void chat(text).catch(failed)}
-        >
-          <Tile icon={icon ?? SparklesIcon} name={title} hue={HUES[n % HUES.length]!} />
-          {title}
-        </button>
-      ))}
-    </div>
+    <>
+      <Inbox />
+      <div className="grid max-h-60 grid-cols-2 gap-2.5 overflow-y-auto p-1 pt-5 sm:grid-cols-4">
+        {prompts.map(({ title, text, icon }, n) => (
+          <button
+            key={title}
+            type="button"
+            title={text}
+            className="company-card company-lift flex cursor-pointer flex-col items-start gap-3 rounded-2xl border bg-card p-3.5 text-left font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => void chat(text).catch(failed)}
+          >
+            <Tile icon={icon ?? SparklesIcon} name={title} hue={HUES[n % HUES.length]!} />
+            {title}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 

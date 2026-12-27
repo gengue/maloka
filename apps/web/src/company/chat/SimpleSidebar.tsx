@@ -1,6 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   EllipsisIcon,
@@ -34,10 +35,10 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { api } from "../shared/api";
+import { api, type Item } from "../shared/api";
 import { myAdmin } from "../admin/admin";
 import { ASSISTANT, Avatar } from "../shared/Avatar";
-import { useFace } from "./ChatFace";
+import { useBotOf, useFace } from "./ChatFace";
 import { Logo } from "../shared/Logo";
 import { atWork, useMyBots, WORKING } from "./MainChat";
 import { me } from "../shared/me";
@@ -48,6 +49,7 @@ import { Waiting } from "../account/CompanyMenu";
 import { myPages } from "../shared/pages";
 import { failed, Tile } from "../shared/parts";
 
+const MOST_BOTS = 8;
 const DAY = 24 * 60 * 60 * 1000;
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
@@ -59,11 +61,17 @@ export function SimpleSidebar() {
   const all = useVisibleThreadShells()
     .filter((thread) => thread.archivedAt === null)
     .toSorted((a, b) => lastUse(b) - lastUse(a));
-  const threads = all.filter((thread) => !ofMain(thread) && thread.lineage.parentThreadId === null);
+  const botOf = useBotOf();
+  const mine = all.filter((thread) => !ofMain(thread) && thread.lineage.parentThreadId === null);
+  const bots = useMyBots()
+    .map((bot) => ({ bot, thread: mine.find((thread) => botOf(thread) === bot.slug) }))
+    .toSorted((a, b) => (b.thread ? lastUse(b.thread) : 0) - (a.thread ? lastUse(a.thread) : 0))
+    .slice(0, MOST_BOTS);
+  const threads = mine.filter((thread) => !bots.some((one) => one.thread === thread));
   const asked = all.filter((thread) => thread.id.startsWith("bot-")).slice(0, 6);
   const today = new Date().setHours(0, 0, 0, 0);
   const groupOf = (thread: EnvironmentThreadShell) =>
-    needsMe(thread)
+    resolveThreadRequest(thread) !== null
       ? "Needs you"
       : WORKING.has(thread.latestRun?.status ?? "")
         ? "Working"
@@ -109,8 +117,8 @@ export function SimpleSidebar() {
             icon={SettingsIcon}
             name="Settings"
             label="Settings"
-            on={false}
-            to="/settings/appearance"
+            on={pathname === "/you"}
+            to="/you"
           />
           <AccountMenu />
         </ul>
@@ -147,7 +155,16 @@ export function SimpleSidebar() {
                     <Main pathname={pathname} />
                   </SidebarMenu>
                 </SidebarGroup>
-                <Bots />
+                {bots.length > 0 ? (
+                  <SidebarGroup>
+                    <Heading>Bots</Heading>
+                    <SidebarMenu>
+                      {bots.map((one) => (
+                        <Bot key={one.bot.id} {...one} pathname={pathname} />
+                      ))}
+                    </SidebarMenu>
+                  </SidebarGroup>
+                ) : null}
                 {["Needs you", "Working", "Pinned", "Today", "Last 7 days", "Older", "Later"].map(
                   (group) => {
                     const own = threads.filter((thread) => groupOf(thread) === group);
@@ -253,42 +270,92 @@ function Place({
   );
 }
 
-/** One's bots by their faces. A click starts a chat with one. */
-function Bots() {
+/** A bot and the last chat one had with it. A click goes on with that chat, or starts the first. */
+function Bot({
+  bot,
+  thread,
+  pathname,
+}: {
+  bot: Item;
+  thread: EnvironmentThreadShell | undefined;
+  pathname: string;
+}) {
   const chat = useNewChat();
-  const bots = useMyBots();
-  const threads = useVisibleThreadShells();
-  const busy = new Set(threads.filter(atWork).map((thread) => thread.title));
-  if (bots.length === 0) return null;
+  const navigate = useNavigate();
+  const m = useMessages();
+  const busy = useVisibleThreadShells().some((one) => atWork(one) && one.title === bot.title);
+  const status = thread ? resolveThreadStatusPill({ thread }) : null;
+  const name = bot.title || bot.slug;
+  const start = () => void chat(`$bot-${bot.slug} `).catch(failed);
+  const open = () => {
+    if (!thread) return start();
+    const params = buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id));
+    void navigate({ to: "/$environmentId/$threadId", params });
+  };
   return (
-    <SidebarGroup>
-      <Heading>Bots</Heading>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))] gap-0.5">
-        {bots.slice(0, 8).map((bot) => (
-          <li key={bot.id}>
-            <button
-              type="button"
-              data-goes
-              title={bot.description}
-              className="flex w-full cursor-pointer flex-col items-center gap-1 rounded-xl px-0.5 py-1.5 hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:outline-ring"
-              onClick={() => void chat(`$bot-${bot.slug} `).catch(failed)}
+    <SidebarMenuItem className="group/bot relative">
+      <SidebarMenuButton
+        data-goes
+        isActive={thread !== undefined && pathname.endsWith(`/${thread.id}`)}
+        className="h-auto gap-3 rounded-xl py-1.5"
+        title={bot.description}
+        onClick={open}
+      >
+        <Avatar
+          icon={bot.settings.icon}
+          name={bot.slug}
+          className="size-9"
+          busy={busy || (status?.pulse ?? false)}
+        />
+        <span className="min-w-0 flex-1 text-left">
+          <span className="flex items-baseline gap-2">
+            <span
+              className={`min-w-0 flex-1 truncate text-sidebar-foreground ${status ? "font-semibold" : "font-medium"}`}
             >
-              <Avatar
-                icon={bot.settings.icon}
-                name={bot.slug}
-                className="size-10 text-3xl"
-                busy={busy.has(bot.title)}
-              />
-              <span className="line-clamp-2 w-full text-center text-sidebar-foreground/80 text-[0.6875rem] leading-tight">
-                {bot.title || bot.slug}
+              {name}
+            </span>
+            {thread && !status ? (
+              <span className="shrink-0 font-normal text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/bot:opacity-0 group-hover/bot:opacity-0 pointer-coarse:mr-6">
+                {ago(lastUse(thread))}
               </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </SidebarGroup>
+            ) : null}
+          </span>
+          <span className="block truncate font-normal text-sidebar-muted-foreground text-xs">
+            {thread ? said(thread) : bot.description}
+          </span>
+        </span>
+        {status ? (
+          <span
+            role="img"
+            aria-label={m(status.label)}
+            title={m(status.label)}
+            className={`size-2 shrink-0 rounded-full ${status.dotClass}`}
+          />
+        ) : null}
+      </SidebarMenuButton>
+      {thread ? (
+        <button
+          type="button"
+          data-goes
+          aria-label={`New chat with ${name}`}
+          title={`New chat with ${name}`}
+          onClick={start}
+          className="absolute top-1.5 right-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md bg-sidebar opacity-0 hover:bg-accent focus-visible:opacity-100 group-hover/bot:opacity-100 pointer-coarse:opacity-100"
+        >
+          <PlusIcon className="size-4" />
+        </button>
+      ) : null}
+    </SidebarMenuItem>
   );
 }
+
+/** The last words in a chat, on one line and without marks. */
+const said = (thread: EnvironmentThreadShell) =>
+  chatTitle(thread.source.latestVisibleMessage?.text ?? thread.title)
+    .replace(/[*#`>_|]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
 
 /** The chat that gives work to bots. */
 function Main({ pathname }: { pathname: string }) {
@@ -429,10 +496,6 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
     </SidebarMenuItem>
   );
 }
-
-/** It asked something and waits for the answer. */
-const needsMe = (thread: EnvironmentThreadShell) =>
-  thread.hasPendingApprovals || thread.hasPendingUserInput;
 
 /** Put aside until a time that has not come. */
 const later = (thread: EnvironmentThreadShell) =>

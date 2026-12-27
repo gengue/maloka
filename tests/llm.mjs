@@ -17,6 +17,7 @@ http.createServer(async (req, res) => {
   if (outside(req, res, body)) return;
   if (req.method !== "POST") return res.setHeader("content-type", "application/json").end(readFileSync(new URL("models.json", import.meta.url)));
   const { messages, tools = [], stream } = JSON.parse(body);
+  if (text(messages[0]?.content).startsWith("A person who does not program describes a bot")) return bot(res, JSON.parse(text(messages[1].content)));
   const lastUser = messages.findLastIndex((m) => m.role === "user" && !/^<system/.test(text(m.content)));
   const asked = text(messages[lastUser]?.content);
   const results = messages.slice(lastUser + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
@@ -37,6 +38,13 @@ http.createServer(async (req, res) => {
     res.write(`data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", ...part })}\n\n`);
   res.end("data: [DONE]\n\n");
 }).listen(8090);
+
+// A bot made from what someone wants. It also asks for a skill that does not exist.
+function bot(res, { wanted }) {
+  if (wanted.includes("BROKEN")) return res.writeHead(500).end();
+  const content = "```json\n" + JSON.stringify({ title: "Tide helper", description: "Tells the tides", body: `Your job: ${wanted}`, starters: ["When is low tide?"], needs: ["tide-table", "nothing"] }) + "\n```";
+  res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
+}
 
 // A connector that knows one thing, and tells which key it was asked with. Backwards: the platform hides a key that comes back.
 const backwards = (text) => [...text].reverse().join("");

@@ -145,7 +145,7 @@ func (a *App) addConnector(own bool) handler {
 				}
 			}
 			if mine >= maxOwnConnectors {
-				return problem{http.StatusConflict, "Remove an integration first."}
+				return problem{http.StatusConflict, "Remove a connection first."}
 			}
 			// Names are shared by everyone, so someone's own carries their number.
 			row.GroupID, row.OwnerID, row.Slug, client = nil, &user.ID, name+"-"+itoa(user.ID), outsideClient

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CircleUserIcon } from "lucide-react";
+import { SettingsIcon } from "lucide-react";
 import { useState } from "react";
 
 import { NotificationSettings } from "../../components/settings/NotificationSettings";
@@ -19,9 +19,10 @@ import { Memory } from "./Memory";
 import { Subscriptions } from "./Subscriptions";
 import { UsageOf } from "./UsageOf";
 import { chooseMode, isSimple, me } from "../shared/me";
+import { YOU } from "../shared/pages";
 import { done, failed, List, Page, Row, Section, Tabs } from "../shared/parts";
 
-const TABS = ["About you", "Teams I lead", "Connections", "Usage", "Settings"] as const;
+const TABS = ["About you", "Teams I lead", "Connections", "Usage", "Preferences"] as const;
 
 export function YouPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]>(
@@ -30,8 +31,8 @@ export function YouPage() {
   const leads = me.groups.some((group) => group.editor);
   return (
     <Page
-      title={me.space ? "Team space settings" : "My account"}
-      icon={CircleUserIcon}
+      title={me.space ? "Team space settings" : YOU}
+      icon={SettingsIcon}
       about={
         me.space
           ? undefined
@@ -57,7 +58,7 @@ export function YouPage() {
         </>
       ) : null}
       {tab === "Usage" ? <UsageOf /> : null}
-      {me.space || tab === "Settings" ? <Settings /> : null}
+      {me.space || tab === "Preferences" ? <Preferences /> : null}
     </Page>
   );
 }
@@ -99,7 +100,7 @@ function About() {
   );
 }
 
-function Settings() {
+function Preferences() {
   return (
     <>
       <List>
@@ -111,7 +112,7 @@ function Settings() {
             </p>
           </div>
           <Button size="sm" variant="outline" render={<Link to="/settings/appearance" />}>
-            Open settings
+            Open
           </Button>
         </Row>
         <Row>

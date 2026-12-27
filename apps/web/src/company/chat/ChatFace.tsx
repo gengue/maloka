@@ -14,6 +14,12 @@ const useChatBots = create<Record<string, string>>(
 
 const botIn = (text: string) => /^\s*\$bot-([\w-]+)/.exec(text)?.[1];
 
+/** Which bot a chat is with, if this device knows. */
+export function useBotOf() {
+  const known = useChatBots();
+  return (chat: { id: string; title: string }) => known[chat.id] ?? botIn(chat.title);
+}
+
 /** Learns the bot of the open chat from its first message. */
 export function LearnBot({ chat, first }: { chat: string; first: string | undefined }) {
   const slug = botIn(first ?? "");

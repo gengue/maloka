@@ -135,7 +135,7 @@ const shown = (what) => what.first().waitFor().then(() => true, () => false);
 const shot = (page, name) => process.env.SHOTS && page.waitForTimeout(400).then(() => page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }));
 let page = await open(bruno, "/you");
 await page.getByRole("button", { name: "Teams I lead" }).or(page.getByRole("radio", { name: "Teams I lead" })).first().click();
-check("a lead finds the team in My account", (await shown(page.getByRole("button", { name: "Remove carla@example.test" }))) && (await shown(page.getByText("New pier rules."))));
+check("a lead finds the team in Settings", (await shown(page.getByRole("button", { name: "Remove carla@example.test" }))) && (await shown(page.getByText("New pier rules."))));
 check("and has no Admin", (await page.getByRole("link", { name: "Admin", exact: true }).count()) === 0);
 await shot(page, "team-lead");
 await page.getByRole("button", { name: "Remove carla@example.test" }).click();

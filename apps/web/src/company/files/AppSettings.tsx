@@ -46,7 +46,7 @@ export function AppSettings({ id, access }: { id: string; access: Audience }) {
                 one.private && access !== "private"
                   ? "Only works while nobody else can open the app"
                   : access === "private"
-                    ? "Integration"
+                    ? "Connection"
                     : "Everyone who opens the app uses it"
               }
               on={one.allowed}

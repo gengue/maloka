@@ -1,15 +1,18 @@
 import {
   AlarmClockIcon,
-  CircleUserIcon,
   FolderIcon,
   type LucideIcon,
+  SettingsIcon,
   ShieldIcon,
   StoreIcon,
 } from "lucide-react";
 
-import { me } from "./me";
+import { isSimple, me } from "./me";
 
 type To = "/skills" | "/automations" | "/files" | "/admin" | "/you";
+
+/** What is about the person. The advanced view has the settings of T3 Code by that name. */
+export const YOU = isSimple() ? "Settings" : "My account";
 
 /** Our pages, for the sidebar and for the search. */
 export const PAGES: readonly { to: To; name: string; icon: LucideIcon; short: string }[] = [
@@ -17,7 +20,7 @@ export const PAGES: readonly { to: To; name: string; icon: LucideIcon; short: st
   { to: "/automations", name: "Automations", short: "Automations", icon: AlarmClockIcon },
   { to: "/files", name: "Files", short: "Files", icon: FolderIcon },
   { to: "/admin", name: "Admin", short: "Admin", icon: ShieldIcon },
-  { to: "/you", name: "My account", short: "Account", icon: CircleUserIcon },
+  { to: "/you", name: YOU, short: YOU, icon: SettingsIcon },
 ];
 
 export const myPages = () => PAGES.filter(({ to }) => to !== "/admin" || me.content);

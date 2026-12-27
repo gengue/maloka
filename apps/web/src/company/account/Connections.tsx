@@ -8,7 +8,7 @@ import { done, failed, families, List, NotConnected, Row, Section, useApi } from
 
 /** Integrations of this account, and the company's that need something from it. */
 export function Connections({
-  title = "Integrations",
+  title = "Connections",
   words = "",
   only = "needed",
   adds = true,
@@ -145,7 +145,7 @@ export function Connections({
       ) : null}
       {adds ? (
         <Button className="self-start" size="sm" variant="outline" onClick={() => setAdding(true)}>
-          Add integration
+          Add connection
         </Button>
       ) : null}
       {adding ? (

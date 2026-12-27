@@ -98,7 +98,7 @@ export function ConnectorsTab() {
   return (
     <>
       <NotConnected />
-      <Search label="Search integrations" value={text} onChange={setText} />
+      <Search label="Search connections" value={text} onChange={setText} />
       {there.length > 0 ? (
         <Section title="In use">
           <List>
@@ -172,7 +172,7 @@ export function ConnectorsTab() {
       >
         <div className="flex gap-2">
           <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-            Add integration
+            Add connection
           </Button>
           <PickFiles
             accept=".yaml,.yml"
@@ -277,8 +277,8 @@ export function NewConnector({
         label="Type"
         value={value.kind}
         options={[
-          ["mcp", "Tools (MCP server)"],
-          ["api", "API, for skills and scripts"],
+          ["mcp", "Tools for the assistant (MCP server)"],
+          ["api", "Service with an API, for skills"],
           ...(own ? [] : [["cli", "Command-line program"] as const]),
         ]}
         onChange={(kind) =>
@@ -361,7 +361,7 @@ export function NewConnector({
           }}
         >
           <DialogHeader>
-            <DialogTitle>{known ? known.title : "New integration"}</DialogTitle>
+            <DialogTitle>{known ? known.title : "New connection"}</DialogTitle>
             {about ? <DialogDescription>{about}</DialogDescription> : null}
           </DialogHeader>
           <DialogPanel>

@@ -1,10 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import {
-  ArrowLeftRightIcon,
-  CircleUserIcon,
-  LogOutIcon,
-  MessageCircleHeartIcon,
-} from "lucide-react";
+import { ArrowLeftRightIcon, SettingsIcon, LogOutIcon, MessageCircleHeartIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
@@ -39,8 +34,8 @@ export function AccountMenu() {
           </div>
           <MenuSeparator />
           <MenuItem data-goes onClick={() => void navigate({ to: "/you" })}>
-            <CircleUserIcon />
-            My account
+            <SettingsIcon />
+            Settings
           </MenuItem>
           <MenuItem onClick={() => setWriting(true)}>
             <MessageCircleHeartIcon />

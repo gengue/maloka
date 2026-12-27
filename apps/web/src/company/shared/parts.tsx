@@ -70,6 +70,7 @@ const HUES: Record<string, number> = {
   Automations: 52,
   Files: 232,
   Admin: 165,
+  Settings: 352,
   "My account": 352,
 };
 

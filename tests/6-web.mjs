@@ -1,6 +1,6 @@
 // The web in a real browser (Chrome has to be installed): choosing, the simple way and the advanced one. Needs tests/compose.yaml, after 5-company.mjs.
 import { chromium } from "playwright-core";
-import { APP, check, docker, environment, login, sql } from "./client.mjs";
+import { APP, check, docker, environment, login, sql, t3For } from "./client.mjs";
 
 const browser = await chromium.launch({ channel: "chrome" });
 const troubles = [];
@@ -55,6 +55,28 @@ await page.getByText("Rename", { exact: true }).click();
 await page.keyboard.type("Lighthouse"); await page.keyboard.press("Enter");
 check("a chat takes another name", await page.getByRole("link", { name: /Lighthouse/ }).first().waitFor().then(() => true));
 
+// The first page tells what waits for them, and what ended while they were elsewhere.
+const news = (text) => page.getByRole("list", { name: "For you" }).getByRole("link").filter({ hasText: text });
+await button(page, "New chat").click();
+await send(page, 'CALL shell {"command":"sleep 6; echo done","description":"Wait"}');
+await page.getByRole("link", { name: /Lighthouse/ }).first().click();
+await page.getByText("ECHO hello from the web").waitFor();
+await page.goto(APP);
+await news("Finished").first().waitFor();
+await news("Finished").first().click();
+await page.waitForURL(/\/\w[\w-]*\/[\w-]+$/);
+await page.goto(APP);
+await box(page).waitFor();
+check("what ended is told until it is read", await news("Finished").first().waitFor({ state: "detached" }).then(() => true));
+const theirs = t3For(who.cookie);
+await theirs.online;
+theirs.use();
+const asks = await theirs.client.start('CALL shell {"command":"echo tide > tide.txt","description":"Write"}', "deepseek/deepseek-v4.1-flash", "approval-required");
+check("and what waits for an answer", await news("Needs your OK").first().waitFor().then(() => true));
+if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/news.png` });
+await theirs.client.archive(asks);
+theirs.client.close();
+
 await page.getByRole("link", { name: "Marketplace" }).click();
 const shelf = (name) => page.getByRole("main").getByRole("heading", { name, exact: true });
 check("the marketplace shows bots, skills and connections at once", await Promise.all(["Bots", "Skills"].map((name) => shelf(name).waitFor())).then(() => true) && (await button(page, "Connections").count()) === 1);
@@ -75,10 +97,28 @@ await tide.getByRole("button", { name: "Add", exact: true }).click();
 await tide.getByText("Added", { exact: true }).waitFor();
 check("a kind has its own address", page.url().endsWith("/skills#skills") && (await shelf("Bots").count()) === 0);
 await button(page, "Bots").click();
+await button(page, "Create").click();
+await page.getByRole("menuitem", { name: "New bot" }).click();
+await page.getByLabel("What should it do?").fill("Tell me the tides every morning");
+await button(page, "Continue").click();
+await page.getByLabel("Name").waitFor();
+check("a bot is written from a sentence", (await page.getByLabel("Name").inputValue()) === "Tide helper" && (await page.getByLabel("Instructions").inputValue()).includes("every morning"));
+await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+const helper = async () => (await who.api("catalog")).body.items.find((item) => item.title === "Tide helper");
+await page.getByRole("button", { name: /^Tide helper/ }).first().waitFor();
+check("and is theirs alone, with the skills that exist", (await helper()).private && (await helper()).needs.join() === "tide-table");
+await who.api(`catalog/${(await helper()).id}`, "DELETE");
+await page.reload();
 await button(page, "Chat").first().click();
 await box(page).getByText("Harbor").waitFor();
 await page.keyboard.type("who are you"); await page.keyboard.press("Enter");
 check("a chat with a bot starts with it", await page.getByText(/ECHO .*bot-harbor.*who are you/s).first().waitFor().then(() => true));
+const talk = page.url();
+await button(page, "New chat").click();
+await page.getByRole("button", { name: /^Harbor\b.*ECHO/ }).click();
+check("and goes on from the list of bots", await page.waitForURL(talk).then(() => true));
+await page.getByRole("button", { name: "New chat with Harbor" }).click({ force: true });
+check("where a new one can start too", await page.waitForURL((url) => url.href !== talk).then(() => true) && await box(page).getByText("Harbor").waitFor().then(() => true));
 
 await page.getByRole("link", { name: "Automations" }).click();
 await button(page, "Use template").first().click();
@@ -112,7 +152,7 @@ const frame = page.getByRole("dialog").locator("iframe, canvas, embed, object").
 check("a PDF opens in the page instead of downloading", await frame.waitFor().then(() => page.waitForTimeout(1500)).then(() => !left));
 await page.keyboard.press("Escape");
 
-await account(page, "My account");
+await account(page, "Settings");
 await who.api("me", "PATCH", { about: "" });
 await page.reload();
 await page.getByLabel("About you").fill("I like short answers.");
@@ -125,7 +165,7 @@ await button(page, "Send").click();
 check("feedback is sent", await page.getByText("Sent. Thank you!").first().waitFor().then(() => true));
 await button(page, "Connections").click();
 check("their own subscriptions can be connected", await page.getByText("ChatGPT account").first().waitFor().then(() => true) && await page.getByText("Claude account").first().waitFor().then(() => true));
-await button(page, "Add integration").click();
+await button(page, "Add connection").click();
 await page.getByRole("combobox", { name: "Type" }).click();
 await page.getByRole("option", { name: /^API/ }).click();
 await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("My weather");
@@ -146,7 +186,7 @@ const admin = (await open("ana", "simple")).page;
 await admin.goto(`${APP}/admin`);
 const part = async (name) => { await admin.goto(`${APP}/admin`); await admin.getByRole("main").getByRole("link", { name, exact: true }).click(); };
 check("administration says what each part is for", await admin.getByText("Price lists, guides, policies.").waitFor().then(() => true));
-for (const [name, text] of [["People", "bruno@example.test"], ["Reviews", "Lantern"], ["Instructions", "For everyone"], ["Company files", "Add a folder"], ["Home screen", "Suggested prompts"], ["Integrations", "Add integration"], ["Chat apps", "Connect"], ["Models", "Prices are for"], ["Usage and limits", "Whole company"], ["Activity log", "Signed in"]]) {
+for (const [name, text] of [["People", "bruno@example.test"], ["Reviews", "Lantern"], ["Instructions", "For everyone"], ["Company files", "Add a folder"], ["Home screen", "Suggested prompts"], ["Connections", "Add connection"], ["Chat apps", "Connect"], ["Models", "Prices are for"], ["Usage and limits", "Whole company"], ["Activity log", "Signed in"]]) {
   await part(name);
   check(`administration shows ${name.toLowerCase()}`, await admin.getByText(text).first().waitFor().then(() => true));
 }
@@ -204,7 +244,7 @@ check("a member finds the space's chats", await page.getByRole("link", { name: /
 await button(page, "Switch team space").click();
 await page.getByRole("menuitem", { name: "Personal" }).click();
 await page.getByRole("link", { name: /Lighthouse/ }).first().waitFor();
-await account(page, "My account");
+await account(page, "Settings");
 const note = `Likes lighthouses. ${Date.now()}`;
 await page.getByLabel("Memory").fill(note);
 await page.getByLabel("Memory").locator("xpath=ancestor::section").getByRole("button", { name: "Save" }).click();

@@ -25,7 +25,7 @@ has to take them again.
 | `automations` | Automations and webhooks |
 | `files` | Files and sharing |
 | `admin` | Everything only administrators see |
-| `account` | My account, team spaces and the first choice between simple and advanced |
+| `account` | Settings, team spaces and the first choice between simple and advanced |
 | `shared` | What the others use: calls to the server, who is signed in, small parts, faces |
 
 ## The server

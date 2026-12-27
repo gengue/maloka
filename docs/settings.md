@@ -10,7 +10,7 @@ They are variables of the server, in `.env` or `compose.yaml`.
 | `PROFILE_URL`, `PROFILE_HEADERS`, `PROFILE_BODY`, `PROFILE_TEMPLATE` | An address that answers in JSON about `{email}`, and a Go template that turns it into text |
 | `APPS_URL` | Where T3 Code's own desktop and phone apps connect, like `https://*.apps.example.com`: every name there has to lead to this server, with a certificate. Apps that people make get their addresses there too, so without it there are none. A name under the one of `APP_URL` is best: Safari blocks sign-in in frames of other sites. Optional |
 | `APPS_AT_ONCE`, `APPS_AI_DAILY_USD` | How many apps run at the same time (20; the one idle the longest makes room), and what each may spend on AI a day (1), which also counts for its owner |
-| `CONNECTIONS_DIR` | A folder with definition files like those in `apps/server/connectors/`, shown first in Admin, Integrations. One with the same name replaces ours. Optional |
+| `CONNECTIONS_DIR` | A folder with definition files like those in `apps/server/connectors/`, shown first in Admin, Connections. One with the same name replaces ours. Optional |
 | `TIME_ZONE` | Of automations and backups |
 | `MEMORY_FREE_PERCENT` | How much of the server's memory to keep free (15). With less, the environments unused for the longest are turned off. 0 turns this off |
 | `IDLE_MINUTES` | When an environment is turned off even with memory to spare (600). Apps go off after 20 minutes, or before if this is less |

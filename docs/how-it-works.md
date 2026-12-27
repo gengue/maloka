@@ -19,7 +19,7 @@
 - **Team spaces**: an account of its own that several people use, with its own environment, skills, integrations and limits. Members read, chat
   or own it. T3 Code itself refuses changes from those who only read, and taking someone out closes what they have open. T3 Code does not know
   who writes, so in a space each message starts with its author's name.
-- **Teams**: groups of people, put together by an administrator in Admin, Teams, or by who leads them in My account. Bots, skills and links shared with a team follow whoever joins or leaves it.
+- **Teams**: groups of people, put together by an administrator in Admin, Teams, or by who leads them in Settings. Bots, skills and links shared with a team follow whoever joins or leaves it.
 - **Sharing**: a copy of a file or a chat behind a link, for chosen teams and people or the whole company, and for anyone if `PUBLIC_LINKS` is `yes`.
 - **Apps**: programs the assistant writes that keep running behind a link, with a server, SQLite and what else they need. Each has a container, a volume
   and a private network of its own, and an address of its own, so neither it nor its page reaches the product, its author's files or another app. The control
@@ -33,7 +33,7 @@
   read-only where OpenCode, Codex and Claude Code each look for administrators' files. Skills can come from a zip or from GitHub.
 - **What every chat knows**: the company's text, that of the person's teams (people can suggest changes to both), the company's folder (`/company`, read-only), what `PROFILE_URL` answers about the person when they
   sign in, and what they write about themselves.
-- **Integrations**: MCP servers an administrator adds, open, with the company's key, or with each person's key or sign-in. Agents reach them
+- **Connections**: MCP servers an administrator adds, open, with the company's key, or with each person's key or sign-in. Agents reach them
   through the control plane, which adds the key; it never enters an environment. An environment starts again when its integrations change, once
   its agent has finished.
   With OpenCode, a chat in "Ask every time" asks before a connector's tool writes; which only read is told by their names. A server that asks
@@ -50,8 +50,8 @@
   space; in a direct message in Google Chat, the person's own does. Only people who signed in once are answered. What was written is not kept
   outside the chat.
 - **Notices**: people can ask for a message when an automation finishes, in Google Chat once they wrote to the assistant there, or by email.
-- **Public API**: with a key from "My account" or a team space, in the advanced view.
-- **Feedback**: people send it from "My account", and administrators read it in Reviews.
+- **Public API**: with a key from "Settings" or a team space, in the advanced view.
+- **Feedback**: people send it from the account menu, and administrators read it in Reviews.
 - **Versions**: `ENVIRONMENT_IMAGES` lists the versions, the default first. An administrator can put one person on another version. T3 Code's data
   is copied before each change, and going back restores the copy: conversations made in between are set aside in `~/.t3-copies`.
 - **Leaving**: an administrator removes someone's access, and can then delete their data. Anyone can download all their files.

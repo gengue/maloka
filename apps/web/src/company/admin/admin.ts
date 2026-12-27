@@ -89,11 +89,11 @@ const ALL: { name: string; parts: AdminPart[] }[] = [
     ],
   },
   {
-    name: "Connections",
+    name: "Tools",
     parts: [
       {
         id: "integrations",
-        name: "Integrations",
+        name: "Connections",
         about: "Tools and APIs the assistant can use for people. It never sees their keys.",
         icon: PlugIcon,
         hue: 320,

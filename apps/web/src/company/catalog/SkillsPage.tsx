@@ -17,6 +17,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu
 import { Connections } from "../account/Connections";
 import { api, type Catalog, type Content, type Found, type Item } from "../shared/api";
 import { Avatar, colorOf, hueOf } from "../shared/Avatar";
+import { DescribeBot } from "./DescribeBot";
 import { BLANK, ItemEditor, slugOf } from "./ItemEditor";
 import { ItemView } from "./ItemView";
 import {
@@ -80,6 +81,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
   const [draft, setDraft] = useState<Content & { id?: number }>();
   const [shown, setShown] = useState<number>();
   const [sharing, setSharing] = useState(false);
+  const [describing, setDescribing] = useState(false);
   const [importing, setImporting] = useState(false);
   const chat = useNewChat();
 
@@ -105,7 +107,8 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
     await chat(`$bot-${item.slug} ${text}`);
   };
   const open = catalog.items.find((item) => item.id === shown);
-  const make = (kind: "bot" | "skill") => setDraft({ ...BLANK, kind });
+  const make = (kind: "bot" | "skill") =>
+    kind === "bot" ? setDescribing(true) : setDraft({ ...BLANK, kind });
 
   return (
     <Page
@@ -212,6 +215,16 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
           onClose={(saved) => {
             setDraft(undefined);
             if (saved) void reload();
+          }}
+        />
+      ) : null}
+      {describing ? (
+        <DescribeBot
+          onClose={() => setDescribing(false)}
+          onDraft={(written) => {
+            setDescribing(false);
+            const { starters = [], ...content } = written ?? {};
+            setDraft({ ...BLANK, kind: "bot", ...content, settings: { starters } });
           }}
         />
       ) : null}
@@ -393,7 +406,7 @@ const WHOSE: Record<string, (item: Item) => boolean> = {
 };
 
 const TRUST =
-  "A colleague made this. It works with your files and integrations, and they can change it later. Add it?";
+  "A colleague made this. It works with your files and connections, and they can change it later. Add it?";
 
 /** Brings skills written elsewhere, from a public GitHub repository or a zip. */
 function Import({ onClose, onPick }: { onClose: () => void; onPick: (found: Found) => void }) {
