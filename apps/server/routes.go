@@ -120,6 +120,12 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("PUT /company/admin/tools/{id}/source", a.admin(a.sourceTool))
 	m.HandleFunc("POST /company/admin/tools/{id}/update", a.admin(a.updateTool))
 
+	m.HandleFunc("GET /company/admin/listening", a.admin(a.listening.list))
+	m.HandleFunc("GET /company/admin/listening/open", a.admin(a.listening.open))
+	m.HandleFunc("PUT /company/admin/listening", a.admin(a.listening.choose))
+	m.HandleFunc("POST /company/admin/listening/read", a.admin(a.listening.readNow))
+	m.HandleFunc("GET /company/admin/listening/removed", a.admin(a.listening.removed))
+	m.HandleFunc("DELETE /company/admin/listening/{id}/notes", a.admin(a.listening.removeNotes))
 	m.HandleFunc("GET /company/admin/channels", a.admin(a.channels))
 	m.HandleFunc("POST /company/admin/channels", a.admin(a.addChannel))
 	m.HandleFunc("DELETE /company/admin/channels/{id}", a.admin(a.removeChannel))

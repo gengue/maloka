@@ -206,15 +206,32 @@ type ItemPerson struct {
 	Given   bool   `json:"given"`
 }
 
+type Listened struct {
+	ID       int64     `json:"id"`
+	Place    string    `json:"place"`
+	Name     string    `json:"name"`
+	Active   bool      `json:"active"`
+	ReaderID int64     `json:"readerId"`
+	ReadTo   time.Time `json:"readTo"`
+	ReadAt   time.Time `json:"readAt"`
+	TriedAt  time.Time `json:"triedAt"`
+	Trouble  string    `json:"trouble"`
+}
+
 type Note struct {
-	ID         int64      `json:"id"`
-	GroupID    *int64     `json:"groupId"`
-	Text       string     `json:"text"`
-	Meaning    []byte     `json:"meaning"`
-	AuthorID   int64      `json:"authorId"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	EndedAt    *time.Time `json:"endedAt"`
-	ReplacedBy *int64     `json:"replacedBy"`
+	ID         int64       `json:"id"`
+	GroupID    *int64      `json:"groupId"`
+	Text       string      `json:"text"`
+	Meaning    []byte      `json:"meaning"`
+	AuthorID   int64       `json:"authorId"`
+	CreatedAt  time.Time   `json:"createdAt"`
+	EndedAt    *time.Time  `json:"endedAt"`
+	ReplacedBy *int64      `json:"replacedBy"`
+	ListenedID *int64      `json:"listenedId"`
+	Source     string      `json:"source"`
+	Until      pgtype.Date `json:"until"`
+	FoundAt    *time.Time  `json:"foundAt"`
+	Against    *int64      `json:"against"`
 }
 
 type Notice struct {
@@ -230,6 +247,13 @@ type Program struct {
 	Allowed  json.RawMessage `json:"allowed"`
 	Off      bool            `json:"off"`
 	Note     string          `json:"note"`
+}
+
+type Reading struct {
+	ListenedID int64     `json:"listenedId"`
+	At         time.Time `json:"at"`
+	Messages   int32     `json:"messages"`
+	Usd        float64   `json:"usd"`
 }
 
 type Session struct {

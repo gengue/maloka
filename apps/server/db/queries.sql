@@ -744,9 +744,9 @@ where c.id = $1 or c.part_of = $1 order by c.part_of nulls first, c.id;
 
 -- name: NotesFor :many
 -- What an account may see: the company's, and those of the teams it is in now.
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, coalesce(nullif(u.name, ''), u.email)::text as author, u.role,
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
   coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
-from notes n join users u on u.id = n.author_id
+from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
 where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
 order by n.id desc;
 
@@ -756,10 +756,13 @@ select n.* from notes n
 where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $2));
 
 -- name: NotesLately :one
-select count(*) from notes where author_id = $1 and created_at > now() - interval '1 hour';
+select count(*) from notes where author_id = $1 and listened_id is null and created_at > now() - interval '1 hour';
 
 -- name: AddNote :one
 insert into notes (group_id, text, author_id) values ($1, $2, $3) returning id;
+
+-- name: AddHeardNote :one
+insert into notes (text, author_id, listened_id, source, until) values ($1, $2, $3, $4, $5) returning id;
 
 -- name: SetMeaning :exec
 update notes set meaning = $2 where id = $1;
@@ -768,13 +771,63 @@ update notes set meaning = $2 where id = $1;
 update notes set ended_at = now(), replaced_by = sqlc.narg(replaced_by) where id = any(sqlc.arg(ids)::bigint[]) and ended_at is null;
 
 -- name: ReviveNote :execrows
-update notes set ended_at = null where id = $1 and ended_at is not null and replaced_by is null;
+update notes set ended_at = null, until = null where id = $1 and ended_at is not null and replaced_by is null;
 
 -- name: ReviveReplaced :execrows
 update notes set ended_at = null, replaced_by = null where replaced_by = $1;
 
 -- name: ForgetNotes :exec
 delete from notes where ended_at < now() - interval '30 days';
+
+-- name: Contradicts :exec
+update notes set against = $2 where id = $1;
+
+-- name: EndPastNotes :exec
+update notes set ended_at = now() where until < current_date and ended_at is null;
+
+-- name: NotesFound :exec
+update notes set found_at = now() where id = any(sqlc.arg(ids)::bigint[]);
+
+-- name: Listened :many
+select l.*, coalesce(nullif(u.name, ''), u.email)::text as reader,
+  (select count(*) from notes n where n.listened_id = l.id and n.ended_at is null) as notes,
+  coalesce((select sum(r.messages) from readings r where r.listened_id = l.id and r.at > now() - interval '30 days'), 0)::bigint as messages,
+  coalesce((select sum(r.usd) from readings r where r.listened_id = l.id and r.at > now() - interval '30 days'), 0)::float8 as usd
+from listened l join users u on u.id = l.reader_id order by lower(l.name);
+
+-- name: Listen :exec
+-- One that was off for long starts again with what is recent.
+insert into listened (place, name, reader_id, read_to) values ($1, $2, $3, sqlc.arg(since))
+on conflict (place) do update set name = excluded.name, reader_id = excluded.reader_id, active = true, trouble = '', tried_at = 'epoch', read_at = 'epoch',
+  read_to = greatest(listened.read_to, excluded.read_to);
+
+-- name: StopListening :execrows
+update listened set active = false where place = $1;
+
+-- name: ListenedNow :one
+select active from listened where id = $1 for share;
+
+-- name: ReadTo :exec
+update listened set read_to = $2 where id = $1;
+
+-- name: TriedListening :exec
+update listened set tried_at = now(), trouble = $2, read_at = case when $2 = '' then now() else read_at end where id = $1;
+
+-- name: AddReading :exec
+insert into readings (listened_id, messages, usd) values ($1, $2, $3);
+
+-- name: HeardNotes :many
+-- Without those of an open contradiction: which one goes is for a person to say.
+select n.id, n.text, n.created_at, n.found_at from notes n where n.listened_id is not null and n.ended_at is null
+  and not exists (select 1 from notes o where o.ended_at is null and (o.id = n.against or o.against = n.id)) order by n.id;
+
+-- name: EndHeardNotes :execrows
+update notes set ended_at = now() where listened_id = $1 and ended_at is null;
+
+-- name: RemovedNotes :many
+-- Of the groups, those that were taken away and did not give way to another.
+select n.id, n.text, n.source, n.ended_at, l.name from notes n join listened l on l.id = n.listened_id
+where n.ended_at is not null and n.replaced_by is null order by n.ended_at desc, n.id desc limit 200;
 
 -- name: LockNotes :exec
 -- Until the transaction ends. In its own statement, so that what is read next is what the one before left.

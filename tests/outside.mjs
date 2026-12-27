@@ -7,7 +7,7 @@ const google = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const account = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const base = "http://llm:8090/google";
 const part = (value) => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
-const said = [], webhooks = new Map();
+const said = [], groups = {}, webhooks = new Map();
 export const CLICKUP = { token: "pk_test", bot: 7001, secret: "whsec" };
 
 export function outside(req, res, body) {
@@ -33,6 +33,21 @@ export function outside(req, res, body) {
     const { iss, scope } = JSON.parse(Buffer.from(claims, "base64url"));
     const ok = createVerify("RSA-SHA256").update(`${head}.${claims}`).verify(account.publicKey, signature, "base64url") && iss.startsWith("bot@") && scope.endsWith("/chat.bot");
     return ok ? send({ access_token: "google-token", token_type: "Bearer", expires_in: 3600 }) : send({ error: "invalid_grant" }, 400);
+  }
+  // People's own Google Chat, with the groups that a test puts there.
+  if (path === "/groups") return Object.assign(groups, json()), send({});
+  if (req.method === "GET" && path.startsWith("/google/v1/spaces")) {
+    if (req.headers.authorization !== "Bearer persons-token") return send({}, 401);
+    const [, name, messages] = path.match(/^\/google\/v1\/(?:(spaces\/[^/]+)(\/messages)?|spaces)$/);
+    const about = ({ messages: _, accessSettings, ...rest }) => rest;
+    if (!name) return send({ spaces: Object.values(groups).map(about) }); // the list does not say who can join
+    const group = groups[name];
+    if (!group) return send({}, 403);
+    if (!messages) return send({ ...about(group), accessSettings: group.accessSettings });
+    const filter = url.searchParams.get("filter"), [, after] = filter.match(/createTime > "([^"]+)"/) ?? [], [, before] = filter.match(/createTime < "([^"]+)"/) ?? [], [, thread] = filter.match(/thread\.name = (\S+)/) ?? [];
+    const found = group.messages.filter((m) => (after ? Date.parse(m.createTime) > Date.parse(after) && Date.parse(m.createTime) < Date.parse(before) : m.thread.name === thread));
+    const from = Number(url.searchParams.get("pageToken") || 0); // two at a time
+    return send({ messages: found.slice(from, from + 2), ...(from + 2 < found.length && { nextPageToken: String(from + 2) }) });
   }
   const place = path.match(/^\/google\/v1\/(spaces\/[^/]+)\/messages$/);
   if (place) {

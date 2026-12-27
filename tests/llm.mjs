@@ -19,7 +19,9 @@ http.createServer(async (req, res) => {
   if (req.url.endsWith("/embeddings")) return embeddings(res, JSON.parse(body).input);
   const { messages, tools = [], stream } = JSON.parse(body);
   if (text(messages[0]?.content).startsWith("A person who does not program describes a bot")) return bot(res, JSON.parse(text(messages[1].content)));
-  if (text(messages[0]?.content).startsWith("A new note was added")) return oldNotes(res, JSON.parse(text(messages[1].content)));
+  if (text(messages[0]?.content).startsWith("A new note was added")) return oldNotes(res, JSON.parse(text(messages[1].content)), text(messages[0].content).includes("\"unclear\""));
+  if (text(messages[0]?.content).startsWith("You keep a company's shared memory")) return heard(res, JSON.parse(text(messages[1].content)));
+  if (text(messages[0]?.content).startsWith("You tidy up a company's shared memory")) return json(res, { remove: JSON.parse(text(messages[1].content)).notes.filter((n) => n.text.includes("STALE")).map((n) => n.number).concat(999999) });
   const lastUser = messages.findLastIndex((m) => m.role === "user" && !/^<system/.test(text(m.content)));
   const asked = text(messages[lastUser]?.content);
   const results = messages.slice(lastUser + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
@@ -59,13 +61,29 @@ function embeddings(res, input) {
   res.setHeader("content-type", "application/json").end(JSON.stringify({ data, usage: { prompt_tokens: 5, cost: 0.0001 } }));
 }
 
-// A note puts out of date those that start with the same three words.
-function oldNotes(res, note) {
+// A note puts out of date those that start with the same three words. Two that say "per" something contradict each other, if that is asked.
+function oldNotes(res, note, asked) {
   if (note.new.includes("BROKEN")) return res.writeHead(500).end();
   const start = (said) => wordsIn(said).slice(0, 3).join(" ");
-  const old = note.saved.filter((one) => start(one.text) === start(note.new)).map((one) => one.number);
-  const content = "```json\n" + JSON.stringify({ old }) + "\n```";
+  const same = note.saved.filter((one) => start(one.text) === start(note.new));
+  const apart = (one) => asked && [one.text, note.new].every((said) => said.includes(" per "));
+  const equal = (one) => one.text === note.new, numbers = (all) => all.map((one) => one.number);
+  const repeated = numbers(asked ? same.filter(equal) : []), old = numbers(same.filter((one) => !apart(one) && !(asked && equal(one)))), unclear = numbers(same.filter((one) => apart(one) && !equal(one)));
+  const content = "```json\n" + JSON.stringify({ old, unclear, repeated }) + "\n```";
   res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
+}
+
+const json = (res, value) => res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content: JSON.stringify(value) } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.002 } }));
+
+// Of a day in a group: "FACT something" is worth a note, "UNTIL date something" for some time, and "YES" makes one of how its thread began.
+function heard(res, { messages }) {
+  if (messages.some((m) => m.text.includes("BROKEN"))) return res.writeHead(500).end();
+  const notes = messages.filter((m) => !m.earlier).flatMap(({ message, text }) => {
+    const [, until, fact] = text.match(/^(?:UNTIL (\S+)|FACT) (.*)/) ?? [];
+    if (text === "YES") return [{ text: `Agreed: ${messages.find((m) => m.earlier).text}`, message, until: null }];
+    return fact ? [{ text: fact, message, until: until ?? null }] : [];
+  });
+  json(res, { notes });
 }
 
 // A connector that knows one thing, and tells which key it was asked with. Backwards: the platform hides a key that comes back.

@@ -269,8 +269,12 @@ export type SharedNote = {
   id: number;
   groupId: number | null;
   text: string;
+  /** Or the chat group that it comes from, and then the source is the message. */
   author: string;
+  source: string;
   at: string;
+  /** The note that contradicts it, until someone keeps one of the two. */
+  against: number | null;
   /** What it took the place of. */
   before: string;
   canChange: boolean;

@@ -1,6 +1,7 @@
 import {
   AppWindowIcon,
   BookOpenIcon,
+  BrainIcon,
   ChartColumnIcon,
   ClipboardCheckIcon,
   CpuIcon,
@@ -68,6 +69,13 @@ const ALL: { name: string; parts: AdminPart[] }[] = [
           "What your company does and how it writes. The assistant reads it before every chat.",
         icon: BookOpenIcon,
         hue: 165,
+      },
+      {
+        id: "memory",
+        name: "Memory",
+        about: "What the company remembers.",
+        icon: BrainIcon,
+        hue: 345,
       },
       {
         id: "files",

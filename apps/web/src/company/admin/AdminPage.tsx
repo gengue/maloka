@@ -24,6 +24,7 @@ import { InstructionsTab } from "./ContextTab";
 import { Days } from "../shared/Days";
 import { FeedbackList } from "../account/Feedback";
 import { me } from "../shared/me";
+import { MemoryTab } from "./MemoryTab";
 import { ModelsTab } from "./ModelsTab";
 import { type Act, PeopleTab, teamsWith, usePeople } from "./PeopleTab";
 import { Reviews } from "./Reviews";
@@ -54,6 +55,7 @@ const SHOW: Record<string, () => ReactNode> = {
   teams: TeamsTab,
   reviews: ReviewsTab,
   instructions: InstructionsTab,
+  memory: MemoryTab,
   files: CompanyFilesTab,
   welcome: CompanyMessages,
   integrations: ConnectorsTab,

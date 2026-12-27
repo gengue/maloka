@@ -23,6 +23,9 @@ export function Notes({ groupId }: { groupId: number | null }) {
     const text = `${note.text} ${note.author}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
+  // Those that contradict each other come first, side by side.
+  const pair = (note: SharedNote) => (note.against ? Math.max(note.id, note.against) : 0);
+  found.sort((a, b) => pair(b) - pair(a));
   const [shown, more] = useSome(found, asked);
   if (!all) return null;
   const change = async (path: string, method: string, body?: object) => {
@@ -50,8 +53,8 @@ export function Notes({ groupId }: { groupId: number | null }) {
     <section className="flex flex-col gap-3">
       <p className="text-muted-foreground text-sm">
         {groupId === null
-          ? "Everyone's assistant knows this and adds to it."
-          : "Every assistant in the team knows this and adds to it."}
+          ? "Every assistant knows this."
+          : "Every assistant in the team knows this."}
       </p>
       {here.length > 5 || asked !== "" ? (
         <Search label="Search" value={asked} onChange={setAsked} />
@@ -62,15 +65,17 @@ export function Notes({ groupId }: { groupId: number | null }) {
             <Line
               key={note.id}
               note={note}
+              other={here.find((one) => one.id === note.against)}
               onSave={(text) => change(`notes/${note.id}`, "PUT", { text })}
               onDelete={() => void remove(note.id)}
               onUndo={() => void undo(note.id)}
+              onKeep={(other) => void remove(other)}
             />
           ))}
         </List>
       ) : (
         <Note>
-          {here.length > 0 ? "Nothing found." : "Nothing yet. It fills up as people chat."}
+          {here.length > 0 ? "Nothing found." : "Nothing yet."}
         </Note>
       )}
       {more}
@@ -88,7 +93,7 @@ export function Notes({ groupId }: { groupId: number | null }) {
           required
           maxLength={LONGEST}
           aria-label="New note"
-          placeholder="Add something everyone here should know"
+          placeholder="Add a note"
           value={adding}
           onChange={(event) => setAdding(event.target.value)}
         />
@@ -102,14 +107,18 @@ export function Notes({ groupId }: { groupId: number | null }) {
 
 function Line({
   note,
+  other,
   onSave,
   onDelete,
   onUndo,
+  onKeep,
 }: {
   note: SharedNote;
+  other: SharedNote | undefined;
   onSave: (text: string) => Promise<void>;
   onDelete: () => void;
   onUndo: () => void;
+  onKeep: (other: number) => void;
 }) {
   const [text, setText] = useState<string>();
   if (text !== undefined) {
@@ -140,12 +149,25 @@ function Line({
   return (
     <Row>
       <div className="min-w-0 flex-1">
+        {other ? <p className="text-warning-foreground text-xs">Contradicts another note</p> : null}
         <p className="wrap-break-word">{note.text}</p>
         <p className="wrap-break-word text-muted-foreground text-xs">
-          {note.author} · {day(note.at)}
+          {note.source === "" ? (
+            note.author
+          ) : (
+            <a className="underline" href={note.source} target="_blank" rel="noreferrer">
+              {note.author}
+            </a>
+          )}{" "}
+          · {day(note.at)}
           {note.before === "" ? null : ` · Before: ${note.before}`}
         </p>
       </div>
+      {other?.canChange ? (
+        <Button size="sm" variant="outline" onClick={() => onKeep(other.id)}>
+          Keep this
+        </Button>
+      ) : null}
       {note.canChange ? (
         <div className="flex items-center">
           {note.before === "" ? null : (

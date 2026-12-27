@@ -29,6 +29,7 @@ type App struct {
 	q         *db.Queries
 	envs      *Environments
 	backups   *Backups
+	listening *Listening
 	programs  *Programs
 	auth      *Auth
 	profile   *Profile
@@ -105,6 +106,7 @@ func main() {
 	app.envs.ran = app.tellRuns
 	app.programs = &Programs{App: app, all: map[int64]*environment{}}
 	app.backups = &Backups{App: app, now: make(chan struct{}, 1)}
+	app.listening = &Listening{App: app, now: make(chan struct{}, 1)}
 	if err := app.backups.tidy(ctx); err != nil {
 		log.Println("backup:", err)
 	}
@@ -122,6 +124,7 @@ func main() {
 	go app.watchTools(ctx)
 	go app.resume(ctx)
 	go app.mailboxes(ctx)
+	go app.listening.Watch(ctx)
 
 	serve := func(addr string, h http.Handler) *http.Server {
 		s := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}

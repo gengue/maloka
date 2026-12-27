@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const accountByApps = `-- name: AccountByApps :one
@@ -172,6 +174,31 @@ type AddFeedbackParams struct {
 func (q *Queries) AddFeedback(ctx context.Context, arg AddFeedbackParams) error {
 	_, err := q.db.Exec(ctx, addFeedback, arg.UserID, arg.Text)
 	return err
+}
+
+const addHeardNote = `-- name: AddHeardNote :one
+insert into notes (text, author_id, listened_id, source, until) values ($1, $2, $3, $4, $5) returning id
+`
+
+type AddHeardNoteParams struct {
+	Text       string      `json:"text"`
+	AuthorID   int64       `json:"authorId"`
+	ListenedID *int64      `json:"listenedId"`
+	Source     string      `json:"source"`
+	Until      pgtype.Date `json:"until"`
+}
+
+func (q *Queries) AddHeardNote(ctx context.Context, arg AddHeardNoteParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addHeardNote,
+		arg.Text,
+		arg.AuthorID,
+		arg.ListenedID,
+		arg.Source,
+		arg.Until,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const addHook = `-- name: AddHook :one
@@ -368,6 +395,21 @@ type AddProgramParams struct {
 
 func (q *Queries) AddProgram(ctx context.Context, arg AddProgramParams) error {
 	_, err := q.db.Exec(ctx, addProgram, arg.ShareID, arg.Last)
+	return err
+}
+
+const addReading = `-- name: AddReading :exec
+insert into readings (listened_id, messages, usd) values ($1, $2, $3)
+`
+
+type AddReadingParams struct {
+	ListenedID int64   `json:"listenedId"`
+	Messages   int32   `json:"messages"`
+	Usd        float64 `json:"usd"`
+}
+
+func (q *Queries) AddReading(ctx context.Context, arg AddReadingParams) error {
+	_, err := q.db.Exec(ctx, addReading, arg.ListenedID, arg.Messages, arg.Usd)
 	return err
 }
 
@@ -1289,6 +1331,20 @@ func (q *Queries) ConnectorsFor(ctx context.Context, dollar_1 int64) ([]Connecto
 	return items, nil
 }
 
+const contradicts = `-- name: Contradicts :exec
+update notes set against = $2 where id = $1
+`
+
+type ContradictsParams struct {
+	ID      int64  `json:"id"`
+	Against *int64 `json:"against"`
+}
+
+func (q *Queries) Contradicts(ctx context.Context, arg ContradictsParams) error {
+	_, err := q.db.Exec(ctx, contradicts, arg.ID, arg.Against)
+	return err
+}
+
 const createGroup = `-- name: CreateGroup :one
 insert into groups (name) values ($1) returning id, name, models
 `
@@ -1504,6 +1560,18 @@ func (q *Queries) EndChannelChat(ctx context.Context, arg EndChannelChatParams) 
 	return err
 }
 
+const endHeardNotes = `-- name: EndHeardNotes :execrows
+update notes set ended_at = now() where listened_id = $1 and ended_at is null
+`
+
+func (q *Queries) EndHeardNotes(ctx context.Context, listenedID *int64) (int64, error) {
+	result, err := q.db.Exec(ctx, endHeardNotes, listenedID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const endHookCall = `-- name: EndHookCall :exec
 update hook_calls set state = $3 where hook_id = $1 and delivery = $2
 `
@@ -1534,6 +1602,15 @@ func (q *Queries) EndNotes(ctx context.Context, arg EndNotesParams) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const endPastNotes = `-- name: EndPastNotes :exec
+update notes set ended_at = now() where until < current_date and ended_at is null
+`
+
+func (q *Queries) EndPastNotes(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, endPastNotes)
+	return err
 }
 
 const enterGroup = `-- name: EnterGroup :exec
@@ -1764,6 +1841,44 @@ func (q *Queries) Groups(ctx context.Context) ([]Group, error) {
 	for rows.Next() {
 		var i Group
 		if err := rows.Scan(&i.ID, &i.Name, &i.Models); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const heardNotes = `-- name: HeardNotes :many
+select n.id, n.text, n.created_at, n.found_at from notes n where n.listened_id is not null and n.ended_at is null
+  and not exists (select 1 from notes o where o.ended_at is null and (o.id = n.against or o.against = n.id)) order by n.id
+`
+
+type HeardNotesRow struct {
+	ID        int64      `json:"id"`
+	Text      string     `json:"text"`
+	CreatedAt time.Time  `json:"createdAt"`
+	FoundAt   *time.Time `json:"foundAt"`
+}
+
+// Without those of an open contradiction: which one goes is for a person to say.
+func (q *Queries) HeardNotes(ctx context.Context) ([]HeardNotesRow, error) {
+	rows, err := q.db.Query(ctx, heardNotes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []HeardNotesRow{}
+	for rows.Next() {
+		var i HeardNotesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Text,
+			&i.CreatedAt,
+			&i.FoundAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2229,6 +2344,99 @@ func (q *Queries) LimitsFor(ctx context.Context, userID int64) ([]LimitsForRow, 
 	return items, nil
 }
 
+const listen = `-- name: Listen :exec
+insert into listened (place, name, reader_id, read_to) values ($1, $2, $3, $4)
+on conflict (place) do update set name = excluded.name, reader_id = excluded.reader_id, active = true, trouble = '', tried_at = 'epoch', read_at = 'epoch',
+  read_to = greatest(listened.read_to, excluded.read_to)
+`
+
+type ListenParams struct {
+	Place    string    `json:"place"`
+	Name     string    `json:"name"`
+	ReaderID int64     `json:"readerId"`
+	Since    time.Time `json:"since"`
+}
+
+// One that was off for long starts again with what is recent.
+func (q *Queries) Listen(ctx context.Context, arg ListenParams) error {
+	_, err := q.db.Exec(ctx, listen,
+		arg.Place,
+		arg.Name,
+		arg.ReaderID,
+		arg.Since,
+	)
+	return err
+}
+
+const listened = `-- name: Listened :many
+select l.id, l.place, l.name, l.active, l.reader_id, l.read_to, l.read_at, l.tried_at, l.trouble, coalesce(nullif(u.name, ''), u.email)::text as reader,
+  (select count(*) from notes n where n.listened_id = l.id and n.ended_at is null) as notes,
+  coalesce((select sum(r.messages) from readings r where r.listened_id = l.id and r.at > now() - interval '30 days'), 0)::bigint as messages,
+  coalesce((select sum(r.usd) from readings r where r.listened_id = l.id and r.at > now() - interval '30 days'), 0)::float8 as usd
+from listened l join users u on u.id = l.reader_id order by lower(l.name)
+`
+
+type ListenedRow struct {
+	ID       int64     `json:"id"`
+	Place    string    `json:"place"`
+	Name     string    `json:"name"`
+	Active   bool      `json:"active"`
+	ReaderID int64     `json:"readerId"`
+	ReadTo   time.Time `json:"readTo"`
+	ReadAt   time.Time `json:"readAt"`
+	TriedAt  time.Time `json:"triedAt"`
+	Trouble  string    `json:"trouble"`
+	Reader   string    `json:"reader"`
+	Notes    int64     `json:"notes"`
+	Messages int64     `json:"messages"`
+	Usd      float64   `json:"usd"`
+}
+
+func (q *Queries) Listened(ctx context.Context) ([]ListenedRow, error) {
+	rows, err := q.db.Query(ctx, listened)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListenedRow{}
+	for rows.Next() {
+		var i ListenedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Place,
+			&i.Name,
+			&i.Active,
+			&i.ReaderID,
+			&i.ReadTo,
+			&i.ReadAt,
+			&i.TriedAt,
+			&i.Trouble,
+			&i.Reader,
+			&i.Notes,
+			&i.Messages,
+			&i.Usd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listenedNow = `-- name: ListenedNow :one
+select active from listened where id = $1 for share
+`
+
+func (q *Queries) ListenedNow(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, listenedNow, id)
+	var active bool
+	err := row.Scan(&active)
+	return active, err
+}
+
 const lockConnection = `-- name: LockConnection :one
 select secret from connections where connector_id = $1 and user_id is not distinct from $2 for update
 `
@@ -2427,7 +2635,7 @@ func (q *Queries) NextChannelMessage(ctx context.Context, arg NextChannelMessage
 }
 
 const noteFor = `-- name: NoteFor :one
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by from notes n
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by, n.listened_id, n.source, n.until, n.found_at, n.against from notes n
 where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $2))
 `
 
@@ -2449,28 +2657,36 @@ func (q *Queries) NoteFor(ctx context.Context, arg NoteForParams) (Note, error) 
 		&i.CreatedAt,
 		&i.EndedAt,
 		&i.ReplacedBy,
+		&i.ListenedID,
+		&i.Source,
+		&i.Until,
+		&i.FoundAt,
+		&i.Against,
 	)
 	return i, err
 }
 
 const notesFor = `-- name: NotesFor :many
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, coalesce(nullif(u.name, ''), u.email)::text as author, u.role,
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
   coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
-from notes n join users u on u.id = n.author_id
+from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
 where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
 order by n.id desc
 `
 
 type NotesForRow struct {
-	ID        int64     `json:"id"`
-	GroupID   *int64    `json:"groupId"`
-	Text      string    `json:"text"`
-	Meaning   []byte    `json:"meaning"`
-	AuthorID  int64     `json:"authorId"`
-	CreatedAt time.Time `json:"createdAt"`
-	Author    string    `json:"author"`
-	Role      string    `json:"role"`
-	Before    string    `json:"before"`
+	ID         int64     `json:"id"`
+	GroupID    *int64    `json:"groupId"`
+	Text       string    `json:"text"`
+	Meaning    []byte    `json:"meaning"`
+	AuthorID   int64     `json:"authorId"`
+	CreatedAt  time.Time `json:"createdAt"`
+	Author     string    `json:"author"`
+	Role       string    `json:"role"`
+	ListenedID *int64    `json:"listenedId"`
+	Source     string    `json:"source"`
+	Against    *int64    `json:"against"`
+	Before     string    `json:"before"`
 }
 
 // What an account may see: the company's, and those of the teams it is in now.
@@ -2492,6 +2708,9 @@ func (q *Queries) NotesFor(ctx context.Context, userID int64) ([]NotesForRow, er
 			&i.CreatedAt,
 			&i.Author,
 			&i.Role,
+			&i.ListenedID,
+			&i.Source,
+			&i.Against,
 			&i.Before,
 		); err != nil {
 			return nil, err
@@ -2504,8 +2723,17 @@ func (q *Queries) NotesFor(ctx context.Context, userID int64) ([]NotesForRow, er
 	return items, nil
 }
 
+const notesFound = `-- name: NotesFound :exec
+update notes set found_at = now() where id = any($1::bigint[])
+`
+
+func (q *Queries) NotesFound(ctx context.Context, ids []int64) error {
+	_, err := q.db.Exec(ctx, notesFound, ids)
+	return err
+}
+
 const notesLately = `-- name: NotesLately :one
-select count(*) from notes where author_id = $1 and created_at > now() - interval '1 hour'
+select count(*) from notes where author_id = $1 and listened_id is null and created_at > now() - interval '1 hour'
 `
 
 func (q *Queries) NotesLately(ctx context.Context, authorID int64) (int64, error) {
@@ -3143,6 +3371,20 @@ func (q *Queries) RaiseGeneration(ctx context.Context, userID int64) error {
 	return err
 }
 
+const readTo = `-- name: ReadTo :exec
+update listened set read_to = $2 where id = $1
+`
+
+type ReadToParams struct {
+	ID     int64     `json:"id"`
+	ReadTo time.Time `json:"readTo"`
+}
+
+func (q *Queries) ReadTo(ctx context.Context, arg ReadToParams) error {
+	_, err := q.db.Exec(ctx, readTo, arg.ID, arg.ReadTo)
+	return err
+}
+
 const removeChannel = `-- name: RemoveChannel :exec
 delete from channels where id = $1
 `
@@ -3226,6 +3468,46 @@ type RemoveNoticeParams struct {
 func (q *Queries) RemoveNotice(ctx context.Context, arg RemoveNoticeParams) error {
 	_, err := q.db.Exec(ctx, removeNotice, arg.AccountID, arg.UserID)
 	return err
+}
+
+const removedNotes = `-- name: RemovedNotes :many
+select n.id, n.text, n.source, n.ended_at, l.name from notes n join listened l on l.id = n.listened_id
+where n.ended_at is not null and n.replaced_by is null order by n.ended_at desc, n.id desc limit 200
+`
+
+type RemovedNotesRow struct {
+	ID      int64      `json:"id"`
+	Text    string     `json:"text"`
+	Source  string     `json:"source"`
+	EndedAt *time.Time `json:"endedAt"`
+	Name    string     `json:"name"`
+}
+
+// Of the groups, those that were taken away and did not give way to another.
+func (q *Queries) RemovedNotes(ctx context.Context) ([]RemovedNotesRow, error) {
+	rows, err := q.db.Query(ctx, removedNotes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RemovedNotesRow{}
+	for rows.Next() {
+		var i RemovedNotesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Text,
+			&i.Source,
+			&i.EndedAt,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const renameGroup = `-- name: RenameGroup :exec
@@ -3313,7 +3595,7 @@ func (q *Queries) Revisions(ctx context.Context, itemID int64) ([]RevisionsRow, 
 }
 
 const reviveNote = `-- name: ReviveNote :execrows
-update notes set ended_at = null where id = $1 and ended_at is not null and replaced_by is null
+update notes set ended_at = null, until = null where id = $1 and ended_at is not null and replaced_by is null
 `
 
 func (q *Queries) ReviveNote(ctx context.Context, id int64) (int64, error) {
@@ -4199,6 +4481,18 @@ func (q *Queries) SpacesOf(ctx context.Context, userID int64) ([]SpacesOfRow, er
 	return items, nil
 }
 
+const stopListening = `-- name: StopListening :execrows
+update listened set active = false where place = $1
+`
+
+func (q *Queries) StopListening(ctx context.Context, place string) (int64, error) {
+	result, err := q.db.Exec(ctx, stopListening, place)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const teamMembers = `-- name: TeamMembers :many
 select u.email, u.name, m.editor as lead from group_members m join users u on u.id = m.user_id
 where m.group_id = $1 and u.disabled_at is null order by m.editor desc, u.name, u.email
@@ -4463,6 +4757,20 @@ func (q *Queries) ToolsToCheck(ctx context.Context) ([]int64, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const triedListening = `-- name: TriedListening :exec
+update listened set tried_at = now(), trouble = $2, read_at = case when $2 = '' then now() else read_at end where id = $1
+`
+
+type TriedListeningParams struct {
+	ID      int64  `json:"id"`
+	Trouble string `json:"trouble"`
+}
+
+func (q *Queries) TriedListening(ctx context.Context, arg TriedListeningParams) error {
+	_, err := q.db.Exec(ctx, triedListening, arg.ID, arg.Trouble)
+	return err
 }
 
 const uninstall = `-- name: Uninstall :exec
