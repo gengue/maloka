@@ -158,6 +158,9 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 	if err != nil {
 		return err
 	}
+	if names == nil {
+		names = map[string]string{}
+	}
 	type offer struct {
 		ID     string  `json:"id"`
 		Name   string  `json:"name"`
