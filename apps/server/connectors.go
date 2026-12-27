@@ -134,6 +134,7 @@ func (a *App) addConnector(own bool) handler {
 		if name == "" || ourServer(name) || len(name) > 40 || err != nil || target.Host == "" || target.User != nil || (target.Scheme != "https" && target.Scheme != "http") || !headerNames.MatchString(in.Header) {
 			return problem{http.StatusBadRequest, "The name or the address is not valid."}
 		}
+		in.Entry = in.Entry.at(target)
 		row := db.AddConnectorParams{GroupID: in.GroupID, Slug: name, Title: in.Title, Url: in.URL, Access: in.Access, Header: in.Header, Kind: cmp.Or(in.Kind, "mcp"), Env: in.Env, Spec: in.Spec, About: in.About, Family: in.Family}
 		client := companyClient(r.Context(), target.Hostname())
 		if own {
@@ -232,6 +233,7 @@ func (a *App) secretOf(ctx context.Context, client *http.Client, name, access, k
 		defer cancel()
 		door, err := findDoor(ctx, client, address, a.AppURL, a.Product, entry)
 		if errors.Is(err, errNeedsApplication) {
+			log.Printf("connector %s: %v", name, err)
 			// The web then asks for the application's number and secret, and shows the address to write there.
 			return nil, problem{http.StatusUnprocessableEntity, "Make an application there with the address " + a.AppURL + "/connected"}
 		}
@@ -358,6 +360,9 @@ func apiRules(list []db.ConnectorsForRow) string {
 		}
 		if c.Ready && c.Kind == "cli" && c.Command == "" { // an uploaded one has its skill
 			out += "\n- " + c.Title + ": programs that read " + c.Env + " already work with " + c.Url + ". The variable holds a stand-in, not the key."
+			if c.Env == gitLabToken {
+				out += " So do glab, and git over https."
+			}
 		}
 	}
 	if out == "" {

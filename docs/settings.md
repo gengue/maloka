@@ -29,7 +29,7 @@ Most people do not need it, and it can take about 1 GB more memory for each pers
 a screen with a browser, an office suite and other programs, in Admin, People. It is off for everyone at first, and team spaces cannot have it.
 It needs one more image for each in `ENVIRONMENT_IMAGES`, with the same name and `-screen` at the end. Without them Admin does not show it:
 
-    docker build --build-arg ENVIRONMENT=workspace-env:0.1.18-nightly.20261225.6787-3 -t workspace-env:0.1.18-nightly.20261225.6787-3-screen apps/environment/screen
+    docker build --build-arg ENVIRONMENT=workspace-env:0.1.18-nightly.20261225.6787-4 -t workspace-env:0.1.18-nightly.20261225.6787-4-screen apps/environment/screen
 
 `--build-arg PROGRAMS="chromium gimp"` changes the programs: any Debian packages with a menu entry. There is one screen for each environment. Chats take turns,
 and one that does nothing for a minute loses its turn. The person watches it beside the chat and can take control. That pauses the assistant's tools of the screen,

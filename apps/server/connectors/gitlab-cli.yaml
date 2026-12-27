@@ -1,0 +1,16 @@
+name: GitLab (glab)
+about: The glab program, for people who write code
+kind: cli
+address: https://gitlab.com
+self-hosted: true
+env: GITLAB_TOKEN
+sign-in: account
+help: https://docs.gitlab.com/integration/oauth_provider/
+oauth:
+  authorize: /oauth/authorize
+  token: /oauth/token
+  revoke: /oauth/revoke
+  scopes: [api, write_repository]
+steps:
+  - "In GitLab, under Applications, add one with the scopes api and write_repository and this address: {callback}"
+  - Paste its ID and secret here.

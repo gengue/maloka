@@ -25,6 +25,7 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `21-tools` | Programs that an administrator uploads, also in Chrome |
 | `22-memory` | What teams and the company remember, also in Chrome |
 | `23-listening` | What the company learns from groups in Google Chat, also in Chrome |
+| `24-gitlab` | A company's own GitLab, also in Chrome and in T3 Code's pages |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 
 By hand:
@@ -34,4 +35,4 @@ By hand:
 - `3-real`: a few cents with the real model, on a setup without `tests/compose.yaml`.
 - `evals/main-chat.mjs`: whether a real model gives work to the right bot. Costs money too.
 
-`llm.mjs` is the stand-in for the model and `outside.mjs` for Google Chat, ClickUp and email. `simulator/` is for the server's own tests.
+`llm.mjs` is the stand-in for the model `outside.mjs` for Google Chat, ClickUp and email, and `gitlab.mjs` for GitLab. `simulator/` is for the server's own tests.

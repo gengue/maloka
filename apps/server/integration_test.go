@@ -411,6 +411,7 @@ func TestChecks(t *testing.T) {
 	})
 	t.Run("23 several servers, one sign-in", func(t *testing.T) { checkFamily(t, a, ana, bruno, add) })
 	t.Run("24 many people at once", func(t *testing.T) { checkPeople(t, a, ana, bruno) })
+	t.Run("25 a GitLab of the company's own", func(t *testing.T) { checkGitLab(t, a, ana, bruno) })
 }
 
 func checkFamily(t *testing.T, a *App, ana, bruno *tester, add func(*testing.T, map[string]any)) {
@@ -542,7 +543,7 @@ func checkProgram(t *testing.T, a *App, ana, bruno *tester, add func(*testing.T,
 		}
 		fmt.Fprint(w, "hello, you sent ", r.Header.Get("Authorization"))
 	}))
-	cert, ca := testCert(t)
+	cert, ca := testCert(t, "localhost")
 	api.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
 	api.StartTLS()
 	defer api.Close()
@@ -620,7 +621,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 		arrived <- r.Header.Get("Authorization")
 		fmt.Fprint(w, "you sent ", r.Header.Get("Authorization"))
 	}))
-	cert, ca := testCert(t)
+	cert, ca := testCert(t, "localhost")
 	api.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
 	api.StartTLS()
 	defer api.Close()
@@ -891,7 +892,7 @@ func checkToolUpdates(t *testing.T, a *App, ana, bruno *tester) {
 	leaked := make(chan string, 100)
 	serve := func(h http.HandlerFunc) string {
 		s := httptest.NewUnstartedServer(h)
-		cert, ca := testCert(t)
+		cert, ca := testCert(t, "localhost")
 		s.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
 		s.StartTLS()
 		t.Cleanup(s.Close)

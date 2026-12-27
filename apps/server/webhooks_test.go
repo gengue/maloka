@@ -34,4 +34,20 @@ func TestSigned(t *testing.T) {
 	if _, ok := signed(http.Header{}, []byte("{}"), secret, now); ok {
 		t.Error("an unsigned one got in")
 	}
+	// GitLab's own way: always a number, and the secret as it is.
+	h := http.Header{}
+	h.Set("Webhook-Id", "m2")
+	h.Set("X-Gitlab-Token", secret)
+	if id, ok := signed(h, []byte("{}"), secret, now); !ok || id != "m2" {
+		t.Error("GitLab's was refused")
+	}
+	h.Set("X-Gitlab-Token", "wrong")
+	if _, ok := signed(h, []byte("{}"), secret, now); ok {
+		t.Error("a wrong secret got in")
+	}
+	h.Set("X-Gitlab-Token", secret)
+	h.Set("Webhook-Signature", "v1,AAAA")
+	if _, ok := signed(h, []byte("{}"), secret, now); ok {
+		t.Error("a wrong signature got in with the secret")
+	}
 }

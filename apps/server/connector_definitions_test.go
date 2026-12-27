@@ -21,9 +21,9 @@ import (
 	"platform/internal/t3"
 )
 
-func testCert(t *testing.T) (tls.Certificate, *x509.Certificate) {
+func testCert(t *testing.T, name string) (tls.Certificate, *x509.Certificate) {
 	other := &App{Config: Config{Secret: "another authority", Product: "Test"}}
-	cert, err := other.certFor("localhost")
+	cert, err := other.certFor(name)
 	if err != nil {
 		t.Fatal(err)
 	}

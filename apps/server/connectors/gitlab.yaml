@@ -1,0 +1,9 @@
+name: GitLab
+about: Read and change code, issues and merge requests
+kind: mcp
+address: https://gitlab.com/api/v4/mcp
+self-hosted: true
+sign-in: account
+help: https://docs.gitlab.com/user/model_context_protocol/mcp_server/
+oauth:
+  scopes: [mcp]

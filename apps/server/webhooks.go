@@ -30,8 +30,13 @@ const (
 func ofHook(id int64) string { return fmt.Sprintf("hook:%d", id) }
 
 // signed checks who sent it and says which delivery it is. It knows the two usual ways to sign: Standard Webhooks, and
-// GitHub's, which many copy. With GitHub's, only the body is signed, so the body is what tells two deliveries apart.
+// GitHub's, which many copy. GitLab also sends the secret as it is, and then a number without a signature. With GitHub's, only the body is signed, so the body is what tells two deliveries apart.
 func signed(h http.Header, body []byte, secret string, now time.Time) (delivery string, ok bool) {
+	if given := h.Get("X-Gitlab-Token"); given != "" && h.Get("Webhook-Signature") == "" {
+		sum := sha256.Sum256(body)
+		id := cmp.Or(h.Get("Idempotency-Key"), h.Get("Webhook-Id"), hex.EncodeToString(sum[:]))
+		return id[:min(len(id), 200)], hmac.Equal([]byte(given), []byte(secret))
+	}
 	if id := h.Get("Webhook-Id"); id != "" {
 		at, err := strconv.ParseInt(h.Get("Webhook-Timestamp"), 10, 64)
 		if err != nil || now.Sub(time.Unix(at, 0)).Abs() > 5*time.Minute {

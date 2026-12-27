@@ -47,7 +47,7 @@
   removes what nobody needs. Whatever goes can come back for 30 days. The cost is on that administrator's account.
 - **Marketplace**: bots, skills and connections on one page, with those a person already has marked. Bots, skills and automations are for the company or a group, each with the skills it needs. People add what they want; what an
   administrator gives to everyone needs no adding. Members propose, editors and administrators publish or ask for changes, every version is kept. It is mounted
-  read-only where OpenCode, Codex and Claude Code each look for administrators' files. Skills can come from a zip or from GitHub.
+  read-only where OpenCode, Codex and Claude Code each look for administrators' files. Skills can come from a zip, from GitHub or from GitLab.
 - **What every chat knows**: the company's text, that of the person's teams (people can suggest changes to both), the company's folder (`/company`, read-only), what `PROFILE_URL` answers about the person when they
   sign in, and what they write about themselves.
 - **Connections**: MCP servers an administrator adds, open, with the company's key, or with each person's key or sign-in. Agents reach them
@@ -59,6 +59,9 @@
   `apps/server/connectors/*.yaml` are the ones an administrator only has to set up, with the steps to follow. `CONNECTIONS_DIR` adds those a company starts
   with. One file can describe several servers that share a sign-in, like Google's (`parts`). A part can also be a plain API (`kind: api`): messages in Google Chat are sent that way. Parts left out can be added later, with the same client. That is only for systems whose renewal key stays the
   same after it is used.
+- **GitLab**: gitlab.com or the company's own, whose address an administrator writes when adding it. "GitLab" gives agents its MCP server. "GitLab (glab)" is
+  for people who write code: T3 Code's merge requests, `glab` and git over https work with each person's sign-in. Their key never enters the environment.
+  It needs an application in GitLab, as the form explains.
 - **Programs**: command-line programs that an administrator uploads with the skill that explains them, for everyone or a team. People sign in once, and the
   key stays outside the environment, as with integrations. See [programs](programs.md).
 - **People**: they appear when they sign in, or before, when an administrator adds their addresses to put them in teams and give them limits.

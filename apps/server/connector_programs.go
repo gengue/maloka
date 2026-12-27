@@ -14,6 +14,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -71,6 +72,38 @@ func cliEnv(list []db.ConnectorsForRow) []string {
 	}
 	for _, name := range trustNames {
 		out = append(out, name+"=/catalog/ca.pem")
+	}
+	return append(out, gitLabEnv(list)...)
+}
+
+const gitLabToken = "GITLAB_TOKEN"
+
+// gitLabEnv points glab, which T3 Code uses for merge requests, and git at the GitLab that a person connected.
+func gitLabEnv(list []db.ConnectorsForRow) (out []string) {
+	var git [][2]string
+	var sites []string // start.sh writes them in glab's settings
+	for _, c := range list {
+		at, err := url.Parse(c.Url)
+		if err != nil || c.Kind != "cli" || !c.Ready || c.Command != "" || c.Env != gitLabToken {
+			continue
+		}
+		under := strings.Trim(at.Path, "/")
+		if out == nil {
+			// "OAuth" sends the key in Authorization, where GitLab takes both a sign-in's and a personal one.
+			out = []string{"GITLAB_HOST=" + at.Host, "GLAB_IS_OAUTH2=true", "GLAB_GIT_PROTOCOL=https", "GLAB_CHECK_UPDATE=false", "GLAB_SEND_TELEMETRY=false"}
+		}
+		sites = append(sites, strings.TrimSuffix(at.Host+"/"+under, "/"))
+		site := "https://" + sites[len(sites)-1] + "/"
+		git = append(git, [2]string{"http." + site + ".extraHeader", "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("oauth2:"+wordOf(c)))},
+			// There is no SSH in an environment.
+			[2]string{"url." + site + ".insteadOf", "git@" + at.Hostname() + ":"}, [2]string{"url." + site + ".insteadOf", "ssh://git@" + at.Hostname() + "/"})
+	}
+	for i, one := range git {
+		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, one[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, one[1]))
+	}
+	if len(git) > 0 {
+		// Some have another name for SSH, which is not known here. With this answer T3 Code clones over https by itself.
+		out = append(out, "GITLAB_SITES="+strings.Join(sites, " "), fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(git)), `GIT_SSH_COMMAND=echo "Permission denied (publickey). Use https." >&2; exit 255 #`)
 	}
 	return out
 }

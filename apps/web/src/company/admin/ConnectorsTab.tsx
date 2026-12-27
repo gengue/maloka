@@ -234,32 +234,44 @@ export function NewConnector({
     steps = [],
     parts = [],
     ownAddress,
+    selfHosted,
     more = false,
     chosen: _,
     ...rest
   }: Partial<Known> = known ?? {};
+  // Only the site is asked, and what comes after it is always the same.
+  const path = selfHosted && rest.url ? new URL(rest.url).pathname.replace(/\/$/, "") : "";
+  const siteOf = (url: string) => {
+    if (!selfHosted) return url;
+    const site = url.trim().replace(/\/+$/, "");
+    return path && site.endsWith(path) ? site.slice(0, -path.length) : site;
+  };
   const [value, setValue] = useState({
     ...BLANK,
     ...rest,
     about,
-    url: ownAddress ? "" : (rest.url ?? ""),
+    url: ownAddress ? "" : siteOf(rest.url ?? ""),
     header: rest.header || "Authorization",
   });
   const [on, setOn] = useState(parts.filter((one) => !one.off && !more).map((one) => one.title));
   /** The other system wants an application made by hand, so it knows who asks. */
-  const [application, setApplication] = useState(parts.length > 0 && !more);
+  const [application, setApplication] = useState(
+    (parts.length > 0 || steps.some((step) => step.includes("{callback}"))) && !more,
+  );
   const [busy, setBusy] = useState(false);
   const question = own ? "How do you connect?" : "How do people connect?";
   const possible = ([access]: [Access, string]) =>
     value.kind === "mcp" ||
-    (((access !== "account" && access !== "shared") || value.access === access) &&
+    (((access !== "account" && access !== "shared") ||
+      value.access === access ||
+      rest.access === access) &&
       (value.kind !== "cli" || access !== "open"));
   const accesses = (own ? OWN_ACCESS : (Object.entries(ACCESS) as [Access, string][])).filter(
     possible,
   );
   const set = (part: Partial<typeof value>) => setValue({ ...value, ...part });
   const address = (
-    <Labeled label={value.kind === "cli" ? "Site it connects to" : "Address"}>
+    <Labeled label={value.kind === "cli" && !selfHosted ? "Site it connects to" : "Address"}>
       <Input
         required
         type="url"
@@ -299,7 +311,7 @@ export function NewConnector({
           onChange={(event) => set({ title: event.target.value })}
         />
       </Labeled>
-      {ownAddress ? null : address}
+      {ownAddress || selfHosted ? null : address}
       {value.kind === "cli" ? (
         <Labeled label="Variable it reads its key from">
           <Input
@@ -351,6 +363,7 @@ export function NewConnector({
             const chosen = parts.filter((one) => on.includes(one.title));
             api(own ? "connectors" : "admin/connectors", "POST", {
               ...value,
+              url: siteOf(value.url) + path,
               parts: chosen,
             }).then(onClose, (error) => {
               setBusy(false);
@@ -407,7 +420,7 @@ export function NewConnector({
                 ))}
               </fieldset>
             ) : null}
-            {ownAddress ? address : null}
+            {ownAddress || selfHosted ? address : null}
             {known ? (
               <details className="text-sm" hidden={parts.length > 0}>
                 <summary className="cursor-pointer text-muted-foreground">Details</summary>
@@ -416,7 +429,7 @@ export function NewConnector({
             ) : (
               technical
             )}
-            {application ? (
+            {application && (value.access === "account" || value.access === "shared") ? (
               <>
                 {steps.some((step) => step.includes("{callback}")) ? null : (
                   <>
