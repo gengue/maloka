@@ -7,7 +7,7 @@ const WORKING = new Set(["preparing", "queued", "starting", "running", "waiting"
 export type Thread = { id: string; title: string; working: boolean; asks: boolean; at: string };
 export type Message = { id: string; role: "user" | "assistant"; text: string };
 export type Entry = { path: string; folder: boolean };
-export type Conversation = { messages: Message[]; working: boolean; runId?: string; error?: string };
+export type Conversation = { messages: Message[]; working: boolean; runId?: string; error?: string; asked?: any };
 
 type Listener = (value: any) => void;
 type Call = { tag: string; payload: unknown; onValue?: Listener; done: (error?: Error, value?: any) => void };
@@ -76,6 +76,7 @@ export class T3 {
     let messages = new Map<string, Message>();
     let runs = new Map<string, any>();
     let failure: string | undefined;
+    const asked = new Map<string, any>();
     const addMessage = (m: any) => {
       if ((m.role === "user" || m.role === "assistant") && m.text) messages.set(m.id, { id: m.id, role: m.role, text: m.text });
     };
@@ -86,11 +87,13 @@ export class T3 {
         failure = undefined;
         item.projection.messages.forEach(addMessage);
         for (const run of item.projection.runs) runs.set(run.id, run);
+        for (const one of item.projection.runtimeRequests) asked.set(one.id, one);
         failure = item.projection.turnItems?.findLast?.((turn: any) => turn.type === "error")?.failure?.message;
       } else if (item.kind === "event") {
         const { type, payload } = item.event;
         if (type === "message.updated") addMessage(payload);
         else if (type.startsWith("run.") && payload?.id) runs.set(payload.id, payload);
+        else if (type === "runtime-request.updated") asked.set(payload.id, payload);
         else if (type === "turn-item.updated" && payload.type === "error") failure = payload.failure?.message;
         else return;
       } else return;
@@ -98,13 +101,14 @@ export class T3 {
       onChange({
         messages: [...messages.values()],
         working: [...runs.values()].some((run) => WORKING.has(run.status)),
+        asked: [...asked.values()].findLast((one) => one.status === "pending"),
         runId: [...runs.values()].findLast((run) => WORKING.has(run.status))?.id,
         error: last?.status === "failed" ? (failure ?? "") : undefined,
       });
     });
   }
 
-  async start(text: string, model: string) {
+  async start(text: string, model: string, runtimeMode = "full-access") {
     const threadId = crypto.randomUUID();
     await this.#ensureProject();
     await this.#call("orchestration.launchThread", {
@@ -114,7 +118,7 @@ export class T3 {
       title: text.replace(/\s+/g, " ").slice(0, 60),
       modelSelection: selection(model),
       // The container is the boundary, and it is the person's own.
-      runtimeMode: "full-access",
+      runtimeMode,
       interactionMode: "default",
       workspaceStrategy: { type: "root" },
       initialMessage: { messageId: crypto.randomUUID(), text, attachments: [] },
@@ -134,6 +138,11 @@ export class T3 {
       modelSelection: selection(model),
       dispatchMode: { type: "start_immediately" },
     });
+  }
+
+  /** Answers what an agent asked: a permission, or the fields of a form. */
+  answer(threadId: string, requestId: string, said: { decision?: string; answers?: object }) {
+    return this.#dispatch({ type: "runtime-request.respond", threadId, requestId, ...said });
   }
 
   archive(threadId: string) {

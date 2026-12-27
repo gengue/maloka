@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -60,6 +61,12 @@ func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.U
 		p.find(w, r, c)
 		return
 	}
+	if kind == "mcp" {
+		if err := withoutForms(r); err != nil {
+			refuse(w, http.StatusBadRequest, "The request is not valid")
+			return
+		}
+	}
 	way := &keyed{next: http.DefaultTransport, header: c.Header, key: key}
 	if c.OwnerID != nil {
 		way.next = egressTransport
@@ -96,6 +103,52 @@ func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.U
 			refuse(w, http.StatusBadGateway, c.Title+" does not answer")
 		},
 	}).ServeHTTP(w, r)
+}
+
+// withoutForms takes back what OpenCode says about showing a server's questions to the person. T3 Code does not show them
+// (github.com/pingdotgg/t3code/issues/51303), and the agent would wait for hours. Now the server says at once that it cannot.
+// ponytail: delete this when T3 Code shows them.
+func withoutForms(r *http.Request) error {
+	if r.Body == nil {
+		return nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxRepeated+1))
+	if err != nil {
+		return err
+	}
+	if len(raw) > maxRepeated { // a long upload goes on as it is
+		r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), r.Body))
+		return nil
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	var call map[string]any
+	in := json.NewDecoder(bytes.NewReader(raw))
+	in.UseNumber()
+	if !bytes.Contains(raw, []byte("elicitation")) || in.Decode(&call) != nil {
+		return nil
+	}
+	params, _ := call["params"].(map[string]any)
+	meta, _ := params["_meta"].(map[string]any)
+	found := false
+	for _, said := range [][2]any{ // when it connects, and in newer versions with every call
+		{params["clientInfo"], params["capabilities"]},
+		{meta["io.modelcontextprotocol/clientInfo"], meta["io.modelcontextprotocol/clientCapabilities"]},
+	} {
+		client, _ := said[0].(map[string]any)
+		able, _ := said[1].(map[string]any)
+		if _, shows := able["elicitation"]; shows && client["name"] == "opencode" {
+			delete(able, "elicitation")
+			found = true
+		}
+	}
+	if !found {
+		return nil
+	}
+	if raw, err = json.Marshal(call); err != nil {
+		return err
+	}
+	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
+	return nil
 }
 
 func connectAgain(title string) string {

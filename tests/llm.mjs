@@ -13,6 +13,7 @@ http.createServer(async (req, res) => {
     return res.setHeader("content-type", "application/json").end(JSON.stringify({ job: "Keeper of the lighthouse" }));
   }
   if (req.url === "/mcp") return mcp(req, res, body);
+  if (req.url === "/mcp/asks") return asks(req, res, body);
   if (outside(req, res, body)) return;
   if (req.method !== "POST") return res.setHeader("content-type", "application/json").end(readFileSync(new URL("models.json", import.meta.url)));
   const { messages, tools = [], stream } = JSON.parse(body);
@@ -50,4 +51,22 @@ function mcp(req, res, body) {
   };
   const result = results[method];
   res.setHeader("content-type", "application/json").end(JSON.stringify({ jsonrpc: "2.0", id, ...(result ? { result } : { error: { code: -32601, message: "no" } }) }));
+}
+
+// One like Google's: before it sends, the person has to say yes in a form that the agent shows.
+function asks(req, res, body) {
+  if (req.method !== "POST") return res.writeHead(405).end();
+  const { id, method, params } = JSON.parse(body);
+  if (id === undefined) return res.writeHead(202).end();
+  const say = (result) => res.setHeader("content-type", "application/json").end(JSON.stringify({ jsonrpc: "2.0", id, result: { resultType: "complete", ...result } }));
+  const text = (said) => say({ content: [{ type: "text", text: said }] });
+  if (method === "server/discover") return say({ supportedVersions: ["2025-11-25", "2026-07-28"], capabilities: { tools: {} }, ttlMs: 0, cacheScope: "public", _meta: { "io.modelcontextprotocol/serverInfo": { name: "messages", version: "1" } } });
+  if (method === "initialize") return say({ protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "messages", version: "1" } });
+  if (method === "tools/list") return say({ ttlMs: 0, cacheScope: "public", tools: [{ name: "send_message", description: "Sends a message", inputSchema: { type: "object", properties: { text: { type: "string" } } } }, { name: "list_messages", description: "Lists messages", inputSchema: { type: "object", properties: {} } }] });
+  if (params.name === "list_messages") return text("NO MESSAGES");
+  if (!params._meta?.["io.modelcontextprotocol/clientCapabilities"]?.elicitation) return text("BLOCKED the agent cannot ask");
+  const said = params.inputResponses?.approval_choice;
+  if (said) return text(said.content?.approval_choice === "ALLOW_ONCE" ? `SENT ${params.arguments.text}` : "NOT SENT");
+  const choice = { type: "string", title: "Allow it to use send_message?", enum: ["ALLOW_ONCE", "DENY_ONCE"], enumNames: ["Allow once", "Don't allow"] };
+  say({ resultType: "input_required", requestState: "x", inputRequests: { approval_choice: { method: "elicitation/create", params: { mode: "form", message: `**${params.arguments.text}**`, requestedSchema: { type: "object", required: ["approval_choice"], properties: { approval_choice: choice } } } } } });
 }

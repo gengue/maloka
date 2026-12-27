@@ -156,6 +156,13 @@ func (a *App) addConnector(own bool) handler {
 				return problem{http.StatusBadRequest, "The key is not valid."}
 			}
 			secret = in.Key
+		case len(in.Parts) > 0 && in.Entry.ClientID == "":
+			// More of a family that is there: with the same application, for the same people.
+			first, door, err := a.familyDoor(r.Context(), in.Family, in.Parts)
+			if err != nil {
+				return err
+			}
+			row.Access, row.GroupID, secret = first.Access, first.GroupID, door
 		case whichSignsIn(in.Access):
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 			defer cancel()
@@ -216,6 +223,31 @@ func (a *App) addConnector(own bool) handler {
 		}
 		return a.noted(w, r, user, "add connector", row.Slug)
 	}
+}
+
+// familyDoor finds one that the company already has of a family, and where people sign in to it. Only parts from the files on this
+// server can use that, because people's sign-ins go to the part's address.
+func (a *App) familyDoor(ctx context.Context, family string, parts []Part) (c db.ConnectorsRow, door Door, err error) {
+	known, err := a.definitions()
+	if err != nil {
+		return c, door, err
+	}
+	list, err := a.q.Connectors(ctx)
+	if err != nil {
+		return c, door, err
+	}
+	at := slices.IndexFunc(list, func(one db.ConnectorsRow) bool { return one.Family == family })
+	its := slices.IndexFunc(known, func(d Definition) bool { return d.Name == family })
+	missing := problem{http.StatusBadRequest, "The client ID is missing."}
+	if at < 0 || its < 0 {
+		return c, door, missing
+	}
+	for _, part := range parts {
+		if !slices.ContainsFunc(known[its].Parts, func(one Part) bool { return one.Address == part.Address && slices.Equal(one.Scopes, part.Scopes) }) {
+			return c, door, missing
+		}
+	}
+	return list[at], door, a.unseal(list[at].Secret, ofCompany(list[at].ID), &door)
 }
 
 func (a *App) removeConnector(own bool) handler {
@@ -282,6 +314,32 @@ func connectorFiles(list []db.ConnectorsForRow) (opencode map[string]any, codex 
 	// Also for who has no bots yet: agents start again when this changes, and the first bot is no moment for that.
 	add(botsServer, "/"+botsServer)
 	return opencode, toml.String(), claude
+}
+
+// Names of tools that only read start like this. What does not fit is asked about, which is the safe side.
+// ponytail: names, because asking each server which tools only read needs the person's sign-in every time this is written.
+var readers = []string{"get", "list", "search", "find", "read", "fetch", "filter", "download"}
+
+// askBeforeWriting are OpenCode's rules for connectors, which it would let write in every mode. In "Acts on its own" T3 Code
+// adds a later rule that allows everything, so these count only in the modes that ask.
+func askBeforeWriting(list []db.ConnectorsForRow) []map[string]string {
+	rules := []map[string]string{}
+	add := func(tools, effect string) {
+		rules = append(rules, map[string]string{"action": tools, "resource": "*", "effect": effect})
+	}
+	for _, c := range list {
+		if !c.Ready || c.Kind != "mcp" || c.Slug == botsServer {
+			continue
+		}
+		add(c.Slug+"_*", "ask")
+		for _, verb := range readers {
+			add(c.Slug+"_"+verb+"*", "allow")
+			add(c.Slug+"_"+c.Slug+"_"+verb+"*", "allow") // some repeat their own name
+		}
+		add(c.Slug+"_*_or_*", "ask") // like get_or_create
+		add(c.Slug+"_*_and_*", "ask")
+	}
+	return rules
 }
 
 // apiRules tells the assistant which addresses it may call without a key.
