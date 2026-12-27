@@ -114,12 +114,6 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 		log.Printf("connector %s: %v", c.Slug, err)
 		return page, "refused", nil
 	}
-	if door.Exchange != nil {
-		if token, err = door.Exchange.ask(clientFor(r.Context(), c.OwnerID), door.Exchange.Address, "access_token", token.AccessToken); err != nil {
-			log.Printf("connector %s: %v", c.Slug, err)
-			return page, "refused", nil
-		}
-	}
 	kin, err := a.kin(r.Context(), user, c, door)
 	if err != nil {
 		return page, "", err
@@ -127,18 +121,25 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 	// People can allow only some of what was asked. A part without its permissions stays unconnected.
 	given, some := token.Extra("scope").(string)
 	allowed := strings.Fields(given)
-	joined := 0
+	joined, wrong := 0, "permissions"
 	for _, one := range kin {
-		if len(kin) > 1 && some && slices.ContainsFunc(one.door.Scopes, func(scope string) bool { return !slices.Contains(allowed, scope) }) {
+		its := token
+		if x := one.door.Exchange; x != nil { // each gives its own key, and one may not know the person
+			if its, err = x.ask(clientFor(r.Context(), one.OwnerID), x.Address, "access_token", token.AccessToken); err != nil {
+				log.Printf("connector %s: %v", one.Slug, err)
+				wrong = "refused"
+				continue
+			}
+		} else if len(kin) > 1 && some && slices.ContainsFunc(one.door.Scopes, func(scope string) bool { return !slices.Contains(allowed, scope) }) {
 			continue
 		}
-		if err := a.connect(r, user, one.Connector, signedInAs{*token, time.Now()}); err != nil {
+		if err := a.connect(r, user, one.Connector, signedInAs{*its, time.Now()}); err != nil {
 			return page, "", err
 		}
 		joined++
 	}
 	if joined == 0 {
-		return page, "permissions", nil
+		return page, wrong, nil
 	}
 	return page, "", nil
 }

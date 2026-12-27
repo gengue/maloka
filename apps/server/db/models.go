@@ -143,6 +143,7 @@ type Connector struct {
 	About   string   `json:"about"`
 	Family  string   `json:"family"`
 	Hosts   []string `json:"hosts"`
+	PartOf  *int64   `json:"partOf"`
 }
 
 type Environment struct {
@@ -278,6 +279,12 @@ type Tool struct {
 	Body        string          `json:"body"`
 	Files       json.RawMessage `json:"files"`
 	UpdatedAt   time.Time       `json:"updatedAt"`
+	Source      string          `json:"source"`
+	SourceKey   []byte          `json:"sourceKey"`
+	SourceEtag  string          `json:"sourceEtag"`
+	SourceHash  string          `json:"sourceHash"`
+	CheckedAt   time.Time       `json:"checkedAt"`
+	Trouble     string          `json:"trouble"`
 }
 
 type ToolBuild struct {

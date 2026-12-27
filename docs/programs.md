@@ -13,6 +13,22 @@ Pick a zip or the files themselves:
 
 Files cannot have secrets in them: everyone who has the program can read it. "New version" replaces all of it, and people stay connected.
 
+## Updates by itself
+
+"From an address" adds a program from a link to its zip, and "Updates" sets one for a program that is there. It starts with https and always has the newest
+version, like `https://example.com/latest/program.zip`. If a key is needed, it is sent as `Authorization: Bearer …`, and only to that address.
+
+The server looks there every hour, or at once with "Update now". There is one copy of each program for everyone, so no script is needed: when a
+new file is there, everyone has it at once, and new people start with it. People stay connected.
+
+If the download fails, or the file has something wrong, the version there is stays and the list says why. The server tries again an hour later. These need an administrator:
+
+- The new version sends its key to other addresses: upload it by hand.
+- People connect to it in another way: remove the program and add it again.
+
+A version that arrives well but does not work is not noticed. Upload the one before with "New version": it stays until there is another file at the address.
+Whoever can change that file decides what runs in everyone's environment, so keep it where only your releases can write.
+
 ## Its key
 
 A program that needs a key reads it from a variable. There it finds a stand-in, which is changed for the person's key on the way out, and only at the addresses
@@ -39,3 +55,27 @@ header, as it is, and cannot read what is in it. Addresses are https.
 
 With `account` each person connects once in Marketplace, Connections. The administrator adds the client's ID and secret in the form; its redirect address is
 `APP_URL` + `/connected`.
+
+With a `program.yaml`, the form does not ask for the variable or the addresses. It shows them under "Where people's keys go".
+
+## Staging and production
+
+One program can work in several environments. The top of `program.yaml` is the usual one, and each of the others has a name:
+
+    environments:
+      - name: Staging
+        hosts: [https://api.staging.example.com/v1]
+        settings:
+          TIDE_REGION: test
+        exchange:                 # needed if oauth has one
+          address: https://auth.staging.example.com/google
+          renew: https://auth.staging.example.com/refresh
+          key: token
+
+It takes nothing from the top, so what is meant for one never reaches the other by an oversight: say all its settings. Only programs that people sign in to can have
+environments, and all of them use the same client.
+
+Each has its own command, `tide` and `tide-staging`, and its own key, which only goes to its addresses. People connect once, and are connected wherever the system knows them.
+The assistant uses the first unless asked for another, and is told to say which one an answer is from. Someone who should not use one of them has to be kept out by the system itself.
+
+To add or take away an environment, remove the program and add it again.

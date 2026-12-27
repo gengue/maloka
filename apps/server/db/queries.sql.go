@@ -118,7 +118,7 @@ func (q *Queries) AddComputer(ctx context.Context, arg AddComputerParams) error 
 }
 
 const addConnector = `-- name: AddConnector :one
-insert into connectors (group_id, slug, title, url, access, header, kind, owner_id, env, spec, about, family, hosts) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce($13::text[], '{}')) returning id
+insert into connectors (group_id, slug, title, url, access, header, kind, owner_id, env, spec, about, family, hosts, part_of) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce($13::text[], '{}'), $14) returning id
 `
 
 type AddConnectorParams struct {
@@ -135,6 +135,7 @@ type AddConnectorParams struct {
 	About   string   `json:"about"`
 	Family  string   `json:"family"`
 	Hosts   []string `json:"hosts"`
+	PartOf  *int64   `json:"partOf"`
 }
 
 func (q *Queries) AddConnector(ctx context.Context, arg AddConnectorParams) (int64, error) {
@@ -152,6 +153,7 @@ func (q *Queries) AddConnector(ctx context.Context, arg AddConnectorParams) (int
 		arg.About,
 		arg.Family,
 		arg.Hosts,
+		arg.PartOf,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -1105,7 +1107,7 @@ func (q *Queries) ConnectionsOf(ctx context.Context, connectorID int64) ([]Conne
 }
 
 const connector = `-- name: Connector :one
-select id, group_id, slug, title, url, access, header, secret, kind, owner_id, env, spec, about, family, hosts from connectors where id = $1
+select id, group_id, slug, title, url, access, header, secret, kind, owner_id, env, spec, about, family, hosts, part_of from connectors where id = $1
 `
 
 func (q *Queries) Connector(ctx context.Context, id int64) (Connector, error) {
@@ -1127,12 +1129,14 @@ func (q *Queries) Connector(ctx context.Context, id int64) (Connector, error) {
 		&i.About,
 		&i.Family,
 		&i.Hosts,
+		&i.PartOf,
 	)
 	return i, err
 }
 
 const connectors = `-- name: Connectors :many
-select c.id, c.group_id, c.slug, c.title, c.url, c.access, c.header, c.secret, c.kind, c.owner_id, c.env, c.spec, c.about, c.family, c.hosts, (select count(*) from connections n where n.connector_id = c.id) as people, coalesce(t.command, '')::text as command, coalesce(t.updated_at, 'epoch')::timestamptz as updated_at
+select c.id, c.group_id, c.slug, c.title, c.url, c.access, c.header, c.secret, c.kind, c.owner_id, c.env, c.spec, c.about, c.family, c.hosts, c.part_of, (select count(*) from connections n where n.connector_id = c.id) as people, coalesce(t.command, '')::text as command, coalesce(t.updated_at, 'epoch')::timestamptz as updated_at,
+  coalesce(t.source, '')::text as source, coalesce(t.trouble, '')::text as trouble
 from connectors c left join tools t on t.connector_id = c.id where c.owner_id is null order by c.title
 `
 
@@ -1152,9 +1156,12 @@ type ConnectorsRow struct {
 	About     string    `json:"about"`
 	Family    string    `json:"family"`
 	Hosts     []string  `json:"hosts"`
+	PartOf    *int64    `json:"partOf"`
 	People    int64     `json:"people"`
 	Command   string    `json:"command"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	Source    string    `json:"source"`
+	Trouble   string    `json:"trouble"`
 }
 
 func (q *Queries) Connectors(ctx context.Context) ([]ConnectorsRow, error) {
@@ -1182,9 +1189,12 @@ func (q *Queries) Connectors(ctx context.Context) ([]ConnectorsRow, error) {
 			&i.About,
 			&i.Family,
 			&i.Hosts,
+			&i.PartOf,
 			&i.People,
 			&i.Command,
 			&i.UpdatedAt,
+			&i.Source,
+			&i.Trouble,
 		); err != nil {
 			return nil, err
 		}
@@ -1197,7 +1207,7 @@ func (q *Queries) Connectors(ctx context.Context) ([]ConnectorsRow, error) {
 }
 
 const connectorsFor = `-- name: ConnectorsFor :many
-select c.id, c.group_id, c.slug, c.title, c.url, c.access, c.header, c.secret, c.kind, c.owner_id, c.env, c.spec, c.about, c.family, c.hosts, (c.access in ('open', 'company') or exists (
+select c.id, c.group_id, c.slug, c.title, c.url, c.access, c.header, c.secret, c.kind, c.owner_id, c.env, c.spec, c.about, c.family, c.hosts, c.part_of, (c.access in ('open', 'company') or exists (
   select 1 from connections n where n.connector_id = c.id
     and n.user_id is not distinct from case when c.access = 'shared' then null else $1::bigint end))::bool as ready, coalesce(t.command, '')::text as command
 from connectors c left join tools t on t.connector_id = c.id
@@ -1222,6 +1232,7 @@ type ConnectorsForRow struct {
 	About   string   `json:"about"`
 	Family  string   `json:"family"`
 	Hosts   []string `json:"hosts"`
+	PartOf  *int64   `json:"partOf"`
 	Ready   bool     `json:"ready"`
 	Command string   `json:"command"`
 }
@@ -1252,6 +1263,7 @@ func (q *Queries) ConnectorsFor(ctx context.Context, dollar_1 int64) ([]Connecto
 			&i.About,
 			&i.Family,
 			&i.Hosts,
+			&i.PartOf,
 			&i.Ready,
 			&i.Command,
 		); err != nil {
@@ -1524,7 +1536,7 @@ func (q *Queries) Environment(ctx context.Context, userID int64) (Environment, e
 }
 
 const family = `-- name: Family :many
-select f.id, f.group_id, f.slug, f.title, f.url, f.access, f.header, f.secret, f.kind, f.owner_id, f.env, f.spec, f.about, f.family, f.hosts from connectors c join connectors f on f.id = c.id or (c.family <> '' and f.family = c.family and f.owner_id is null and c.owner_id is null)
+select f.id, f.group_id, f.slug, f.title, f.url, f.access, f.header, f.secret, f.kind, f.owner_id, f.env, f.spec, f.about, f.family, f.hosts, f.part_of from connectors c join connectors f on f.id = c.id or (c.family <> '' and f.family = c.family and f.owner_id is null and c.owner_id is null)
 where c.id = $1 order by f.title
 `
 
@@ -1554,6 +1566,7 @@ func (q *Queries) Family(ctx context.Context, id int64) ([]Connector, error) {
 			&i.About,
 			&i.Family,
 			&i.Hosts,
+			&i.PartOf,
 		); err != nil {
 			return nil, err
 		}
@@ -3603,6 +3616,43 @@ func (q *Queries) SetTool(ctx context.Context, arg SetToolParams) error {
 	return err
 }
 
+const setToolSource = `-- name: SetToolSource :exec
+update tools set source = $2, source_key = $3, source_etag = $4, source_hash = $5, checked_at = now(), trouble = '' where connector_id = $1
+`
+
+type SetToolSourceParams struct {
+	ConnectorID int64  `json:"connectorId"`
+	Source      string `json:"source"`
+	SourceKey   []byte `json:"sourceKey"`
+	SourceEtag  string `json:"sourceEtag"`
+	SourceHash  string `json:"sourceHash"`
+}
+
+func (q *Queries) SetToolSource(ctx context.Context, arg SetToolSourceParams) error {
+	_, err := q.db.Exec(ctx, setToolSource,
+		arg.ConnectorID,
+		arg.Source,
+		arg.SourceKey,
+		arg.SourceEtag,
+		arg.SourceHash,
+	)
+	return err
+}
+
+const setToolTrouble = `-- name: SetToolTrouble :exec
+update tools set checked_at = now(), trouble = $2 where connector_id = $1
+`
+
+type SetToolTroubleParams struct {
+	ConnectorID int64  `json:"connectorId"`
+	Trouble     string `json:"trouble"`
+}
+
+func (q *Queries) SetToolTrouble(ctx context.Context, arg SetToolTroubleParams) error {
+	_, err := q.db.Exec(ctx, setToolTrouble, arg.ConnectorID, arg.Trouble)
+	return err
+}
+
 const setting = `-- name: Setting :one
 select value from settings where key = $1
 `
@@ -4025,7 +4075,7 @@ func (q *Queries) Teams(ctx context.Context) ([]TeamsRow, error) {
 }
 
 const tool = `-- name: Tool :one
-select connector_id, command, settings, description, body, files, updated_at from tools where connector_id = $1
+select connector_id, command, settings, description, body, files, updated_at, source, source_key, source_etag, source_hash, checked_at, trouble from tools where connector_id = $1
 `
 
 func (q *Queries) Tool(ctx context.Context, connectorID int64) (Tool, error) {
@@ -4039,21 +4089,22 @@ func (q *Queries) Tool(ctx context.Context, connectorID int64) (Tool, error) {
 		&i.Body,
 		&i.Files,
 		&i.UpdatedAt,
+		&i.Source,
+		&i.SourceKey,
+		&i.SourceEtag,
+		&i.SourceHash,
+		&i.CheckedAt,
+		&i.Trouble,
 	)
 	return i, err
 }
 
 const toolBuild = `-- name: ToolBuild :one
-select content from tool_builds where connector_id = $1 and hash = $2 limit 1
+select content from tool_builds where hash = $1 limit 1
 `
 
-type ToolBuildParams struct {
-	ConnectorID int64  `json:"connectorId"`
-	Hash        string `json:"hash"`
-}
-
-func (q *Queries) ToolBuild(ctx context.Context, arg ToolBuildParams) ([]byte, error) {
-	row := q.db.QueryRow(ctx, toolBuild, arg.ConnectorID, arg.Hash)
+func (q *Queries) ToolBuild(ctx context.Context, hash string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, toolBuild, hash)
 	var content []byte
 	err := row.Scan(&content)
 	return content, err
@@ -4083,8 +4134,69 @@ func (q *Queries) ToolHashes(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const toolParts = `-- name: ToolParts :many
+select c.id, c.group_id, c.slug, c.title, c.url, c.access, c.header, c.secret, c.kind, c.owner_id, c.env, c.spec, c.about, c.family, c.hosts, c.part_of, t.connector_id, t.command, t.settings, t.description, t.body, t.files, t.updated_at, t.source, t.source_key, t.source_etag, t.source_hash, t.checked_at, t.trouble from connectors c join tools t on t.connector_id = c.id
+where c.id = $1 or c.part_of = $1 order by c.part_of nulls first, c.id
+`
+
+type ToolPartsRow struct {
+	Connector Connector `json:"connector"`
+	Tool      Tool      `json:"tool"`
+}
+
+// A program and its other environments, itself first.
+func (q *Queries) ToolParts(ctx context.Context, id int64) ([]ToolPartsRow, error) {
+	rows, err := q.db.Query(ctx, toolParts, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ToolPartsRow{}
+	for rows.Next() {
+		var i ToolPartsRow
+		if err := rows.Scan(
+			&i.Connector.ID,
+			&i.Connector.GroupID,
+			&i.Connector.Slug,
+			&i.Connector.Title,
+			&i.Connector.Url,
+			&i.Connector.Access,
+			&i.Connector.Header,
+			&i.Connector.Secret,
+			&i.Connector.Kind,
+			&i.Connector.OwnerID,
+			&i.Connector.Env,
+			&i.Connector.Spec,
+			&i.Connector.About,
+			&i.Connector.Family,
+			&i.Connector.Hosts,
+			&i.Connector.PartOf,
+			&i.Tool.ConnectorID,
+			&i.Tool.Command,
+			&i.Tool.Settings,
+			&i.Tool.Description,
+			&i.Tool.Body,
+			&i.Tool.Files,
+			&i.Tool.UpdatedAt,
+			&i.Tool.Source,
+			&i.Tool.SourceKey,
+			&i.Tool.SourceEtag,
+			&i.Tool.SourceHash,
+			&i.Tool.CheckedAt,
+			&i.Tool.Trouble,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const toolsHere = `-- name: ToolsHere :many
-select t.connector_id, t.command, t.settings, t.description, t.body, t.files, t.updated_at, b.hash from tools t join tool_builds b on b.connector_id = t.connector_id where b.arch in ('', $1::text)
+select t.connector_id, t.command, t.settings, t.description, t.body, t.files, t.updated_at, t.source, t.source_key, t.source_etag, t.source_hash, t.checked_at, t.trouble, b.hash from tools t join connectors c on c.id = t.connector_id join tool_builds b on b.connector_id = coalesce(c.part_of, c.id) where b.arch in ('', $1::text)
 `
 
 type ToolsHereRow struct {
@@ -4110,11 +4222,41 @@ func (q *Queries) ToolsHere(ctx context.Context, arch string) ([]ToolsHereRow, e
 			&i.Tool.Body,
 			&i.Tool.Files,
 			&i.Tool.UpdatedAt,
+			&i.Tool.Source,
+			&i.Tool.SourceKey,
+			&i.Tool.SourceEtag,
+			&i.Tool.SourceHash,
+			&i.Tool.CheckedAt,
+			&i.Tool.Trouble,
 			&i.Hash,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const toolsToCheck = `-- name: ToolsToCheck :many
+select connector_id from tools where source <> '' and checked_at < now() - interval '1 hour' order by checked_at
+`
+
+func (q *Queries) ToolsToCheck(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, toolsToCheck)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var connector_id int64
+		if err := rows.Scan(&connector_id); err != nil {
+			return nil, err
+		}
+		items = append(items, connector_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -46,4 +46,5 @@ func (a *App) unsealText(text, about string, v any) error {
 
 // What a sealed value is about is part of it, so one cannot stand in for another.
 func ofCompany(connector int64) string    { return fmt.Sprintf("connector:%d", connector) }
+func ofSource(connector int64) string     { return fmt.Sprintf("source:%d", connector) }
 func ofPerson(connector, id int64) string { return fmt.Sprintf("connection:%d:%d", connector, id) }
