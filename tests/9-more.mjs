@@ -60,7 +60,7 @@ check("a bot that is not there is refused", (await v1("messages", { text: "x", b
   check("a program calls a model with the same key, and it is written down", said.body.choices?.[0].message.content.includes("hello model") && spent(chatModel) !== before, said);
   check("not without a key, nor with a model the company does not allow", (await complete({}, "ws_no")).status === 401 && (await complete({ model: "test/painter" })).status === 403);
   check("only what exists and makes something else is added", (await ana.api("admin/settings", "PUT", { moreModels: [chatModel] })).status === 400 && (await bruno.api("admin/settings", "PUT", { moreModels: [] })).status === 403 && (await ana.api("admin/settings", "PUT", { models: ["test/painter"] })).status === 400);
-  check("an administrator adds other kinds", (await ana.api("admin/settings", "PUT", { moreModels: ["test/painter", "test/meaning"] })).status === 204);
+  check("an administrator adds other kinds", (await ana.api("admin/settings", "PUT", { moreModels: ["test/painter", "test/meaning", "test/sorter"] })).status === 204);
   const list = (await v1("models")).body.data.map((m) => m.id);
   check("a program finds them all", list.includes("test/painter") && list.includes(chatModel), list);
   const inChats = () => docker("exec", environment(brunoId), "sh", "-c", 'curl -s -H "Authorization: Bearer $OPENROUTER_API_KEY" http://platform:8090/api/v1/models');
@@ -68,6 +68,8 @@ check("a bot that is not there is refused", (await v1("messages", { text: "x", b
   const painted = await v1("images/generations", { model: "test/painter", prompt: "a lighthouse" });
   check("a picture arrives whole, with its cost written down", painted.body.data?.[0].b64_json.length === 400_000 && spent("test/painter") === "1|0.04", spent("test/painter"));
   check("and so do embeddings", (await v1("embeddings", { model: "test/meaning", input: ["tide"] })).body.data?.[0].embedding.length === 512 && spent("test/meaning") === "1|0.0001", spent("test/meaning"));
+  const inOrder = await v1("rerank", { model: "test/sorter", query: "tide", documents: ["a crane", "the tide table"] });
+  check("and results are put in order", inOrder.body.results?.[0].index === 1 && spent("test/sorter") === "1|0.002", [inOrder, spent("test/sorter")]);
   sql(`insert into spend_limits (kind, ref_id, period, usd) values ('user', ${brunoId}, 'day', 0.001) on conflict do nothing`);
   check("the person's limit holds for them too", (await v1("images", { model: "test/painter", prompt: "one more" })).status === 402);
   sql(`delete from spend_limits where kind = 'user' and ref_id = ${brunoId} and period = 'day'`);

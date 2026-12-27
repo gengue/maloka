@@ -16,6 +16,7 @@ http.createServer(async (req, res) => {
   if (req.url === "/mcp/asks") return asks(req, res, body);
   if (outside(req, res, body)) return;
   if (req.method !== "POST") return res.setHeader("content-type", "application/json").end(readFileSync(new URL("models.json", import.meta.url)));
+  if (req.url.endsWith("/rerank")) return sorted(res, JSON.parse(body));
   if (req.url.endsWith("/images")) return picture(res);
   if (req.url.endsWith("/embeddings")) return embeddings(res, JSON.parse(body));
   const { messages, tools = [], stream } = JSON.parse(body);
@@ -50,6 +51,9 @@ function bot(res, { wanted }) {
   const content = "```json\n" + JSON.stringify({ title: "Tide helper", description: "Tells the tides", body: `Your job: ${wanted}`, starters: ["When is low tide?"], needs: ["tide-table", "nothing"] }) + "\n```";
   res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
 }
+
+// Those that have the word that is asked for come first.
+const sorted = (res, { query, documents }) => res.setHeader("content-type", "application/json").end(JSON.stringify({ results: documents.map((text, index) => ({ index, relevance_score: text.includes(query) ? 0.9 : 0.1, document: { text } })).sort((x, y) => y.relevance_score - x.relevance_score), usage: { search_units: 1, total_tokens: 9 } }));
 
 // A picture larger than what is kept of an answer, after its cost.
 const picture = (res) => res.setHeader("content-type", "application/json").end(JSON.stringify({ created: 1, usage: { prompt_tokens: 3, completion_tokens: 4, cost: 0.04 }, data: [{ b64_json: "A".repeat(400_000) }] }));

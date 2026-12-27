@@ -16,7 +16,8 @@ const server = async (who) => (await who.api("admin/server")).body;
 // The platform is not turned off in the middle of a copy: the next one would wait half an hour for its lock.
 const copied = async () => { const ana = await login("ana@example.test"); return until(async () => !(await server(ana)).backup.working, 100, 3); };
 
-const OTHER = { PREFIX: "other", PORT: "48290", DEX_PORT: "48292", SUBNET: "216", OUTSIDE_PORT: "48294", MAIL_PORT: "48296", MAIL_API_PORT: "48297" };
+const { PORT = "48190", SUBNET = "214" } = process.env, port = (more) => String(Number(PORT) + 100 + more);
+const OTHER = { PREFIX: `other${PREFIX}`, PORT: port(0), DEX_PORT: port(2), SUBNET: String(Number(SUBNET) + 20), OUTSIDE_PORT: port(4), MAIL_PORT: port(6), MAIL_API_PORT: port(7), GITLAB_PORT: port(8) };
 if (process.argv[2] === "restored") {
   await restored(process.argv[3]);
   process.exit();
@@ -84,16 +85,16 @@ compose({}, "up", "-d", "--no-build", "--no-deps", "platform");
 await healthy();
 const there = (...args) => compose(OTHER, ...args);
 there("up", "-d", "--no-build", "--no-deps", "postgres", "dex", "llm");
-docker("tag", `${PREFIX}-platform`, "other-platform");
-docker("network", "connect", "--alias", "copies", "other_main", `${PREFIX}-copies-1`);
-await until(() => spawnSync("docker", ["exec", "other-postgres-1", "pg_isready", "-h", "127.0.0.1"]).status === 0, 30, 1);
+docker("tag", `${PREFIX}-platform`, `${OTHER.PREFIX}-platform`);
+docker("network", "connect", "--alias", "copies", `${OTHER.PREFIX}_main`, `${PREFIX}-copies-1`);
+await until(() => spawnSync("docker", ["exec", `${OTHER.PREFIX}-postgres-1`, "pg_isready", "-h", "127.0.0.1"]).status === 0, 30, 1);
 const back = there("run", "--rm", "--no-deps", "platform", "restore");
 check("everything comes back on another server", back.status === 0, back.stderr.slice(-600));
 there("up", "-d", "--no-build", "--no-deps", "platform");
 const rest = spawnSync("node", ["--no-warnings", process.argv[1], "restored", chat], { encoding: "utf8", env: { ...process.env, ...OTHER } });
 process.stdout.write(rest.stdout + rest.stderr);
 if (rest.status !== 0) process.exitCode = 1;
-docker("network", "disconnect", "-f", "other_main", `${PREFIX}-copies-1`);
+docker("network", "disconnect", "-f", `${OTHER.PREFIX}_main`, `${PREFIX}-copies-1`);
 spawnSync("scripts/reset.sh", [], { cwd: new URL("..", import.meta.url), env: { ...process.env, ...OTHER } });
 process.exit();
 
