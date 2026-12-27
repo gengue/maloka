@@ -1,7 +1,8 @@
 name: Google Workspace
-about: Gmail, Calendar and Drive. Each person signs in once, and the assistant sees only what they can see
+about: Gmail, Calendar, Drive and Chat. Each person signs in once, and the assistant sees only what they can see
 kind: mcp
-# /mcp/v1self is for agents that cannot show Google's own approval forms: what needs one, such as sending mail, is left out.
+# /mcp/v1self leaves out what Google asks the person about first, such as sending mail. Chat has the whole /mcp/v1, because
+# sending is only there.
 address: https://gmailmcp.googleapis.com/mcp/v1self
 sign-in: account
 help: https://developers.google.com/workspace/guides/configure-mcp-servers
@@ -11,7 +12,7 @@ oauth:
   token: https://oauth2.googleapis.com/token
   revoke: https://oauth2.googleapis.com/revoke
 steps:
-  - "Choose a project of your company in Google Cloud and turn on, for each app you mark below, its API and its MCP API: https://console.cloud.google.com/apis/library"
+  - "Choose a project of your company in Google Cloud: https://console.cloud.google.com/projectselector2/home/dashboard"
   - "Set who can use it to Internal, so only your company can sign in: https://console.cloud.google.com/auth/audience"
   - "Create a client: https://console.cloud.google.com/auth/clients Choose the type Web application, turn on “Use this client for an AI-powered agent” and add this redirect address: {callback}"
   - Paste its client ID and secret here.
@@ -20,21 +21,33 @@ parts:
     about: Search and read mail, and write drafts
     address: https://gmailmcp.googleapis.com/mcp/v1self
     scopes: [https://www.googleapis.com/auth/gmail.readonly, https://www.googleapis.com/auth/gmail.compose]
+    steps: ["Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,gmailmcp.googleapis.com"]
   - name: Google Calendar
     about: See and plan meetings
     address: https://calendarmcp.googleapis.com/mcp/v1self
     scopes: [https://www.googleapis.com/auth/calendar.calendarlist.readonly, https://www.googleapis.com/auth/calendar.events.freebusy, https://www.googleapis.com/auth/calendar.events]
+    steps: ["Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com,calendarmcp.googleapis.com"]
   - name: Google Drive
     about: Find and read files, and add new ones
     address: https://drivemcp.googleapis.com/mcp/v1self
     scopes: [https://www.googleapis.com/auth/drive.readonly, https://www.googleapis.com/auth/drive.file]
+    steps: ["Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com,drivemcp.googleapis.com"]
+  - name: Google Chat
+    about: Find and read messages, and send them
+    address: https://chatmcp.googleapis.com/mcp/v1
+    scopes: [https://www.googleapis.com/auth/chat.spaces.readonly, https://www.googleapis.com/auth/chat.memberships.readonly, https://www.googleapis.com/auth/chat.messages.readonly, https://www.googleapis.com/auth/chat.messages.create]
+    steps:
+      - "Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=chat.googleapis.com,chatmcp.googleapis.com"
+      - "To send messages, fill in the Chat app and turn off its interactive features: https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat"
   - name: Google Docs
     about: Read and edit documents
     address: https://docsmcp.googleapis.com/mcp/v1self
     scopes: [https://www.googleapis.com/auth/drive.readonly, https://www.googleapis.com/auth/drive.file, https://www.googleapis.com/auth/documents]
+    steps: ["Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=docs.googleapis.com,docsmcp.googleapis.com"]
     off: true
   - name: Google Sheets
     about: Read and edit spreadsheets
     address: https://sheetsmcp.googleapis.com/mcp/v1self
     scopes: [https://www.googleapis.com/auth/drive.readonly, https://www.googleapis.com/auth/drive.file, https://www.googleapis.com/auth/spreadsheets]
+    steps: ["Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=sheets.googleapis.com,sheetsmcp.googleapis.com"]
     off: true

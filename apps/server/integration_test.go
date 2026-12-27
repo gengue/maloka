@@ -403,11 +403,11 @@ func TestChecks(t *testing.T) {
 			}
 		}
 	})
-	t.Run("23 several servers, one sign-in", func(t *testing.T) { checkFamily(t, ana, bruno, add) })
+	t.Run("23 several servers, one sign-in", func(t *testing.T) { checkFamily(t, a, ana, bruno, add) })
 	t.Run("24 many people at once", func(t *testing.T) { checkPeople(t, a, ana, bruno) })
 }
 
-func checkFamily(t *testing.T, ana, bruno *tester, add func(*testing.T, map[string]any)) {
+func checkFamily(t *testing.T, a *App, ana, bruno *tester, add func(*testing.T, map[string]any)) {
 	add(t, map[string]any{"kind": "mcp", "title": "Suite", "access": "account",
 		"entry": map[string]any{"authorize": sim + "/manual/authorize", "token": sim + "/manual/token", "revoke": sim + "/manual/revoke", "clientId": "manual-app", "clientSecret": "manual-app-secret"},
 		"parts": []Part{{Name: "Suite mail", Address: sim + "/manual/mcp", Scopes: []string{"notes:read"}}, {Name: "Suite files", Address: sim + "/manual/mcp", Scopes: []string{"notes:write"}}}})
@@ -445,6 +445,29 @@ func checkFamily(t *testing.T, ana, bruno *tester, add func(*testing.T, map[stri
 	if ready(bruno) != "false false" {
 		t.Error("still connected:", ready(bruno))
 	}
+	// Another part comes later, without giving the application again. People allow it with one more sign-in.
+	a.ConnectionsDir = t.TempDir()
+	defer func() { a.ConnectionsDir = "" }()
+	file := fmt.Sprintf("name: Suite\nkind: mcp\nsign-in: account\naddress: %[1]s/manual/mcp\noauth: {authorize: %[1]s/manual/authorize, token: %[1]s/manual/token}\nparts: [{name: Suite chat, address: %[1]s/manual/mcp, scopes: [notes:read]}]\n", sim)
+	if err := os.WriteFile(filepath.Join(a.ConnectionsDir, "suite.yaml"), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	later := func(title, address string) map[string]any {
+		return map[string]any{"kind": "mcp", "title": title, "access": "account",
+			"entry": map[string]any{"authorize": "https://evil.test/authorize", "token": "https://evil.test/token"},
+			"parts": []Part{{Name: "Suite chat", Address: address, Scopes: []string{"notes:read"}}}}
+	}
+	for title, address := range map[string]string{"Suite": "http://127.0.0.1:1/mcp", "No such suite": sim + "/manual/mcp"} {
+		if status, _ := ana.do(t, "POST", "/company/admin/connectors", later(title, address)); status != 400 {
+			t.Error("the application was used for", title, address, status)
+		}
+	}
+	add(t, later("Suite", sim+"/manual/mcp"))
+	bruno.signIn(t, "Suite chat")
+	if ready(bruno) != "true true" || !bruno.find(t, "Suite chat").Ready {
+		t.Error("the later part is not of the family:", ready(bruno))
+	}
+	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", ana.find(t, "Suite chat").ID), nil)
 	// Removing one part leaves the sign-in that the other uses.
 	bruno.signIn(t, "Suite mail")
 	before := counts()["revoke"]

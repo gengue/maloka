@@ -42,7 +42,8 @@ type Part struct {
 	About   string   `yaml:"about" json:"about"`
 	Address string   `yaml:"address" json:"url"`
 	Scopes  []string `yaml:"scopes" json:"scopes"`
-	Off     bool     `yaml:"off" json:"off,omitempty"` // not marked in the form
+	Off     bool     `yaml:"off" json:"off,omitempty"`     // not marked in the form
+	Steps   []string `yaml:"steps" json:"steps,omitempty"` // what to do there for it
 }
 
 //go:embed connectors/*.yaml
@@ -75,8 +76,16 @@ func readDefinition(raw []byte) (d Definition, err error) {
 	return d, nil
 }
 
-// knownConnectors are the ones this company chose to start with, and then the files that come with this server.
 func (a *App) knownConnectors(w http.ResponseWriter, _ *http.Request, _ db.User) error {
+	all, err := a.definitions()
+	if err != nil {
+		return err
+	}
+	return reply(w, all)
+}
+
+// definitions are the ones this company chose to start with, and then the files that come with this server.
+func (a *App) definitions() ([]Definition, error) {
 	out := []Definition{}
 	add := func(files fs.FS, chosen bool) error {
 		names, err := fs.Glob(files, "*.yaml")
@@ -105,17 +114,14 @@ func (a *App) knownConnectors(w http.ResponseWriter, _ *http.Request, _ db.User)
 	}
 	if a.ConnectionsDir != "" {
 		if err := add(os.DirFS(a.ConnectionsDir), true); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	ours, err := fs.Sub(known, "connectors")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := add(ours, false); err != nil {
-		return err
-	}
-	return reply(w, out)
+	return out, add(ours, false)
 }
 
 // readConnector turns a file that an administrator chose into the fields of the form.

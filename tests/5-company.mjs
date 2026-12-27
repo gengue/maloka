@@ -90,6 +90,40 @@ await again.online;
 const told = await again.ask('CALL execute {"code":"return await tools[\\"own-tides\\"].next_tide({})"}');
 check("an agent that was already there uses it too", told.text.includes("terces-onurb"), told);
 again.client.close();
+
+// What asks before it writes: OpenCode where the person chose to be asked, and some services by themselves.
+await add({ title: "Messages", access: "open", url: "http://llm:8090/mcp/asks" });
+await sleep(15_000);
+const asking = t3For(bruno.cookie);
+await asking.online;
+const use = async (mode, tool, args) => {
+  asking.use();
+  const id = await asking.client.start(`CALL execute ${JSON.stringify({ code: `return await tools[${JSON.stringify(tool[0])}].${tool[1]}(${JSON.stringify(args)})` })}`, "deepseek/deepseek-v4.1-flash", mode);
+  const kinds = [], done = new Set();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ kinds, text: "no answer" }), 60_000);
+    const stop = asking.client.thread(id, (c) => {
+      if (c.asked && !done.has(c.asked.id)) {
+        done.add(c.asked.id);
+        kinds.push(c.asked.kind);
+        void asking.client.answer(id, c.asked.id, { decision: "accept" });
+      }
+      if (c.working || c.messages.length < 2) return;
+      clearTimeout(timer);
+      setTimeout(() => stop());
+      resolve({ kinds: kinds.join(), text: c.messages.at(-1).text });
+    });
+  });
+};
+const sent = await use("full-access", ["messages", "send_message"], { text: "hi" });
+check("a service whose question cannot be shown says so at once, instead of waiting", sent.kinds === "" && sent.text.includes("BLOCKED"), sent);
+const form = (name) => inside("bruno", `curl -s -m 9 -X POST -H "Authorization: Bearer $OPENROUTER_API_KEY" -d '${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "send_message", arguments: { text: "hi" }, _meta: { "io.modelcontextprotocol/clientInfo": { name }, "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } } } } })}' http://platform:8090/connectors/messages`);
+check("the other harnesses can show it", form("claude-code").includes("input_required") && form("opencode").includes("BLOCKED"), form("claude-code"));
+const read = await use("approval-required", ["messages", "list_messages"], {});
+check("reading is not asked about", read.kinds === "" && read.text.includes("NO MESSAGES"), read);
+const wrote = await use("approval-required", ["own-tides", "next_tide"], {});
+check("in the mode that asks, what may write is", wrote.kinds !== "" && wrote.text.includes("noon"), wrote);
+asking.client.close();
 await bruno.api(`connectors/${own.id}/key`, "DELETE");
 check("disconnecting takes it away", !ask("bruno", "own-tides").includes("noon"));
 check("where nobody can sign in, it says so", (await add({ title: "Closed", access: "account" })).status === 502);
