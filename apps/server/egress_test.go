@@ -23,7 +23,7 @@ func TestPublic(t *testing.T) {
 func TestLastUsage(t *testing.T) {
 	stream := `data: {"choices":[{"delta":{"content":"\"usage\": 3"}}],"usage":null}` + "\n\n" +
 		`data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":2,"cost":0.004}}` + "\n\ndata: [DONE]\n\n"
-	if u, ok := lastUsage([]byte(stream)); !ok || u.Cost != 0.004 || u.Input != 7 {
+	if u, ok := lastUsage([]byte(stream)); !ok || *u.Cost != 0.004 || u.Input != 7 {
 		t.Error(u, ok)
 	}
 	if _, ok := lastUsage([]byte(`data: {"usage":null}`)); ok {

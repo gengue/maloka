@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -81,32 +83,7 @@ func Ask(ctx context.Context, address, token string, first bool, ask Question) (
 		return "", err
 	}
 	defer t.conn.CloseNow()
-	chat, err := t.chat(ctx, ask.Thread)
-	if err != nil && !errors.Is(err, ErrChatGone) || errors.Is(err, ErrChatGone) && !first {
-		return "", err
-	}
-	model := ask.Selection
-	if len(model) == 0 {
-		if model, err = chat.model(ask.Models); err != nil && !chat.has(ask.Message) {
-			return "", err
-		}
-	}
-	switch {
-	case chat.has(ask.Message):
-	case first:
-		if err := makeProject(ctx, address, token); err != nil {
-			return "", err
-		}
-		err = t.call(ctx, "orchestration.launchThread", map[string]any{
-			"commandId": rand.Text(), "threadId": ask.Thread, "projectId": project, "title": ask.Title, "modelSelection": model,
-			"runtimeMode": "full-access", "interactionMode": "default", "workspaceStrategy": map[string]string{"type": "root"},
-			"initialMessage": map[string]any{"messageId": ask.Message, "text": ask.Text, "attachments": []any{}}}, nil)
-	default:
-		err = t.command(ctx, map[string]any{"type": "message.dispatch", "threadId": ask.Thread, "messageId": ask.Message, "text": ask.Text,
-			"attachments": []any{}, "createdBy": "user", "creationSource": "web", "modelSelection": model,
-			"dispatchMode": map[string]string{"type": "start_immediately"}})
-	}
-	if err != nil {
+	if err := t.send(ctx, address, token, first, ask); err != nil {
 		return "", err
 	}
 	for {
@@ -115,7 +92,8 @@ func Ask(ctx context.Context, address, token string, first bool, ask Question) (
 			return "", ctx.Err()
 		case <-time.After(time.Second):
 		}
-		if chat, err = t.chat(ctx, ask.Thread); err != nil {
+		chat, err := t.chat(ctx, ask.Thread)
+		if err != nil {
 			return "", err
 		}
 		if question := chat.asks(); question != "" {
@@ -128,6 +106,44 @@ func Ask(ctx context.Context, address, token string, first bool, ask Question) (
 			return answer, err
 		}
 	}
+}
+
+// sending keeps two requests with the same message from both finding that it is not there yet.
+// ponytail: messages share 64 locks, so an unrelated one may wait a little.
+var sending [64]sync.Mutex
+
+// send puts the message in the chat unless it is there.
+func (t *connection) send(ctx context.Context, address, token string, first bool, ask Question) error {
+	h := fnv.New32a()
+	h.Write([]byte(ask.Message))
+	lock := &sending[h.Sum32()%uint32(len(sending))]
+	lock.Lock()
+	defer lock.Unlock()
+	chat, err := t.chat(ctx, ask.Thread)
+	if err != nil && !errors.Is(err, ErrChatGone) || errors.Is(err, ErrChatGone) && !first {
+		return err
+	}
+	if chat.has(ask.Message) {
+		return nil
+	}
+	model := ask.Selection
+	if len(model) == 0 {
+		if model, err = chat.model(ask.Models); err != nil {
+			return err
+		}
+	}
+	if first {
+		if err := makeProject(ctx, address, token); err != nil {
+			return err
+		}
+		return t.call(ctx, "orchestration.launchThread", map[string]any{
+			"commandId": rand.Text(), "threadId": ask.Thread, "projectId": project, "title": ask.Title, "modelSelection": model,
+			"runtimeMode": "full-access", "interactionMode": "default", "workspaceStrategy": map[string]string{"type": "root"},
+			"initialMessage": map[string]any{"messageId": ask.Message, "text": ask.Text, "attachments": []any{}}}, nil)
+	}
+	return t.command(ctx, map[string]any{"type": "message.dispatch", "threadId": ask.Thread, "messageId": ask.Message, "text": ask.Text,
+		"attachments": []any{}, "createdBy": "user", "creationSource": "web", "modelSelection": model,
+		"dispatchMode": map[string]string{"type": "start_immediately"}})
 }
 
 // model is the one the chat has, or the first of those allowed if it has none of them.
@@ -150,25 +166,17 @@ func Environment(ctx context.Context, address, token string) (string, error) {
 	return about.EnvironmentID, err
 }
 
-// Stop ends what a chat is doing, if anything.
+// Stop ends what a chat is doing, if anything, with the jobs it gave.
 func Stop(ctx context.Context, address, token, thread string) error {
 	t, err := dial(ctx, address, token)
 	if err != nil {
 		return err
 	}
 	defer t.conn.CloseNow()
-	chat, err := t.chat(ctx, thread)
-	if err != nil {
+	if _, err := t.chat(ctx, thread); err != nil {
 		return err
 	}
-	for _, r := range chat.Runs {
-		if r.working() || r.Status == "queued" {
-			if err := t.command(ctx, map[string]any{"type": "run.interrupt", "threadId": thread, "runId": r.ID}); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return t.command(ctx, map[string]any{"type": "thread.stop", "threadId": thread})
 }
 
 // Create makes an empty chat.

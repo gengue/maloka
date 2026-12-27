@@ -42,6 +42,8 @@ check("a bot that is not there is refused", (await v1("messages", { text: "x", b
   const post = (text, once) => realFetch(`${APP}/v1/messages`, { method: "POST", headers: { authorization: `Bearer ${key}`, "idempotency-key": once }, body: JSON.stringify({ text }) }).then((r) => r.json());
   const asked = [await post("only once", "order-7"), await post("only once", "order-7"), await post("only once", "order-8")];
   check("a message sent again is the same one", asked[0].answer.includes("only once") && asked[0].chat === asked[1].chat && asked[0].chat !== asked[2].chat, asked);
+  const together = await Promise.all([post("at once", "order-9"), post("at once", "order-9")]);
+  check("also when both arrive together", together.every((one) => one.status === "done" && one.chat === together[0].chat), together);
   check("an answer says where to open it", new RegExp(`^${APP}/[0-9a-f-]{36}/${asked[0].chat}$`).test(asked[0].link), asked[0]);
   const slow = v1("messages", { text: 'CALL shell {"command":"sleep 50","description":"Wait"}', chat: asked[2].chat });
   await new Promise((r) => setTimeout(r, 6000));
@@ -65,7 +67,7 @@ check("a bot that is not there is refused", (await v1("messages", { text: "x", b
   check("but chats do not offer them", inChats().includes(chatModel) && !inChats().includes("test/painter"));
   const painted = await v1("images/generations", { model: "test/painter", prompt: "a lighthouse" });
   check("a picture arrives whole, with its cost written down", painted.body.data?.[0].b64_json.length === 400_000 && spent("test/painter") === "1|0.04", spent("test/painter"));
-  check("and so do embeddings", (await v1("embeddings", { model: "test/meaning", input: ["tide"] })).body.data?.[0].embedding.length === 512 && spent("test/meaning").startsWith("1|"), spent("test/meaning"));
+  check("and so do embeddings", (await v1("embeddings", { model: "test/meaning", input: ["tide"] })).body.data?.[0].embedding.length === 512 && spent("test/meaning") === "1|0.0001", spent("test/meaning"));
   sql(`insert into spend_limits (kind, ref_id, period, usd) values ('user', ${brunoId}, 'day', 0.001) on conflict do nothing`);
   check("the person's limit holds for them too", (await v1("images", { model: "test/painter", prompt: "one more" })).status === 402);
   sql(`delete from spend_limits where kind = 'user' and ref_id = ${brunoId} and period = 'day'`);

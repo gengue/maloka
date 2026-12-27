@@ -25,18 +25,25 @@ export function ModelsTab() {
     names: Record<string, string>;
   }>("admin/models");
   const [search, setSearch] = useState("");
+  const [saving, setSaving] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   if (!data) return null;
   const { chosen, more, names, offered, others } = data;
-  const save = (models: string[]) =>
-    void api("admin/settings", "PUT", { models }).then(reload, failed);
-  const saveMore = (moreModels: string[]) =>
-    void api("admin/settings", "PUT", { moreModels }).then(reload, failed);
-  const rename = ({ id, name }: { id: string; name: string }) =>
-    void api("admin/settings", "PUT", { modelNames: { [id]: name } }).then(() => {
+  // One change at a time, because each one sends the whole list.
+  const change = async (what: object) => {
+    setSaving(true);
+    try {
+      await api("admin/settings", "PUT", what);
       setRenaming(undefined);
-      reload();
-    }, failed);
+      await reload();
+    } catch (error) {
+      failed(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const save = (models: string[]) => void change({ models });
+  const saveMore = (moreModels: string[]) => void change({ moreModels });
   const words = search.trim().toLowerCase();
   const found = [
     ...offered,
@@ -73,7 +80,7 @@ export function ModelsTab() {
     );
   };
   return (
-    <>
+    <fieldset disabled={saving} className="contents">
       <Section title="People can use" about="Prices are for a million tokens, about 750,000 words.">
         <List>
           {chosen.map((id, index) =>
@@ -83,7 +90,7 @@ export function ModelsTab() {
                   className="flex w-full items-center gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    rename(renaming);
+                    void change({ modelNames: { [id]: renaming.name } });
                   }}
                 >
                   <Input
@@ -188,6 +195,6 @@ export function ModelsTab() {
           </List>
         )}
       </Section>
-    </>
+    </fieldset>
   );
 }

@@ -17,7 +17,7 @@ http.createServer(async (req, res) => {
   if (outside(req, res, body)) return;
   if (req.method !== "POST") return res.setHeader("content-type", "application/json").end(readFileSync(new URL("models.json", import.meta.url)));
   if (req.url.endsWith("/images")) return picture(res);
-  if (req.url.endsWith("/embeddings")) return embeddings(res, JSON.parse(body).input);
+  if (req.url.endsWith("/embeddings")) return embeddings(res, JSON.parse(body));
   const { messages, tools = [], stream } = JSON.parse(body);
   if (text(messages[0]?.content).startsWith("A person who does not program describes a bot")) return bot(res, JSON.parse(text(messages[1].content)));
   if (text(messages[0]?.content).startsWith("A new note was added")) return oldNotes(res, JSON.parse(text(messages[1].content)), text(messages[0].content).includes("\"unclear\""));
@@ -56,13 +56,14 @@ const picture = (res) => res.setHeader("content-type", "application/json").end(J
 
 // Texts with the same words have the same meaning here, and "vessel" means "ship".
 const wordsIn = (said) => said.toLowerCase().replaceAll("vessel", "ship").match(/[\p{L}\d]+/gu) ?? [];
-function embeddings(res, input) {
+// The model made for programs says no cost, as OpenRouter may do.
+function embeddings(res, { input, model }) {
   const data = input.map((said, index) => {
     const embedding = Array(512).fill(0);
     for (const word of wordsIn(said.replace(/^Instruct:.*\nQuery: /, ""))) embedding[[...word].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) % 512, 7)] += 0.1;
     return { index, embedding };
   });
-  res.setHeader("content-type", "application/json").end(JSON.stringify({ data, usage: { prompt_tokens: 5, cost: 0.0001 } }));
+  res.setHeader("content-type", "application/json").end(JSON.stringify({ data, usage: { prompt_tokens: 5, cost: model === "test/meaning" ? undefined : 0.0001 } }));
 }
 
 // A note puts out of date those that start with the same three words. Two that say "per" something contradict each other, if that is asked.

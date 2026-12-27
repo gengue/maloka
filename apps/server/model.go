@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,13 @@ type model struct {
 // gives says whether any of these is among what the model answers with.
 func (m model) gives(kinds ...string) bool {
 	return slices.ContainsFunc(kinds, func(kind string) bool { return slices.Contains(m.About.Outputs, kind) })
+}
+
+// prices are in dollars for one token.
+func (m model) prices() (input, output float64) {
+	input, _ = strconv.ParseFloat(m.Pricing.Prompt, 64)
+	output, _ = strconv.ParseFloat(m.Pricing.Completion, 64)
+	return input, output
 }
 
 // catalogue keeps the provider's list of models for a while.
@@ -320,12 +328,9 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 	}
 	u, ok := lastUsage(tail)
 	if !ok {
-		u, ok = lastUsage(head)
+		u, _ = lastUsage(head)
 	}
-	if !ok {
-		log.Printf("model call of user %d: the provider reported no cost", user.ID)
-	}
-	if err := p.q.AddUsage(ctx, db.AddUsageParams{UserID: user.ID, Model: model, InputTokens: u.Input, OutputTokens: u.Output, Usd: u.Cost, ProgramID: program}); err != nil {
+	if err := p.q.AddUsage(ctx, db.AddUsageParams{UserID: user.ID, Model: model, InputTokens: u.Input, OutputTokens: u.Output, Usd: p.costOf(ctx, model, u), ProgramID: program}); err != nil {
 		log.Println("usage:", err)
 	}
 }
@@ -336,9 +341,29 @@ func (a *App) overLimit(ctx context.Context, id int64) (bool, error) {
 }
 
 type usage struct {
-	Input  int64   `json:"prompt_tokens"`
-	Output int64   `json:"completion_tokens"`
-	Cost   float64 `json:"cost"`
+	Input  int64    `json:"prompt_tokens"`
+	Output int64    `json:"completion_tokens"`
+	Cost   *float64 `json:"cost"`
+}
+
+// costOf is what the provider says a call cost. Some answers, such as embeddings, may only say how many tokens it took,
+// and then it is what they cost on the provider's list.
+func (a *App) costOf(ctx context.Context, id string, u usage) float64 {
+	if u.Cost != nil {
+		return *u.Cost
+	}
+	log.Println("model call: no cost reported by", id)
+	known, err := a.catalogue.list(ctx, a.OpenRouterURL)
+	if err != nil {
+		log.Println("models:", err)
+		return 0
+	}
+	at := slices.IndexFunc(known, func(m model) bool { return m.ID == id })
+	if at < 0 {
+		return 0
+	}
+	input, output := known[at].prices()
+	return float64(u.Input)*input + float64(u.Output)*output
 }
 
 // lastUsage finds the last usage block, which the provider puts at the end of streams and of most plain answers.

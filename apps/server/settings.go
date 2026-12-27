@@ -220,8 +220,7 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 		if !slices.Contains(m.Parameters, "tools") && !slices.Contains(chosen, m.ID) {
 			continue
 		}
-		input, _ := strconv.ParseFloat(m.Pricing.Prompt, 64)
-		output, _ := strconv.ParseFloat(m.Pricing.Completion, 64)
+		input, output := m.prices()
 		out = append(out, offer{m.ID, m.Name, input * 1e6, output * 1e6})
 	}
 	slices.SortFunc(out, func(x, y offer) int { return strings.Compare(x.Name, y.Name) })

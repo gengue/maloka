@@ -565,11 +565,12 @@ func (a *App) askProvider(ctx context.Context, account db.User, path, model stri
 	if err := json.Unmarshal(raw, &paid); err != nil {
 		return err
 	}
-	if err := a.q.AddUsage(context.WithoutCancel(ctx), db.AddUsageParams{UserID: account.ID, Model: model, InputTokens: paid.Usage.Input, OutputTokens: paid.Usage.Output, Usd: paid.Usage.Cost}); err != nil {
+	usd := a.costOf(ctx, model, paid.Usage)
+	if err := a.q.AddUsage(context.WithoutCancel(ctx), db.AddUsageParams{UserID: account.ID, Model: model, InputTokens: paid.Usage.Input, OutputTokens: paid.Usage.Output, Usd: usd}); err != nil {
 		log.Println("usage:", err)
 	}
 	if spent, ok := ctx.Value(spentKey{}).(*float64); ok {
-		*spent += paid.Usage.Cost
+		*spent += usd
 	}
 	return json.Unmarshal(raw, into)
 }
