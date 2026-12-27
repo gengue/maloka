@@ -45,7 +45,7 @@
   through the control plane, which adds the key; it never enters an environment. An environment starts again when its integrations change, once
   its agent has finished.
   With OpenCode, a server that asks the person by itself (MCP elicitation) is refused at once, because T3 Code does not show it yet.
-  An API works the same way: skills and scripts call it through the control plane, without its key. People and team spaces can add their own
+  An API works the same way: it is one tool that takes a method, a path and a body, and scripts call it through the control plane, without its key. People and team spaces can add their own
   integrations; those only reach the internet, never the server's own network.
   `apps/server/connectors/*.yaml` are the ones an administrator only has to set up, with the steps to follow. `CONNECTIONS_DIR` adds those a company starts
   with. One file can describe several servers that share a sign-in, like Google's (`parts`). A part can also be a plain API (`kind: api`): messages in Google Chat are sent that way. Parts left out can be added later, with the same client. That is only for systems whose renewal key stays the

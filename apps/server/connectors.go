@@ -336,7 +336,7 @@ func connectorFiles(list []db.ConnectorsForRow) (opencode map[string]any, codex 
 		fmt.Fprintf(&toml, "\n[mcp_servers.%s]\nurl = %q\nbearer_token_env_var = \"OPENROUTER_API_KEY\"\n", name, at)
 	}
 	for _, c := range list {
-		if c.Ready && c.Kind == "mcp" && !ourServer(c.Slug) {
+		if c.Ready && c.Kind != "cli" && !ourServer(c.Slug) {
 			add(c.Slug, "/connectors/"+c.Slug)
 		}
 	}
@@ -363,5 +363,5 @@ func apiRules(list []db.ConnectorsForRow) string {
 	if out == "" {
 		return ""
 	}
-	return "APIs you can call, also from scripts. Send the header \"Authorization: Bearer $OPENROUTER_API_KEY\" and the right key is put in its place. Never ask anyone for these keys.\n" + out
+	return "APIs that scripts can call. In a chat, use the tool with the same name. A script sends the header \"Authorization: Bearer $OPENROUTER_API_KEY\" and the right key is put in its place. Never ask anyone for these keys.\n" + out
 }

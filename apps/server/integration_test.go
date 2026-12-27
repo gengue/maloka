@@ -475,6 +475,12 @@ func checkFamily(t *testing.T, a *App, ana, bruno *tester, add func(*testing.T, 
 	if _, out, _ := bruno.agent(modelAt, "GET", "/apis/suite-chat/me", ""); !strings.Contains(out, `"bruno"`) {
 		t.Error("a part that is an API does not use the sign-in:", out)
 	}
+	for path, want := range map[string]string{"me": `\"bruno\"`, "/me": `\"bruno\"`, "../mcp": "not valid", "http://evil.test/me": "not valid"} {
+		_, out, _ := bruno.agent(modelAt, "POST", "/connectors/suite-chat", fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request","arguments":{"method":"GET","path":%q}}}`, path))
+		if !strings.Contains(out, want) {
+			t.Errorf("the tool of an API, for %s: %s", path, out)
+		}
+	}
 	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", ana.find(t, "Suite chat").ID), nil)
 	// Removing one part leaves the sign-in that the other uses.
 	bruno.signIn(t, "Suite mail")

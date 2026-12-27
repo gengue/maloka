@@ -28,7 +28,9 @@ func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.U
 		refuse(w, http.StatusInternalServerError, "Try again")
 		return
 	}
-	at := slices.IndexFunc(list, func(c db.ConnectorsForRow) bool { return c.Slug == slug && c.Kind == kind })
+	at := slices.IndexFunc(list, func(c db.ConnectorsForRow) bool {
+		return c.Slug == slug && (c.Kind == kind || kind == "mcp" && c.Kind == "api")
+	})
 	if at >= 0 && app != nil && !mayUse(*app, list[at]) {
 		refuse(w, http.StatusForbidden, "This app is not allowed to use it")
 		return
@@ -38,6 +40,10 @@ func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.U
 		return
 	}
 	c := list[at]
+	if kind == "mcp" && c.Kind == "api" {
+		answering(w, r, func() error { return p.apiTool(w, r, user, app, c) })
+		return
+	}
 	key, err := p.keyOf(r.Context(), c, user.ID)
 	if err != nil {
 		log.Printf("connector %s, person %d: %v", c.Slug, user.ID, err)
