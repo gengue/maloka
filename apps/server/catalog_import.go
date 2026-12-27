@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -78,9 +79,10 @@ func (a *App) fromGitLab(r *http.Request, user db.User, u *url.URL) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	site, key, client := &url.URL{Scheme: "https", Host: "gitlab.com"}, "", http.DefaultClient
+	site, key, client := &url.URL{Scheme: "https", Host: "gitlab.com"}, "", *http.DefaultClient
+	host := net.JoinHostPort(u.Hostname(), cmp.Or(u.Port(), "443"))
 	at := slices.IndexFunc(list, func(c db.ConnectorsForRow) bool {
-		return c.Kind == "cli" && c.Env == gitLabToken && c.Ready && isAt(c.Url, u.Host)
+		return c.Kind == "cli" && c.Env == gitLabToken && c.Ready && isAt(c.Url, host)
 	})
 	if at < 0 && u.Host != site.Host {
 		return nil, errors.New("not a GitLab that the person connected")
@@ -93,7 +95,7 @@ func (a *App) fromGitLab(r *http.Request, user db.User, u *url.URL) (map[string]
 			return nil, err
 		}
 		if list[at].OwnerID != nil {
-			client = outsideClient
+			client = *outsideClient
 		}
 	}
 	project, page, _ := strings.Cut(strings.Trim(strings.TrimPrefix(u.Path, strings.TrimSuffix(site.Path, "/")), "/"), "/-/")
@@ -110,7 +112,9 @@ func (a *App) fromGitLab(r *http.Request, user db.User, u *url.URL) (map[string]
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
-	return unpack(client, req, where[2])
+	// It would take the key along, or lead inside our network.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return unpack(&client, req, where[2])
 }
 
 // unpack fetches an archive and keeps what is in one of its folders, or everything.

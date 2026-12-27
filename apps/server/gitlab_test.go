@@ -69,6 +69,10 @@ func fakeGitLab(t *testing.T) (site string) {
 		say(w, http.StatusOK, fmt.Sprintf(`{"id":1,"username":%q}`, who(r)))
 	})
 	m.HandleFunc("GET /api/v4/projects/{project}/repository/archive.tar.gz", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("project") == "tides/moved" {
+			http.Redirect(w, r, "/api/v4/projects/tides%2Ftables/repository/archive.tar.gz?sha=main", http.StatusFound)
+			return
+		}
 		if who(r) == "" || r.PathValue("project") != "tides/tables" || r.FormValue("sha") != "main" {
 			http.NotFound(w, r)
 			return
@@ -100,17 +104,16 @@ func fakeGitLab(t *testing.T) (site string) {
 	roots.AddCert(ca)
 	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
 	at := server.Listener.Addr().String()
-	site = fmt.Sprintf("%s:%d", name, server.Listener.Addr().(*net.TCPAddr).Port)
 	way := http.DefaultTransport.(*http.Transport)
 	dial := way.DialContext
 	t.Cleanup(func() { way.DialContext = dial })
 	way.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		if address == site {
+		if address == name+":443" {
 			address = at
 		}
 		return dial(ctx, network, address)
 	}
-	return "https://" + site
+	return "https://" + name
 }
 
 func say(w http.ResponseWriter, status int, text string) {
@@ -207,6 +210,9 @@ func checkGitLab(t *testing.T, a *App, ana, bruno *tester) {
 	}
 	if status, out := find(bruno, site+"/tides/tables/-/tree/main/skills"); status != 200 || !strings.Contains(out, `"Tide"`) || strings.Contains(out, `"Other"`) {
 		t.Error(status, out)
+	}
+	if status, _ := find(bruno, site+"/tides/moved/-/tree/main/skills"); status != 400 {
+		t.Error("followed it elsewhere:", status)
 	}
 	if status, _ := find(ana, site+"/tides/tables/-/tree/main/skills"); status != 400 {
 		t.Error("read a GitLab that she did not connect:", status)
