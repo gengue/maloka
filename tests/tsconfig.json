@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  // What the company server answers is not described anywhere, so what comes from it is "any" without saying so each time.
+  "compilerOptions": { "noImplicitAny": false, "useUnknownInCatchVariables": false },
+  "include": ["."],
+  "exclude": ["node_modules", "apps"]
+}

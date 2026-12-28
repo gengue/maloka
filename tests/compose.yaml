@@ -35,7 +35,7 @@ services:
   llm:
     image: node:24-slim
     init: true
-    command: ["node", "/test/llm.mjs"]
+    command: ["node", "/test/llm.ts"]
     environment: { DEBUG: "1" }
     volumes: ["./tests:/test:ro"]
     ports: ["127.0.0.1:${OUTSIDE_PORT:-48184}:8090"]
@@ -44,7 +44,7 @@ services:
     image: "${ENVIRONMENT_IMAGES}" # for its git
     init: true
     user: root
-    entrypoint: ["node", "/test/gitlab.mjs"]
+    entrypoint: ["node", "/test/gitlab.ts"]
     volumes: ["./tests:/test:ro", "trust:/trust"]
     ports: ["127.0.0.1:${GITLAB_PORT:-48188}:443"]
     networks: { main: { aliases: [git.example.test] } }

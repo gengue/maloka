@@ -81,5 +81,5 @@ launcher_icon_size = 26
 launcher_icon_theme = Adwaita
 startup_notifications = 0
 X
-  node screen.mjs programs | while read -r file; do echo "launcher_item_app = $file"; done
+  node screen.ts programs | while read -r file; do echo "launcher_item_app = $file"; done
 } > tint2rc

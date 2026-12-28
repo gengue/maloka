@@ -33,6 +33,6 @@ By hand:
 - `2-life`: turning off, automations, and changing T3 Code's version and back. Needs an image of an older one:
   `docker build --build-arg T3_VERSION=0.1.17 -t workspace-env:0.1.17 apps/environment`.
 - `3-real`: a few cents with the real model, on a setup without `tests/compose.yaml`.
-- `evals/main-chat.mjs`: whether a real model gives work to the right bot. Costs money too.
+- `evals/main-chat.ts`: whether a real model gives work to the right bot. Costs money too.
 
-`llm.mjs` is the stand-in for the model, `outside.mjs` for Google Chat, Slack, ClickUp and email, and `gitlab.mjs` for GitLab. `simulator/` is for the server's own tests.
+`llm.ts` is the stand-in for the model, `outside.ts` for Google Chat, Slack, ClickUp and email, and `gitlab.ts` for GitLab. `simulator/` is for the server's own tests.

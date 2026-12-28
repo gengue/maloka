@@ -1,0 +1,20 @@
+{
+  // The scripts, which Node runs as they are. The web is checked by scripts/build.sh, inside T3 Code's source.
+  "compilerOptions": {
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "target": "esnext",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "module": "nodenext",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["brand", "apps/desktop", "apps/environment"],
+  "exclude": ["**/node_modules", "apps/desktop/dist", "apps/desktop/.run"]
+}

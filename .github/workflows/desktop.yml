@@ -38,7 +38,7 @@ jobs:
       - name: Get the parts
         run: |
           npm ci --no-audit --no-fund & install=$!
-          node parts.mjs
+          node parts.ts
           wait $install
 
       - name: Mac's key for notarizing
@@ -66,7 +66,7 @@ jobs:
           AZURE_SIGNING_ACCOUNT: ${{ runner.os == 'Windows' && secrets.AZURE_SIGNING_ACCOUNT || '' }}
           AZURE_SIGNING_PROFILE: ${{ runner.os == 'Windows' && secrets.AZURE_SIGNING_PROFILE || '' }}
           AZURE_SIGNING_PUBLISHER: ${{ runner.os == 'Windows' && secrets.AZURE_SIGNING_PUBLISHER || '' }}
-        run: npx electron-builder --config builder.cjs --publish never -c.extraMetadata.version="$VERSION"
+        run: npx electron-builder --config builder.ts --publish never -c.extraMetadata.version="$VERSION"
 
       # An app of one company opens that company's, so there is nothing to try here.
       - name: Install it and try it
@@ -76,13 +76,13 @@ jobs:
             macOS)
               hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/dmg" dist/*.dmg
               cp -R "$RUNNER_TEMP/dmg/Maloka.app" "$RUNNER_TEMP/"
-              node check.mjs "$RUNNER_TEMP/Maloka.app/Contents/MacOS/Maloka" ;;
+              node check.ts "$RUNNER_TEMP/Maloka.app/Contents/MacOS/Maloka" ;;
             Windows)
               pwsh -c 'Start-Process -Wait (Get-Item dist/*.exe) /S'
-              node check.mjs "$LOCALAPPDATA/Programs/maloka/Maloka.exe" ;;
+              node check.ts "$LOCALAPPDATA/Programs/maloka/Maloka.exe" ;;
             Linux)
               sudo apt-get update -qq; sudo apt-get install -y -qq ./dist/*.deb >/dev/null
-              xvfb-run -a node check.mjs /opt/Maloka/maloka ;;
+              xvfb-run -a node check.ts /opt/Maloka/maloka ;;
           esac
 
       - name: See the signature

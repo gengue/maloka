@@ -7,11 +7,12 @@
   "author": "Maloka",
   "license": "MIT",
   "private": true,
-  "main": "main.cjs",
+  "type": "module",
+  "main": "main.ts",
   "desktopName": "maloka.desktop",
   "scripts": {
-    "pack": "node parts.mjs && electron-builder --config builder.cjs --publish never",
-    "check": "node check.mjs"
+    "pack": "node parts.ts && electron-builder --config builder.ts --publish never",
+    "check": "node check.ts"
   },
   "dependencies": { "electron-updater": "6.8.11" },
   "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0" }

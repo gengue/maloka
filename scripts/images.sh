@@ -7,5 +7,5 @@ docker build --build-arg T3_VERSION="$(scripts/version.sh)" -t "$image" apps/env
 [ "${1:-}" = screen ] || exit 0
 docker build --build-arg ENVIRONMENT="$image" -t "$image-screen" apps/environment/screen
 docker run --rm --init --cap-drop ALL --security-opt no-new-privileges:true --memory 4g --pids-limit 1024 --shm-size 512m \
-  -e SCREEN_TURN_MS=3000 -v "$PWD/apps/environment/screen/screen.test.mjs:/opt/screen/screen.test.mjs:ro" "$image-screen" \
-  node --test --test-reporter=spec /opt/screen/screen.test.mjs
+  -e SCREEN_TURN_MS=3000 -v "$PWD/apps/environment/screen/screen.test.ts:/opt/screen/screen.test.ts:ro" "$image-screen" \
+  node --test --test-reporter=spec /opt/screen/screen.test.ts
