@@ -245,6 +245,12 @@ await admin.getByLabel("Name", { exact: true }).fill("Harbor AI");
 await admin.keyboard.press("Enter");
 check("a model takes the company's name", await admin.getByText("Harbor AI", { exact: true }).waitFor().then(() => true));
 if (process.env.SHOTS) await admin.screenshot({ path: `${process.env.SHOTS}/models.png` });
+// First the harness, then its model.
+await admin.locator("section", { hasText: "New chats start with" }).getByRole("button").first().click();
+await admin.waitForTimeout(1000);
+if (process.env.SHOTS) await admin.screenshot({ path: `${process.env.SHOTS}/start-with.png` });
+console.log(await admin.getByRole("dialog").or(admin.locator("[data-slot=popover-popup]")).first().ariaSnapshot().catch(String));
+await admin.keyboard.press("Escape");
 await page.goto(APP);
 check("which people see where they pick one", await page.getByRole("button", { name: /Harbor AI/ }).first().waitFor({ timeout: 60_000 }).then(() => true));
 if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/picker.png` });

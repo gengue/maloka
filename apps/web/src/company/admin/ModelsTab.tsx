@@ -1,11 +1,11 @@
 import { PencilIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { api, type Offer, type OtherOffer } from "../shared/api";
 import { StartWith, type Start } from "./StartWith";
-import { failed, List, Note, Row, Section, useApi } from "../shared/parts";
+import { failed, List, Note, Row, Section } from "../shared/parts";
 
 const KINDS: Record<string, string> = {
   image: "Images",
@@ -16,33 +16,38 @@ const KINDS: Record<string, string> = {
 
 const price = (usd: number) => `$${usd.toFixed(2)}`;
 
+type Models = {
+  offered: Offer[];
+  chosen: string[];
+  others: OtherOffer[];
+  more: string[];
+  names: Record<string, string>;
+  start: Start;
+};
+
 /** Which models people can choose. */
 export function ModelsTab() {
-  const [data, reload] = useApi<{
-    offered: Offer[];
-    chosen: string[];
-    others: OtherOffer[];
-    more: string[];
-    names: Record<string, string>;
-    start: Start;
-  }>("admin/models");
+  const [data, setData] = useState<Models>();
+  const load = () => api<Models>("admin/models").then(setData);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads from the company's server when the page opens
+  useEffect(() => void load().catch(failed), []);
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   if (!data) return null;
   const { chosen, more, names, offered, others, start } = data;
-  // One change at a time, because each one sends the whole list.
+  // One change at a time, because each one sends the whole list. If the new list does not come, nothing more can be changed here.
   const change = async (what: object) => {
     setSaving(true);
     try {
       await api("admin/settings", "PUT", what);
-      setRenaming(undefined);
-      await reload();
     } catch (error) {
       failed(error);
-    } finally {
       setSaving(false);
+      return;
     }
+    setRenaming(undefined);
+    await load().then(() => setSaving(false), failed);
   };
   const save = (models: string[]) => void change({ models });
   const saveMore = (moreModels: string[]) => void change({ moreModels });
