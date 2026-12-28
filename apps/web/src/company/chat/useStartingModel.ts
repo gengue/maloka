@@ -1,6 +1,6 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
 import type { DraftId, DraftThreadState } from "../../composerDraftStore";
 import { seedDraftModelSelection } from "../../lib/seedDraftModelSelection";
@@ -12,17 +12,25 @@ import { seedDraftModelSelection } from "../../lib/seedDraftModelSelection";
 export function useStartingModel(
   draftId: DraftId | null,
   draft: Pick<DraftThreadState, "environmentId" | "projectId"> | null,
-  chosen: ModelSelection | null,
-  kept: ModelSelection | null,
-  signedOut: boolean,
+  models: {
+    /** What new chats start with, and what they do for who cannot use it. */
+    chosen: ModelSelection | null;
+    otherwise: ModelSelection | null;
+    /** Which of the two it is now. */
+    now: ModelSelection | null;
+    kept: ModelSelection | null;
+  },
 ) {
-  const before = useRef(signedOut);
   const { environmentId, projectId } = draft ?? {};
-  const wrong = signedOut && chosen !== null && kept?.instanceId === chosen.instanceId;
+  const { chosen, otherwise, now, kept } = models;
+  const other =
+    chosen !== null &&
+    kept !== null &&
+    now !== null &&
+    kept.instanceId !== now.instanceId &&
+    (kept.instanceId === chosen.instanceId || kept.instanceId === otherwise?.instanceId);
   useEffect(() => {
-    const back = before.current && !signedOut;
-    before.current = signedOut;
-    if (draftId && environmentId && projectId && (wrong || back))
+    if (other && draftId && environmentId && projectId)
       seedDraftModelSelection(draftId, scopeProjectRef(environmentId, projectId));
-  }, [draftId, environmentId, projectId, wrong, signedOut]);
+  }, [draftId, environmentId, projectId, other]);
 }

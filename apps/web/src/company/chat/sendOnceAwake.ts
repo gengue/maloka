@@ -39,7 +39,8 @@ export function useSendOnceAwake<How extends readonly unknown[]>({
     const held = waiting.current;
     if (asleep || held === null) return;
     waiting.current = null;
-    sendNow(held);
+    // Right after this the chat may still change to a model that the person has an account for (useStartingModel).
+    setTimeout(sendNow, 0, held);
   }, [asleep, sendNow]);
   return (...how) => {
     const empty = text.current.trim() === "" && attached(draft()).length === 0;

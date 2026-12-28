@@ -263,7 +263,7 @@ await page.waitForTimeout(3000);
 await page.goto(APP);
 check("who has no account there starts with the company's model", await page.getByRole("button", { name: /Harbor AI/ }).first().waitFor({ timeout: 60_000 }).then(() => true) && await page.waitForTimeout(8000).then(() => page.getByRole("button", { name: /Harbor AI/ }).first().isVisible()));
 // One that was opened before it was known, which the page keeps in the browser.
-const before = await page.evaluate(() => {
+const openedBefore = () => page.evaluate(() => {
   let changed = 0;
   const visit = (value) => {
     if (!value || typeof value !== "object") return;
@@ -281,9 +281,15 @@ const before = await page.evaluate(() => {
   addEventListener("pagehide", () => next.forEach(([key, text]) => localStorage.setItem(key, text)));
   return changed;
 });
+const before = await openedBefore();
 await page.reload();
 await page.waitForTimeout(8000);
 check("also in a chat that was opened before it was known", before > 0 && await page.getByRole("button", { name: /Harbor AI/ }).first().isVisible(), before);
+// And the first message, while the assistant is still starting.
+await openedBefore();
+docker("stop", "-t", "1", environment(sql("select id from users where email = 'carla@example.test'")));
+await page.reload();
+await box(page).waitFor();
 await send(page, "hello from here");
 check("and is answered", await page.getByText(/ECHO .*hello from here/).first().waitFor({ timeout: 60_000 }).then(() => true) && !(await page.locator("body").innerText()).includes("Not logged in"), await page.locator("body").innerText());
 await pick("opencode", "Harbor AI");
