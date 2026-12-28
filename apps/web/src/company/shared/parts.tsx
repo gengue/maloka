@@ -1,5 +1,12 @@
 import { type LucideIcon, PlusIcon, SearchIcon, UsersIcon, XIcon } from "lucide-react";
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "../../components/ui/button";
 import { DraftInput } from "../../components/ui/draft-input";
@@ -311,13 +318,28 @@ export const monthly = (data: People, kind: string, refId: number) =>
   data.limits.find((one) => one.kind === kind && one.refId === refId && one.period === "month")
     ?.usd ?? null;
 
-/** What the company's server says at this address, and a way to ask again. */
-export function useApi<T>(path: string): [T | undefined, () => Promise<void>] {
+/** What the company's server says at this address, and a way to ask again. It also asks when `state` changes. */
+export function useApi<T>(path: string, state = ""): [T | undefined, () => Promise<void>] {
   const [data, setData] = useState<T>();
-  const load = useCallback(() => api<T>(path).then(setData, failed), [path]);
+  const asked = useRef(0);
+  const load = useCallback(() => {
+    const turn = ++asked.current;
+    // Only the last answer counts: an earlier one can come after it.
+    return api<T>(path).then((next) => {
+      if (turn === asked.current) setData(next);
+    }, failed);
+  }, [path]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads from the company's server when the page opens
-  useEffect(() => void load(), [load]);
+  useEffect(() => void load(), [load, state]);
   return [data, load];
+}
+
+/** Asks again while somebody looks at the page. */
+export function useEvery(seconds: number, ask: () => Promise<void>): void {
+  useEffect(() => {
+    const timer = setInterval(() => document.hidden || void ask(), seconds * 1000);
+    return () => clearInterval(timer);
+  }, [seconds, ask]);
 }
 
 const NOT_CONNECTED: Record<string, string> = {

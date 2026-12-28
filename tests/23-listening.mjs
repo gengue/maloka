@@ -178,7 +178,11 @@ await page.getByRole("button", { name: "Keep this" }).first().waitFor(); await s
 const kept = await page.getByRole("listitem").filter({ hasText: "per booking" }).getByRole("button", { name: "Keep this" }).click().then(() => until(() => !live().some((t) => t.endsWith("per traveler"))));
 check("one click keeps one", kept && live().some((t) => t.endsWith("per booking")) && await until(async () => (await named("per booking")).against === null));
 check("each app has its own list", await page.getByRole("list").filter({ hasText: "Slack" }).getByRole("switch").count() === 2 && await page.getByRole("list").filter({ hasText: "Google Chat" }).getByRole("switch", { name: "#deck" }).count() === 0);
+await page.getByRole("button", { name: "Edit: Ropes are in shed four" }).click();
+const editing = page.getByRole("textbox", { name: "Note", exact: true }); await editing.fill("Ropes are in shed five");
 await sport.click(); await page.getByText("Football is on Friday").waitFor(); await shot("two");
+check("what one is writing stays when others come", await editing.inputValue().catch(() => "") === "Ropes are in shed five");
+await page.getByRole("button", { name: "Cancel" }).click();
 check("its notes appear by themselves", live().includes("Football is on Friday"));
 await sport.click(); await page.getByRole("button", { name: "Remove its note" }).click();
 check("a group's notes go in one click", await until(() => !live().includes("Football is on Friday")));

@@ -1,5 +1,7 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { create } from "zustand";
 
+import { readPreparedConnection } from "../../state/session";
 import type { Audience } from "../shared/api";
 import { WORK_FOLDER } from "./files";
 
@@ -28,15 +30,24 @@ export const AUDIENCE: Record<Audience, string> = {
   anyone: "Anyone with the link",
 };
 
-export const shareChat = (id: string, title: string) =>
-  share({ kind: "chat", source: id, title, content: () => chatText(id) });
+type Chat = Pick<EnvironmentThreadShell, "id" | "environmentId">;
+
+export const shareChat = (chat: Chat, title: string) =>
+  share({ kind: "chat", source: chat.id, title, content: () => chatText(chat) });
 
 type Item = { item: { type: string; text?: string; inputIntent?: string } };
 
 /** The conversation as text: what people wrote and what the assistant answered, without its steps. */
-async function chatText(id: string): Promise<Blob> {
-  const answer = await fetch(`/api/orchestration/threads/${encodeURIComponent(id)}/transcript`, {
-    headers: { "x-t3-orchestration-protocol": "2" },
+async function chatText({ id, environmentId }: Chat): Promise<Blob> {
+  // It is where the chat works: in the cloud, at our own address, or on this computer.
+  const where = readPreparedConnection(environmentId);
+  const pass = where?.httpAuthorization;
+  const path = `/api/orchestration/threads/${encodeURIComponent(id)}/transcript`;
+  const answer = await fetch(new URL(path, where?.httpBaseUrl ?? location.origin), {
+    headers: {
+      "x-t3-orchestration-protocol": "2",
+      ...(pass?._tag === "Bearer" ? { authorization: `Bearer ${pass.token}` } : {}),
+    },
   });
   if (!answer.ok) throw new Error("This chat could not be read. Try again.");
   const { items } = (await answer.json()) as { items: Item[] };

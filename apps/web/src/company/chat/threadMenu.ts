@@ -39,6 +39,6 @@ export function forMode<T extends string>(
 /** Does what our items say. T3 Code does the rest. */
 export function companyAction(action: string, thread: EnvironmentThreadShell): boolean {
   if (action !== SHARE) return false;
-  shareChat(thread.id, chatTitle(thread.title));
+  shareChat(thread, chatTitle(thread.title));
   return true;
 }

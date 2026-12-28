@@ -53,7 +53,7 @@ type Draft = {
   title: string;
   prompt: string;
   needs: string[];
-  schedule: Schedule;
+  schedule: ScheduledTask["schedule"];
 };
 
 const MORNING: Schedule = { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] };
@@ -139,7 +139,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
     task,
     title: task.title,
     ...splitNeeds(task.prompt),
-    schedule: isOurs(task.schedule) ? (task.schedule as Schedule) : MORNING,
+    schedule: task.schedule,
   });
 
   return (
@@ -174,9 +174,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{task.title}</p>
                   <p className="text-muted-foreground text-xs">
-                    {isOurs(task.schedule)
-                      ? describe(task.schedule as Schedule)
-                      : task.schedule.type}
+                    {describe(task.schedule)}
                     {!task.enabled
                       ? ` · Paused`
                       : task.nextRunAt
@@ -215,6 +213,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
                       <MenuItem
                         onClick={() => {
                           const { title, prompt, needs, schedule } = draftOf(task);
+                          if (!isOurs(schedule)) return;
                           setShared({
                             ...BLANK,
                             kind: "routine",
@@ -416,25 +415,20 @@ function Editor({
   const { schedule } = value;
   const set = (part: Partial<Draft>) => setValue({ ...value, ...part });
   const time = schedule.type === "fixed_time" ? schedule.timeOfDay : "09:00";
-  const rhythm =
-    schedule.type === "interval"
-      ? "hour"
-      : !schedule.weekdays?.length || schedule.weekdays.length === 7
-        ? "day"
-        : schedule.weekdays.length === 1
-          ? "week"
-          : "work";
+  const rhythm = rhythmOf(schedule);
   const change = (next: string) =>
     set({
       schedule:
-        next === "hour"
-          ? { type: "interval", everyMs: 3_600_000 }
-          : {
-              type: "fixed_time",
-              timeOfDay: time,
-              ...(next === "work" ? { weekdays: [1, 2, 3, 4, 5] } : {}),
-              ...(next === "week" ? { weekdays: [1] } : {}),
-            },
+        next === "own"
+          ? draft.schedule
+          : next === "hour"
+            ? { type: "interval", everyMs: 3_600_000 }
+            : {
+                type: "fixed_time",
+                timeOfDay: time,
+                ...(next === "work" ? { weekdays: [1, 2, 3, 4, 5] } : {}),
+                ...(next === "week" ? { weekdays: [1] } : {}),
+              },
     });
   return (
     <Dialog open onOpenChange={(open) => open || onClose()}>
@@ -486,6 +480,9 @@ function Editor({
                       ["day", "Every day"],
                       ["week", "Every week"],
                       ["hour", "Every hour"],
+                      ...(rhythmOf(draft.schedule) === "own"
+                        ? [["own", describe(rhythm === "own" ? schedule : draft.schedule)] as const]
+                        : []),
                     ]}
                     onChange={change}
                   />
@@ -552,11 +549,23 @@ function splitNeeds(text: string): { prompt: string; needs: string[] } {
       };
 }
 
-/** T3 Code also knows webhooks and single dates, which its own page edits. */
-const isOurs = (schedule: ScheduledTask["schedule"]) =>
+/** T3 Code also knows single dates and webhooks (the company does not allow those). They stay as they are, and are not shared. */
+const isOurs = (schedule: ScheduledTask["schedule"]): schedule is Schedule =>
   schedule.type === "fixed_time" || schedule.type === "interval";
 
-function describe(schedule: Schedule): string {
+/** Which of the choices it is. "own" is anything else that an assistant, or T3 Code's own page, made. */
+function rhythmOf(schedule: ScheduledTask["schedule"]): "hour" | "day" | "week" | "work" | "own" {
+  if (schedule.type === "interval") return schedule.everyMs === 3_600_000 ? "hour" : "own";
+  if (schedule.type !== "fixed_time") return "own";
+  const days = schedule.weekdays ?? [];
+  if (days.length === 0 || days.length === 7) return "day";
+  if (days.length === 1) return "week";
+  return days.join() === "1,2,3,4,5" ? "work" : "own";
+}
+
+function describe(schedule: ScheduledTask["schedule"]): string {
+  if (schedule.type === "once") return `Once, ${when(schedule.runAt)}`;
+  if (schedule.type === "webhook") return "When another program calls it";
   if (schedule.type === "interval") {
     const hours = schedule.everyMs / 3_600_000;
     return hours === 1 ? "Every hour" : `${Math.round(hours * 100) / 100} h`;

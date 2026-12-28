@@ -1,6 +1,6 @@
 // The web in a real browser (Chrome has to be installed): choosing, the simple way and the advanced one. Needs tests/compose.yaml, after 5-company.mjs.
 import { chromium } from "playwright-core";
-import { APP, check, docker, environment, login, sql, t3For } from "./client.mjs";
+import { APP, call, check, docker, environment, login, sql, t3For } from "./client.mjs";
 
 const browser = await chromium.launch({ channel: "chrome" });
 const troubles = [];
@@ -162,6 +162,21 @@ await account(page, "Automations");
 await page.getByRole("button", { name: /^Weekly report/ }).first().click();
 check("a ready automation only needs saving", (await page.getByRole("dialog").locator("textarea").first().inputValue()).length > 20);
 await page.keyboard.press("Escape");
+// What our editor has no choice for stays as it was.
+const OWN = { "New moon": { type: "once", runAt: "2099-01-02T03:04:00.000Z" }, "Net days": { type: "fixed_time", timeOfDay: "07:30", weekdays: [1, 3] } };
+const kept = async () => (await call(who, "scheduledTasks.subscribe")).values[0].tasks;
+for (const [title, schedule] of Object.entries(OWN)) {
+  await call(who, "scheduledTasks.upsert", { id: title, title, prompt: "Say hello", enabled: true, projectId: "work", schedule, workspaceStrategy: { type: "root" }, runtimeMode: "full-access", interactionMode: "default", modelSelection: { instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash" } });
+  await page.getByRole("main").getByRole("button", { name: `Menu: ${title}` }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await page.getByRole("dialog").locator("textarea").first().fill("Say hello twice");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/automation-${schedule.type}.png` });
+  await button(page, "Save").click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  const after = (await kept()).find((one) => one.id === title);
+  check(`editing an automation keeps when it runs: ${schedule.type}`, after?.prompt === "Say hello twice" && JSON.stringify(after.schedule) === JSON.stringify(schedule), after);
+  await call(who, "scheduledTasks.delete", { id: title });
+}
 await button(page, "Use template").first().click();
 await button(page, "Save").click();
 await page.getByRole("main").getByRole("button", { name: "Menu: Morning tides" }).click();

@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { MessagesSquareIcon } from "lucide-react";
-import { useEffect } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
@@ -8,7 +7,7 @@ import { Notes } from "../account/Notes";
 import { api } from "../shared/api";
 import { hueOf } from "../shared/Avatar";
 import { day, money } from "../shared/format";
-import { failed, List, Row, Section, Tile, useApi, useSome } from "../shared/parts";
+import { failed, List, Row, Section, Tile, useApi, useEvery, useSome } from "../shared/parts";
 
 /** A group that is read, or was. The numbers are of the last 30 days. */
 type Group = {
@@ -40,10 +39,7 @@ type Removed = { id: number; text: string; source: string; endedAt: string; name
 export function MemoryTab() {
   const [read, reload] = useApi<Read>("admin/listening");
   const [sources] = useApi<Source[]>("admin/listening/open");
-  useEffect(() => {
-    const timer = setInterval(() => void reload(), 5000);
-    return () => clearInterval(timer);
-  }, [reload]);
+  useEvery(5, reload);
   if (!read || !sources) return null;
   const known = new Map(read.groups.map((group) => [group.place, group]));
   const act = (path: string, method: string, body?: object) =>
@@ -90,9 +86,9 @@ export function MemoryTab() {
         ) : null}
       </Section>
       <Section title="Notes">
-        <Notes key={state} groupId={null} />
+        <Notes groupId={null} state={state} />
       </Section>
-      <RemovedNotes key={`removed ${state}`} onRestore={reload} />
+      <RemovedNotes state={state} onRestore={reload} />
     </>
   );
 }
@@ -192,8 +188,8 @@ function State({ group }: { group: Group }) {
   );
 }
 
-function RemovedNotes({ onRestore }: { onRestore: () => Promise<void> }) {
-  const [all, reload] = useApi<Removed[]>("admin/listening/removed");
+function RemovedNotes({ state, onRestore }: { state: string; onRestore: () => Promise<void> }) {
+  const [all, reload] = useApi<Removed[]>("admin/listening/removed", state);
   const [some, more] = useSome(all ?? [], "", 10);
   if (!all || all.length === 0) return null;
   return (

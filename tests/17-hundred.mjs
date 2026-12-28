@@ -85,6 +85,16 @@ await page.getByPlaceholder("Search by person or what changed").fill("");
 await pick(page, "What to show", "Limits");
 check("and says it in words", await seen(page.getByText("Changed the limit of: each person, per month: 40.00")));
 await shot(page, "activity");
+await pick(page, "What to show", "Everything");
+const older = (url) => url.pathname.endsWith("/admin/audit") && url.searchParams.get("before") !== "0";
+await page.route(older, async (route) => { await page.waitForTimeout(1500); await route.continue(); });
+await button(page, "Show more").click();
+await page.getByPlaceholder("Search by person or what changed").fill("zelkova");
+await button(page, "Show more").waitFor({ state: "detached" });
+const lines = page.getByRole("main").getByRole("listitem"), few = await lines.count();
+await page.waitForTimeout(2500);
+check("what comes late from another search is not mixed in", few > 0 && (await lines.count()) === few, [few, await lines.count()]);
+await page.unroute(older);
 
 await page.goto(`${APP}/admin#usage`);
 await seen(page.getByText("People and team spaces"));

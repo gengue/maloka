@@ -1,9 +1,7 @@
-import { useEffect } from "react";
-
 import { Button } from "../../components/ui/button";
 import { api } from "../shared/api";
 import { when } from "../shared/format";
-import { done, failed, List, Row, Section, useApi } from "../shared/parts";
+import { done, failed, List, Row, Section, useApi, useEvery } from "../shared/parts";
 import { usePeople } from "./PeopleTab";
 
 type Room = { free: number; total: number };
@@ -23,10 +21,7 @@ const gigabytes = (bytes: number) => `${Math.round(bytes / 2 ** 30)} GB`;
 export function ServerTab() {
   const [data, reload] = useApi<Server>("admin/server");
   const [people] = usePeople();
-  useEffect(() => {
-    const timer = setInterval(() => void reload(), 10_000);
-    return () => clearInterval(timer);
-  }, [reload]);
+  useEvery(10, reload);
   if (!data) return null;
   const { memory, disk, running, homeGb, full, backup } = data;
   return (

@@ -1,6 +1,6 @@
 // Turning off alone, routines that keep an environment on, and changing T3 Code's version and back. Takes about three minutes.
 import { execFileSync } from "node:child_process";
-import { APP, check, environment, docker, login, t3For } from "./client.mjs";
+import { call, check, environment, docker, login, t3For } from "./client.mjs";
 
 const NEW = execFileSync(new URL("../scripts/version.sh", import.meta.url).pathname, ["image"], { encoding: "utf8" }).trim(), OLD = "workspace-env:0.1.17";
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((n) => login(`${n}@example.test`)));
@@ -10,15 +10,6 @@ const on = (who) => docker("ps", "--format", "{{.Names}}").split("\n").includes(
 const inside = (who, cmd) => docker("exec", environment(id[who]), "sh", "-c", cmd);
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const threads = (c) => new Promise((r) => { const stop = c.threads((l) => { r(l); setTimeout(() => stop()); }); });
-
-async function call(who, tag, payload) {
-  const ws = new WebSocket(`${APP.replace("http", "ws")}/ws?orchestrationProtocol=2`, { headers: { cookie: who.cookie } });
-  await new Promise((r, no) => { ws.onopen = r; ws.onerror = no; });
-  ws.send(JSON.stringify({ _tag: "Request", id: "1", tag, payload, headers: [] }));
-  const frame = await new Promise((r) => (ws.onmessage = ({ data }) => { const f = [JSON.parse(data)].flat().find((x) => x.requestId === "1"); if (f) r(f); }));
-  ws.close();
-  return frame;
-}
 
 async function idle() {
   const { client, online, ask } = t3For(ana.cookie);

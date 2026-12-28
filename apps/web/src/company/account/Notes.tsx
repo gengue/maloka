@@ -12,8 +12,8 @@ import { failed, List, Note, Row, Search, useApi, useSome } from "../shared/part
 const LONGEST = 600;
 
 /** What a team, or the whole company, remembers. Assistants write it; people can correct it. */
-export function Notes({ groupId }: { groupId: number | null }) {
-  const [all, reload] = useApi<SharedNote[]>("notes");
+export function Notes({ groupId, state }: { groupId: number | null; state?: string }) {
+  const [all, reload] = useApi<SharedNote[]>("notes", state);
   const [asked, setAsked] = useState("");
   const [adding, setAdding] = useState("");
   const [busy, setBusy] = useState(false);

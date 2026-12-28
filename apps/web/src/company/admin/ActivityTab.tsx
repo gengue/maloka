@@ -78,8 +78,7 @@ const AREAS: [string, string, string[]][] = [
 const PAGE = 100;
 
 export function ActivityTab() {
-  const [list, setList] = useState<Entry[]>();
-  const [more, setMore] = useState(false);
+  const [found, setFound] = useState<{ list: Entry[]; more: boolean }>();
   const [text, setText] = useState("");
   const [area, setArea] = useState("");
   const load = useCallback(
@@ -95,10 +94,8 @@ export function ActivityTab() {
     let old = false;
     const wait = setTimeout(
       () =>
-        load(0).then((found) => {
-          if (old) return;
-          setList(found);
-          setMore(found.length === PAGE);
+        load(0).then((list) => {
+          if (!old) setFound({ list, more: list.length === PAGE });
         }, failed),
       250,
     );
@@ -107,6 +104,7 @@ export function ActivityTab() {
       clearTimeout(wait);
     };
   }, [load]);
+  const list = found?.list;
   return (
     <>
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -138,15 +136,16 @@ export function ActivityTab() {
           ))}
         </List>
       ) : null}
-      {more && list ? (
+      {found?.more ? (
         <Button
           className="self-center"
           size="sm"
           variant="outline"
           onClick={() =>
-            void load(list.at(-1)!.id).then((next) => {
-              setList([...list, ...next]);
-              setMore(next.length === PAGE);
+            void load(found.list.at(-1)!.id).then((next) => {
+              const all = { list: [...found.list, ...next], more: next.length === PAGE };
+              // Something else can have been searched meanwhile.
+              setFound((now) => (now === found ? all : now));
             }, failed)
           }
         >

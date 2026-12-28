@@ -63,6 +63,15 @@ export function t3For(cookie, space) {
   return { client, online, fetch: net.fetch, ask: (text, threadId, assistant) => ask(client, text, threadId, assistant) };
 }
 
+/** One call to a person's T3 Code, and its first answer, for what the module has no words for. */
+export async function call(who, tag, payload = {}) {
+  const ws = new WebSocket(`${APP.replace("http", "ws")}/ws?orchestrationProtocol=2`, { headers: { cookie: who.cookie } });
+  await new Promise((r, no) => { ws.onopen = r; ws.onerror = no; });
+  const answer = new Promise((r) => (ws.onmessage = ({ data }) => { const f = [JSON.parse(data)].flat().find((x) => x.requestId === "1"); if (f) r(f); }));
+  ws.send(JSON.stringify({ _tag: "Request", id: "1", tag, payload, headers: [] }));
+  return answer.finally(() => ws.close());
+}
+
 /** Sends a message and waits for the finished answer. */
 async function ask(client, text, threadId, assistant) {
   const model = "deepseek/deepseek-v4.1-flash";
