@@ -259,7 +259,7 @@ func (e *Environments) policy(model string, start Start) map[string]any {
 		"settings": map[string]any{
 			"providerInstances.opencode":              setting(map[string]any{"driver": "opencode", "enabled": true, "config": map[string]any{}}, true),
 			"defaultModelSelection":                   setting(first, false),
-			"fallbackModelSelection":                  setting(company, false), // for whoever has used up their own account
+			"fallbackModelSelection":                  setting(company, false), // for whoever has no account there, or has used it up
 			"textGenerationModelSelection.instanceId": setting("opencode", false),
 			"textGenerationModelSelection.model":      setting("openrouter/"+model, false),
 			"textGenerationModelSelection.options":    setting([]any{}, false),

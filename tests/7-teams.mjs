@@ -115,7 +115,7 @@ const begin = async (who, start) => (await who.api("admin/settings", "PUT", { st
 const startsWith = async () => { const { settings } = await inCatalog(brunoId, "t3/policy.json"); return [settings.defaultModelSelection.value.instanceId, settings.fallbackModelSelection.value.instanceId, settings.defaultModelSelection.locked].join(); };
 check("a member does not choose what chats start with", (await begin(bruno, { harness: "claudeAgent", model: "claude-opus-5-6" })) === 403);
 check("nor an administrator one that is not there", (await begin(ana, { harness: "no such", model: "x" })) === 400 && (await begin(ana, { harness: "claudeAgent", model: "" })) === 400);
-check("chats start with the chosen harness, and with the company's when that account is used up", (await begin(ana, { harness: "claudeAgent", model: "claude-opus-5-6" })) === 204 && (await startsWith()) === "claudeAgent,opencode,false", await startsWith());
+check("chats start with the chosen harness, and with the company's without an account there", (await begin(ana, { harness: "claudeAgent", model: "claude-opus-5-6" })) === 204 && (await startsWith()) === "claudeAgent,opencode,false", await startsWith());
 check("and with the company's again", (await begin(ana, { harness: "opencode", model: usual })) === 204 && (await startsWith()) === "opencode,opencode,false", await startsWith());
 
 // One's own.
