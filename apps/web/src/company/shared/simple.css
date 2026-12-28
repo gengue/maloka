@@ -46,10 +46,6 @@
 .company-empty {
   background: color-mix(in oklab, var(--foreground) 3%, transparent);
 }
-.company-space {
-  color: var(--primary);
-  background: color-mix(in oklab, var(--primary) 14%, transparent);
-}
 .company-search {
   background: color-mix(in oklab, var(--foreground) 6%, transparent);
 
@@ -57,36 +53,28 @@
     background: color-mix(in oklab, var(--foreground) 9%, transparent);
   }
 }
-.company-place {
+/* A line at the foot of the sidebar. */
+.company-foot {
   display: flex;
   width: 100%;
+  min-height: 2.5rem;
   cursor: pointer;
-  flex-direction: column;
   align-items: center;
-  gap: 0.125rem;
-  border-radius: 0.875rem;
-  padding: 0.25rem 0;
-  font-size: 0.6875rem;
-  font-weight: 500;
-  color: var(--sidebar-muted-foreground);
+  gap: 0.625rem;
+  border-radius: var(--control-radius);
+  padding: 0.25rem 0.5rem;
+  text-align: start;
+  font-size: 0.875rem;
+  color: var(--sidebar-foreground);
 
-  &:hover {
-    color: var(--sidebar-foreground);
-
-    & > span:first-child:not(.company-space) {
-      background: color-mix(in oklab, var(--foreground) 7%, transparent);
-    }
+  &:is(:hover, [data-popup-open]) {
+    background: color-mix(in oklab, var(--foreground) 6%, transparent);
   }
   &:focus-visible {
     outline: 2px solid var(--ring);
   }
   &[aria-current="page"] {
-    color: var(--sidebar-foreground);
-
-    & > span:first-child {
-      color: var(--primary-foreground);
-      background: var(--primary);
-    }
+    background: var(--sidebar-accent);
   }
 }
 /* The model has its name. In a chat's details the order is ours. */
@@ -161,37 +149,81 @@ html[data-mode="simple"] {
   & .bg-background:not([data-slot="sidebar-inset"]):has([data-company-home]) {
     background: transparent;
   }
-  /* A choice of the person: T3 Code's plain colors, where one's own messages take the accent. */
-  &:not([data-theme-id]),
-  &[data-theme-id=""] {
-    --message-surface: color-mix(in oklab, var(--primary) 16%, var(--background));
-  }
+  /* Round like a phone: T3 Code's corners all come from these two. */
+  --radius: 0.75rem;
+  --control-radius: 0.875rem;
+  --company-line: color-mix(in oklab, var(--foreground) 9%, transparent);
+
   & [data-app-sidebar] {
     --sidebar-border: transparent;
   }
   & [data-slot="sidebar-container"] {
-    border-color: transparent;
+    border-color: var(--company-line);
   }
   & body,
   & [data-slot="sidebar-wrapper"] {
     background: var(--company-page);
   }
+  /* One's own messages have the color of the button that sends them. */
+  & [data-user-message-bubble].bg-message {
+    --message-surface: var(--message-action);
+    --contrast-message-foreground: var(--message-action-foreground);
 
-  @media (width >= 48rem) {
-    /* The page stands in a frame, and the controls T3 Code pins to the window go with it. */
-    & .fixed[data-workspace-titlebar-controls] {
-      margin-top: 0.5rem;
+    & a,
+    & [data-user-message-footer] button {
+      color: inherit;
     }
-    & [data-slot="sidebar-inset"] {
-      height: calc(100dvh - 1rem) !important;
-      margin: 0.5rem 0.5rem 0.5rem 0;
-      overflow: hidden;
-      border: 1px solid var(--border);
-      border-radius: 1.25rem;
-      box-shadow: 0 8px 30px -18px color-mix(in oklab, var(--foreground) 30%, transparent);
+    & a {
+      text-decoration: underline;
     }
-    & [data-app-sidebar][data-state="collapsed"] ~ [data-slot="sidebar-inset"] {
-      margin-left: 0.5rem;
+    & [data-user-message-footer] button:hover {
+      background: color-mix(in oklab, currentColor 12%, transparent);
+    }
+  }
+
+  /* The box to write is a pill. */
+  & [data-slot="composer-host"],
+  & [data-slot="composer-shell"]::before,
+  & [data-chat-composer-main-surface],
+  & [data-chat-composer-surface] {
+    border-radius: 1.625rem;
+  }
+
+  /* With room, it is one line: what one attaches, the text and the rest, which stay at the foot as the text grows. */
+  @media (width >= 40rem) {
+    @container composer-surface (width >= 30rem) {
+      & .composer-tiptap {
+        min-height: calc(1lh + 0.5rem);
+      }
+      & [data-chat-composer-surface][data-chat-composer-mobile-collapsed="false"] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        padding: 0.375rem;
+
+        & > * {
+          flex: 1 0 100%;
+        }
+        & > [data-chat-composer-body] {
+          flex: 1 1 0;
+          min-width: 0;
+          padding: 0.5rem 0.25rem 0.3125rem;
+        }
+        & > [data-chat-composer-footer] {
+          display: contents;
+
+          & > * {
+            order: -1;
+            margin: 0 0 0.125rem;
+          }
+          & > [data-chat-composer-actions] {
+            order: 0;
+            flex: none;
+            max-width: 60%;
+            margin: 0;
+          }
+        }
+      }
     }
   }
 }

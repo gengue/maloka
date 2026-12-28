@@ -30,7 +30,10 @@ await page.getByRole("button", { name: /^Simple/ }).click();
 await box(page).waitFor();
 check("then sees a chat, with nothing of git or projects", await page.getByText("What can I help you with?").isVisible() && !/branch|commit|worktree|What should we build/i.test(await page.locator("body").innerText()), await page.locator("body").innerText());
 check("the product carries its own name", (await page.title()).includes("Maloka") && !(await page.locator("body").innerText()).includes("T3 Code"));
-check("a member sees no administration", await page.getByRole("link", { name: "Admin" }).count() === 0);
+await page.getByRole("button", { name: /^Account:/ }).click();
+await page.getByRole("menuitem", { name: "Settings", exact: true }).waitFor();
+check("a member sees no administration", await page.getByRole("menuitem", { name: "Admin" }).count() === 0);
+await page.keyboard.press("Escape");
 await send(page, "hello from the web");
 check("the chat answers", await page.getByText("ECHO hello from the web").waitFor().then(() => true));
 
@@ -156,7 +159,7 @@ await page.goto(`${APP}/skills#bots`);
 await button(page, "Chat").first().click(); // and not asked anything: see the advanced view below
 await box(page).getByText("Harbor").waitFor();
 
-await page.getByRole("link", { name: "Automations" }).click();
+await account(page, "Automations");
 await page.getByRole("button", { name: /^Weekly report/ }).first().click();
 check("a ready automation only needs saving", (await page.getByRole("dialog").locator("textarea").first().inputValue()).length > 20);
 await page.keyboard.press("Escape");
@@ -171,7 +174,7 @@ check("and goes away", await page.getByText("Tasks that run on their own").waitF
 
 const id = sql("select id from users where email = 'carla@example.test'");
 docker("exec", environment(id), "sh", "-c", "echo a,b > /home/node/work/list.csv");
-await page.getByRole("link", { name: "Files" }).click();
+await account(page, "Files");
 const [file] = await Promise.all([page.waitForEvent("download"), (async () => { await page.getByRole("button", { name: "More: list.csv" }).click(); await page.getByRole("menuitem", { name: "Download" }).click(); })()]);
 check("a file downloads", file.suggestedFilename() === "list.csv", file.suggestedFilename());
 const [picker] = await Promise.all([page.waitForEvent("filechooser"), button(page, "Upload").click()]);
@@ -318,8 +321,7 @@ for (const s of (await boss.api("me")).body.spaces) if (s.role === "owner") awai
 const shown = (page, text) => page.getByText(text).first().waitFor().then(() => true);
 await admin.goto(APP);
 await box(admin).waitFor();
-await button(admin, "Switch team space").click();
-await admin.getByRole("menuitem", { name: "New team space" }).click();
+await account(admin, "New team space");
 await admin.getByRole("dialog").getByLabel("Name").fill("Night watch");
 await button(admin, "Create").click();
 check("a new space opens on its members", await shown(admin, "Members"));
@@ -333,8 +335,14 @@ docker("stop", "-t", "1", environment((await boss.api("me")).body.spaces.find((s
 await admin.getByRole("link", { name: "New chat" }).or(admin.getByRole("button", { name: "New chat" })).first().click();
 await send(admin, "who keeps watch");
 check("a message in a space says who wrote it", await admin.getByText(/ECHO .*: who keeps watch/).waitFor({ timeout: 60_000 }).then(() => true));
+// Nor is it lost when written before the page knows what the assistant can do.
+docker("stop", "-t", "1", environment((await boss.api("me")).body.spaces.find((s) => s.name === "Night watch").id));
+await admin.goto(APP);
+await box(admin).waitFor({ timeout: 60_000 });
+await send(admin, "who lights the lamp");
+check("nor is one lost that was written while the page still opens", await admin.getByText(/ECHO .*: who lights the lamp/).waitFor({ timeout: 60_000 }).then(() => true));
 // The browser notes that it was off. Anything else in between still counts.
-troubles.push(...troubles.splice(troublesBefore).filter((t) => !t.includes("502 (Bad Gateway)")));
+troubles.push(...troubles.splice(troublesBefore).filter((t) => !/502 \(Bad Gateway\)|WebSocket.*(response code: 502|closed before)/.test(t)));
 
 await admin.getByRole("link", { name: /who keeps watch/ }).first().hover();
 await admin.getByRole("button", { name: /^Menu: .*who keeps watch/ }).click();
@@ -349,11 +357,9 @@ await box(page).waitFor();
 check("the way back to simple is in sight", await button(page, "Switch to simple view").isVisible());
 await button(page, "Switch to simple view").click();
 await page.getByText("What can I help you with?").waitFor();
-await button(page, "Switch team space").click();
-await page.getByRole("menuitem", { name: "Night watch" }).click();
+await account(page, "Night watch");
 check("a member finds the space's chats", await page.getByRole("link", { name: /who keeps watch/ }).first().waitFor().then(() => true));
-await button(page, "Switch team space").click();
-await page.getByRole("menuitem", { name: "Personal" }).click();
+await account(page, "Personal");
 await page.getByRole("link", { name: /Lighthouse/ }).first().waitFor();
 await account(page, "Settings");
 const note = `Likes lighthouses. ${Date.now()}`;
