@@ -43,7 +43,8 @@ func provider(issuer string) func(context.Context) (*oidc.Provider, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if found == nil {
-			found, err = oidc.NewProvider(context.WithoutCancel(ctx), issuer)
+			// Everyone else who signs in waits meanwhile.
+			found, err = oidc.NewProvider(oidc.ClientContext(context.WithoutCancel(ctx), &http.Client{Timeout: 10 * time.Second}), issuer)
 		}
 		return found, err
 	}

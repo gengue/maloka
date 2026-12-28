@@ -138,6 +138,9 @@ func (p *Programs) use(ctx context.Context, id, account int64, version int32, op
 			})
 		}
 		if wrong != nil || err != nil {
+			// The new version may have used up the time there was.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancel()
 			said, _ := p.logs(ctx, row)
 			back := p.stop(ctx, id)
 			if back == nil && kept && row.Version > 0 {

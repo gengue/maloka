@@ -1,58 +1,85 @@
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeftRightIcon, SettingsIcon, LogOutIcon, MessageCircleHeartIcon } from "lucide-react";
+import {
+  ArrowLeftRightIcon,
+  ChevronsUpDownIcon,
+  LogOutIcon,
+  MessageCircleHeartIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
 import { api } from "../shared/api";
 import { Initial } from "../shared/Avatar";
+import { Waiting } from "./CompanyMenu";
 import { SendFeedback } from "./Feedback";
 import { chooseMode, me } from "../shared/me";
+import { myPages } from "../shared/pages";
 import { failed } from "../shared/parts";
+import { NewSpace, SpaceItems } from "./SpaceMenu";
 
 export const signOut = () =>
   void api("logout", "POST").then(() => location.assign("/login"), failed);
 
-/** The person's name at the foot of the sidebar, and what is about them. */
+/** The person at the foot of the sidebar. Behind the name: the spaces, the pages used less, and what is about them. */
 export function AccountMenu() {
   const navigate = useNavigate();
-  const [writing, setWriting] = useState(false);
+  const [open, setOpen] = useState<"feedback" | "space" | null>(null);
+  const close = () => setOpen(null);
   const name = me.name || me.email;
+  const less = [
+    { name: "Send feedback", icon: MessageCircleHeartIcon, go: () => setOpen("feedback") },
+    {
+      name: "Switch to advanced view",
+      icon: ArrowLeftRightIcon,
+      go: () => void chooseMode("advanced").catch(failed),
+    },
+    { name: "Sign out", icon: LogOutIcon, go: signOut },
+  ];
   return (
-    <li className="w-full">
+    <>
       <Menu>
         <MenuTrigger
-          render={
-            <button type="button" className="company-place" aria-label={`Account: ${name}`} />
-          }
+          render={<button type="button" className="company-foot" aria-label={`Account: ${name}`} />}
         >
-          <Initial name={name} className="size-9 text-sm" />
+          <Initial name={name} className="size-8 text-sm" />
+          <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+          {me.content && me.waiting > 0 ? <Waiting /> : null}
+          <span className="max-w-24 truncate text-sidebar-muted-foreground text-xs">
+            {me.space?.name ?? "Personal"}
+          </span>
+          <ChevronsUpDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
         </MenuTrigger>
-        <MenuPopup side="top" align="start" className="min-w-60">
-          <div className="px-2 py-1.5 text-sm">
-            <p className="truncate font-medium">{name}</p>
-            <p className="truncate text-muted-foreground text-xs">{me.email}</p>
+        <MenuPopup side="top" align="start" className="w-(--anchor-width) min-w-60">
+          <SpaceItems onCreate={() => setOpen("space")} />
+          <MenuSeparator />
+          {myPages()
+            .filter(({ to }) => to !== "/skills")
+            .map(({ to, name: page, icon: Icon }) => (
+              <MenuItem key={to} data-goes onClick={() => void navigate({ to })}>
+                <Icon />
+                <span className="flex-1">{page}</span>
+                {to === "/admin" && me.waiting > 0 ? <Waiting /> : null}
+              </MenuItem>
+            ))}
+          <MenuSeparator />
+          <div className="flex">
+            {less.map(({ name: what, icon: Icon, go }) => (
+              <MenuItem
+                key={what}
+                aria-label={what}
+                label={what}
+                title={what}
+                className="flex-1 justify-center"
+                onClick={go}
+              >
+                <Icon />
+              </MenuItem>
+            ))}
           </div>
-          <MenuSeparator />
-          <MenuItem data-goes onClick={() => void navigate({ to: "/you" })}>
-            <SettingsIcon />
-            Settings
-          </MenuItem>
-          <MenuItem onClick={() => setWriting(true)}>
-            <MessageCircleHeartIcon />
-            Send feedback
-          </MenuItem>
-          <MenuItem onClick={() => void chooseMode("advanced").catch(failed)}>
-            <ArrowLeftRightIcon />
-            Switch to advanced view
-          </MenuItem>
-          <MenuSeparator />
-          <MenuItem onClick={signOut}>
-            <LogOutIcon />
-            Sign out
-          </MenuItem>
         </MenuPopup>
       </Menu>
-      {writing ? <SendFeedback onClose={() => setWriting(false)} /> : null}
-    </li>
+      {open === "feedback" ? <SendFeedback onClose={close} /> : null}
+      {open === "space" ? <NewSpace onClose={close} /> : null}
+    </>
   );
 }

@@ -119,12 +119,8 @@ func (e *Environments) Holder(ctx context.Context, pass string) (db.User, bool) 
 	if err != nil {
 		return db.User{}, false
 	}
-	env, err := e.q.Environment(ctx, id)
-	if err != nil || !hmac.Equal([]byte(pass), []byte(e.Pass(id, env.Generation))) {
-		return db.User{}, false
-	}
-	user, err := e.q.User(ctx, id)
-	return user, err == nil && user.DisabledAt == nil
+	found, err := e.q.Holder(ctx, id)
+	return found.User, err == nil && hmac.Equal([]byte(pass), []byte(e.Pass(id, found.Generation)))
 }
 
 // At says whose environment has this address. Only that environment can use it: each one is alone in its network.

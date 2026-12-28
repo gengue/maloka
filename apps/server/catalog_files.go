@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -254,16 +255,16 @@ func (e *Environments) policy(model string) map[string]any {
 	}
 }
 
-// spread rewrites everyone's catalog. Environments that are off get theirs when they start.
+// spread rewrites everyone's catalog, also when one fails. Environments that are off get theirs when they start.
 func (a *App) spread(ctx context.Context) error {
 	on, err := a.envs.Running(ctx)
 	if err != nil {
 		return err
 	}
 	for id := range on {
-		if err := a.envs.WriteCatalog(ctx, id); err != nil {
-			return err
+		if failed := a.envs.WriteCatalog(ctx, id); failed != nil {
+			err = errors.Join(err, fmt.Errorf("environment %d: %w", id, failed))
 		}
 	}
-	return nil
+	return err
 }

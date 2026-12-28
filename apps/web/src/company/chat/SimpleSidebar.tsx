@@ -7,14 +7,13 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   CheckCheckIcon,
   CheckIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   EllipsisIcon,
   LaptopIcon,
-  type LucideIcon,
-  MessagesSquareIcon,
   PlusIcon,
   SearchIcon,
-  SettingsIcon,
+  StoreIcon,
 } from "lucide-react";
 import { useMessages } from "gt-react";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -51,10 +50,8 @@ import { Logo } from "../shared/Logo";
 import { askedByMain, atWork, isMain, useMyBots, WORKING } from "./MainChat";
 import { me } from "../shared/me";
 import { chatTitle } from "../files/sharing";
-import { SpaceMenu } from "../account/SpaceMenu";
 import { AccountMenu } from "../account/AccountMenu";
 import { Waiting } from "../account/CompanyMenu";
-import { myPages } from "../shared/pages";
 import { failed, Tile } from "../shared/parts";
 
 const MOST_BOTS = 8;
@@ -99,9 +96,6 @@ export function SimpleSidebar() {
                   ? "Last 7 days"
                   : "Older";
   const used = Math.max(0, ...me.limits.map((limit) => limit.used));
-  const pages = myPages().filter(({ to }) => to !== "/you");
-  const onPage =
-    pages.some(({ to }) => pathname === to) || pathname === "/you" || pathname === "/team";
 
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- closes the drawer after any choice in it
@@ -111,115 +105,98 @@ export function SimpleSidebar() {
         if (isMobile && (event.target as HTMLElement).closest("[data-goes]")) setOpenMobile(false);
       }}
     >
-      <SidebarHeader className="h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 px-4">
-        <Link to="/" data-goes className="flex min-w-0 items-center gap-1.5 pl-8">
+      <SidebarHeader className="h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 px-3">
+        <Link to="/" data-goes className="flex min-w-0 flex-1 items-center gap-1.5 pl-9">
           <Logo className="size-6 dark:text-primary" />
           <span className="truncate font-semibold tracking-tight">{me.product}</span>
         </Link>
+        <button
+          type="button"
+          data-goes
+          aria-label="New chat"
+          title="New chat"
+          className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+          onClick={() => void newChat()}
+        >
+          <PlusIcon className="size-4.5" />
+        </button>
       </SidebarHeader>
-      <div className="flex min-h-0 flex-1">
-        <ul className="flex w-19 shrink-0 flex-col items-center gap-1 overflow-y-auto px-1.5 pt-1 pb-3">
-          <SpaceMenu />
-          <Place icon={MessagesSquareIcon} name="Chats" label="Chats" on={!onPage} to="/" />
-          {pages.map(({ to, icon, name, short }) => (
-            <Place key={to} icon={icon} name={short} label={name} on={pathname === to} to={to}>
-              {to === "/admin" && me.waiting > 0 ? <Waiting /> : null}
-            </Place>
-          ))}
-          <li className="flex-1" />
-          <Place
-            icon={SettingsIcon}
-            name="Settings"
-            label="Settings"
-            on={pathname === "/you"}
-            to="/you"
-          />
-          <AccountMenu />
-        </ul>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center gap-2 px-2 pt-1 pb-2">
-            <button
-              type="button"
-              data-goes
-              className="company-search flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-full px-3 text-sidebar-muted-foreground text-sm focus-visible:outline-2 focus-visible:outline-ring"
-              onClick={() => openCommandPalette()}
-            >
-              <SearchIcon className="size-4" />
-              <span className="flex-1 text-left">Search</span>
-              <Kbd className="pointer-coarse:hidden">{MAC ? "⌘K" : "Ctrl K"}</Kbd>
-            </button>
-            <button
-              type="button"
-              data-goes
-              aria-label="New chat"
-              title="New chat"
-              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
-              onClick={() => void newChat()}
-            >
-              <PlusIcon className="size-4.5" />
-            </button>
-          </div>
-          <SidebarContent>
-            {pathname === "/admin" ? (
-              <AdminParts />
-            ) : (
-              <>
-                <SidebarGroup className="shrink-0">
+      <button
+        type="button"
+        data-goes
+        className="company-search mx-2.5 mt-1 mb-2 flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full px-3 text-sidebar-muted-foreground text-sm focus-visible:outline-2 focus-visible:outline-ring"
+        onClick={() => openCommandPalette()}
+      >
+        <SearchIcon className="size-4" />
+        <span className="flex-1 text-left">Search</span>
+        <Kbd className="pointer-coarse:hidden">{MAC ? "⌘K" : "Ctrl K"}</Kbd>
+      </button>
+      <SidebarContent>
+        {pathname === "/admin" ? (
+          <AdminParts />
+        ) : (
+          <>
+            <SidebarGroup className="shrink-0">
+              <SidebarMenu>
+                <Main pathname={pathname} />
+                {bots.map((one) => (
+                  <Bot key={one.bot.id} {...one} pathname={pathname} />
+                ))}
+              </SidebarMenu>
+            </SidebarGroup>
+            {["Needs you", "Working", "Pinned", ...BY_DATE, "Later"].map((group) => {
+              const own = threads.filter((thread) => groupOf(thread) === group);
+              return own.length === 0 ? null : (
+                <SidebarGroup key={group}>
+                  <div className="flex items-start justify-between">
+                    <Heading>{group}</Heading>
+                    {BY_DATE.includes(group) ? <AllDone group={group} threads={own} /> : null}
+                  </div>
                   <SidebarMenu>
-                    <Main pathname={pathname} />
+                    {own.map((thread) => (
+                      <Chat key={thread.id} thread={thread} pathname={pathname} />
+                    ))}
                   </SidebarMenu>
                 </SidebarGroup>
-                {bots.length > 0 ? (
-                  <SidebarGroup>
-                    <Heading>Bots</Heading>
-                    <SidebarMenu>
-                      {bots.map((one) => (
-                        <Bot key={one.bot.id} {...one} pathname={pathname} />
-                      ))}
-                    </SidebarMenu>
-                  </SidebarGroup>
-                ) : null}
-                {["Needs you", "Working", "Pinned", ...BY_DATE, "Later"].map((group) => {
-                  const own = threads.filter((thread) => groupOf(thread) === group);
-                  return own.length === 0 ? null : (
-                    <SidebarGroup key={group}>
-                      <div className="flex items-start justify-between">
-                        <Heading>{group}</Heading>
-                        {BY_DATE.includes(group) ? <AllDone group={group} threads={own} /> : null}
-                      </div>
-                      <SidebarMenu>
-                        {own.map((thread) => (
-                          <Chat key={thread.id} thread={thread} pathname={pathname} />
-                        ))}
-                      </SidebarMenu>
-                    </SidebarGroup>
-                  );
-                })}
-                {asked.length > 0 ? (
-                  <SidebarGroup>
-                    <Heading>Asked by Assistant</Heading>
-                    <SidebarMenu>
-                      {asked.map((thread) => (
-                        <Chat key={thread.id} thread={thread} pathname={pathname} />
-                      ))}
-                    </SidebarMenu>
-                  </SidebarGroup>
-                ) : null}
-                <Done
-                  threads={threads.filter((thread) => groupOf(thread) === "Done")}
-                  all={all}
-                  pathname={pathname}
-                />
-              </>
-            )}
-          </SidebarContent>
-          <Undo />
-          {used >= 0.8 ? (
-            <p className="px-4 py-3 text-sidebar-muted-foreground text-xs">
-              Monthly limit used: {Math.round(used * 100)} %
-            </p>
-          ) : null}
-        </div>
+              );
+            })}
+            {asked.length > 0 ? (
+              <SidebarGroup>
+                <Heading>Asked by Assistant</Heading>
+                <SidebarMenu>
+                  {asked.map((thread) => (
+                    <Chat key={thread.id} thread={thread} pathname={pathname} />
+                  ))}
+                </SidebarMenu>
+              </SidebarGroup>
+            ) : null}
+            <Done
+              threads={threads.filter((thread) => groupOf(thread) === "Done")}
+              all={all}
+              pathname={pathname}
+            />
+          </>
+        )}
+      </SidebarContent>
+      <Undo />
+      {used >= 0.8 ? (
+        <p className="px-4 py-3 text-sidebar-muted-foreground text-xs">
+          Monthly limit used: {Math.round(used * 100)} %
+        </p>
+      ) : null}
+      <div className="flex shrink-0 flex-col gap-0.5 border-(--company-line) border-t p-2">
+        <Link
+          to="/skills"
+          data-goes
+          aria-current={pathname === "/skills" ? "page" : undefined}
+          className="company-foot"
+        >
+          <span className="flex size-8 items-center justify-center text-sidebar-muted-foreground">
+            <StoreIcon className="size-4.5" />
+          </span>
+          Marketplace
+        </Link>
+        <AccountMenu />
       </div>
     </div>
   );
@@ -352,60 +329,37 @@ function Undo() {
 /** What can be set, in place of the chats. */
 function AdminParts() {
   const on = useLocation({ select: (location) => location.hash });
-  return myAdmin().map(({ name, parts }) => (
-    <SidebarGroup key={name}>
-      <Heading>{name}</Heading>
-      <SidebarMenu>
-        {parts.map(({ id, name: part, icon, hue }) => (
-          <SidebarMenuItem key={id}>
-            <SidebarMenuButton
-              isActive={on === id}
-              className="h-auto gap-3 rounded-xl py-1.5"
-              render={<Link to="/admin" hash={id} data-goes />}
-            >
-              <Tile icon={icon} name={part} hue={hue} className="size-8" />
-              <span className="flex-1 truncate font-medium text-sidebar-foreground">{part}</span>
-              {id === "reviews" && me.waiting > 0 ? <Waiting /> : null}
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        ))}
-      </SidebarMenu>
-    </SidebarGroup>
-  ));
-}
-
-/** A part of the product, on the left edge. */
-function Place({
-  icon: Icon,
-  name,
-  label,
-  on,
-  to,
-  children,
-}: {
-  icon: LucideIcon;
-  name: string;
-  label: string;
-  on: boolean;
-  to: string;
-  children?: ReactNode;
-}) {
   return (
-    <li className="w-full">
-      <Link
-        to={to as "/"}
-        data-goes
-        aria-label={label}
-        aria-current={on ? "page" : undefined}
-        className="company-place group/place"
-      >
-        <span className="relative flex h-8 w-13 items-center justify-center rounded-full transition-colors">
-          <Icon className="size-5" />
-          {children ? <span className="absolute -top-1 right-0">{children}</span> : null}
-        </span>
-        {name}
-      </Link>
-    </li>
+    <>
+      <SidebarGroup className="shrink-0">
+        <Link to="/" data-goes className="company-foot">
+          <ChevronLeftIcon className="size-4 text-sidebar-muted-foreground" />
+          Chats
+        </Link>
+      </SidebarGroup>
+      {myAdmin().map(({ name, parts }) => (
+        <SidebarGroup key={name}>
+          <Heading>{name}</Heading>
+          <SidebarMenu>
+            {parts.map(({ id, name: part, icon, hue }) => (
+              <SidebarMenuItem key={id}>
+                <SidebarMenuButton
+                  isActive={on === id}
+                  className="h-auto gap-3 py-1.5"
+                  render={<Link to="/admin" hash={id} data-goes />}
+                >
+                  <Tile icon={icon} name={part} hue={hue} className="size-8" />
+                  <span className="flex-1 truncate font-medium text-sidebar-foreground">
+                    {part}
+                  </span>
+                  {id === "reviews" && me.waiting > 0 ? <Waiting /> : null}
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </SidebarGroup>
+      ))}
+    </>
   );
 }
 
@@ -436,7 +390,7 @@ function Bot({
       <SidebarMenuButton
         data-goes
         isActive={thread !== undefined && pathname.endsWith(`/${thread.id}`)}
-        className="h-auto gap-3 rounded-xl py-1.5"
+        className="h-auto gap-3 py-1.5"
         title={bot.description}
         onClick={open}
       >
@@ -513,10 +467,10 @@ function Main({ pathname }: { pathname: string }) {
       <SidebarMenuButton
         data-goes
         isActive={pathname.includes("/main-")}
-        className="h-auto gap-3 rounded-xl py-2"
+        className="h-auto gap-3 py-1.5"
         onClick={() => void open()}
       >
-        <Avatar icon={ASSISTANT} name="" className="size-10" busy={status?.pulse ?? false} />
+        <Avatar icon={ASSISTANT} name="" className="size-9" busy={status?.pulse ?? false} />
         <span className="min-w-0 flex-1 text-left">
           <span className="block truncate font-medium text-sidebar-foreground">Assistant</span>
         </span>
@@ -576,7 +530,7 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
     <SidebarMenuItem className="group/chat relative">
       <SidebarMenuButton
         data-goes
-        className="h-9 gap-2 rounded-lg"
+        className="h-9 gap-2"
         isActive={pathname.endsWith(`/${thread.id}`)}
         title={thread.title}
         onContextMenu={open}

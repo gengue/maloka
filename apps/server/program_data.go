@@ -64,6 +64,9 @@ func (p *Programs) empty(ctx context.Context, id int64) error {
 
 // putBack changes the data of a program that is off for one of its copies.
 func (p *Programs) putBack(ctx context.Context, row db.ProgramRow, name string) error {
+	// Time of its own: stopped halfway, the data would be gone.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	defer cancel()
 	id := row.Program.ID
 	from, err := os.Open(p.folder(id, "copies", name+".tar.gz"))
 	if err != nil {
@@ -129,10 +132,10 @@ func (p *Programs) daily(ctx context.Context, id int64, on bool) error {
 	}
 	if on {
 		// A copy of what is being written could not be used. Paused, it is as after a power cut, which SQLite recovers from.
+		defer p.envs.unpause(p.name(id))
 		if err := p.envs.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/pause", nil, nil); err != nil {
 			return err
 		}
-		defer p.envs.docker.Do(context.WithoutCancel(ctx), "POST", "/containers/"+p.name(id)+"/unpause", nil, nil)
 	}
 	if kept, err := p.keep(ctx, id, time.Now().UTC().Format(time.DateOnly)); err != nil || !kept {
 		return err

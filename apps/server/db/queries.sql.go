@@ -229,18 +229,24 @@ func (q *Queries) AddHook(ctx context.Context, arg AddHookParams) (int64, error)
 }
 
 const addHookCall = `-- name: AddHookCall :execrows
-insert into hook_calls (hook_id, delivery, thread_id) values ($1, $2, $3)
-on conflict (hook_id, delivery) do update set state = 'working', at = now() where hook_calls.state = 'failed'
+insert into hook_calls (hook_id, delivery, thread_id, body) values ($1, $2, $3, $4)
+on conflict (hook_id, delivery) do update set state = 'working', at = now(), body = excluded.body where hook_calls.state = 'failed'
 `
 
 type AddHookCallParams struct {
 	HookID   int64  `json:"hookId"`
 	Delivery string `json:"delivery"`
 	ThreadID string `json:"threadId"`
+	Body     []byte `json:"body"`
 }
 
 func (q *Queries) AddHookCall(ctx context.Context, arg AddHookCallParams) (int64, error) {
-	result, err := q.db.Exec(ctx, addHookCall, arg.HookID, arg.Delivery, arg.ThreadID)
+	result, err := q.db.Exec(ctx, addHookCall,
+		arg.HookID,
+		arg.Delivery,
+		arg.ThreadID,
+		arg.Body,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -1524,6 +1530,16 @@ func (q *Queries) DisconnectAll(ctx context.Context, connectorID int64) error {
 	return err
 }
 
+const dropHookCalls = `-- name: DropHookCalls :exec
+update hook_calls c set state = 'failed', body = null from hooks h where h.id = c.hook_id and c.state = 'working' and not may_use(h.author_id, h.account_id)
+`
+
+// Those of whoever may not use the account anymore.
+func (q *Queries) DropHookCalls(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, dropHookCalls)
+	return err
+}
+
 const dueForRecords = `-- name: DueForRecords :execrows
 update users set recorded_at = now() where id = $1 and recorded_at < now() - interval '12 hours'
 `
@@ -1573,7 +1589,7 @@ func (q *Queries) EndHeardNotes(ctx context.Context, listenedID *int64) (int64, 
 }
 
 const endHookCall = `-- name: EndHookCall :exec
-update hook_calls set state = $3 where hook_id = $1 and delivery = $2
+update hook_calls set state = $3, body = null where hook_id = $1 and delivery = $2
 `
 
 type EndHookCallParams struct {
@@ -1889,9 +1905,38 @@ func (q *Queries) HeardNotes(ctx context.Context) ([]HeardNotesRow, error) {
 	return items, nil
 }
 
+const holder = `-- name: Holder :one
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null
+`
+
+type HolderRow struct {
+	User       User  `json:"user"`
+	Generation int32 `json:"generation"`
+}
+
+func (q *Queries) Holder(ctx context.Context, userID int64) (HolderRow, error) {
+	row := q.db.QueryRow(ctx, holder, userID)
+	var i HolderRow
+	err := row.Scan(
+		&i.User.ID,
+		&i.User.Email,
+		&i.User.Name,
+		&i.User.Role,
+		&i.User.DisabledAt,
+		&i.User.CreatedAt,
+		&i.User.Mode,
+		&i.User.About,
+		&i.User.Profile,
+		&i.User.Space,
+		&i.User.RecordedAt,
+		&i.Generation,
+	)
+	return i, err
+}
+
 const hookAt = `-- name: HookAt :one
 select h.id, h.account_id, h.author_id, h.title, h.text, h.address, h.secret, h.created_at, (select count(*) from hook_calls c where c.hook_id = h.id and c.at > now() - interval '1 hour') as lately
-from hooks h where h.address = $1
+from hooks h where h.address = $1 and may_use(h.author_id, h.account_id)
 `
 
 type HookAtRow struct {
@@ -1906,6 +1951,7 @@ type HookAtRow struct {
 	Lately    int64     `json:"lately"`
 }
 
+// Whoever made it has to be still allowed there.
 func (q *Queries) HookAt(ctx context.Context, address []byte) (HookAtRow, error) {
 	row := q.db.QueryRow(ctx, hookAt, address)
 	var i HookAtRow
@@ -1921,6 +1967,49 @@ func (q *Queries) HookAt(ctx context.Context, address []byte) (HookAtRow, error)
 		&i.Lately,
 	)
 	return i, err
+}
+
+const hookCallsLeft = `-- name: HookCallsLeft :many
+select h.id, h.account_id, h.author_id, h.title, h.text, h.address, h.secret, h.created_at, c.delivery, c.thread_id, c.body from hook_calls c join hooks h on h.id = c.hook_id where c.state = 'working' order by c.at
+`
+
+type HookCallsLeftRow struct {
+	Hook     Hook   `json:"hook"`
+	Delivery string `json:"delivery"`
+	ThreadID string `json:"threadId"`
+	Body     []byte `json:"body"`
+}
+
+func (q *Queries) HookCallsLeft(ctx context.Context) ([]HookCallsLeftRow, error) {
+	rows, err := q.db.Query(ctx, hookCallsLeft)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []HookCallsLeftRow{}
+	for rows.Next() {
+		var i HookCallsLeftRow
+		if err := rows.Scan(
+			&i.Hook.ID,
+			&i.Hook.AccountID,
+			&i.Hook.AuthorID,
+			&i.Hook.Title,
+			&i.Hook.Text,
+			&i.Hook.Address,
+			&i.Hook.Secret,
+			&i.Hook.CreatedAt,
+			&i.Delivery,
+			&i.ThreadID,
+			&i.Body,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const hooks = `-- name: Hooks :many
@@ -2158,8 +2247,7 @@ func (q *Queries) KeepOnUserIDs(ctx context.Context) ([]int64, error) {
 }
 
 const keyUsed = `-- name: KeyUsed :one
-update api_keys k set used_at = now() from users a, users p
-where k.token_hash = $1 and a.id = k.account_id and p.id = k.author_id and a.disabled_at is null and p.disabled_at is null
+update api_keys k set used_at = now() where k.token_hash = $1 and may_use(k.author_id, k.account_id)
 returning k.account_id, k.author_id
 `
 
@@ -2168,7 +2256,7 @@ type KeyUsedRow struct {
 	AuthorID  int64 `json:"authorId"`
 }
 
-// Whoever made the key has to be still allowed in.
+// Whoever made the key has to be still allowed there.
 func (q *Queries) KeyUsed(ctx context.Context, tokenHash []byte) (KeyUsedRow, error) {
 	row := q.db.QueryRow(ctx, keyUsed, tokenHash)
 	var i KeyUsedRow
@@ -2300,10 +2388,12 @@ func (q *Queries) Limits(ctx context.Context) ([]LimitsRow, error) {
 
 const limitsFor = `-- name: LimitsFor :many
 select l.kind, l.period, l.usd::float8 as usd,
-  coalesce((select sum(u.usd) from usage u where u.at >= date_trunc(l.period, now()) and (
-    l.kind = 'company'
-    or (l.kind = 'group' and u.user_id in (select m.user_id from group_members m where m.group_id = l.ref_id))
-    or (l.kind in ('person', 'user') and u.user_id = $1::bigint))), 0)::float8 as spent
+  -- One sum for each kind: in a single one with "or", those of a person read everyone's.
+  coalesce(case l.kind
+    when 'company' then (select sum(u.usd) from usage u where u.at >= date_trunc(l.period, now()))
+    when 'group' then (select sum(u.usd) from usage u join group_members m on m.user_id = u.user_id where m.group_id = l.ref_id and u.at >= date_trunc(l.period, now()))
+    else (select sum(u.usd) from usage u where u.user_id = $1::bigint and u.at >= date_trunc(l.period, now()))
+  end, 0)::float8 as spent
 from spend_limits l
 where l.kind = 'company'
   or (l.kind = 'group' and l.ref_id in (select m.group_id from group_members m where m.user_id = $1::bigint))
@@ -3211,6 +3301,24 @@ func (q *Queries) Proposals(ctx context.Context) ([]ProposalsRow, error) {
 	return items, nil
 }
 
+const proposalsWaiting = `-- name: ProposalsWaiting :one
+select count(*) from catalog_revisions r join catalog_items i on i.id = r.item_id
+where r.state = 'proposed' and ($1::bool or i.group_id in (select m.group_id from group_members m where m.user_id = $2 and m.editor))
+`
+
+type ProposalsWaitingParams struct {
+	Everything bool  `json:"everything"`
+	Person     int64 `json:"person"`
+}
+
+// Those that this person can decide on: all of them if they edit everything, or those of the teams they run.
+func (q *Queries) ProposalsWaiting(ctx context.Context, arg ProposalsWaitingParams) (int64, error) {
+	row := q.db.QueryRow(ctx, proposalsWaiting, arg.Everything, arg.Person)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const propose = `-- name: Propose :one
 insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id, item_id, description, body, author_id, state, created_at, title, files, needs, schedule, note, settings
@@ -3851,7 +3959,7 @@ func (q *Queries) SetImage(ctx context.Context, arg SetImageParams) error {
 }
 
 const setKeepOn = `-- name: SetKeepOn :exec
-update environments set keep_on = $2 where user_id = $1
+update environments set keep_on = $2 where user_id = $1 and keep_on <> $2
 `
 
 type SetKeepOnParams struct {

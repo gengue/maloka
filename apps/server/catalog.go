@@ -52,22 +52,12 @@ func (a *App) canSee(ctx context.Context, user db.User, group *int64) (bool, err
 
 // waiting counts the proposals this person can decide on and, for administrators, the feedback.
 func (a *App) waiting(ctx context.Context, user db.User) (n int, err error) {
-	list, err := a.q.Proposals(ctx)
-	if err == nil && administers(user) {
-		var feedback int64
-		feedback, err = a.q.FeedbackWaiting(ctx)
-		n = int(feedback)
+	proposals, err := a.q.ProposalsWaiting(ctx, db.ProposalsWaitingParams{Everything: edits(user), Person: user.ID})
+	if err != nil || !administers(user) {
+		return int(proposals), err
 	}
-	for _, p := range list {
-		if p.State != "proposed" || err != nil {
-			continue
-		}
-		var can bool
-		if can, err = a.canPublish(ctx, user, p.GroupID); can {
-			n++
-		}
-	}
-	return n, err
+	feedback, err := a.q.FeedbackWaiting(ctx)
+	return int(proposals + feedback), err
 }
 
 // listCatalog: what is installed depends on the space the page is in, and what may be decided on the person.
