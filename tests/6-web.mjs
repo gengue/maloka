@@ -287,8 +287,14 @@ docker("stop", "-t", "1", environment((await boss.api("me")).body.spaces.find((s
 await admin.getByRole("link", { name: "New chat" }).or(admin.getByRole("button", { name: "New chat" })).first().click();
 await send(admin, "who keeps watch");
 check("a message in a space says who wrote it", await admin.getByText(/ECHO .*: who keeps watch/).waitFor({ timeout: 60_000 }).then(() => true));
+// Nor is it lost when written before the page knows what the assistant can do.
+docker("stop", "-t", "1", environment((await boss.api("me")).body.spaces.find((s) => s.name === "Night watch").id));
+await admin.goto(APP);
+await box(admin).waitFor({ timeout: 60_000 });
+await send(admin, "who lights the lamp");
+check("nor is one lost that was written while the page still opens", await admin.getByText(/ECHO .*: who lights the lamp/).waitFor({ timeout: 60_000 }).then(() => true));
 // The browser notes that it was off. Anything else in between still counts.
-troubles.push(...troubles.splice(troublesBefore).filter((t) => !t.includes("502 (Bad Gateway)")));
+troubles.push(...troubles.splice(troublesBefore).filter((t) => !/502 \(Bad Gateway\)|WebSocket.*(response code: 502|closed before)/.test(t)));
 
 await admin.getByRole("link", { name: /who keeps watch/ }).first().hover();
 await admin.getByRole("button", { name: /^Menu: .*who keeps watch/ }).click();
