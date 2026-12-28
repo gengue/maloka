@@ -5,6 +5,9 @@ on:
     branches: ["**"]
     paths-ignore: ["docs/**", "brand/**", "*.md", "tests/README.md"] # not every .md: the server has one inside
   workflow_dispatch:
+  workflow_call: # from t3-nightly.yml, with every suite
+    inputs:
+      ref: { type: string }
 
 permissions:
   contents: read
@@ -22,6 +25,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ inputs.ref }}" }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: apps/server/go.mod, cache-dependency-path: "**/go.sum" }
       - name: Formatted, and db/ as sqlc writes it
@@ -44,6 +48,7 @@ jobs:
       image-there: ${{ steps.image.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ inputs.ref }}" }
       - id: keys
         run: |
           echo "web=web-${{ hashFiles('apps/web/**', 'compose.yaml', 'scripts/source.sh', 'scripts/version.sh', 'scripts/build.sh') }}" >> "$GITHUB_OUTPUT"
@@ -78,6 +83,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ inputs.ref }}" }
       - run: scripts/images.sh && mkdir -p .dev && docker save "$(scripts/version.sh image)" -o .dev/environment.tar
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: .dev/environment.tar, key: "${{ needs.build.outputs.image }}" }
@@ -100,6 +106,7 @@ jobs:
     name: ${{ matrix.suites }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ inputs.ref }}" }
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: .dev/web, key: "${{ needs.build.outputs.web }}", fail-on-cache-miss: true }
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -118,9 +125,10 @@ jobs:
 
   # What is installed on a real server: the same web and server, built the way the Dockerfile does.
   release:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ inputs.ref }}" }
       - run: OPENROUTER_API_KEY=not-a-key scripts/setup.sh && docker compose build -q platform

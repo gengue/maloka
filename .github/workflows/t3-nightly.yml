@@ -1,0 +1,86 @@
+# Moves to T3 Code's last nightly, runs every suite and leaves a pull request that says how it went. It merges nothing.
+name: T3 Code nightly
+on:
+  schedule: [{ cron: "17 3 * * 1,4" }] # Monday and Thursday, before work in Europe
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: { group: t3-nightly }
+
+env: { BRANCH: t3-nightly }
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write, pull-requests: write }
+    outputs:
+      commit: ${{ steps.push.outputs.commit }}
+      version: ${{ steps.push.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: move
+        run: |
+          ended=0; scripts/update-t3.sh > /tmp/said || ended=$?
+          cat /tmp/said
+          [ $ended = 0 ] || [ $ended = 2 ] || exit $ended
+          [ $ended = 0 ] && echo "applies=yes" >> "$GITHUB_OUTPUT"
+          exit 0
+      - id: push
+        env: { GH_TOKEN: "${{ github.token }}", APPLIES: "${{ steps.move.outputs.applies }}" }
+        run: |
+          git diff --quiet && { echo "nothing newer"; exit 0; }
+          version=$(scripts/version.sh)
+          git -c user.name="Maloka CI" -c user.email=bot@maloka.invalid commit -qam "Move to T3 Code $version"
+          open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')
+          there=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          if [ -n "$there" ] && [ -n "$open" ]; then
+            git fetch -q --depth 1 origin "$there"
+            git diff --quiet "$there" HEAD && { echo "pull request $open already has it"; exit 0; }
+            # What someone fixed there by hand is not thrown away.
+            [ "$(git log -1 --format='%ae %ce' "$there")" = "bot@maloka.invalid bot@maloka.invalid" ] || { echo "::warning::$BRANCH has work by hand, so it stays as it is"; exit 0; }
+          fi
+          git push -q --force-with-lease="$BRANCH:$there" origin "HEAD:refs/heads/$BRANCH"
+          if [ "$APPLIES" = yes ]; then title="T3 Code $version: testing"; echo "The suites are running." > /tmp/body; else
+            title="T3 Code $version: our patch does not apply"
+            { echo "Fix it as docs/develop/development.md says under \"A newer T3 Code\"."; echo; echo '```'; cat /tmp/said; echo '```'; } > /tmp/body
+          fi
+          if [ -n "$open" ]; then gh pr edit "$open" --title "$title" --body-file /tmp/body
+          else gh pr create --head "$BRANCH" --title "$title" --body-file /tmp/body; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          [ "$APPLIES" = yes ]
+
+  suites:
+    needs: update
+    if: needs.update.outputs.commit != ''
+    uses: ./.github/workflows/ci.yml
+    with: { ref: "${{ needs.update.outputs.commit }}" }
+
+  say:
+    needs: [update, suites]
+    if: ${{ !cancelled() && needs.update.result == 'success' && needs.update.outputs.commit != '' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: write, actions: read }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", RESULT: "${{ needs.suites.result }}", TITLE: "T3 Code ${{ needs.update.outputs.version }}" }
+    steps:
+      - run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ "$RESULT" = success ]; then
+            gh pr edit "$BRANCH" --title "$TITLE: ready" --body "Every suite passed: $run"
+            exit
+          fi
+          {
+            echo "**Something broke:** $run"
+            gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.conclusion == "failure") | "\(.id) \(.name)"' |
+              while read -r id name; do
+                echo; echo "$name"; echo '```'
+                gh api "repos/$GH_REPO/actions/jobs/$id/logs" | cut -d' ' -f2- | grep -aE '^FAIL|error TS|^--- FAIL|ended with [1-9]|Error: ' | cut -c1-300 | head -20 || true
+                echo '```'
+              done
+          } > /tmp/body
+          gh pr edit "$BRANCH" --title "$TITLE: something broke" --body-file /tmp/body
+          exit 1 # so GitHub writes an email

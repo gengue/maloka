@@ -59,8 +59,16 @@ is never changed.
 
 ## A newer T3 Code
 
-1. Put the new tag in `compose.yaml` (`T3_VERSION`). The scripts read it from there.
-2. Remove `.t3-source` and run `scripts/source.sh`. If the patch no longer applies, apply it there with `git apply --3way`, fix it and run
-   `scripts/save-web.sh`.
-3. Check `apps/server/internal/t3`, the only Go code that knows T3 Code's internal protocol.
-4. `scripts/images.sh` (`scripts/images.sh screen` if the optional screen is used), put the new image in `ENVIRONMENT_IMAGES`, and run the tests.
+Maloka follows T3 Code's nightlies. On Mondays and Thursdays `.github/workflows/t3-nightly.yml` moves to the last one, runs every suite and leaves a pull request
+from the branch `t3-nightly`: ready when everything passed, or saying what broke. `gh workflow run "T3 Code nightly"` does it at once. It merges nothing,
+and it does not touch that branch again while it has commits of someone else.
+
+By hand, or when our patch no longer applies:
+
+1. `scripts/update-t3.sh`, with a version if it is not the last nightly. It puts the version in `compose.yaml` and moves `apps/web/t3.patch`.
+2. If it names files with conflicts, fix them in `.dev/t3` and bring them back: `git -C .dev/t3 diff HEAD > apps/web/t3.patch`.
+3. Remove `.t3-source`, then `scripts/source.sh`, `scripts/images.sh` (`scripts/images.sh screen` if the optional screen is used) and `scripts/dev.sh`. Put the new
+   image in `ENVIRONMENT_IMAGES` and run the tests.
+4. If they fail in what the server asks of T3 Code, look at `apps/server/internal/t3`, the only Go code that knows its internal protocol.
+
+The desktop app takes T3 Code's version from `compose.yaml` too. Its installers are not made here: start the **Desktop** workflow before offering new ones.
