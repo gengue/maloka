@@ -1,11 +1,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
 import { useEffect } from "react";
+import { create } from "zustand";
 
 import { Button } from "../../components/ui/button";
 import { Avatar } from "../shared/Avatar";
-import { type Catalog, CHANGED, type Item } from "../shared/api";
-import { useApi } from "../shared/parts";
+import { api, type Catalog, CHANGED, type Item } from "../shared/api";
+import { failed } from "../shared/parts";
 
 const named = new Map<string, string>();
 
@@ -54,21 +55,40 @@ export const faceIn = (bots: Item[], title: string) => {
   return { icon: bot?.settings.icon, name: bot?.slug ?? title };
 };
 
-/** The bots one has, for every place that shows their faces. */
-export function useMyBots(): Item[] {
-  const [catalog, reload] = useApi<Catalog>("catalog");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a bot made or shared elsewhere on the page
-  useEffect(() => {
-    const again = () => void reload();
-    addEventListener(CHANGED, again);
-    return () => removeEventListener(CHANGED, again);
-  }, [reload]);
-  for (const item of catalog?.items ?? []) {
-    named.set(item.kind === "bot" ? `bot-${item.slug}` : item.slug, item.title);
+/** The bots one has, asked for once for every place that shows their faces: each chat and each answer is one. */
+const useBots = create<Item[]>(() => []);
+const FRESH = 30_000;
+let asked = 0;
+let turn = 0;
+let shown = 0;
+
+async function loadBots() {
+  const mine = ++turn;
+  asked = Date.now();
+  try {
+    const { items } = await api<Catalog>("catalog");
+    if (mine < shown) return; // a newer answer came first
+    shown = mine;
+    for (const item of items) {
+      named.set(item.kind === "bot" ? `bot-${item.slug}` : item.slug, item.title);
+    }
+    useBots.setState(
+      items.filter((item) => item.kind === "bot" && item.mine && item.revision > 0),
+      true,
+    );
+  } catch (error) {
+    asked = 0;
+    failed(error);
   }
-  return (catalog?.items ?? []).filter(
-    (item) => item.kind === "bot" && item.mine && item.revision > 0,
-  );
+}
+addEventListener(CHANGED, () => void loadBots());
+
+export function useMyBots(): Item[] {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- others can share a bot at any time, so opening a chat looks again
+  useEffect(() => {
+    if (Date.now() - asked > FRESH) void loadBots();
+  }, []);
+  return useBots();
 }
 
 /** A chat where a bot does what the main chat asked. The first ones were not its subthreads, and their id says it. */

@@ -116,8 +116,18 @@ const add = (body) => bruno.api("connectors", "POST", { kind: "api", access: "op
 check("a person adds their own", (await add({ title: "Example", url: "https://example.com" })).status === 204);
 check("with the same name as the company's, too", (await add({ title: "Weather", url: "http://llm:8090/api/v3" })).status === 204);
 check("nobody else has it", !(await ana.api("connectors")).body.some((c) => c.title === "Example") && !(await ana.api("admin/connectors")).body.some((c) => c.title === "Example"));
-check("it works", call(`apis/example-${id.bruno}/`).includes("Example Domain"), call(`apis/example-${id.bruno}/`));
-check("but does not reach the server's own network", !call(`apis/weather-${id.bruno}/x`).includes("path"), call(`apis/weather-${id.bruno}/x`));
+// His environment starts again to have them, more than once, and nothing answers meanwhile.
+const answered = async (path) => {
+  for (let i = 0; ; i++) {
+    const answer = call(path);
+    if ((answer && !/container .* is not running/.test(answer)) || i > 60) return answer;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+};
+const example = await answered(`apis/example-${id.bruno}/`);
+check("it works", example.includes("Example Domain"), example);
+const within = await answered(`apis/weather-${id.bruno}/x`);
+check("but does not reach the server's own network", within.includes("Weather does not answer"), within);
 check("not even to look for where to sign in", (await add({ kind: "mcp", title: "In", url: "http://llm:8090/mcp", access: "account" })).status === 502);
 const own = (await mine()).filter((c) => c.mine);
 check("an administrator does not remove it with the company's", (await ana.api(`admin/connectors/${own[0].id}`, "DELETE")).status === 404);
