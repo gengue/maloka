@@ -43,6 +43,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("GET /v1/files/{path...}", a.byKey(a.readWork))
 	m.HandleFunc("PUT /v1/files/{path...}", a.byKey(a.upload))
 	a.modelRoutes(m)
+	m.Handle("/v1/", http.NotFoundHandler())
 
 	m.HandleFunc("PUT /company/notices", a.account("viewer", a.setNotices))
 	m.HandleFunc("POST /company/feedback", a.signedIn(a.giveFeedback))

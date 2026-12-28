@@ -124,7 +124,7 @@ func (a *App) setScreen(w http.ResponseWriter, r *http.Request, actor db.User) e
 		if ok, err := a.envs.hasImage(ctx, a.envs.versionOf(record)+screenImage); err != nil {
 			return err
 		} else if !ok {
-			return problem{http.StatusConflict, "The server does not have the programs for a screen yet. docs/settings.md says how to add them."}
+			return problem{http.StatusConflict, "The server does not have the programs for a screen yet. docs/operate/install.md says how to add them."}
 		}
 	}
 	if err := a.q.SetScreen(ctx, db.SetScreenParams{UserID: person.ID, Screen: in.On}); err != nil {

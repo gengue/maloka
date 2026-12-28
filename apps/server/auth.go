@@ -179,11 +179,20 @@ func (a *Auth) finish(r *http.Request) (user db.User, next string, err error) {
 	} else if slices.Contains(a.Admins, email) {
 		role = "admin"
 	}
-	user, err = a.q.SignIn(r.Context(), db.SignInParams{Email: email, Name: claims.Name, Role: role})
+	user, err = signIn(r.Context(), a.q, email, claims.Name, role)
 	if err == nil && user.DisabledAt != nil {
 		return user, next, errNoAccess
 	}
 	return user, next, err
+}
+
+// signIn finds an account or makes it. An insert takes a number even when it finds one, and the numbers that can have an environment end.
+func signIn(ctx context.Context, q *db.Queries, email, name, role string) (db.User, error) {
+	user, err := q.SignInAgain(ctx, db.SignInAgainParams{Email: email, Name: name, Role: role})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return q.SignIn(ctx, db.SignInParams{Email: email, Name: name, Role: role})
+	}
+	return user, err
 }
 
 func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {

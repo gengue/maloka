@@ -137,7 +137,7 @@ func TestChecks(t *testing.T) {
 	}
 	t.Cleanup(func() { replica.Process.Kill(); replica.Wait() })
 	person := func(name, role string) *tester {
-		user, err := a.q.SignIn(ctx, db.SignInParams{Email: name + "@example.test", Name: name, Role: role})
+		user, err := signIn(ctx, a.q, name+"@example.test", name, role)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -518,6 +518,17 @@ func checkPeople(t *testing.T, a *App, ana, bruno *tester) {
 	}
 	if in() != 3 {
 		t.Error("in the team:", in())
+	}
+	// Whoever is here already takes no new number when they are added or sign in again: only so many can have an environment.
+	eva, _ := signIn(context.Background(), a.q, "eva@example.test", "Eva", "member")
+	if fito, err := signIn(context.Background(), a.q, "fito@example.test", "Fito", "member"); err != nil || fito.ID != eva.ID+1 {
+		t.Error("numbers:", eva.ID, fito.ID, err)
+	}
+	if status, _ := ana.do(t, "POST", "/company/admin/people", map[string]any{"emails": []string{"eva@example.test", "gala@example.test"}}); status != 204 {
+		t.Error(status)
+	}
+	if gala, err := signIn(context.Background(), a.q, "gala@example.test", "Gala", "member"); err != nil || gala.ID != eva.ID+2 {
+		t.Error("numbers:", eva.ID, gala.ID, err)
 	}
 	if status, out := ana.do(t, "PATCH", "/company/admin/people", map[string]any{"ids": []int64{bruno.id}, "leave": team, "limit": map[string]any{"usd": 12.5}}); status != 204 || in() != 2 {
 		t.Error(status, string(out), in())

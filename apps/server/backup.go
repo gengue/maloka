@@ -26,7 +26,7 @@ import (
 )
 
 // A copy of everything outside of this server, every night: the database, the shared folder, and the files of every
-// assistant and app. restic encrypts it, and sends only what changed. See docs/backups.md.
+// assistant and app. restic encrypts it, and sends only what changed. See docs/operate/backups.md.
 
 const (
 	databaseFile = "/database.sql"

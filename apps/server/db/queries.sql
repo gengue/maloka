@@ -1,3 +1,8 @@
+-- name: SignInAgain :one
+update users set name = $2,
+  role = case when sqlc.arg(role)::text = 'owner' or sqlc.arg(role)::text = 'admin' and role <> 'owner' then sqlc.arg(role)::text else role end
+where email = $1 returning *;
+
 -- name: SignIn :one
 insert into users (email, name, role) values ($1, $2, $3)
 on conflict (email) do update set name = excluded.name,
@@ -267,7 +272,9 @@ order by a.id desc limit 100;
 
 -- name: AddPerson :one
 -- Someone who has not signed in yet. Who is already there stays as they are.
-insert into users (email) values ($1) on conflict (email) do update set email = excluded.email returning id, space;
+with known as (select u.id, u.space from users u where u.email = $1),
+made as (insert into users (email) select $1 where not exists (select from known) on conflict (email) do update set email = excluded.email returning users.id, users.space)
+select id, space from known union all select id, space from made;
 
 -- name: LeaveGroup :exec
 delete from group_members where group_id = $1 and user_id = $2;

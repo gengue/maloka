@@ -373,7 +373,9 @@ func (q *Queries) AddPageFile(ctx context.Context, arg AddPageFileParams) error 
 }
 
 const addPerson = `-- name: AddPerson :one
-insert into users (email) values ($1) on conflict (email) do update set email = excluded.email returning id, space
+with known as (select u.id, u.space from users u where u.email = $1),
+made as (insert into users (email) select $1 where not exists (select from known) on conflict (email) do update set email = excluded.email returning users.id, users.space)
+select id, space from known union all select id, space from made
 `
 
 type AddPersonRow struct {
@@ -4506,6 +4508,37 @@ type SignInParams struct {
 
 func (q *Queries) SignIn(ctx context.Context, arg SignInParams) (User, error) {
 	row := q.db.QueryRow(ctx, signIn, arg.Email, arg.Name, arg.Role)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Role,
+		&i.DisabledAt,
+		&i.CreatedAt,
+		&i.Mode,
+		&i.About,
+		&i.Profile,
+		&i.Space,
+		&i.RecordedAt,
+	)
+	return i, err
+}
+
+const signInAgain = `-- name: SignInAgain :one
+update users set name = $2,
+  role = case when $3::text = 'owner' or $3::text = 'admin' and role <> 'owner' then $3::text else role end
+where email = $1 returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at
+`
+
+type SignInAgainParams struct {
+	Email string `json:"email"`
+	Name  string `json:"name"`
+	Role  string `json:"role"`
+}
+
+func (q *Queries) SignInAgain(ctx context.Context, arg SignInAgainParams) (User, error) {
+	row := q.db.QueryRow(ctx, signInAgain, arg.Email, arg.Name, arg.Role)
 	var i User
 	err := row.Scan(
 		&i.ID,

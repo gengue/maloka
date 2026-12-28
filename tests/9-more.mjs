@@ -74,7 +74,7 @@ check("a bot that is not there is refused", (await v1("messages", { text: "x", b
   check("the person's limit holds for them too", (await v1("images", { model: "test/painter", prompt: "one more" })).status === 402);
   sql(`delete from spend_limits where kind = 'user' and ref_id = ${brunoId} and period = 'day'`);
   const elsewhere = (path) => realFetch(`${APP}/v1/${path}`, { method: "POST", redirect: "manual", headers: { authorization: `Bearer ${key}` } }).then((r) => r.status);
-  check("a key opens nothing else of the model's address", (await elsewhere("connectors/messages")) === 302 && (await elsewhere("company-memory")) === 302);
+  check("a key opens nothing else of the model's address", (await elsewhere("connectors/messages")) === 404 && (await elsewhere("company-memory")) === 404);
   await ana.api("admin/settings", "PUT", { moreModels: [] });
 }
 
