@@ -46,14 +46,17 @@ func TestCostWithoutTheProvidersWord(t *testing.T) {
 	a := &App{}
 	a.OpenRouterURL = provider.URL
 	said := 0.0
-	if got := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1, Cost: &said}); got != 0 {
+	if got, _ := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1, Cost: &said}); got != 0 {
 		t.Error("what the provider says comes first, got", got)
 	}
+	if _, known := a.costOf(t.Context(), "a/stranger", usage{Input: 2}); known {
+		t.Error("the cost of a model that is not on the list is not known")
+	}
 	for range 2 { // the second time the provider did not give another list
-		if got := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1}); got != 3 {
+		if got, _ := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1}); got != 3 {
 			t.Error("got", got)
 		}
-		if got := a.costOf(t.Context(), "a/sorter", usage{Total: 150, Units: 2}); got != 0.5 {
+		if got, _ := a.costOf(t.Context(), "a/sorter", usage{Total: 150, Units: 2}); got != 0.5 {
 			t.Error("by search units, got", got)
 		}
 		answers = false

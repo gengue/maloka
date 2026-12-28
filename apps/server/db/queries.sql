@@ -284,8 +284,23 @@ update catalog_revisions set state = $2, note = $3 where id = $1;
 -- name: SetCurrent :exec
 update catalog_items set current_revision = $2 where id = $1;
 
--- name: AddUsage :exec
-insert into usage (user_id, model, input_tokens, output_tokens, usd, program_id) values ($1, $2, $3, $4, sqlc.arg(usd)::float8, sqlc.narg(program_id));
+-- name: LockSpending :exec
+-- Until the end of the transaction, so that calls at once see each other's cost.
+select pg_advisory_xact_lock(3);
+
+-- name: HoldUsage :one
+-- Until a call says what it cost, it counts as much as the latest ones of its model did, or as its text costs if that is more.
+insert into usage (user_id, model, input_tokens, output_tokens, usd, program_id)
+select sqlc.arg(user_id), sqlc.arg(model)::text, 0, 0, greatest(sqlc.arg(least_usd)::float8, coalesce(
+  (select avg(u.usd) from (select l.model, l.usd from usage l order by l.id desc limit 1000) u where u.model = sqlc.arg(model)::text), 0.05)),
+  sqlc.narg(program_id)
+returning id;
+
+-- name: SettleUsage :exec
+update usage set input_tokens = $2, output_tokens = $3, usd = sqlc.arg(usd)::float8 where id = $1;
+
+-- name: DropUsage :exec
+delete from usage where id = $1;
 
 -- name: LimitsFor :many
 select l.kind, l.period, l.usd::float8 as usd,
