@@ -13,7 +13,7 @@ export function CompanyMenu() {
   const navigate = useNavigate();
   return (
     <SidebarMenu>
-      <SpaceMenu row />
+      <SpaceMenu />
       <SidebarMenuItem>
         <Menu>
           <MenuTrigger render={<SidebarMenuButton />}>
