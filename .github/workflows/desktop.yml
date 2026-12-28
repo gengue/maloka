@@ -1,5 +1,5 @@
 # The desktop app's installers, each made and tried on its own system. By hand only, and it publishes nothing: they stay with the run
-# for three days. Without the signing secrets it makes unsigned ones, see docs/develop/desktop.md.
+# for three days, or signed ones in a draft release, which only who can write here sees. See docs/develop/desktop.md.
 name: Desktop
 
 on:
@@ -12,12 +12,28 @@ on:
         description: Address, for an app of one company
       updates:
         description: Address of the folder where new versions will be
+      sign:
+        description: Sign them and leave them in a draft release, from main only
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
+  # Before the installers, which would each make their own.
+  draft:
+    if: inputs.sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: write }
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", VERSION: "${{ inputs.version }}" }
+        run: gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Maloka $VERSION" --notes ""
+
   installer:
+    needs: draft
+    if: ${{ !failure() && !cancelled() }}
+    permissions: { contents: write }
     strategy:
       fail-fast: false
       matrix:
@@ -28,6 +44,8 @@ jobs:
     name: ${{ matrix.system }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    # Its secrets are for main only, so that a workflow of another branch cannot sign.
+    environment: ${{ inputs.sign && matrix.system != 'Linux' && 'signing' || '' }}
     defaults:
       run: { shell: bash, working-directory: apps/desktop }
     steps:
@@ -86,7 +104,7 @@ jobs:
           esac
 
       - name: See the signature
-        env: { SIGNED: "${{ secrets.MAC_CERTIFICATE != '' && 'yes' || '' }}" }
+        env: { SIGNED: "${{ inputs.sign && 'yes' || '' }}" }
         run: |
           case "$RUNNER_OS" in
             macOS)
@@ -94,10 +112,21 @@ jobs:
               codesign -dv --verbose=2 "$app" 2>&1 | grep -E "Authority|Signature|Team"
               # What macOS will say to who downloads it.
               [ -z "$SIGNED" ] || { xcrun stapler validate "$app"; spctl --assess --verbose "$app"; } ;;
-            Windows) pwsh -c 'Get-AuthenticodeSignature (Get-Item dist/*.exe) | Format-List Status, SignerCertificate' ;;
+            Windows) pwsh -c 'Get-AuthenticodeSignature (Get-Item dist/*.exe) | Format-List Status, SignerCertificate'
+              [ -z "$SIGNED" ] || pwsh -c 'if ((Get-AuthenticodeSignature (Get-Item dist/*.exe)).Status -ne "Valid") { "::warning::The Windows installer is not signed" }' ;;
           esac
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # What a run keeps can be downloaded by anyone when the repository is public.
+      - name: Leave them in the draft
+        if: inputs.sign
+        env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ inputs.version }}" }
+        run: |
+          rm -f dist/builder-debug.yml
+          shopt -s nullglob # without updates there is no .yml
+          gh release upload "v$VERSION" dist/Maloka-* dist/*.yml
+
+      - if: ${{ !inputs.sign }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Maloka for ${{ matrix.system }}
           path: |

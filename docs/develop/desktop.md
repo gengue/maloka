@@ -41,8 +41,9 @@ For updates, put everything from `dist` that starts with `Maloka-` or ends in `.
 
 ## Sign it
 
-Without a signature, macOS and Windows warn or refuse to open the app. The workflow signs when the repository has these secrets, and makes
-unsigned installers when it does not.
+Without a signature, macOS and Windows warn or refuse to open the app. The workflow signs when you mark **Sign them**. Its secrets go in an
+environment of the repository named `signing`, which should allow only the branch `main` and ask for your approval. The
+signed installers wait in a draft release, and nobody else sees them until you publish it.
 
 | System | Secrets | From |
 | --- | --- | --- |
