@@ -15,6 +15,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["brand", "apps/desktop", "apps/environment"],
+  "include": ["brand", "apps/desktop", "apps/environment", "apps/web/logos.ts"],
   "exclude": ["**/node_modules", "apps/desktop/dist", "apps/desktop/.run"]
 }

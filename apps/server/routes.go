@@ -144,6 +144,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /company/main", a.account("editor", a.openMain))
 	m.HandleFunc("GET /company/catalog/{id}/history", a.signedIn(a.history))
 	m.HandleFunc("DELETE /company/catalog/{id}", a.signedIn(a.withdraw))
+	m.HandleFunc("PATCH /company/catalog/{id}", a.signedIn(a.markItem))
 	m.HandleFunc("PUT /company/catalog/{id}/mine", a.account("editor", a.choose(true)))
 	m.HandleFunc("DELETE /company/catalog/{id}/mine", a.account("editor", a.choose(false)))
 	m.HandleFunc("POST /company/revisions/{id}/publish", a.signedIn(a.decide(true)))

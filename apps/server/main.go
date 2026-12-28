@@ -35,6 +35,7 @@ type App struct {
 	profile   *Profile
 	catalogue catalogue
 	renewals  singleflight.Group
+	icons     singleflight.Group                                                                    // one choice at a time for each item
 	updates   sync.Mutex                                                                            // held while a program is changed for another version
 	asks      func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
 	google    func(context.Context) (*oidc.Provider, error)                                         // who signs what Google Chat sends
@@ -128,6 +129,7 @@ func main() {
 	go app.resume(ctx)
 	go app.mailboxes(ctx)
 	go app.listening.Watch(ctx)
+	go app.pickIcons(ctx)
 
 	serve := func(addr string, h http.Handler) *http.Server {
 		s := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}

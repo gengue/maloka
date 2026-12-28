@@ -510,10 +510,14 @@ func (a *App) askJSON(ctx context.Context, user db.User, task string, about, int
 	if len(models) == 0 {
 		return errors.New("there is no model")
 	}
+	return a.askModel(ctx, user, models[0], task, about, into)
+}
+
+func (a *App) askModel(ctx context.Context, user db.User, model, task string, about, into any) error {
 	var answer struct {
 		Choices []struct{ Message struct{ Content string } }
 	}
-	err = a.askProvider(ctx, user, "chat/completions", models[0], map[string]any{
+	err := a.askProvider(ctx, user, "chat/completions", model, map[string]any{
 		"messages": []map[string]string{{"role": "system", "content": task}, {"role": "user", "content": string(encode(about))}},
 		"provider": map[string]string{"data_collection": "deny"}, // only where it is not kept
 	}, &answer)

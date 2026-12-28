@@ -26,6 +26,7 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `22-memory` | What teams and the company remember, also in Chrome |
 | `23-listening` | What the company learns from groups in Google Chat and Slack, also in Chrome |
 | `24-gitlab` | A company's own GitLab, also in Chrome and in T3 Code's pages |
+| `25-market` | Icons, what is verified, who publishes, and what everyone has, in Chrome |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 
 By hand:
@@ -34,5 +35,6 @@ By hand:
   `docker build --build-arg T3_VERSION=0.1.17 -t workspace-env:0.1.17 apps/environment`.
 - `3-real`: a few cents with the real model, on a setup without `tests/compose.yaml`.
 - `evals/main-chat.ts`: whether a real model gives work to the right bot. Costs money too.
+- `TestIconEval` in `apps/server`: whether a real model chooses icons that make sense. A cent.
 
 `llm.ts` is the stand-in for the model, `outside.ts` for Google Chat, Slack, ClickUp and email, and `gitlab.ts` for GitLab. `simulator/` is for the server's own tests.

@@ -11,11 +11,14 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../../components/ui/dialog";
+import { Switch } from "../../components/ui/switch";
 import { api, type Item, type Revision } from "../shared/api";
 import { Avatar } from "../shared/avatar";
+import { Look, Verified } from "../shared/look";
+import { me } from "../shared/me";
 import { ItemPeople } from "./item-people";
-import { failed, Section } from "../shared/parts";
-import { when } from "../shared/format";
+import { failed, List, Row, Section } from "../shared/parts";
+import { describe, when } from "../shared/format";
 
 /** What a catalog item says, and its past versions for those who look after it. */
 export function ItemView({
@@ -26,18 +29,21 @@ export function ItemView({
   onAsk,
   onChoose,
   share = false,
+  open = false,
   uses = [],
 }: {
   item: Item;
   onClose: () => void;
   onChanged: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
   /** Starts a chat with a bot. */
   onAsk?: (text: string) => void;
   /** Adds it to one's own, or takes it out. */
   onChoose?: () => void;
   /** Opens on who has it. */
   share?: boolean;
+  /** People publish for everyone without a review. */
+  open?: boolean;
   /** The names of the skills it works with. */
   uses?: string[];
 }) {
@@ -52,6 +58,7 @@ export function ItemView({
     return (
       <ItemPeople
         item={item}
+        open={open}
         onClose={(saved) => {
           setSharing(false);
           if (saved) onChanged();
@@ -67,14 +74,18 @@ export function ItemView({
             <span className="flex items-center gap-3">
               {item.kind === "bot" ? (
                 <Avatar icon={item.settings.icon} name={item.slug} className="size-16 text-5xl" />
-              ) : null}
+              ) : item.kind === "context" ? null : (
+                <Look icon={item.icon} name={item.slug} className="size-11" />
+              )}
               {item.title || item.slug}
+              {item.verified ? <Verified className="-ml-1.5 size-5" /> : null}
             </span>
           </DialogTitle>
           <DialogDescription>{item.description}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {onAsk && item.settings.starters?.some(Boolean) ? (
+          {item.schedule ? <p className="text-sm">{describe(item.schedule)}</p> : null}
+          {item.settings.starters?.some(Boolean) ? (
             <Section title="Try asking">
               <div className="flex flex-wrap gap-2">
                 {item.settings.starters.filter(Boolean).map((text) => (
@@ -83,7 +94,8 @@ export function ItemView({
                     size="sm"
                     variant="outline"
                     className="rounded-full font-normal"
-                    onClick={() => onAsk(text)}
+                    disabled={!onAsk}
+                    onClick={() => onAsk?.(text)}
                   >
                     {text}
                   </Button>
@@ -130,6 +142,7 @@ export function ItemView({
               )}
             </details>
           ))}
+          <Marks item={item} onChanged={onChanged} />
         </DialogPanel>
         <DialogFooter>
           {onChoose ? (
@@ -169,7 +182,7 @@ export function ItemView({
               Share
             </Button>
           ) : null}
-          {item.private && !item.canPublish ? null : (
+          {!onEdit || (item.private && !item.canPublish) ? null : (
             <Button variant="outline" onClick={onEdit}>
               Edit
             </Button>
@@ -177,5 +190,37 @@ export function ItemView({
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** For whoever looks after what the company, or a team, shares. */
+function Marks({ item, onChanged }: { item: Item; onChanged: () => void }) {
+  const company = item.groupId === null;
+  const looksAfter = company
+    ? me.content
+    : me.groups.some((group) => group.id === item.groupId && group.editor);
+  if (!looksAfter || item.private || item.revision === 0 || item.kind === "context") return null;
+  const mark = (change: { verified?: boolean; everyone?: boolean }) =>
+    void api(`catalog/${item.id}`, "PATCH", { ...change, revision: item.revision }).then(
+      onChanged,
+      failed,
+    );
+  const option = (label: string, on: boolean, change: (on: boolean) => void) => (
+    <Row>
+      <label className="flex flex-1 cursor-pointer items-center justify-between gap-3">
+        {label}
+        <Switch checked={on} onCheckedChange={change} />
+      </label>
+    </Row>
+  );
+  return (
+    <List>
+      {company ? option("Verified", item.verified, (verified) => mark({ verified })) : null}
+      {item.kind === "routine"
+        ? null
+        : option(company ? "Everyone has it" : "The whole team has it", item.everyone, (everyone) =>
+            mark({ everyone }),
+          )}
+    </List>
   );
 }

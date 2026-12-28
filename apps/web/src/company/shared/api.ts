@@ -132,7 +132,7 @@ export type Content = {
   files: Record<string, string>;
   needs: string[];
   schedule: Schedule | null;
-  /** What only a bot has. */
+  /** Its look, if its author chose one. The rest only a bot has. */
   settings: { icon?: string; starters?: string[] };
 };
 export type Item = Content & {
@@ -149,7 +149,18 @@ export type Item = Content & {
   teams: string[];
   /** A team one is in has it, without adding it. */
   given: boolean;
+  /** What to show for a skill or an automation: its author's choice, or an automatic one. */
+  icon: string;
+  /** Someone who looks after what the company shares has seen this version. */
+  verified: boolean;
 };
+/** For the whole company, and nobody who looks after what it shares has seen it. */
+export const isUnverified = (item: Item) =>
+  !item.verified &&
+  !item.private &&
+  item.groupId === null &&
+  item.revision > 0 &&
+  item.kind !== "context";
 export type Proposal = Content & {
   id: number;
   itemId: number;
@@ -157,8 +168,15 @@ export type Proposal = Content & {
   state: "proposed" | "rejected";
   note: string;
   canPublish: boolean;
+  icon: string;
 };
-export type Catalog = { items: Item[]; proposals: Proposal[]; groups: Group[] };
+export type Catalog = {
+  items: Item[];
+  proposals: Proposal[];
+  groups: Group[];
+  /** People publish for everyone without a review. */
+  open: boolean;
+};
 export type Revision = Content & { id: number; state: string; createdAt: string; author: string };
 export type Found = Pick<Content, "slug" | "title" | "description" | "body" | "files"> & {
   skipped: number;
@@ -201,6 +219,8 @@ export type Access = "open" | "company" | "key" | "account" | "shared";
 export type Known = {
   title: string;
   about: string;
+  /** The logo of the service, if there is one. */
+  icon?: string;
   kind: Connector["kind"];
   url: string;
   access: Access;
@@ -249,6 +269,8 @@ export type Connector = {
   about: string;
   /** Those with the same one share a sign-in. */
   family: string;
+  /** The logo of the service, if there is one. */
+  icon: string;
   /** Only of a program that an administrator uploaded. */
   command?: string;
   updatedAt?: string;

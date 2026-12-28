@@ -394,9 +394,6 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 	if len(in.People) > 500 || item.Kind != "skill" && item.Kind != "bot" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	if !in.Private && item.Private && !edits(user) {
-		return problem{http.StatusForbidden, "Only an administrator or a content editor gives it to the whole company."}
-	}
 	if !in.Private && item.Private && item.CurrentRevision != nil {
 		now, err := a.q.Revision(ctx, *item.CurrentRevision)
 		if err != nil {
@@ -444,6 +441,9 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 		}
 		if !in.Private && p.Role == "own" {
 			row.Role = "edit" // what is the company's belongs to its administrators
+			if item.Private && edits(user) {
+				row.Role = "use" // it is verified now, so its author changes it through reviews
+			}
 		}
 		rows = append(rows, row)
 	}
@@ -452,10 +452,34 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 	}
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
+		if !in.Private && item.Private && !edits(user) {
+			if open, err := marketOpen(ctx, q); err != nil {
+				return err
+			} else if !open {
+				return problem{http.StatusForbidden, "Only an administrator or a content editor gives it to the whole company."}
+			}
+		}
 		if locked, role, err := lockItem(ctx, q, user, item.ID); err != nil {
 			return err
 		} else if role != "own" || locked.Private != item.Private || !in.Private && item.Private && !reflect.DeepEqual(locked.CurrentRevision, item.CurrentRevision) {
 			return errChanged
+		}
+		if in.Private && !item.Private && item.Kind == "skill" {
+			if users, err := q.NeededBy(ctx, item.Slug); err != nil {
+				return err
+			} else if len(users) > 0 {
+				return problem{http.StatusConflict, "Still needed by " + strings.Join(users, ", ") + "."}
+			}
+		}
+		if !in.Private && item.Private && item.CurrentRevision != nil {
+			if edits(user) {
+				err = verify(ctx, q, item, *item.CurrentRevision)
+			} else { // what they wrote before stays theirs
+				err = q.DropOlder(ctx, db.DropOlderParams{ItemID: item.ID, ID: *item.CurrentRevision})
+			}
+			if err != nil {
+				return err
+			}
 		}
 		if err := q.ClearItemPeople(ctx, item.ID); err != nil {
 			return err

@@ -5,9 +5,9 @@ import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
 import { Notes } from "../account/notes";
 import { api } from "../shared/api";
-import { hueOf } from "../shared/avatar";
 import { day, money } from "../shared/format";
-import { failed, List, Row, Section, Tile, useApi, useEvery, useSome } from "../shared/parts";
+import { Look } from "../shared/look";
+import { failed, List, Row, Section, useApi, useEvery, useSome } from "../shared/parts";
 
 /** A group that is read, or was. The numbers are of the last 30 days. */
 type Group = {
@@ -109,7 +109,11 @@ function SourceRow({ source }: { source: Source }) {
   const { title, connector, connected, trouble, groups } = source;
   return (
     <Row>
-      <Tile icon={MessagesSquareIcon} name={title} hue={hueOf(title)} />
+      <Look
+        icon={`logo:${title.toLowerCase().replace(" ", "")}`}
+        name={title}
+        fallback={MessagesSquareIcon}
+      />
       <span className="min-w-0 flex-1">
         <span className="block font-semibold">{title}</span>
         {trouble ? (

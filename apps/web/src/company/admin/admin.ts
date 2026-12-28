@@ -11,6 +11,7 @@ import {
   PlugIcon,
   ScrollTextIcon,
   ServerIcon,
+  StoreIcon,
   TerminalIcon,
   UserIcon,
   UsersIcon,
@@ -76,6 +77,14 @@ const ALL: { name: string; parts: AdminPart[] }[] = [
         about: "What the company remembers.",
         icon: BrainIcon,
         hue: 345,
+      },
+      {
+        id: "marketplace",
+        content: true,
+        name: "Marketplace",
+        about: "Who publishes bots and skills, and which ones everyone has.",
+        icon: StoreIcon,
+        hue: 305,
       },
       {
         id: "files",

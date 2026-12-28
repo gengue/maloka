@@ -34,6 +34,7 @@ type Definition struct {
 	SelfHosted bool     `yaml:"self-hosted" json:"selfHosted,omitempty"` // a company may have its own; the address is the usual one
 	Steps      []string `yaml:"steps" json:"steps,omitempty"`            // what to do there first. {callback} is our address
 	Parts      []Part   `yaml:"parts" json:"parts,omitempty"`            // several servers with one sign-in
+	Icon       string   `yaml:"-" json:"icon"`                           // the logo of the service, if we have it
 	Chosen     bool     `yaml:"-" json:"chosen"`                         // from CONNECTIONS_DIR: this company starts with it
 
 	// Only in the program.yaml of an uploaded program.
@@ -135,6 +136,9 @@ func (a *App) knownConnectors(w http.ResponseWriter, _ *http.Request, _ db.User)
 	all, err := a.definitions()
 	if err != nil {
 		return err
+	}
+	for n := range all {
+		all[n].Icon = a.logoFor(all[n].Address, all[n].Name)
 	}
 	return reply(w, all)
 }

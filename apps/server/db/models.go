@@ -47,6 +47,8 @@ type CatalogItem struct {
 	CurrentRevision *int64 `json:"currentRevision"`
 	Everyone        bool   `json:"everyone"`
 	Private         bool   `json:"private"`
+	Icon            string `json:"icon"`
+	Verified        bool   `json:"verified"`
 }
 
 type CatalogRevision struct {

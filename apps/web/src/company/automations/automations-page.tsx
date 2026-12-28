@@ -31,8 +31,9 @@ import { hueOf } from "../shared/avatar";
 import { BLANK, ItemEditor } from "../catalog/item-editor";
 import { ItemView } from "../catalog/item-view";
 import { Hooks } from "./hooks";
+import { Look } from "../shared/look";
 import { me } from "../shared/me";
-import { Needs } from "../catalog/needs";
+import { Needs, needsOf } from "../catalog/needs";
 import { Reviews } from "../admin/reviews";
 import {
   Choice,
@@ -46,7 +47,7 @@ import {
   Tile,
   useApi,
 } from "../shared/parts";
-import { weekday, when } from "../shared/format";
+import { describe, weekday, when } from "../shared/format";
 
 type Draft = {
   task?: ScheduledTask;
@@ -87,10 +88,11 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const run = useAtomCommand(serverEnvironment.runScheduledTaskNow, { reportFailure: false });
   const [draft, setDraft] = useState<Draft>();
   const [shared, setShared] = useState<Content & { id?: number }>();
-  const [shown, setShown] = useState<Item>();
+  const [shownId, setShown] = useState<number>();
 
   const tasks = query.data?.tasks ?? [];
   const zone = query.data?.timeZone;
+  const shown = catalog?.items.find((item) => item.id === shownId);
   const offered = (catalog?.items ?? []).filter(
     (item) => item.kind === "routine" && (item.revision > 0 || item.canPublish),
   );
@@ -254,11 +256,11 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
           <List>
             {offered.map((item) => (
               <Row key={item.id}>
-                <Tile icon={AlarmClockIcon} name="Automations" hue={hueOf(item.title)} />
+                <Look icon={item.icon} name={item.slug} fallback={AlarmClockIcon} />
                 <button
                   type="button"
                   className="min-w-0 flex-1 cursor-pointer text-left"
-                  onClick={() => setShown(item)}
+                  onClick={() => setShown(item.id)}
                 >
                   <p className="truncate font-medium">{item.title}</p>
                   <p className="truncate text-muted-foreground text-xs">
@@ -307,9 +309,10 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
           }}
         />
       ) : null}
-      {shown ? (
+      {shown && catalog ? (
         <ItemView
           item={shown}
+          uses={needsOf(shown, catalog)}
           onClose={() => setShown(undefined)}
           onChanged={() => void reload()}
           onEdit={() => {
@@ -561,21 +564,4 @@ function rhythmOf(schedule: ScheduledTask["schedule"]): "hour" | "day" | "week" 
   if (days.length === 0 || days.length === 7) return "day";
   if (days.length === 1) return "week";
   return days.join() === "1,2,3,4,5" ? "work" : "own";
-}
-
-function describe(schedule: ScheduledTask["schedule"]): string {
-  if (schedule.type === "once") return `Once, ${when(schedule.runAt)}`;
-  if (schedule.type === "webhook") return "When another program calls it";
-  if (schedule.type === "interval") {
-    const hours = schedule.everyMs / 3_600_000;
-    return hours === 1 ? "Every hour" : `${Math.round(hours * 100) / 100} h`;
-  }
-  const days = schedule.weekdays ?? [];
-  const name =
-    days.length === 0 || days.length === 7
-      ? "Every day"
-      : days.join() === "1,2,3,4,5"
-        ? "Monday to Friday"
-        : days.map(weekday).join(", ");
-  return `${name}, ${schedule.timeOfDay}`;
 }

@@ -150,7 +150,7 @@ await teams("bruno", []);
 await role(ana, "bruno", "content");
 page = await open(bruno, "/admin");
 await page.getByRole("main").getByRole("link", { name: "Company files" }).waitFor();
-check("a content editor's Admin has only their parts", (await page.getByRole("main").getByRole("link").allInnerTexts()).map((text) => text.split("\n")[0]).join() === "Reviews,Instructions,Company files,Home screen", await page.getByRole("main").getByRole("link").allInnerTexts());
+check("a content editor's Admin has only their parts", (await page.getByRole("main").getByRole("link").allInnerTexts()).map((text) => text.split("\n")[0]).join() === "Reviews,Instructions,Marketplace,Company files,Home screen", await page.getByRole("main").getByRole("link").allInnerTexts());
 await shot(page, "content-editor");
 for (const part of ["reviews", "instructions", "files", "welcome"]) { await page.goto(`${APP}/admin#${part}`); await page.waitForTimeout(500); }
 await page.goto(`${APP}/admin#people`);

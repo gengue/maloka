@@ -24,6 +24,7 @@ http.createServer(async (req, res) => {
   if (text(messages[0]?.content).startsWith("A new note was added")) return oldNotes(res, JSON.parse(text(messages[1].content)), text(messages[0].content).includes("\"unclear\""));
   if (text(messages[0]?.content).startsWith("You keep a company's shared memory")) return heard(res, JSON.parse(text(messages[1].content)));
   if (text(messages[0]?.content).startsWith("You tidy up a company's shared memory")) return json(res, { remove: JSON.parse(text(messages[1].content)).notes.filter((n) => n.text.includes("STALE")).map((n) => n.number).concat(999999) });
+  if (text(messages[0]?.content).startsWith("Choose the icon of a skill")) return json(res, { service: "", icon: "compass-that-is-not-there" }); // so the words decide
   const lastUser = messages.findLastIndex((m) => m.role === "user" && !/^<system/.test(text(m.content)));
   const asked = text(messages[lastUser]?.content);
   const results = messages.slice(lastUser + 1).filter((m) => m.role === "tool").map((m) => text(m.content));

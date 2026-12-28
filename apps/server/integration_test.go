@@ -417,6 +417,9 @@ func TestChecks(t *testing.T) {
 	t.Run("27 something private is proposed to everyone", func(t *testing.T) {
 		checkProposePrivate(t, a, ana, bruno, person("carla", "member"), person("dora", "content"))
 	})
+	t.Run("27b who publishes for everyone, and what is verified", func(t *testing.T) {
+		checkMarket(t, a, ana, bruno, person("carla", "member"), person("dora", "content"), person)
+	})
 	t.Run("28 administrators hear once of a failed backup", func(t *testing.T) { checkBackupNotice(t, a) })
 }
 

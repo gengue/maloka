@@ -1,0 +1,143 @@
+// The marketplace in a real browser (Chrome has to be installed): icons, what is verified, who publishes, and what everyone has.
+// With OUT, screenshots go there.
+import { chromium, type Page } from "playwright-core";
+import { mkdirSync } from "node:fs";
+import { APP, check, login, sql } from "./client.ts";
+
+const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({ channel: "chrome" });
+const wrong: string[] = [];
+const open = async (name: string, colorScheme: "light" | "dark" = "light") => {
+  const who = await login(`${name}@example.test`);
+  await who.api("me", "PATCH", { mode: "simple" });
+  const context = await browser.newContext({ locale: "en-US", colorScheme, viewport: { width: 1280, height: 900 }, deviceScaleFactor: out ? 2 : 1 });
+  await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1]!, domain: "localhost", path: "/", httpOnly: true }]);
+  const page = await context.newPage(); page.setDefaultTimeout(30_000);
+  page.on("pageerror", (error) => wrong.push(error.message));
+  return { who, page };
+};
+const shot = async (page: Page, name: string) => { if (out) { await page.waitForTimeout(600); await page.screenshot({ path: `${out}/${name}.png` }); } };
+
+sql("delete from catalog_items where kind <> 'context'; delete from settings where key = 'open-market'");
+const [ana, bruno] = [await open("ana"), await open("bruno")];
+const add = async (who: typeof ana, kind: string, title: string, description: string, more = {}) => {
+  const slug = title.toLowerCase().replace(/[^a-z]+/g, "-");
+  const { status, body } = await who.who.api("catalog", "POST", { groupId: null, kind, slug, title, description, body: `How we do it: ${description}.`, publish: true, ...more });
+  if (status !== 204) throw new Error(`${title}: ${status} ${JSON.stringify(body)}`);
+};
+const item = async (who: typeof ana, title: string) => (await who.who.api("catalog")).body.items.find((one) => one.title === title);
+
+await add(ana, "skill", "Offer writer", "Write an offer for a customer in our style");
+await add(ana, "skill", "Pull request notes", "Summarize what changed in a GitHub repository");
+await add(ana, "skill", "Holiday policy", "Answer questions about days off and vacation");
+await add(ana, "skill", "Invoice check", "Find mistakes in an invoice before it is paid");
+await add(ana, "skill", "Meeting minutes", "Turn a transcript into minutes with tasks", { settings: { icon: "logo:googlemeet" } });
+await add(ana, "bot", "Welcome guide", "Helps new colleagues in their first weeks", { settings: { icon: "face:star:mint:happy" } });
+const chosen = { github: (await item(ana, "Pull request notes")).icon, words: (await item(ana, "Invoice check")).icon, author: (await item(ana, "Meeting minutes")).icon };
+check("icons without a model, and the author's own", chosen.github === "logo:github" && chosen.words === "glyph:receipt" && chosen.author === "logo:googlemeet", chosen);
+
+// Reviewed: nothing says verified, because all is.
+await bruno.page.goto(`${APP}/skills`);
+await bruno.page.getByRole("button", { name: "Invoice check" }).waitFor();
+check("the logo of a service is there", await bruno.page.locator('img[src="/assets/logos/github.svg"]').first().evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth > 0)));
+check("while everything is reviewed, nothing says so", (await bruno.page.getByLabel("Verified").count()) === 0 && (await bruno.page.getByRole("button", { name: "Only verified" }).count()) === 0);
+await shot(bruno.page, "1-marketplace");
+
+// Reviews off, by an administrator.
+await ana.page.goto(`${APP}/admin#marketplace`);
+await ana.page.getByText("Someone says yes before").waitFor();
+await ana.page.getByRole("switch", { name: "Require review" }).click();
+await ana.page.getByText("People publish on their own.").waitFor();
+check("an administrator turns reviews off", (await ana.who.api("catalog")).body.open);
+
+// A person publishes on their own, with an icon that they choose.
+await bruno.page.reload();
+await bruno.page.getByRole("button", { name: "Create" }).first().click();
+await bruno.page.getByRole("menuitem", { name: "New skill" }).click();
+const editor = bruno.page.getByRole("dialog");
+await editor.getByLabel("Name").fill("Board tidy-up");
+await editor.getByLabel("When should the assistant use it?").fill("Close old tasks on our board");
+await editor.getByLabel("Instructions").fill("Close what nobody touched in a month.");
+await editor.getByRole("button", { name: "Change icon" }).click();
+await editor.getByLabel("Search icons and logos").fill("trell");
+await editor.getByRole("button", { name: "trello", exact: true }).click();
+await shot(bruno.page, "2-choose-icon");
+await editor.getByRole("combobox", { name: "Who can see it?" }).click();
+await bruno.page.getByRole("option", { name: "Everyone" }).click();
+await editor.getByRole("button", { name: "Publish" }).click();
+await bruno.page.getByRole("button", { name: "Board tidy-up" }).waitFor();
+const his = await item(ana, "Board tidy-up");
+check("it is published at once, with its icon and not verified", his?.revision > 0 && his.icon === "logo:trello" && !his.verified && !his.everyone, his);
+await add(bruno, "skill", "Travel report", "Write down the costs of a trip", {});
+await add(bruno, "bot", "Lunch planner", "Finds a place for the whole team", { settings: { icon: "face:cloud:coral:calm" } });
+
+// Now that there are both, the difference shows.
+await bruno.page.reload();
+await bruno.page.getByLabel("Verified", { exact: true }).first().waitFor();
+await shot(bruno.page, "3-verified-first");
+await bruno.page.getByRole("button", { name: "Only verified" }).click();
+await bruno.page.getByRole("button", { name: "Board tidy-up" }).waitFor({ state: "detached" });
+check("the filter leaves only what is verified", (await bruno.page.getByRole("button", { name: "Invoice check" }).count()) === 1);
+await shot(bruno.page, "4-only-verified");
+
+// Whoever adds something that nobody verified is told so.
+const asked: string[] = [];
+ana.page.on("dialog", (dialog) => { asked.push(dialog.message()); void dialog.accept(); });
+const carla = await open("carla");
+carla.page.on("dialog", (dialog) => { asked.push(dialog.message()); void dialog.accept(); });
+await carla.page.goto(`${APP}/skills#skills`);
+const card = (page: Page, title: string) => page.getByRole("listitem").filter({ has: page.getByRole("button", { name: title, exact: true }) });
+await card(carla.page, "Invoice check").getByRole("button", { name: "Add" }).click();
+await card(carla.page, "Invoice check").getByText("Added").waitFor();
+const before = asked.length;
+await card(carla.page, "Board tidy-up").getByRole("button", { name: "Add" }).click();
+await card(carla.page, "Board tidy-up").getByText("Added").waitFor();
+check("only what is not verified asks first", before === 0 && asked.length === 1 && asked[0]!.includes("A colleague made this"), asked);
+
+// An administrator verifies it, from the list or after a look.
+await ana.page.goto(`${APP}/admin#reviews`);
+await ana.page.getByText("Not verified").waitFor();
+await shot(ana.page, "5-not-verified");
+await ana.page.getByRole("button", { name: "Verify: Travel report" }).click();
+await ana.page.getByRole("button", { name: "Verify: Travel report" }).waitFor({ state: "detached" });
+await ana.page.getByRole("button", { name: /^Board tidy-up/ }).click();
+await ana.page.getByRole("switch", { name: "Verified" }).click();
+await ana.page.getByRole("dialog").getByRole("img", { name: "Verified" }).waitFor();
+await shot(ana.page, "6-look-and-verify");
+check("verified", (await item(bruno, "Board tidy-up")).verified && (await item(bruno, "Travel report")).verified);
+
+// What everyone has.
+await ana.page.goto(`${APP}/admin#marketplace`); await ana.page.reload();
+for (const [words, title] of [["welc", "Welcome guide"], ["holi", "Holiday policy"], ["pull", "Pull request notes"]] as const) {
+  await ana.page.getByLabel("Add a bot or a skill").fill(words);
+  await ana.page.getByRole("button", { name: `For everyone: ${title}` }).click();
+  await ana.page.getByRole("button", { name: `No longer for everyone: ${title}` }).waitFor();
+}
+await ana.page.getByLabel("Add a bot or a skill").fill("");
+await shot(ana.page, "7-everyone-has");
+await carla.page.reload();
+await card(carla.page, "Holiday policy").getByText("For everyone").waitFor();
+check("everyone has it, and nobody adds or removes it", (await item(carla, "Holiday policy")).mine && (await card(carla.page, "Holiday policy").getByRole("button", { name: "Add" }).count()) === 0);
+await shot(carla.page, "8-for-everyone");
+await ana.page.getByRole("button", { name: "No longer for everyone: Pull request notes" }).click();
+await ana.page.getByRole("button", { name: "No longer for everyone: Pull request notes" }).waitFor({ state: "detached" });
+check("and no longer", !(await item(carla, "Pull request notes")).mine);
+
+// Connections show whose they are.
+await ana.who.api("admin/connectors", "POST", { kind: "mcp", title: "GitLab", url: "https://gitlab.example.test/api/mcp", access: "open" });
+await ana.page.goto(`${APP}/admin#integrations`);
+await ana.page.locator('img[src="/assets/logos/gitlab.svg"]').first().waitFor();
+check("a connection has its logo", true);
+await shot(ana.page, "9-connections");
+if (out) {
+  const night = await open("bruno", "dark");
+  await night.page.goto(`${APP}/skills`);
+  await night.page.getByRole("button", { name: "Invoice check" }).waitFor();
+  await shot(night.page, "10-dark");
+  await night.page.setViewportSize({ width: 390, height: 844 });
+  await shot(night.page, "11-phone");
+}
+check("no page broke", wrong.length === 0, wrong);
+
+sql("delete from catalog_items where kind <> 'context'; delete from connectors where title = 'GitLab'; delete from settings where key = 'open-market'");
+await browser.close(); process.exit();

@@ -1,6 +1,6 @@
 # People, teams and reviews
 
-**Admin** is in the menu behind your name. Administrators and owners see all of it. Content editors see **Reviews**, **Instructions**, **Company files** and
+**Admin** is in the menu behind your name. Administrators and owners see all of it. Content editors see **Reviews**, **Instructions**, **Marketplace**, **Company files** and
 **Home screen**.
 
 ## Roles
@@ -10,7 +10,7 @@ Set a role in **Admin**, **People**: open the person and choose it under **Role*
 | Role | May do |
 | --- | --- |
 | **Member** | Use the assistant and what is shared with them. Propose bots, skills and changes to the instructions |
-| **Content editor** | Also change the instructions, the company's notes, company files and the home screen, and decide on proposals. Sees no spending, people or keys |
+| **Content editor** | Also change the instructions, the company's notes, company files and the home screen, decide on proposals, verify, and choose what everyone has. Sees no spending, people or keys |
 | **Admin** | Also manage people, teams, connections, programs, chat apps, models, limits and apps, and read the activity log |
 | **Owner** | Also decide who is an admin or an owner, remove an admin's access, and delete the data of someone who left |
 
@@ -57,6 +57,35 @@ What members want to share with the company waits in **Admin**, **Reviews**: bot
 
 Open a proposal to read all of it, then choose **Publish**, or **Ask for changes** and write what should change. The author reads your note and can send it again.
 Read skills with care: their files run in the environment of whoever uses them.
+
+### Without a review
+
+An administrator can turn off **Require review** in **Admin**, **Marketplace**. From then on, anyone publishes a bot, a skill or an automation template for the whole company at once, and
+goes on changing it. Changes to the instructions and to what a team shares are still reviewed.
+
+What nobody has looked at is under **Not verified** in **Reviews**. Open one and turn on **Verified** if it is good. Then:
+
+- It has a blue badge, comes first in the Marketplace and shows with the filter **Verified**.
+- This version stays in use. Later changes of its author wait for a review.
+
+What a content editor or an administrator publishes or approves is verified from the start. A bot can only be verified if the skills it needs are. If you take the badge away, its author can
+change it again without a review.
+
+If you turn **Require review** on again, what is there stays in use. Its authors' changes wait for a review.
+
+### What everyone has
+
+In **Admin**, **Marketplace**, search for a bot or a skill under **Everyone has these** and choose **Add**. All accounts and team spaces have it at once, new accounts too. They always
+use the current version, and nobody can remove it. This verifies it.
+
+A team lead does the same for the team: open the bot or the skill in **Marketplace** and turn on **The whole team has it**.
+
+### Icons
+
+The company's cheapest model chooses the icon of a skill or an automation template once, if its author chose none. It costs about 0.0002 USD, on the author's spending. Without a
+model, the words in the name and the description decide.
+
+### Feedback
 
 Administrators also find **Feedback** here, sent from the menu behind people's names. **Done** deletes a message.
 

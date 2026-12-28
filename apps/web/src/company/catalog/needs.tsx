@@ -1,4 +1,4 @@
-import type { Item } from "../shared/api";
+import type { Catalog, Item } from "../shared/api";
 import { Toggle } from "../../components/ui/toggle-group";
 
 /** Which skills something uses. */
@@ -34,3 +34,9 @@ export function Needs({
     </div>
   );
 }
+
+/** The names of the skills that something uses. */
+export const needsOf = (item: Item, catalog: Catalog) =>
+  item.needs.map(
+    (slug) => catalog.items.find((one) => one.kind === "skill" && one.slug === slug)?.title || slug,
+  );

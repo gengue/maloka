@@ -6,6 +6,9 @@ cover their names or logos: see their [trademark policy](https://github.com/ping
 - **T3 Code**, MIT. `apps/web/t3.patch` has parts of its web, and the built web is made from it. Its license is in
   `apps/web/public/T3CODE-LICENSE.txt` and goes with every build.
 - **noVNC**, MPL-2.0. The web's build downloads it unchanged, with its `LICENSE.txt`.
+- **[SVG Logos](https://github.com/gilbarbara/logos)** and **[Simple Icons](https://github.com/simple-icons/simple-icons)**, CC0. The web's build downloads them for the
+  logos of other services. Those that Simple Icons gives under a license that is not free are left out. The logos are trademarks of their owners. They only say which service something
+  works with, and none of them endorses Maloka.
 
 The images and the desktop app also carry programs with licenses of their own, such as OpenCode, Codex, Claude Code and Electron. Check them
 before giving away a built image or app.

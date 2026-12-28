@@ -1,9 +1,11 @@
+import { PlugIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { api, type Connector } from "../shared/api";
 import { NewConnector } from "../admin/connectors-tab";
+import { Look } from "../shared/look";
 import { done, failed, families, List, NotConnected, Row, Section, useApi } from "../shared/parts";
 
 /** Integrations of this account, and the company's that need something from it. */
@@ -55,6 +57,7 @@ export function Connections({
             const ready = parts.filter((part) => part.ready).map((part) => part.title);
             return (
               <Row key={parts[0].id}>
+                <Look icon={parts[0].icon} name={family} fallback={PlugIcon} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{family}</span>
                   <span className="block text-muted-foreground text-xs">

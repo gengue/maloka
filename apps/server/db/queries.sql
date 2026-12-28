@@ -150,7 +150,7 @@ update catalog_revisions set item_id = $2, state = 'published', note = '' where 
 
 -- name: LeaveTeam :exec
 with kept as (
-  update catalog_items set group_id = null, private = true, everyone = false where group_id = $1 and kind <> 'context' and current_revision is not null returning id
+  update catalog_items set group_id = null, private = true, everyone = false, verified = false where group_id = $1 and kind <> 'context' and current_revision is not null returning id
 )
 delete from catalog_revisions r using kept k where r.item_id = k.id and r.state = 'proposed';
 
@@ -185,7 +185,7 @@ with seen as (
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
-select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
+select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
   coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
@@ -196,7 +196,7 @@ from seen i left join catalog_revisions r on r.id = i.current_revision
 order by i.group_id nulls first, i.kind, i.slug;
 
 -- name: Catalog :many
-select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
+select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
   coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
@@ -268,7 +268,7 @@ from catalog_revisions r join users u on u.id = r.author_id where r.item_id = $1
 
 -- name: Proposals :many
 -- Those waiting, and those sent back that nobody has answered yet.
-select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, i.private as opens, u.name as author
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id;
@@ -698,7 +698,7 @@ delete from item_people where item_id = $1;
 insert into item_people (item_id, user_id, group_id, role, given) values ($1, $2, $3, $4, $5) on conflict do nothing;
 
 -- name: SetPrivate :exec
-update catalog_items set private = $2 where id = $1;
+update catalog_items set private = $2, verified = verified and not $2 where id = $1;
 
 -- name: DropOlder :exec
 -- What nobody reviewed stays private: whoever looks after the company's items reads their history.
@@ -710,6 +710,34 @@ update item_people set role = 'use' where item_id = $1;
 
 -- name: OpenToAll :exec
 update catalog_items set private = false, group_id = null where id = $1;
+
+-- name: SetVerified :exec
+update catalog_items set verified = $2 where id = $1;
+
+-- name: NeedsVerified :many
+-- The company's skills in use among these, kept as they are until this transaction ends.
+select i.slug, i.verified from catalog_items i where i.kind = 'skill' and i.slug = any(sqlc.arg(needs)::text[]) and i.group_id is null and not i.private and i.current_revision is not null for share;
+
+-- name: VerifiedWith :many
+-- Verified items that need this skill.
+select i.slug from catalog_items i join catalog_revisions r on r.id = i.current_revision where i.verified and sqlc.arg(slug)::text = any(r.needs) order by i.slug;
+
+-- name: LetAuthorEdit :exec
+-- Of what is published now, so that they can go on without a review.
+insert into item_people (item_id, user_id, role) select i.id, r.author_id, 'edit' from catalog_items i join catalog_revisions r on r.id = i.current_revision where i.id = $1
+on conflict (item_id, user_id, group_id) do update set role = 'edit' where item_people.role = 'use';
+
+-- name: OnlyTheirs :one
+-- Whether nobody ever published it and only this person wrote it.
+select not exists (select from catalog_revisions r where r.item_id = $1 and (r.state = 'published' or r.author_id <> $2));
+
+-- name: SetIcon :exec
+update catalog_items set icon = $2 where id = $1 and icon = '';
+
+-- name: WithoutIcon :many
+-- The skills and automations in use whose author chose no icon, and nobody else did.
+select i.id, r.title, r.description, r.author_id from catalog_items i join catalog_revisions r on r.id = i.current_revision
+where i.icon = '' and i.kind in ('skill', 'routine') and coalesce(r.settings->>'icon', '') = '' order by i.id limit 200;
 
 -- name: LoseItem :exec
 -- Whoever may no longer see it no longer has it.
@@ -957,6 +985,13 @@ where n.ended_at is not null and n.replaced_by is null order by n.ended_at desc,
 -- name: LockNotes :exec
 -- Until the transaction ends. In its own statement, so that what is read next is what the one before left.
 select pg_advisory_xact_lock(18, coalesce(sqlc.narg(group_id)::bigint, 0)::int);
+
+-- name: HoldMarket :exec
+-- Whether people publish without a review stays as it is until the transaction ends.
+select pg_advisory_xact_lock_shared(19);
+
+-- name: LockMarket :exec
+select pg_advisory_xact_lock(19);
 
 -- name: InTeam :one
 select (sqlc.narg(group_id)::bigint is null or exists (

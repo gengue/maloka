@@ -22,7 +22,7 @@ import {
   type People,
   Refused,
 } from "../shared/api";
-import { hueOf } from "../shared/avatar";
+import { Look } from "../shared/look";
 import {
   Choice,
   copy,
@@ -36,7 +36,6 @@ import {
   Row,
   Search,
   Section,
-  Tile,
   useApi,
   NotConnected,
 } from "../shared/parts";
@@ -106,7 +105,7 @@ export function ConnectorsTab() {
               <Fragment key={name}>
                 {parts.map((one) => (
                   <Row key={one.id}>
-                    <Tile icon={PlugIcon} name={name} hue={hueOf(name)} />
+                    <Look icon={one.icon} name={name} fallback={PlugIcon} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{one.title}</p>
                       <p className="truncate text-muted-foreground text-xs">
@@ -204,7 +203,7 @@ const Offers = ({ list, onPick }: { list: Known[]; onPick: (one: Known) => void 
           className="company-card company-lift flex h-full w-full cursor-pointer items-start gap-3.5 rounded-2xl border bg-card p-4 text-left focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => onPick(one)}
         >
-          <Tile icon={PlugIcon} name={one.title} hue={hueOf(one.title)} className="size-10" />
+          <Look icon={one.icon} name={one.title} fallback={PlugIcon} className="size-10" />
           <span className="min-w-0">
             <span className="block font-semibold text-sm">{one.title}</span>
             <span className="block text-muted-foreground text-sm">{one.about}</span>

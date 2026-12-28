@@ -22,8 +22,8 @@ import {
   Refused,
   type UploadedProgram,
 } from "../shared/api";
-import { hueOf } from "../shared/avatar";
 import { day } from "../shared/format";
+import { Look } from "../shared/look";
 import {
   Choice,
   count,
@@ -35,7 +35,6 @@ import {
   NotConnected,
   PickFiles,
   Row,
-  Tile,
   useApi,
 } from "../shared/parts";
 import { ACCESS, Callback, Step } from "./connectors-tab";
@@ -130,7 +129,7 @@ export function ProgramsTab() {
           <List>
             {programs.map((one) => (
               <Row key={one.id}>
-                <Tile icon={TerminalIcon} name={one.title} hue={hueOf(one.title)} />
+                <Look icon={one.icon} name={one.title} fallback={TerminalIcon} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">
                     {one.title}{" "}

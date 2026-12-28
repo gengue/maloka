@@ -10,11 +10,14 @@ Both are in **Marketplace**, at the foot of the sidebar, together with [connecti
 - **Bot**: select **Chat**. This adds the bot and starts a chat with it. Your bots are also in the sidebar, where a click continues your last chat with
   the bot and **+** starts a new one.
 
-To take one out, open it and select **Remove**. Those that your company or team added for you cannot be removed.
+To take one out, open it and select **Remove**. Those that say **For everyone** came from your company, and you cannot remove them.
 
 In a [team space](teams.md), what you add is for that space.
 
 If a colleague made it, Maloka asks before adding it: it works with your files and connections, and its owner can change it later.
+
+A blue badge means that someone who looks after your company's bots and skills has seen this version. **Verified**, next to the search, shows only those. You only see the badge if
+your company also has some that nobody has verified.
 
 ## Give work to several bots
 
@@ -31,7 +34,8 @@ You can follow its work under **Asked by Assistant**.
 3. Check the name, the description and the instructions. The assistant decides from the description when to use a skill or a bot.
 4. If it needs examples or reference texts, add them as files. Only text files work, up to 1 MB in all.
 5. Under **Who can see it?**, choose **Only me**, **Everyone** or one of your teams.
-6. Select **Create**, **Publish** or **Submit for review**. Which one you see depends on your choice and your role.
+6. A skill gets an icon by itself: the logo of the service it works with, or a drawing. To choose another, select **Change icon**. A bot has a face: **Change look**.
+7. Select **Create**, **Publish** or **Submit for review**. Which one you see depends on your choice and your role.
 
 **Import a skill** brings one from a zip file, GitHub or GitLab. You see it before you save it.
 
@@ -45,7 +49,8 @@ What you made for **Only me** you can share later: open it, select **Share** and
 
 People must have signed in once or been added by an administrator. Nobody sees your chats with a bot that you share.
 
-For the whole company, choose **Everyone** there. If you are not a content editor or administrator, that sends it to review. You keep using yours meanwhile,
+For the whole company, choose **Everyone** there. If your company does not require a review, it is there at once and you go on changing it, until
+someone verifies it. Otherwise, if you are not a content editor or administrator, that sends it to review. You keep using yours meanwhile,
 and a change you make replaces the one that waits. Once published, it changes through reviews, also for
 you, and its earlier versions are gone.
 

@@ -25,17 +25,28 @@ const ROLES: [Role, string][] = [
 ];
 
 /** Who has a bot or a skill, and what they may do with it. */
-export function ItemPeople({ item, onClose }: { item: Item; onClose: (saved: boolean) => void }) {
+export function ItemPeople({
+  item,
+  open,
+  onClose,
+}: {
+  item: Item;
+  /** Giving it to the whole company needs nobody's yes. */
+  open: boolean;
+  onClose: (saved: boolean) => void;
+}) {
   const [now] = useApi<{ private: boolean; people: Who[] }>(`catalog/${item.id}/people`);
-  return now ? <Form item={item} now={now} onClose={onClose} /> : null;
+  return now ? <Form item={item} open={open} now={now} onClose={onClose} /> : null;
 }
 
 function Form({
   item,
+  open,
   now,
   onClose,
 }: {
   item: Item;
+  open: boolean;
   now: { private: boolean; people: Who[] };
   onClose: (saved: boolean) => void;
 }) {
@@ -45,7 +56,7 @@ function Form({
   // Someone always owns it.
   const owners = people.filter((who) => who.role === "own").length;
   // Others decide on giving it to the whole company.
-  const asks = now.private && !closed && !me.content;
+  const asks = now.private && !closed && !me.content && !open;
   const save = () =>
     (asks
       ? api(`catalog/${item.id}/propose`, "POST")

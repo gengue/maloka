@@ -338,7 +338,7 @@ function anyFace(): string {
 }
 
 /** A picture cut to a square and made small, because everyone's list carries it. */
-async function small(file: File): Promise<string> {
+export async function small(file: File): Promise<string> {
   const picture = await opened(file);
   const side = Math.min(picture.width, picture.height);
   const canvas = document.createElement("canvas");

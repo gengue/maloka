@@ -13,6 +13,7 @@ import {
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";
 import { api, type Catalog, type Channel } from "../shared/api";
+import { Look } from "../shared/look";
 import { me } from "../shared/me";
 import {
   Choice,
@@ -29,6 +30,7 @@ import {
 import { when } from "../shared/format";
 
 const SERVICES = { google: "Google Chat", clickup: "ClickUp", email: "Email" };
+const LOGOS = { google: "logo:googlechat", clickup: "logo:clickup", email: "glyph:mail" };
 const MAIL = { address: "", password: "", imap: "", smtp: "", checker: "" };
 
 /** Where a team space's assistant answers besides here. */
@@ -51,6 +53,7 @@ export function ChatAppsTab() {
         <List>
           {channels.map((one) => (
             <Row key={one.id}>
+              <Look icon={LOGOS[one.kind]} name={one.title} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{one.title}</p>
                 <p className="truncate text-muted-foreground text-xs">

@@ -95,12 +95,13 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		Models       *[]string
 		MoreModels   *[]string
 		Start        *Start
+		OpenMarket   *bool              // people publish for everyone without a review
 		ModelNames   *map[string]string // what people see instead of the provider's name. Those not here stay
 	}
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	if (in.Company != nil || in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil) && !administers(user) {
+	if (in.Company != nil || in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil || in.OpenMarket != nil) && !administers(user) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
 	save := func(key string, value any) error {
@@ -143,6 +144,20 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			return problem{http.StatusBadRequest, "That image cannot be used."}
 		}
 		if err := save("company", company); err != nil {
+			return err
+		}
+	}
+	if in.OpenMarket != nil {
+		if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+			q := a.q.WithTx(tx)
+			if err := q.LockMarket(ctx); err != nil { // who publishes now finishes first
+				return err
+			}
+			if err := q.SetSetting(ctx, db.SetSettingParams{Key: openMarket, Value: encode(*in.OpenMarket)}); err != nil {
+				return err
+			}
+			return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "change " + openMarket})
+		}); err != nil {
 			return err
 		}
 	}

@@ -16,6 +16,7 @@ const SHOW: Record<string, ComponentType> = {
   reviews: lazy(async () => ({ default: (await import("./reviews-tab")).ReviewsTab })),
   instructions: lazy(async () => ({ default: (await import("./context-tab")).InstructionsTab })),
   memory: lazy(async () => ({ default: (await import("./memory-tab")).MemoryTab })),
+  marketplace: lazy(async () => ({ default: (await import("./marketplace-tab")).MarketplaceTab })),
   files: lazy(async () => ({ default: (await import("./files-tab")).FilesTab })),
   welcome: lazy(async () => ({ default: (await import("./company-messages")).CompanyMessages })),
   integrations: lazy(async () => ({ default: (await import("./connectors-tab")).ConnectorsTab })),

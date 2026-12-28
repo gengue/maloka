@@ -554,7 +554,7 @@ func (q *Queries) Audit(ctx context.Context, arg AuditParams) ([]AuditRow, error
 }
 
 const catalog = `-- name: Catalog :many
-select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
+select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
   coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
@@ -571,6 +571,8 @@ type CatalogRow struct {
 	Slug        string          `json:"slug"`
 	Everyone    bool            `json:"everyone"`
 	Private     bool            `json:"private"`
+	Verified    bool            `json:"verified"`
+	Icon        string          `json:"icon"`
 	Settings    json.RawMessage `json:"settings"`
 	Revision    int64           `json:"revision"`
 	Title       string          `json:"title"`
@@ -601,6 +603,8 @@ func (q *Queries) Catalog(ctx context.Context) ([]CatalogRow, error) {
 			&i.Slug,
 			&i.Everyone,
 			&i.Private,
+			&i.Verified,
+			&i.Icon,
 			&i.Settings,
 			&i.Revision,
 			&i.Title,
@@ -626,7 +630,7 @@ func (q *Queries) Catalog(ctx context.Context) ([]CatalogRow, error) {
 
 const catalogFor = `-- name: CatalogFor :many
 with seen as (
-  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private from catalog_items i where
+  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified from catalog_items i where
     not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $1))
     or i.id in (select p.item_id from item_people p where p.user_id = $1 or p.group_id in (select m.group_id from group_members m where m.user_id = $1))
 ), chosen as (
@@ -635,7 +639,7 @@ with seen as (
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
-select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
+select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
   coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
@@ -653,6 +657,8 @@ type CatalogForRow struct {
 	Slug        string          `json:"slug"`
 	Everyone    bool            `json:"everyone"`
 	Private     bool            `json:"private"`
+	Verified    bool            `json:"verified"`
+	Icon        string          `json:"icon"`
 	Settings    json.RawMessage `json:"settings"`
 	Revision    int64           `json:"revision"`
 	Title       string          `json:"title"`
@@ -684,6 +690,8 @@ func (q *Queries) CatalogFor(ctx context.Context, userID int64) ([]CatalogForRow
 			&i.Slug,
 			&i.Everyone,
 			&i.Private,
+			&i.Verified,
+			&i.Icon,
 			&i.Settings,
 			&i.Revision,
 			&i.Title,
@@ -1376,7 +1384,7 @@ func (q *Queries) CreateGroup(ctx context.Context, name string) (Group, error) {
 }
 
 const createItem = `-- name: CreateItem :one
-insert into catalog_items (group_id, kind, slug, everyone, private) values ($1, $2, $3, $4, $5) returning id, group_id, kind, slug, current_revision, everyone, private
+insert into catalog_items (group_id, kind, slug, everyone, private) values ($1, $2, $3, $4, $5) returning id, group_id, kind, slug, current_revision, everyone, private, icon, verified
 `
 
 type CreateItemParams struct {
@@ -1404,6 +1412,8 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Catalog
 		&i.CurrentRevision,
 		&i.Everyone,
 		&i.Private,
+		&i.Icon,
+		&i.Verified,
 	)
 	return i, err
 }
@@ -1951,6 +1961,16 @@ func (q *Queries) HeardNotes(ctx context.Context) ([]HeardNotesRow, error) {
 	return items, nil
 }
 
+const holdMarket = `-- name: HoldMarket :exec
+select pg_advisory_xact_lock_shared(19)
+`
+
+// Whether people publish without a review stays as it is until the transaction ends.
+func (q *Queries) HoldMarket(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, holdMarket)
+	return err
+}
+
 const holdUsage = `-- name: HoldUsage :one
 insert into usage (user_id, model, input_tokens, output_tokens, usd, program_id)
 select $1, $2::text, 0, 0, greatest($3::float8, coalesce(
@@ -2157,7 +2177,7 @@ func (q *Queries) Install(ctx context.Context, arg InstallParams) error {
 }
 
 const item = `-- name: Item :one
-select id, group_id, kind, slug, current_revision, everyone, private from catalog_items where id = $1
+select id, group_id, kind, slug, current_revision, everyone, private, icon, verified from catalog_items where id = $1
 `
 
 func (q *Queries) Item(ctx context.Context, id int64) (CatalogItem, error) {
@@ -2171,12 +2191,14 @@ func (q *Queries) Item(ctx context.Context, id int64) (CatalogItem, error) {
 		&i.CurrentRevision,
 		&i.Everyone,
 		&i.Private,
+		&i.Icon,
+		&i.Verified,
 	)
 	return i, err
 }
 
 const itemByPlace = `-- name: ItemByPlace :one
-select id, group_id, kind, slug, current_revision, everyone, private from catalog_items
+select id, group_id, kind, slug, current_revision, everyone, private, icon, verified from catalog_items
 where kind = $1 and ((kind <> 'context' and slug = $2) or (kind = 'context' and coalesce(group_id, 0) = $3::bigint))
 for update
 `
@@ -2198,6 +2220,8 @@ func (q *Queries) ItemByPlace(ctx context.Context, arg ItemByPlaceParams) (Catal
 		&i.CurrentRevision,
 		&i.Everyone,
 		&i.Private,
+		&i.Icon,
+		&i.Verified,
 	)
 	return i, err
 }
@@ -2479,13 +2503,24 @@ func (q *Queries) LeaveSharedToMembers(ctx context.Context, groupID *int64) erro
 
 const leaveTeam = `-- name: LeaveTeam :exec
 with kept as (
-  update catalog_items set group_id = null, private = true, everyone = false where group_id = $1 and kind <> 'context' and current_revision is not null returning id
+  update catalog_items set group_id = null, private = true, everyone = false, verified = false where group_id = $1 and kind <> 'context' and current_revision is not null returning id
 )
 delete from catalog_revisions r using kept k where r.item_id = k.id and r.state = 'proposed'
 `
 
 func (q *Queries) LeaveTeam(ctx context.Context, groupID *int64) error {
 	_, err := q.db.Exec(ctx, leaveTeam, groupID)
+	return err
+}
+
+const letAuthorEdit = `-- name: LetAuthorEdit :exec
+insert into item_people (item_id, user_id, role) select i.id, r.author_id, 'edit' from catalog_items i join catalog_revisions r on r.id = i.current_revision where i.id = $1
+on conflict (item_id, user_id, group_id) do update set role = 'edit' where item_people.role = 'use'
+`
+
+// Of what is published now, so that they can go on without a review.
+func (q *Queries) LetAuthorEdit(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, letAuthorEdit, id)
 	return err
 }
 
@@ -2704,7 +2739,7 @@ func (q *Queries) LockGroupItems(ctx context.Context, groupID *int64) error {
 }
 
 const lockItem = `-- name: LockItem :one
-select id, group_id, kind, slug, current_revision, everyone, private from catalog_items where id = $1 for update
+select id, group_id, kind, slug, current_revision, everyone, private, icon, verified from catalog_items where id = $1 for update
 `
 
 // Nobody changes it, or who has it, until this transaction ends.
@@ -2719,8 +2754,19 @@ func (q *Queries) LockItem(ctx context.Context, id int64) (CatalogItem, error) {
 		&i.CurrentRevision,
 		&i.Everyone,
 		&i.Private,
+		&i.Icon,
+		&i.Verified,
 	)
 	return i, err
+}
+
+const lockMarket = `-- name: LockMarket :exec
+select pg_advisory_xact_lock(19)
+`
+
+func (q *Queries) LockMarket(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockMarket)
+	return err
 }
 
 const lockNotes = `-- name: LockNotes :exec
@@ -2896,6 +2942,36 @@ func (q *Queries) NeededBy(ctx context.Context, slug string) ([]string, error) {
 			return nil, err
 		}
 		items = append(items, slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const needsVerified = `-- name: NeedsVerified :many
+select i.slug, i.verified from catalog_items i where i.kind = 'skill' and i.slug = any($1::text[]) and i.group_id is null and not i.private and i.current_revision is not null for share
+`
+
+type NeedsVerifiedRow struct {
+	Slug     string `json:"slug"`
+	Verified bool   `json:"verified"`
+}
+
+// The company's skills in use among these, kept as they are until this transaction ends.
+func (q *Queries) NeedsVerified(ctx context.Context, needs []string) ([]NeedsVerifiedRow, error) {
+	rows, err := q.db.Query(ctx, needsVerified, needs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NeedsVerifiedRow{}
+	for rows.Next() {
+		var i NeedsVerifiedRow
+		if err := rows.Scan(&i.Slug, &i.Verified); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -3096,6 +3172,23 @@ func (q *Queries) Notices(ctx context.Context, accountID int64) ([]NoticesRow, e
 		return nil, err
 	}
 	return items, nil
+}
+
+const onlyTheirs = `-- name: OnlyTheirs :one
+select not exists (select from catalog_revisions r where r.item_id = $1 and (r.state = 'published' or r.author_id <> $2))
+`
+
+type OnlyTheirsParams struct {
+	ItemID   int64 `json:"itemId"`
+	AuthorID int64 `json:"authorId"`
+}
+
+// Whether nobody ever published it and only this person wrote it.
+func (q *Queries) OnlyTheirs(ctx context.Context, arg OnlyTheirsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, onlyTheirs, arg.ItemID, arg.AuthorID)
+	var not_exists bool
+	err := row.Scan(&not_exists)
+	return not_exists, err
 }
 
 const onlyUse = `-- name: OnlyUse :exec
@@ -3489,7 +3582,7 @@ func (q *Queries) ProgramsOf(ctx context.Context, accountID int64) ([]Program, e
 }
 
 const proposals = `-- name: Proposals :many
-select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, i.private as opens, u.name as author
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id
@@ -3513,6 +3606,8 @@ type ProposalsRow struct {
 	Kind        string          `json:"kind"`
 	Slug        string          `json:"slug"`
 	Opens       bool            `json:"opens"`
+	Verified    bool            `json:"verified"`
+	Icon        string          `json:"icon"`
 	Author      string          `json:"author"`
 }
 
@@ -3544,6 +3639,8 @@ func (q *Queries) Proposals(ctx context.Context) ([]ProposalsRow, error) {
 			&i.Kind,
 			&i.Slug,
 			&i.Opens,
+			&i.Verified,
+			&i.Icon,
 			&i.Author,
 		); err != nil {
 			return nil, err
@@ -3727,7 +3824,7 @@ func (q *Queries) PublishPage(ctx context.Context, arg PublishPageParams) (Publi
 }
 
 const publishedSkill = `-- name: PublishedSkill :one
-select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private from catalog_items i where i.kind = 'skill' and i.slug = $1 and i.current_revision is not null and not i.private
+select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified from catalog_items i where i.kind = 'skill' and i.slug = $1 and i.current_revision is not null and not i.private
 `
 
 func (q *Queries) PublishedSkill(ctx context.Context, slug string) (CatalogItem, error) {
@@ -3741,6 +3838,8 @@ func (q *Queries) PublishedSkill(ctx context.Context, slug string) (CatalogItem,
 		&i.CurrentRevision,
 		&i.Everyone,
 		&i.Private,
+		&i.Icon,
+		&i.Verified,
 	)
 	return i, err
 }
@@ -4233,6 +4332,20 @@ func (q *Queries) SetHookSecret(ctx context.Context, arg SetHookSecretParams) er
 	return err
 }
 
+const setIcon = `-- name: SetIcon :exec
+update catalog_items set icon = $2 where id = $1 and icon = ''
+`
+
+type SetIconParams struct {
+	ID   int64  `json:"id"`
+	Icon string `json:"icon"`
+}
+
+func (q *Queries) SetIcon(ctx context.Context, arg SetIconParams) error {
+	_, err := q.db.Exec(ctx, setIcon, arg.ID, arg.Icon)
+	return err
+}
+
 const setImage = `-- name: SetImage :exec
 insert into environments (user_id, image) values ($1, $2) on conflict (user_id) do update set image = excluded.image
 `
@@ -4357,7 +4470,7 @@ func (q *Queries) SetMode(ctx context.Context, arg SetModeParams) error {
 }
 
 const setPrivate = `-- name: SetPrivate :exec
-update catalog_items set private = $2 where id = $1
+update catalog_items set private = $2, verified = verified and not $2 where id = $1
 `
 
 type SetPrivateParams struct {
@@ -4530,6 +4643,20 @@ type SetToolTroubleParams struct {
 
 func (q *Queries) SetToolTrouble(ctx context.Context, arg SetToolTroubleParams) error {
 	_, err := q.db.Exec(ctx, setToolTrouble, arg.ConnectorID, arg.Trouble)
+	return err
+}
+
+const setVerified = `-- name: SetVerified :exec
+update catalog_items set verified = $2 where id = $1
+`
+
+type SetVerifiedParams struct {
+	ID       int64 `json:"id"`
+	Verified bool  `json:"verified"`
+}
+
+func (q *Queries) SetVerified(ctx context.Context, arg SetVerifiedParams) error {
+	_, err := q.db.Exec(ctx, setVerified, arg.ID, arg.Verified)
 	return err
 }
 
@@ -5524,6 +5651,31 @@ func (q *Queries) UserGroups(ctx context.Context, userID int64) ([]UserGroupsRow
 	return items, nil
 }
 
+const verifiedWith = `-- name: VerifiedWith :many
+select i.slug from catalog_items i join catalog_revisions r on r.id = i.current_revision where i.verified and $1::text = any(r.needs) order by i.slug
+`
+
+// Verified items that need this skill.
+func (q *Queries) VerifiedWith(ctx context.Context, slug string) ([]string, error) {
+	rows, err := q.db.Query(ctx, verifiedWith, slug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const waitingConversations = `-- name: WaitingConversations :many
 select distinct channel_id, conversation from channel_messages where state = 'waiting'
 `
@@ -5543,6 +5695,44 @@ func (q *Queries) WaitingConversations(ctx context.Context) ([]WaitingConversati
 	for rows.Next() {
 		var i WaitingConversationsRow
 		if err := rows.Scan(&i.ChannelID, &i.Conversation); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const withoutIcon = `-- name: WithoutIcon :many
+select i.id, r.title, r.description, r.author_id from catalog_items i join catalog_revisions r on r.id = i.current_revision
+where i.icon = '' and i.kind in ('skill', 'routine') and coalesce(r.settings->>'icon', '') = '' order by i.id limit 200
+`
+
+type WithoutIconRow struct {
+	ID          int64  `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	AuthorID    int64  `json:"authorId"`
+}
+
+// The skills and automations in use whose author chose no icon, and nobody else did.
+func (q *Queries) WithoutIcon(ctx context.Context) ([]WithoutIconRow, error) {
+	rows, err := q.db.Query(ctx, withoutIcon)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WithoutIconRow{}
+	for rows.Next() {
+		var i WithoutIconRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.AuthorID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

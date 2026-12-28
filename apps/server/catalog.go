@@ -25,12 +25,37 @@ const botPrefix = "bot-"
 
 var slugFormat = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// A bot's face: one of ours, a small picture, or an emoji.
-var iconFormat = regexp.MustCompile(`^(face:[a-z]+:[a-z]+:[a-z]+|data:image/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+|[^\x00-\x7f]{0,8})$`)
+// A bot has a face: one of ours, a small picture, or an emoji. The rest has a logo, a drawing, or a small picture.
+var (
+	faceFormat = regexp.MustCompile(`^(face:[a-z]+:[a-z]+:[a-z]+|data:image/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+|[^\x00-\x7f]{0,8})$`)
+	iconFormat = regexp.MustCompile(`^(logo:[a-z0-9]{1,60}|glyph:[a-z0-9-]{1,40}|data:image/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+)?$`)
+)
 
-func iconOK(settings json.RawMessage) bool {
+func iconOf(settings json.RawMessage) string {
 	var is struct{ Icon string }
-	return len(settings) == 0 || json.Unmarshal(settings, &is) == nil && iconFormat.MatchString(is.Icon)
+	json.Unmarshal(settings, &is)
+	return is.Icon
+}
+
+func iconOK(kind string, settings json.RawMessage) bool {
+	if len(settings) > 0 && json.Unmarshal(settings, &struct{ Icon string }{}) != nil {
+		return false
+	}
+	if kind == "bot" {
+		return faceFormat.MatchString(iconOf(settings))
+	}
+	return iconFormat.MatchString(iconOf(settings))
+}
+
+// lookOf is what the web shows of anything but a bot, which has a face: what its author chose, or a model, or what its words say.
+func (c Config) lookOf(kind string, settings json.RawMessage, chosen, title, about string) string {
+	if kind != "skill" && kind != "routine" {
+		return ""
+	}
+	if icon := cmp.Or(iconOf(settings), chosen); icon != "" {
+		return icon
+	}
+	return c.guessIcon(title, about)
 }
 
 // canPublish: administrators and content editors everywhere, whoever runs a team in it.
@@ -42,12 +67,24 @@ func (a *App) canPublish(ctx context.Context, user db.User, group *int64) (bool,
 	return slices.ContainsFunc(groups, func(g db.UserGroupsRow) bool { return g.ID == *group && g.Editor }), err
 }
 
-// mayDecide on what someone proposed. Of a private item, that is giving it to the whole company.
-func (a *App) mayDecide(ctx context.Context, user db.User, item int64, private bool) (bool, error) {
-	if private {
-		return edits(user), nil
+const openMarket = "open-market" // the setting: people publish for everyone without a review
+
+// marketOpen tells whether they do, and keeps it so until the transaction ends. It comes before
+// lockItem everywhere, or two of them could wait for each other.
+func marketOpen(ctx context.Context, q *db.Queries) (bool, error) {
+	if err := q.HoldMarket(ctx); err != nil {
+		return false, err
 	}
-	return a.mayEdit(ctx, user, item)
+	return setting[bool](ctx, q, openMarket)
+}
+
+// publishes says whether a role is enough to change what others already use. For the whole company, while things are reviewed,
+// it is not for something that nobody has verified: its author got that role when no review was needed.
+func publishes(user db.User, role string, item db.CatalogItem, open bool) bool {
+	if role != "own" && role != "edit" {
+		return false
+	}
+	return edits(user) || open || item.Private || item.GroupID != nil || item.Verified
 }
 
 func (a *App) canSee(ctx context.Context, user db.User, group *int64) (bool, error) {
@@ -96,13 +133,19 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 			}
 		}
 	}
+	open, err := setting[bool](ctx, a.q, openMarket)
+	if err != nil {
+		return err
+	}
 	items := []item{}
 	for _, i := range rows {
 		role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: i.ID, Person: who.ID})
 		if err != nil {
 			return err
 		}
-		items = append(items, item{i, role == "edit" || role == "own", role})
+		i.Icon = a.lookOf(i.Kind, i.Settings, i.Icon, i.Title, i.Description)
+		can := publishes(who, role, db.CatalogItem{Private: i.Private, GroupID: i.GroupID, Verified: i.Verified}, open)
+		items = append(items, item{i, can, role})
 	}
 	type group struct {
 		ID     int64  `json:"id"`
@@ -137,15 +180,20 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 	}
 	proposals := []proposal{}
 	for _, p := range all {
-		can, err := a.mayDecide(ctx, who, p.ItemID, p.Opens)
-		if err != nil {
-			return err
+		can := edits(who) // on a private item, that is giving it to the whole company
+		if !p.Opens {
+			role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: p.ItemID, Person: who.ID})
+			if err != nil {
+				return err
+			}
+			can = publishes(who, role, db.CatalogItem{GroupID: p.GroupID, Verified: p.Verified}, open)
 		}
+		p.Icon = a.lookOf(p.Kind, p.Settings, p.Icon, p.Title, p.Description)
 		if can && p.State == "proposed" || p.AuthorID == who.ID {
 			proposals = append(proposals, proposal{p, can})
 		}
 	}
-	return reply(w, map[string]any{"items": items, "proposals": proposals, "groups": groups})
+	return reply(w, map[string]any{"items": items, "proposals": proposals, "groups": groups, "open": open})
 }
 
 func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -189,7 +237,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	case !slugFormat.MatchString(in.Slug) || len(in.Slug) > 60 || in.Kind == "skill" && (strings.HasPrefix(in.Slug, botPrefix) || strings.HasPrefix(in.Slug, toolPrefix)):
 		return problem{http.StatusBadRequest, "Use lowercase letters, numbers and hyphens in the name."}
 	case in.Kind != "context" && (in.Description == "" || in.Body == ""), len(in.Title) > 100, len(in.Description) > 1024,
-		size > 1<<20, len(in.Files) > 200, len(in.Needs) > 20, len(in.Schedule) > 2000, len(in.Settings) > 60_000, !iconOK(in.Settings), len(in.Settings) > 0 && in.Settings[0] != '{':
+		size > 1<<20, len(in.Files) > 200, len(in.Needs) > 20, len(in.Schedule) > 2000, len(in.Settings) > 60_000, !iconOK(in.Kind, in.Settings), len(in.Settings) > 0 && in.Settings[0] != '{':
 		return problem{http.StatusBadRequest, "Something is missing or too long."}
 	case in.Kind == "routine" && (len(in.Schedule) == 0 || in.Schedule[0] != '{'):
 		return problem{http.StatusBadRequest, "The routine needs a schedule."}
@@ -211,30 +259,43 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if err != nil {
 		return err
 	}
+	leads := can // decides who gets it without adding it
 	can = can || in.Private
 	publish := in.Publish && can
 	asks := false // for something private to be the company's
+	var saved db.CatalogItem
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
 		var group int64
 		if in.GroupID != nil {
 			group = *in.GroupID
 		}
+		open, err := marketOpen(ctx, q)
+		if err != nil {
+			return err
+		}
+		// Without a review, whoever writes something new for the whole company publishes it and looks after it.
+		openly := open && in.Publish && !can && in.GroupID == nil && in.Kind != "context"
 		item, err := q.ItemByPlace(ctx, db.ItemByPlaceParams{Kind: in.Kind, Slug: in.Slug, GroupID: group})
-		if err == pgx.ErrNoRows {
-			item, err = q.CreateItem(ctx, db.CreateItemParams{GroupID: in.GroupID, Kind: in.Kind, Slug: in.Slug, Everyone: in.Everyone && can, Private: in.Private})
+		isNew := err == pgx.ErrNoRows
+		if isNew {
+			item, err = q.CreateItem(ctx, db.CreateItemParams{GroupID: in.GroupID, Kind: in.Kind, Slug: in.Slug, Everyone: in.Everyone && leads, Private: in.Private})
 			if err == nil && in.Private {
-				if err = q.AddItemPerson(ctx, db.AddItemPersonParams{ItemID: item.ID, UserID: &user.ID, Role: "own"}); err == nil {
-					err = q.Install(ctx, db.InstallParams{UserID: user.ID, ItemID: item.ID})
-				}
+				err = theirs(ctx, q, user, item, "own")
 			}
-		} else if err == nil {
+		} else if err == nil && openly && !item.Private && item.GroupID == nil {
+			// What waited for a review before they were off is still only theirs.
+			isNew, err = q.OnlyTheirs(ctx, db.OnlyTheirsParams{ItemID: item.ID, AuthorID: user.ID})
+		}
+		if err == nil && isNew && openly {
+			publish, err = true, theirs(ctx, q, user, item, "edit")
+		} else if err == nil && !isNew {
 			var role string
 			role, err = q.ItemRole(ctx, db.ItemRoleParams{Item: item.ID, Person: user.ID})
 			if err == nil && (role == "" || in.Private || item.Private && role == "use") {
 				return problem{http.StatusConflict, "That name is already in use."}
 			}
-			publish = (in.Publish || item.Private) && (role == "edit" || role == "own")
+			publish = (in.Publish || item.Private) && publishes(user, role, item, open)
 			in.Everyone = in.Everyone && !item.Private
 			asks = item.Private && role == "own" && !in.Publish && (item.Kind == "skill" || item.Kind == "bot")
 		}
@@ -249,9 +310,12 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		if err != nil {
 			return err
 		}
+		saved = item
 		if publish {
-			if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: in.Everyone}); err != nil {
-				return err
+			if leads || item.Private {
+				if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: in.Everyone}); err != nil {
+					return err
+				}
 			}
 			if err := setCurrent(ctx, q, user, item, revision.ID); err != nil || !asks {
 				return err
@@ -265,7 +329,22 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if err != nil {
 		return err
 	}
+	if in.Kind != "bot" && in.Kind != "context" && iconOf(in.Settings) == "" && saved.Icon == "" {
+		go func() {
+			if err := a.pickIcon(context.WithoutCancel(ctx), user, saved.ID, in.Title, in.Description); err != nil {
+				log.Println("icon:", err)
+			}
+		}()
+	}
 	return a.published(w, ctx, publish)
+}
+
+// theirs gives something new to whoever wrote it.
+func theirs(ctx context.Context, q *db.Queries, user db.User, item db.CatalogItem, role string) error {
+	if err := q.AddItemPerson(ctx, db.AddItemPersonParams{ItemID: item.ID, UserID: &user.ID, Role: role}); err != nil {
+		return err
+	}
+	return q.Install(ctx, db.InstallParams{UserID: user.ID, ItemID: item.ID})
 }
 
 // privateSlug: the end says nothing, so a name already in use does not reveal someone else's.
@@ -315,8 +394,122 @@ func setCurrent(ctx context.Context, q *db.Queries, user db.User, item db.Catalo
 		if err := q.ProposeCurrent(ctx, db.ProposeCurrentParams{Item: item.ID}); err != nil {
 			return err
 		}
+	} else if item.GroupID == nil && item.Kind != "context" && (item.Verified || edits(user)) {
+		if err := verify(ctx, q, item, revision); err != nil {
+			return err
+		}
 	}
 	return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "publish", Target: item.Slug + " " + strconv.FormatInt(revision, 10)})
+}
+
+// verify is for a version that someone who looks after the company's items has seen. From then on it changes through reviews, or
+// its author could change what is under the badge. What it needs has to be verified too, for the same reason.
+func verify(ctx context.Context, q *db.Queries, item db.CatalogItem, revision int64) error {
+	now, err := q.Revision(ctx, revision)
+	if err != nil {
+		return err
+	}
+	there, err := q.NeedsVerified(ctx, now.Needs)
+	if err != nil {
+		return err
+	}
+	verified := map[string]bool{}
+	for _, skill := range there {
+		verified[skill.Slug] = skill.Verified
+	}
+	for _, slug := range now.Needs {
+		if ok, found := verified[slug]; !found {
+			return problem{http.StatusConflict, "The skill " + slug + " is not available to everyone."}
+		} else if !ok {
+			return problem{http.StatusConflict, "Verify the skill " + slug + " first."}
+		}
+	}
+	if item.Verified { // whoever has a role in it got it from someone who may verify
+		return nil
+	}
+	if err := q.OnlyUse(ctx, item.ID); err != nil {
+		return err
+	}
+	return q.SetVerified(ctx, db.SetVerifiedParams{ID: item.ID, Verified: true})
+}
+
+// markItem says that a published item is verified, or that everyone has it from now on, without a new version of it.
+func (a *App) markItem(w http.ResponseWriter, r *http.Request, user db.User) error {
+	ctx := r.Context()
+	var in struct {
+		Verified, Everyone *bool
+		Revision           int64 // the one they looked at
+	}
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	item, err := a.q.Item(ctx, pathID(r))
+	if err != nil {
+		return err
+	}
+	can, err := a.canPublish(ctx, user, item.GroupID)
+	if err != nil || !can {
+		return orForbidden(err)
+	}
+	if item.Kind == "context" || item.Private || in.Verified != nil && item.GroupID != nil || in.Everyone != nil && item.Kind == "routine" {
+		return problem{http.StatusBadRequest, "The request is not valid."}
+	}
+	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		q := a.q.WithTx(tx)
+		item, err := q.LockItem(ctx, item.ID)
+		if err != nil {
+			return err
+		}
+		if item.Private || item.CurrentRevision == nil || *item.CurrentRevision != in.Revision {
+			return errChanged
+		}
+		note := func(action string) error {
+			return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: action, Target: item.Slug})
+		}
+		if in.Everyone != nil {
+			item.Everyone = *in.Everyone
+			if item.Everyone && item.GroupID == nil {
+				if err := verify(ctx, q, item, in.Revision); err != nil {
+					return err
+				}
+			}
+			if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: *in.Everyone}); err != nil {
+				return err
+			}
+			if err := note(map[bool]string{true: "add for everyone", false: "stop adding for everyone"}[*in.Everyone]); err != nil {
+				return err
+			}
+		}
+		switch {
+		case in.Verified == nil:
+			return nil
+		case *in.Verified:
+			if err := verify(ctx, q, item, in.Revision); err != nil {
+				return err
+			}
+			return note("verify")
+		case item.Everyone:
+			return problem{http.StatusConflict, "Everyone has it. Turn that off first."}
+		}
+		if item.Kind == "skill" {
+			if users, err := q.VerifiedWith(ctx, item.Slug); err != nil {
+				return err
+			} else if len(users) > 0 {
+				return problem{http.StatusConflict, "Still needed by " + strings.Join(users, ", ") + "."}
+			}
+		}
+		if err := q.SetVerified(ctx, db.SetVerifiedParams{ID: item.ID}); err != nil {
+			return err
+		}
+		if err := q.LetAuthorEdit(ctx, item.ID); err != nil {
+			return err
+		}
+		return note("unverify")
+	})
+	if err != nil {
+		return err
+	}
+	return a.published(w, ctx, in.Everyone != nil)
 }
 
 func (a *App) published(w http.ResponseWriter, ctx context.Context, changed bool) error {
@@ -351,7 +544,11 @@ func (a *App) decide(publish bool) handler {
 		}
 		// Proposed, a private item is to become the company's. Its other revisions are only its own history.
 		opens := item.Private && revision.State == "proposed"
-		if can, err := a.mayDecide(ctx, user, item.ID, opens); err != nil || !can {
+		can := edits(user)
+		if !opens {
+			can, err = a.mayEdit(ctx, user, item.ID)
+		}
+		if err != nil || !can {
 			return orForbidden(err)
 		}
 		if !publish && revision.State != "proposed" {
@@ -382,11 +579,15 @@ func (a *App) decide(publish bool) handler {
 		}
 		err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 			q := a.q.WithTx(tx)
+			open, err := marketOpen(ctx, q)
+			if err != nil {
+				return err
+			}
 			locked, role, err := lockItem(ctx, q, user, item.ID)
 			if err != nil {
 				return err
 			}
-			if !opens && role != "own" && role != "edit" {
+			if !opens && !publishes(user, role, locked, open) {
 				return orForbidden(nil)
 			}
 			again, err := q.Revision(ctx, revision.ID)
@@ -403,13 +604,13 @@ func (a *App) decide(publish bool) handler {
 				if err := q.DropOlder(ctx, db.DropOlderParams{ItemID: item.ID, ID: revision.ID}); err != nil {
 					return err
 				}
-				if err := q.OnlyUse(ctx, item.ID); err != nil {
+				if err := verify(ctx, q, item, revision.ID); err != nil {
 					return err
 				}
 				return q.OpenToAll(ctx, item.ID)
 			}
 			if publish {
-				return setCurrent(ctx, q, user, item, revision.ID)
+				return setCurrent(ctx, q, user, locked, revision.ID)
 			}
 			if err := q.SetRevisionState(ctx, db.SetRevisionStateParams{ID: revision.ID, State: "rejected", Note: in.Note}); err != nil {
 				return err
@@ -467,32 +668,37 @@ func (a *App) proposePrivate(w http.ResponseWriter, r *http.Request, user db.Use
 
 func (a *App) withdraw(w http.ResponseWriter, r *http.Request, user db.User) error {
 	ctx := r.Context()
-	item, err := a.q.Item(ctx, pathID(r))
-	if err != nil {
-		return err
-	}
-	if can, err := a.mayEdit(ctx, user, item.ID); err != nil || !can {
-		return orForbidden(err)
-	}
-	if item.Kind == "skill" {
-		if users, err := a.q.NeededBy(ctx, item.Slug); err != nil {
-			return err
-		} else if len(users) > 0 {
-			return problem{http.StatusConflict, "Still needed by " + strings.Join(users, ", ") + "."}
-		}
-	}
-	if item.Private {
-		if _, err := a.ownItem(r, user); err != nil {
+	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		q := a.q.WithTx(tx)
+		open, err := marketOpen(ctx, q)
+		if err != nil {
 			return err
 		}
-		err = a.q.DeleteItem(ctx, item.ID)
-	} else {
-		err = a.q.SetCurrent(ctx, db.SetCurrentParams{ID: item.ID})
-	}
+		item, role, err := lockItem(ctx, q, user, pathID(r))
+		if err != nil {
+			return err
+		}
+		if !publishes(user, role, item, open) || item.Private && role != "own" {
+			return orForbidden(nil)
+		}
+		if item.Kind == "skill" {
+			if users, err := q.NeededBy(ctx, item.Slug); err != nil {
+				return err
+			} else if len(users) > 0 {
+				return problem{http.StatusConflict, "Still needed by " + strings.Join(users, ", ") + "."}
+			}
+		}
+		if item.Private {
+			err = q.DeleteItem(ctx, item.ID)
+		} else if err = q.SetCurrent(ctx, db.SetCurrentParams{ID: item.ID}); err == nil && !item.Verified && item.GroupID == nil && edits(user) {
+			err = q.OnlyUse(ctx, item.ID) // or its author would put it back
+		}
+		if err != nil {
+			return err
+		}
+		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "withdraw", Target: item.Slug})
+	})
 	if err != nil {
-		return err
-	}
-	if err := a.q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "withdraw", Target: item.Slug}); err != nil {
 		return err
 	}
 	return a.published(w, ctx, true)

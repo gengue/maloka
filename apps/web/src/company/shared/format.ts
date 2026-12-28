@@ -1,3 +1,5 @@
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+
 export const money = (usd: number): string =>
   new Intl.NumberFormat(navigator.language, {
     style: "currency",
@@ -20,3 +22,21 @@ export const weekday = (day: number): string => DAYS[day] ?? "";
 export const address = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
 export const shortModel = (model: string) => model.split("/").at(-1) ?? model;
+
+/** When an automation runs. */
+export function describe(schedule: ScheduledTask["schedule"]): string {
+  if (schedule.type === "once") return `Once, ${when(schedule.runAt)}`;
+  if (schedule.type === "webhook") return "When another program calls it";
+  if (schedule.type === "interval") {
+    const hours = schedule.everyMs / 3_600_000;
+    return hours === 1 ? "Every hour" : `${Math.round(hours * 100) / 100} h`;
+  }
+  const days = schedule.weekdays ?? [];
+  const name =
+    days.length === 0 || days.length === 7
+      ? "Every day"
+      : days.join() === "1,2,3,4,5"
+        ? "Monday to Friday"
+        : days.map(weekday).join(", ");
+  return `${name}, ${schedule.timeOfDay}`;
+}

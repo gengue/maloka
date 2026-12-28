@@ -1,5 +1,14 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { BotIcon, CheckIcon, PlusIcon, SparklesIcon, StoreIcon, UsersIcon } from "lucide-react";
+import {
+  BadgeCheckIcon,
+  BotIcon,
+  CheckIcon,
+  LockIcon,
+  PlusIcon,
+  SparklesIcon,
+  StoreIcon,
+  UsersIcon,
+} from "lucide-react";
 import { type CSSProperties, type FormEvent, type ReactNode, useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
@@ -14,12 +23,22 @@ import {
 } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import { Toggle } from "../../components/ui/toggle";
 import { Connections } from "../account/connections";
-import { api, type Catalog, type Content, type Found, type Item } from "../shared/api";
-import { Avatar, colorOf, hueOf } from "../shared/avatar";
+import {
+  api,
+  isUnverified,
+  type Catalog,
+  type Content,
+  type Found,
+  type Item,
+} from "../shared/api";
+import { Avatar, colorOf } from "../shared/avatar";
+import { Look, Verified } from "../shared/look";
 import { DescribeBot } from "./describe-bot";
 import { BLANK, ItemEditor, slugOf } from "./item-editor";
 import { ItemView } from "./item-view";
+import { needsOf } from "./needs";
 import {
   Choice,
   done,
@@ -33,7 +52,6 @@ import {
   Search,
   Section,
   Tabs,
-  Tile,
   useApi,
   useSome,
 } from "../shared/parts";
@@ -77,6 +95,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
     void navigate({ to: "/skills", hash: next === "All" ? "" : next.toLowerCase() });
   const [search, setSearch] = useState("");
   const [whose, setWhose] = useState("");
+  const [checked, setChecked] = useState(false);
   const [draft, setDraft] = useState<Content & { id?: number }>();
   const [shown, setShown] = useState<number>();
   const [sharing, setSharing] = useState(false);
@@ -88,18 +107,27 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
   const proposals = catalog.proposals.filter((one) => kinds.some(({ kind }) => kind === one.kind));
   const proposed = new Set(catalog.proposals.map((proposal) => proposal.itemId));
   const words = search.trim().toLowerCase();
+  // While everything for the whole company is verified, saying so says nothing.
+  const mixed = catalog.items.some(isUnverified);
+  const only = mixed && checked;
   const found = catalog.items
     .filter(
       (item) =>
         (item.revision > 0 || (item.canPublish && !proposed.has(item.id))) &&
         (part !== "Added" || has(item)) &&
         WHOSE[whose]!(item) &&
+        (!only || item.verified) &&
         `${item.title} ${item.slug} ${item.description}`.toLowerCase().includes(words),
     )
-    .sort((a, b) => b.people - a.people || a.title.localeCompare(b.title));
+    .sort(
+      (a, b) =>
+        (mixed ? Number(b.verified) - Number(a.verified) : 0) ||
+        b.people - a.people ||
+        a.title.localeCompare(b.title),
+    );
   const act = (work: Promise<unknown>) => work.then(() => reload().then(() => true), failed);
   const choose = (item: Item) =>
-    (item.mine || !item.private || item.role === "own" || confirm(TRUST)) &&
+    (item.mine || item.role === "own" || !(item.private || isUnverified(item)) || confirm(TRUST)) &&
     act(api(`catalog/${item.id}/mine`, item.mine ? "DELETE" : "PUT"));
   const start = async (item: Item, text = "") => {
     if (!has(item) && !(await choose(item))) return;
@@ -135,6 +163,17 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
               <Choice label="Shared with" value={whose} options={FROM} onChange={setWhose} />
             </div>
           )}
+          {mixed && part !== "Connections" ? (
+            <Toggle
+              variant="outline"
+              aria-label="Only verified"
+              pressed={checked}
+              onPressedChange={setChecked}
+            >
+              <BadgeCheckIcon className="text-info" />
+              <span className="max-sm:hidden">Verified</span>
+            </Toggle>
+          ) : null}
         </div>
         <div className="overflow-x-auto">
           <Tabs value={part} options={PARTS} onChange={go} />
@@ -151,8 +190,8 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
           title={name}
           about={about}
           items={found.filter((item) => item.kind === kind)}
-          of={`${part} ${words} ${whose}`}
-          searching={words !== "" || whose !== ""}
+          of={`${part} ${words} ${whose} ${only}`}
+          searching={words !== "" || whose !== "" || only}
           onAll={part === "All" ? () => go(name) : undefined}
           onMake={() => make(kind)}
           mine={part === "Added"}
@@ -161,6 +200,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
             <Card
               key={item.id}
               item={item}
+              verified={mixed && item.verified}
               group={catalog.groups.find((one) => one.id === item.groupId)?.name}
               onOpen={() => setShown(item.id)}
               onShare={() => {
@@ -172,7 +212,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
           )}
         </Shelf>
       ))}
-      {part === "Bots" || part === "Skills" || whose !== "" ? null : (
+      {part === "Bots" || part === "Skills" || whose !== "" || only ? null : (
         <Connections
           title="Connections"
           words={words}
@@ -183,12 +223,9 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
       {open ? (
         <ItemView
           item={open}
+          open={catalog.open}
           share={sharing}
-          uses={open.needs.map(
-            (slug) =>
-              catalog.items.find((item) => item.kind === "skill" && item.slug === slug)?.title ||
-              slug,
-          )}
+          uses={needsOf(open, catalog)}
           {...(open.kind === "bot"
             ? { onAsk: (text: string) => void start(open, text).catch(failed) }
             : {})}
@@ -302,12 +339,15 @@ function Shelf({
 
 function Card({
   item,
+  verified,
   group,
   onOpen,
   onShare,
   onUse,
 }: {
   item: Item;
+  /** Whether to say so. */
+  verified: boolean;
   group: string | undefined;
   onOpen: () => void;
   onShare: () => void;
@@ -329,8 +369,8 @@ function Card({
     >
       {item.revision > 0 && has(item) ? (
         <Badge variant="secondary" className="absolute top-3 right-3">
-          <CheckIcon />
-          Added
+          {item.everyone ? <LockIcon /> : <CheckIcon />}
+          {item.everyone ? "For everyone" : "Added"}
         </Badge>
       ) : null}
       {item.kind === "bot" ? (
@@ -341,21 +381,19 @@ function Card({
           <Avatar icon={item.settings.icon} name={item.slug} className="size-22 text-7xl" />
         </div>
       ) : (
-        <Tile
-          icon={SparklesIcon}
-          name={item.slug}
-          hue={hueOf(item.slug)}
-          className="mt-5 ml-5 size-11"
-        />
+        <Look icon={item.icon} name={item.slug} className="mt-5 ml-5 size-11" />
       )}
       <div className="flex-1 px-5 pt-3.5">
-        <button
-          type="button"
-          className="block w-full cursor-pointer truncate text-left font-semibold after:absolute after:inset-0"
-          onClick={onOpen}
-        >
-          {item.title || item.slug}
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="min-w-0 cursor-pointer truncate text-left font-semibold after:absolute after:inset-0"
+            onClick={onOpen}
+          >
+            {item.title || item.slug}
+          </button>
+          {verified ? <Verified className="relative z-1" /> : null}
+        </div>
         <p className="mt-0.5 line-clamp-2 min-h-10 text-muted-foreground text-sm">
           {item.description}
         </p>

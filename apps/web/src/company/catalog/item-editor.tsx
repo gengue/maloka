@@ -15,6 +15,7 @@ import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
 import { api, type Catalog, type Content } from "../shared/api";
 import { PickAvatar } from "../shared/avatar";
+import { PickLook } from "../shared/look";
 import { me } from "../shared/me";
 import { Choice, done, failed, Labeled, Tabs } from "../shared/parts";
 import { Needs } from "./needs";
@@ -50,7 +51,13 @@ export function ItemEditor({
   catalog,
   onClose,
 }: {
-  draft: Content & { id?: number; everyone?: boolean; canPublish?: boolean; private?: boolean };
+  draft: Content & {
+    id?: number;
+    everyone?: boolean;
+    canPublish?: boolean;
+    private?: boolean;
+    icon?: string;
+  };
   catalog: Catalog;
   onClose: (saved: boolean) => void;
 }) {
@@ -72,17 +79,24 @@ export function ItemEditor({
       (item.groupId === null || item.groupId === value.groupId),
   );
   const isNew = draft.id === undefined;
-  const publish =
-    mine ||
-    draft.canPublish ||
-    me.content ||
-    catalog.groups.some((group) => group.id === value.groupId && group.editor);
+  const slug = value.slug || slugOf(value.title);
+  const leads =
+    me.content || catalog.groups.some((group) => group.id === value.groupId && group.editor);
+  // Without reviews, something new for the whole company needs nobody's yes.
+  const openly =
+    catalog.open &&
+    value.kind !== "context" &&
+    value.groupId === null &&
+    !catalog.items.some(
+      (item) => item.kind === value.kind && item.slug === slug && item.revision > 0,
+    );
+  const publish = mine || draft.canPublish || leads || openly;
   const save = () => {
     setBusy(true);
     api("catalog", "POST", {
       groupId: value.groupId,
       kind: value.kind,
-      slug: value.slug || slugOf(value.title),
+      slug,
       title: value.title,
       description: value.description,
       body: value.body,
@@ -130,7 +144,7 @@ export function ItemEditor({
           />
         </div>
       ) : null}
-      {publish && !mine && !draft.private && value.kind !== "routine" ? (
+      {leads && !mine && !draft.private && value.kind !== "routine" ? (
         <label className="flex items-center gap-3 text-sm">
           <Switch checked={everyone} onCheckedChange={setEveryone} />
           Add it for everyone automatically
@@ -173,7 +187,14 @@ export function ItemEditor({
                   name={value.slug || value.title}
                   onChange={(icon) => set({ settings: { ...value.settings, icon } })}
                 />
-              ) : null}
+              ) : value.kind === "context" ? null : (
+                <PickLook
+                  icon={value.settings.icon}
+                  automatic={draft.settings.icon ? undefined : draft.icon}
+                  name={value.slug || value.title}
+                  onChange={(icon) => set({ settings: icon ? { icon } : {} })}
+                />
+              )}
               <Labeled label="Name">
                 <Input
                   autoFocus={isNew}

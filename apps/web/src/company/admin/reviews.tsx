@@ -4,6 +4,8 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { api, type Kind, type Proposal } from "../shared/api";
+import { describe } from "../shared/format";
+import { ItemLook } from "../shared/look";
 import { me } from "../shared/me";
 import { done, failed, List, Row } from "../shared/parts";
 
@@ -38,6 +40,7 @@ export function Reviews({
     <List>
       {proposals.map((proposal) => (
         <Row key={proposal.id}>
+          <ItemLook item={proposal} />
           <details className="min-w-0 flex-1">
             <summary className="cursor-pointer">
               <span className="font-medium">
@@ -50,6 +53,10 @@ export function Reviews({
               </span>
             </summary>
             <p className="mt-2 text-muted-foreground">{proposal.description}</p>
+            {proposal.needs.length > 0 ? (
+              <p className="mt-2">Uses {proposal.needs.join(", ")}</p>
+            ) : null}
+            {proposal.schedule ? <p className="mt-2">{describe(proposal.schedule)}</p> : null}
             <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">
               {[
                 proposal.body,
