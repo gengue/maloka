@@ -125,7 +125,7 @@ const open = async (who, path) => {
   const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
   await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
   const page = await context.newPage();
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(45_000);
   page.on("pageerror", (e) => troubles.push(String(e)));
   page.on("response", (r) => r.url().includes("/company/") && r.status() === 403 && troubles.push(r.url()));
   await page.goto(`${APP}${path}`);

@@ -168,8 +168,10 @@ check("without visitors an app sleeps", await until(() => !isOn(asleep)));
 check("the next visitor wakes it, with its data", (await (await visit(bruno, asleep))("/api/votes")).text.includes("Dream"));
 check("one that may stay on does, and comes back when it breaks", isOn(awake));
 check("there is a copy of every day", await until(async () => (await bruno.api(`programs/${share}`)).body.copies.some((c) => /^\d{4}-/.test(c.name)), 40_000), (await bruno.api(`programs/${share}`)).body.copies);
-docker("exec", containerOf(awake), "sh", "-c", "for n in 1 2; do dd if=/dev/zero of=/home/node/data/$n bs=1M count=600 2>/dev/null; done");
-check("an app that fills its space is turned off, and says why", await until(() => !isOn(awake), 40_000) && (await bruno.api(`programs/${awake}`)).body.note.includes("space"));
+docker("exec", containerOf(awake), "sh", "-ec", "for n in 1 2; do fallocate -l 600M /home/node/data/$n; done"); // written with dd, it can take more memory than an app has
+const told = async () => (await bruno.api(`programs/${awake}`)).body.note;
+const full = await until(async () => !isOn(awake) && (await told()).includes("space"), 40_000);
+check("an app that fills its space is turned off, and says why", full, { on: isOn(awake), note: await told() });
 
 // What it was allowed ends when it is taken back, also in a connection that is open.
 await see("/"); await allow({ hosts: ["example.com"], integrations: [], ai: false, alwaysOn: false });

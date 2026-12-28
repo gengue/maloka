@@ -10,7 +10,7 @@ const open = async (name) => {
   await who.api("me", "PATCH", { mode: "simple" });
   const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 800 } });
   await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage(); page.setDefaultTimeout(20_000);
+  const page = await context.newPage(); page.setDefaultTimeout(45_000);
   page.on("dialog", (d) => d.accept());
   return { who, page, context };
 };

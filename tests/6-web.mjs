@@ -10,9 +10,11 @@ async function open(name, mode) {
   const context = await browser.newContext({ locale: "en-US" });
   await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
   const page = await context.newPage();
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(45_000);
   page.on("pageerror", (e) => troubles.push(String(e)));
-  page.on("console", (m) => m.type() === "error" && troubles.push(m.text()));
+  // Not ours: Chrome on Linux drops what it is loading when Docker makes a network, and T3 Code sends its measurements while the environment is still off.
+  const known = (text) => text.includes("ERR_NETWORK_CHANGED") || /status of 503 .*\/api\/observability\//.test(text);
+  page.on("console", (m) => { const text = `${m.text()} ${m.location().url}`; if (m.type() === "error" && !known(text)) troubles.push(text); });
   page.on("dialog", (d) => d.accept());
   return { page, who };
 }

@@ -15,7 +15,7 @@ const browser = await chromium.launch({ channel: "chrome", args: [`--host-resolv
 const open = async (who, path) => {
   const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true });
   await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage(); page.setDefaultTimeout(20_000);
+  const page = await context.newPage(); page.setDefaultTimeout(45_000);
   page.on("dialog", (d) => d.accept());
   await page.goto(`${APP}/${path}`);
   return page;

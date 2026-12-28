@@ -1,0 +1,126 @@
+# Each push: the server's own tests, the web and a first look at the whole product. By hand (gh workflow run CI --ref BRANCH): every suite.
+name: CI
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["docs/**", "brand/**", "*.md", "tests/README.md"] # not every .md: the server has one inside
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The same for the tests and the build, so they share what is already compiled.
+env: { CGO_ENABLED: 0, GOFLAGS: -trimpath }
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: apps/server/go.mod, cache-dependency-path: "**/go.sum" }
+      - name: Formatted, and db/ as sqlc writes it
+        working-directory: apps/server
+        run: |
+          test -z "$(gofmt -l . | tee /dev/stderr)"
+          curl -fsSL https://downloads.sqlc.dev/sqlc_1.25.0_linux_amd64.tar.gz -o /tmp/sqlc.tar.gz
+          echo "b34efb1729469c87d314783116c3de9789222de986aca1c60ba4890c0e86b42f  /tmp/sqlc.tar.gz" | sha256sum -c --quiet
+          tar -xzf /tmp/sqlc.tar.gz -C /tmp sqlc && /tmp/sqlc diff
+      - run: scripts/test-server.sh
+
+  # Leaves the web and the server in the cache, each made again only when what it is made of changes.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      web: ${{ steps.keys.outputs.web }}
+      server: ${{ steps.keys.outputs.server }}
+      image: ${{ steps.keys.outputs.image }}
+      image-there: ${{ steps.image.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: keys
+        run: |
+          echo "web=web-${{ hashFiles('apps/web/**', 'compose.yaml', 'scripts/source.sh', 'scripts/version.sh', 'scripts/build.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "server=server-${{ hashFiles('apps/server/**', 'scripts/build.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "image=image-${{ hashFiles('apps/environment/Dockerfile', 'apps/environment/start.sh', 'compose.yaml', 'scripts/version.sh', 'scripts/images.sh') }}" >> "$GITHUB_OUTPUT"
+      - id: web
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: .dev/web, key: "${{ steps.keys.outputs.web }}", lookup-only: true }
+      - id: server
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: .dev/platform, key: "${{ steps.keys.outputs.server }}", lookup-only: true }
+      - id: image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: .dev/environment.tar, key: "${{ steps.keys.outputs.image }}", lookup-only: true }
+      - if: steps.server.outputs.cache-hit != 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: apps/server/go.mod, cache-dependency-path: "**/go.sum" }
+      - if: steps.server.outputs.cache-hit != 'true'
+        run: scripts/build.sh server
+      - if: steps.web.outputs.cache-hit != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - if: steps.web.outputs.cache-hit != 'true'
+        env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: 0 }
+        run: corepack enable && scripts/source.sh && scripts/build.sh web
+
+  # The image of an environment. Apart from the build, because both do not fit on one disk.
+  image:
+    needs: build
+    if: needs.build.outputs.image-there != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/images.sh && mkdir -p .dev && docker save "$(scripts/version.sh image)" -o .dev/environment.tar
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: .dev/environment.tar, key: "${{ needs.build.outputs.image }}" }
+
+  # The whole product, with stand-ins for everything outside. Not here: 18-screen, whose image is too large, and the ones that run by hand.
+  suites:
+    needs: [build, image]
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suites: ${{ fromJSON(github.event_name == 'push' && '["1-basic 4-files"]' || '[
+          "1-basic 4-files 5-company 6-web 7-teams",
+          "1-basic 5-company 8-channels 9-more 10-work 11-bots",
+          "1-basic 5-company 12-apps 13-teams 14-email 15-programs 16-programs-web",
+          "1-basic 5-company 19-roles 21-tools 22-memory 23-listening 24-gitlab 17-hundred",
+          "1-basic 5-company 20-server"]') }}
+    name: ${{ matrix.suites }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: .dev/web, key: "${{ needs.build.outputs.web }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: .dev/platform, key: "${{ needs.build.outputs.server }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: .dev/environment.tar, key: "${{ needs.build.outputs.image }}", fail-on-cache-miss: true }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: docker load -qi .dev/environment.tar && rm .dev/environment.tar
+      # Without IPv6 in new networks, or Chrome drops what it is loading each time Docker makes one.
+      - run: sudo sysctl -qw net.ipv6.conf.default.disable_ipv6=1
+      - run: mkdir -p .dev/installers && OPENROUTER_API_KEY=not-a-key scripts/setup.sh
+      - run: scripts/test.sh ${{ matrix.suites }}
+      - if: failure()
+        run: tail -n 50 .dev/results/*.txt; docker logs --tail 80 next-platform-1
+
+  # What is installed on a real server: the same web and server, built the way the Dockerfile does.
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: OPENROUTER_API_KEY=not-a-key scripts/setup.sh && docker compose build -q platform

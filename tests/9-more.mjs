@@ -92,7 +92,12 @@ await ana.api(`spaces/${space}/members`, "PUT", { email: "bruno@example.test", r
 check("and stops when its author leaves", (await v1("messages", { text: "x" }, teamKey)).status === 401);
 
 // APIs that skills and scripts call. The environment may start again when integrations change.
-const inside = (script) => { try { return docker("exec", environment(id.bruno), "sh", "-c", script); } catch (e) { return `${e.stdout}`; } };
+const inside = (script) => {
+  for (let i = 0; ; i++) {
+    try { return docker("exec", environment(id.bruno), "sh", "-c", script); }
+    catch (e) { if (i === 40 || ![128, 137].includes(e.status) && !/is not running|No such container|is restarting/.test(e.stderr)) return `${e.stdout}`; docker("version"); }
+  }
+};
 const call = (path, more = "") => inside(`curl -s -m 9 --path-as-is ${more} -H "Authorization: Bearer $OPENROUTER_API_KEY" 'http://platform:8090/${path}'`);
 for (const c of (await ana.api("admin/connectors")).body) await ana.api(`admin/connectors/${c.id}`, "DELETE");
 for (const c of (await bruno.api("connectors")).body) if (c.mine) await bruno.api(`connectors/${c.id}`, "DELETE");

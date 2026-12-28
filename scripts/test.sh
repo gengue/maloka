@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 [ -d tests/node_modules ] || (cd tests && npm install --silent)
 out=.dev/results; rm -rf $out; mkdir -p $out
 scripts/reset.sh
+runtime
 compose up -d --no-build 2> /dev/null
 for _ in $(seq 60); do curl -sf "localhost:$PORT/healthz" > /dev/null && break; sleep 1; done
 # 17-hundred is the last because it leaves its people there.

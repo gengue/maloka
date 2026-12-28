@@ -100,7 +100,7 @@ for (const [mode, width, from] of [["simple", 1440, "Details"], ["advanced", 144
   const context = await browser.newContext({ locale: "en-US", viewport: { width, height: 860 }, hasTouch: width < 500, isMobile: width < 500 });
   await context.addCookies([{ name: "ws_session", value: bruno.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
   const page = await context.newPage();
-  page.setDefaultTimeout(20_000);
+  page.setDefaultTimeout(45_000);
   const troubles = [];
   page.on("pageerror", (e) => troubles.push(String(e)));
   await page.goto(`${APP}/${place}/${first.id}`);

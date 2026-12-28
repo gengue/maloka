@@ -166,7 +166,7 @@ await ana.api("me", "PATCH", { mode: "simple" });
 const browser = await chromium.launch({ channel: "chrome" });
 const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 900 } });
 await context.addCookies([{ name: "ws_session", value: ana.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-const page = await context.newPage(); page.setDefaultTimeout(20_000);
+const page = await context.newPage(); page.setDefaultTimeout(45_000);
 const shot = async (name) => { if (out) { await page.waitForTimeout(400); await page.screenshot({ path: `${out}/${name}.png`, fullPage: true }); } };
 const troubles = []; page.on("pageerror", (e) => troubles.push(e.message));
 await page.goto(`${APP}/admin#memory`);

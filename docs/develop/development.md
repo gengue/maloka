@@ -4,7 +4,7 @@ Needs Docker 28 or later, Go, Node 24 with Corepack, and Chrome for the suites t
 [Try it](../../README.md#try-it): the scripts use its `.env` and its image.
 
     scripts/source.sh        # once: T3 Code's source in .t3-source, with our patch and pages in it
-    scripts/dev.sh           # checks, builds and starts a second setup at http://localhost:48190 (about two minutes)
+    scripts/dev.sh           # checks, builds and starts a second setup at http://localhost:48190 (about a minute)
     scripts/dev.sh server    # the same without the web (seconds)
     scripts/test-server.sh   # the server's own tests
     scripts/test.sh          # every suite, on what dev.sh built (about 20 minutes)
@@ -15,6 +15,16 @@ the variables in `scripts/second.sh`.
 
 [tests/README.md](../../tests/README.md) says what each suite checks and which ones run by hand. `scripts/test.sh` deletes the data of the second setup first
 and leaves what the suites say in `.dev/results`.
+
+## CI
+
+`.github/workflows/ci.yml` runs on GitHub. A push that changes more than documentation gets the server's tests, the web and the suites `1-basic` and `4-files`
+(two or three minutes). Every suite and the server's image, before a branch goes into the main one (about nine minutes):
+
+    gh workflow run CI --ref my-branch
+
+The web, the server and the image of an environment are kept in GitHub's cache and made again only when their files change. `18-screen` is
+not there, because its image is too large.
 
 ## The web
 
