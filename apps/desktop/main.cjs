@@ -1,5 +1,5 @@
 // A window on the company's Maloka, and an unmodified T3 Code server beside it for work on this computer.
-const { app, BrowserWindow, ipcMain, Menu, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, net: web, shell } = require("electron");
 const { execFileSync, spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
@@ -16,7 +16,7 @@ let company = fs.existsSync(fixed ?? chosen) ? new URL(JSON.parse(fs.readFileSyn
 const work = path.join(os.homedir(), "Maloka");
 const t3 = path.join(process.resourcesPath, "t3", process.platform === "win32" ? "t3.exe" : "t3");
 /** What this computer keeps for a company. Another company's web does not see its chats. */
-const own = (...names) => path.join(app.getPath("userData"), "computer", new URL(company).host.replace(":", "_"), ...names);
+const own = (...names) => path.join(app.getPath("userData"), "computer", new URL(company).host.replace(/[^\w.-]/g, "_"), ...names);
 
 let server; // { child, pass, ready }, where ready becomes what the page needs to reach it
 
@@ -30,7 +30,7 @@ async function start({ pass, files, settings }) {
     if (!to.startsWith(catalog + path.sep)) throw new Error(`Not a name for a file: ${name}`);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     // Rewritten in place: a running OpenCode watches the file.
-    fs.writeFileSync(to, text.replaceAll("{catalog}", catalog).replaceAll("{work}", work));
+    fs.writeFileSync(to, text.replaceAll("{catalog}", plain(catalog)).replaceAll("{work}", plain(work)));
   }
   fs.closeSync(fs.openSync(path.join(work, ".memory.md"), "a"));
   if (server?.pass === pass && runs(server.child)) return server.ready;
@@ -67,6 +67,9 @@ async function start({ pass, files, settings }) {
   ready.catch(() => child.kill());
   return ready;
 }
+
+/** A path with no backslashes, which mean something else in JSON. Windows takes both. */
+const plain = (name) => (process.platform === "win32" ? name.replaceAll("\\", "/") : name);
 
 const runs = (child) => child.pid !== undefined && child.exitCode === null && child.signalCode === null;
 
@@ -151,12 +154,13 @@ async function companyAt(address) {
   try {
     const { origin, protocol, hostname } = new URL(/^https?:\/\//i.test(address.trim()) ? address.trim() : `https://${address.trim()}`);
     if (protocol !== "https:" && !/^(localhost|127\.0\.0\.1|.+\.localhost)$/.test(hostname)) return;
-    const page = await fetch(`${origin}/desktop`, { redirect: "error", signal: AbortSignal.timeout(15_000) });
+    // The window's own way out, which also knows the system's proxy.
+    const page = await web.fetch(`${origin}/desktop`, { redirect: "error", signal: AbortSignal.timeout(15_000) });
     return page.ok && (await page.text()).includes("/desktop/session") ? origin : undefined;
   } catch {}
 }
 
-const web = (link) => /^https?:/.test(link) && void shell.openExternal(link);
+const browse = (link) => /^https?:/.test(link) && void shell.openExternal(link);
 let window;
 
 const openCompany = () => window.loadURL(`${company}/desktop`).catch(() => {}); // said by did-fail-load
@@ -193,11 +197,11 @@ app.whenReady().then(() => {
   window = new BrowserWindow({ width: 1200, height: 800, title: app.name, autoHideMenuBar: true,
     ...(process.platform === "linux" && { icon: path.join(__dirname, "icons/icon.png") }),
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false } });
-  window.webContents.setWindowOpenHandler(({ url: link }) => (web(link), { action: "deny" }));
+  window.webContents.setWindowOpenHandler(({ url: link }) => (browse(link), { action: "deny" }));
   window.webContents.on("will-navigate", (event, link) => {
     if (new URL(link).origin === company) return;
     event.preventDefault();
-    web(link);
+    browse(link);
   });
   // The company's sign-in page does not open here: when the session ends, ours does.
   window.webContents.on("will-redirect", (event, link) => {

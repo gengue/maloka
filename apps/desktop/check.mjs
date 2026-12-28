@@ -29,7 +29,7 @@ const company = http.createServer(async (request, answer) => {
   }
   answer.setHeader("content-type", "text/html");
   answer.end(`<script>/* /desktop/session */
-    maloka.start({ pass: "check", files: { "opencode.json": "{}" }, settings: {} }).catch((error) => ({ error: String(error) }))
+    maloka.start({ pass: "check", files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: {} }).catch((error) => ({ error: String(error) }))
       .then((it) => fetch("/started", { method: "POST", body: JSON.stringify(it) }))</script>`);
 }).listen(0, "127.0.0.1");
 await new Promise((good) => company.once("listening", good));
@@ -49,6 +49,9 @@ try {
   assert.equal(it.error, undefined);
   assert.ok((await fetch(`${it.httpBaseUrl}.well-known/t3/environment`)).ok);
   assert.ok(fs.existsSync(path.join(home, "Maloka")));
+  const [config] = fs.globSync(path.join(home, "app/computer/*/catalog/opencode.json").replaceAll("\\", "/"));
+  const [, memory] = JSON.parse(fs.readFileSync(config, "utf8")).instructions;
+  assert.ok(fs.existsSync(memory), memory);
   ok("T3 Code answers beside the window");
 
   await quit();

@@ -6,8 +6,14 @@ const path = require("node:path");
 for (const name of Object.keys(process.env)) if (/^(CSC|APPLE|AZURE|MALOKA)_/.test(name) && !process.env[name]) delete process.env[name];
 const { MALOKA_URL: url, MALOKA_UPDATES: updates, CSC_LINK, AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_PROFILE, AZURE_SIGNING_PUBLISHER } = process.env;
 const root = path.join(__dirname, "../..");
+for (const address of [url, updates]) {
+  // Whoever is between could put another page or another program in its place.
+  if (address && !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(address)) throw new Error(`${address} has to start with https://`);
+}
 // Only with a certificate that is given: one that happens to be in the keychain of who builds may be another company's.
 const macSigned = Boolean(CSC_LINK);
+// Without them electron-builder only warns, and macOS refuses the app.
+if (macSigned && !(process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER)) throw new Error("A signed Mac app also needs the key for notarizing");
 
 /** An app for one company knows its address. Without one it asks. */
 const ofCompany = path.join(__dirname, ".run/maloka.json");

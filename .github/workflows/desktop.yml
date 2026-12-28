@@ -86,9 +86,14 @@ jobs:
           esac
 
       - name: See the signature
+        env: { SIGNED: "${{ secrets.MAC_CERTIFICATE != '' && 'yes' || '' }}" }
         run: |
           case "$RUNNER_OS" in
-            macOS) codesign -dv --verbose=2 "$RUNNER_TEMP/Maloka.app" 2>&1 | grep -E "Authority|Signature|Team" || true ;;
+            macOS)
+              app=dist/mac-arm64/Maloka.app
+              codesign -dv --verbose=2 "$app" 2>&1 | grep -E "Authority|Signature|Team"
+              # What macOS will say to who downloads it.
+              [ -z "$SIGNED" ] || { xcrun stapler validate "$app"; spctl --assess --verbose "$app"; } ;;
             Windows) pwsh -c 'Get-AuthenticodeSignature (Get-Item dist/*.exe) | Format-List Status, SignerCertificate' ;;
           esac
 
@@ -97,7 +102,8 @@ jobs:
           name: Maloka for ${{ matrix.system }}
           path: |
             apps/desktop/dist/Maloka-*
-            apps/desktop/dist/latest*.yml
+            apps/desktop/dist/*.yml
+            !apps/desktop/dist/builder-debug.yml
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
