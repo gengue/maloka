@@ -5,14 +5,14 @@ import path from "node:path";
 
 // A secret that is not set comes empty, and electron-builder takes that for one.
 for (const name of Object.keys(process.env)) if (/^(CSC|APPLE|AZURE|MALOKA)_/.test(name) && !process.env[name]) delete process.env[name];
-const { MALOKA_URL: url, MALOKA_UPDATES: updates, CSC_LINK, AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_PROFILE, AZURE_SIGNING_PUBLISHER } = process.env;
+const { MALOKA_URL: url, MALOKA_UPDATES: updates, CSC_LINK, CSC_NAME, AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_PROFILE, AZURE_SIGNING_PUBLISHER } = process.env;
 const root = path.join(import.meta.dirname, "../..");
 for (const address of [url, updates]) {
   // Whoever is between could put another page or another program in its place.
   if (address && !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(address)) throw new Error(`${address} has to start with https://`);
 }
-// Only with a certificate that is given: one that happens to be in the keychain of who builds may be another company's.
-const macSigned = Boolean(CSC_LINK);
+// Only with a certificate that is given or named: one that happens to be in the keychain of who builds may be another company's.
+const macSigned = Boolean(CSC_LINK || CSC_NAME);
 // Without them electron-builder only warns, and macOS refuses the app.
 if (macSigned && !(process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER)) throw new Error("A signed Mac app also needs the key for notarizing");
 

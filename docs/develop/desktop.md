@@ -51,6 +51,9 @@ unsigned installers when it does not.
 | Windows | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | An application in Microsoft Entra that may sign |
 | Windows | `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`, `AZURE_SIGNING_PUBLISHER` | Azure Artifact Signing. The publisher is the name on the certificate |
 
-People see the name on the certificate. A build uses only a certificate that it is given, never one that it finds in your keychain.
+People see the name on the certificate.
+
+On your own Mac, `CSC_NAME` can name a certificate of your keychain instead of `CSC_LINK`: the name without "Developer ID Application: ", or
+the team's ID. `APPLE_API_KEY` is then the path of the `.p8`. A build never uses a certificate that you did not give or name.
 
 Linux has no such signature.

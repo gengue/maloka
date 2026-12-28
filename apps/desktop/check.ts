@@ -35,7 +35,8 @@ const company = http.createServer(async (request, answer) => {
 }).listen(0, "127.0.0.1");
 await new Promise((good) => company.once("listening", good));
 
-const app = spawn(program, [`--user-data-dir=${path.join(home, "app")}`, `--remote-debugging-port=${debugPort}`, ...(process.env.CHECK_FLAGS?.split(" ") ?? [])], {
+// A home of its own has no keychain, and macOS would ask the person about it.
+const app = spawn(program, [`--user-data-dir=${path.join(home, "app")}`, `--remote-debugging-port=${debugPort}`, "--use-mock-keychain", ...(process.env.CHECK_FLAGS?.split(" ") ?? [])], {
   env: { ...process.env, HOME: home, USERPROFILE: home }, stdio: ["ignore", "ignore", "inherit"],
 });
 try {
@@ -46,7 +47,7 @@ try {
   await write("http://maloka.example.com");
   await within(20, "no address without https", async () => assert.match(await inPage("document.querySelector('p').textContent"), /no Maloka/));
   await write(`http://localhost:${(company.address() as AddressInfo).port}`);
-  const it = await Promise.race([ready, new Promise<Started>((good) => setTimeout(good, 60_000, { httpBaseUrl: "", error: "T3 Code did not start in a minute" }))]);
+  const it = await Promise.race([ready, new Promise<Started>((good) => setTimeout(good, 60_000, { httpBaseUrl: "", error: "T3 Code did not start in a minute" }).unref())]);
   assert.equal(it.error, undefined);
   assert.ok((await fetch(`${it.httpBaseUrl}.well-known/t3/environment`)).ok);
   assert.ok(fs.existsSync(path.join(home, "Maloka")));
