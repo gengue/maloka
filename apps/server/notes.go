@@ -536,9 +536,6 @@ type spentKey struct{}
 
 // askProvider makes a short call for the platform itself, on the account's limits.
 func (a *App) askProvider(ctx context.Context, account db.User, path, model string, body map[string]any, into any) error {
-	if over, err := a.overLimit(ctx, account.ID); err != nil || over {
-		return cmp.Or(err, fmt.Errorf("user %d reached a spending limit", account.ID))
-	}
 	body["model"] = model
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -550,27 +547,32 @@ func (a *App) askProvider(ctx context.Context, account db.User, path, model stri
 	}
 	req.Header.Set("Authorization", "Bearer "+a.OpenRouterKey)
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	held, err := a.hold(ctx, account.ID, model, raw, nil)
+	if err != nil {
+		return fmt.Errorf("user %d: %w", account.ID, err)
+	}
+	res, err := a.askHeld(req, held)
 	if err != nil {
 		return err
 	}
 	defer res.Body.Close()
-	if raw, err = io.ReadAll(io.LimitReader(res.Body, 8<<20)); err != nil {
-		return err
-	}
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s answered %d", path, res.StatusCode)
 	}
-	var paid struct{ Usage usage }
+	if raw, err = io.ReadAll(io.LimitReader(res.Body, 8<<20)); err != nil {
+		return err
+	}
+	var paid struct{ Usage *usage }
 	if err := json.Unmarshal(raw, &paid); err != nil {
 		return err
 	}
-	usd := a.costOf(ctx, model, paid.Usage)
-	if err := a.q.AddUsage(context.WithoutCancel(ctx), db.AddUsageParams{UserID: account.ID, Model: model, InputTokens: paid.Usage.Input, OutputTokens: paid.Usage.Output, Usd: usd}); err != nil {
-		log.Println("usage:", err)
-	}
-	if spent, ok := ctx.Value(spentKey{}).(*float64); ok {
-		*spent += usd
+	if paid.Usage != nil {
+		if usd, known := a.costOf(ctx, model, *paid.Usage); known {
+			a.settle(ctx, held, *paid.Usage, usd)
+			if spent, ok := ctx.Value(spentKey{}).(*float64); ok {
+				*spent += usd
+			}
+		}
 	}
 	return json.Unmarshal(raw, into)
 }

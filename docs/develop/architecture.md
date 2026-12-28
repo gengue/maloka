@@ -106,8 +106,8 @@ answered, so a backup can contain one that was waiting.
 - **The catalog is mounted read-only**, where OpenCode, Codex and Claude Code each look for administrators' files. So is the company's folder, at `/company`.
 - **Networks have 8 addresses each**, chosen by us. Docker's own ranges run out after about 30 networks.
 - **Hosts are written into each container.** Docker's name server does not answer inside gVisor.
-- **Limits are checked before a call.** Its cost is known only at the end, so calls in progress can go over a limit. A call goes on after the person closes the
-  page, because it is paid for and its cost comes last.
+- **Limits are checked before a call.** Its cost is known only at the end, so until then an estimate is written down and counts, and it stays if the cost never
+  comes. The last call can still go over a limit. A call goes on after the person closes the page, because it is paid for and its cost comes last.
 - **The space of files is counted every 10 minutes.** Docker gives volumes no limit.
 - **Ids of messages from outside are derived from what sent them**, so a message that is sent again is not done twice.
 - **Questions of MCP servers (elicitation) are refused at once with OpenCode.** T3 Code does not show them, and the agent would wait for hours.

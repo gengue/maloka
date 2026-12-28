@@ -8,13 +8,18 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptrace"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"platform/db"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ModelProxy swaps a person's pass for the real key, checks their limits and writes down the cost.
@@ -211,11 +216,26 @@ func (c *catalogue) list(ctx context.Context, provider string) ([]model, error) 
 		}
 		return list, err
 	}
+	c.refresh(ctx, provider)
+	return c.models, nil
+}
+
+// known is the list as it is now, maybe empty, for who cannot wait for the provider.
+func (c *catalogue) known(ctx context.Context, provider string) []model {
+	if !c.mu.TryLock() {
+		return nil
+	}
+	defer c.mu.Unlock()
+	c.refresh(ctx, provider)
+	return c.models
+}
+
+// refresh asks for a new list in the background if this one is old. Whoever calls it has the lock.
+func (c *catalogue) refresh(ctx context.Context, provider string) {
 	if time.Since(c.at) >= 10*time.Minute && !c.asking {
 		c.asking = true
 		go c.renew(context.WithoutCancel(ctx), provider)
 	}
-	return c.models, nil
 }
 
 func (c *catalogue) renew(ctx context.Context, provider string) {
@@ -279,23 +299,10 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 		refuse(w, http.StatusForbidden, "This model is not allowed")
 		return
 	}
-	if over, err := p.overLimit(r.Context(), user.ID); err != nil {
-		log.Println("limits:", err)
-		refuse(w, http.StatusInternalServerError, "Try again")
-		return
-	} else if over {
-		refuse(w, http.StatusPaymentRequired, "Spending limit reached")
-		return
-	}
 	var program *int64
 	if app != nil {
 		// Whoever opens it spends from its owner's limits, so it has one of its own too.
 		program = &app.Program.ID
-		if spent, err := p.q.ProgramSpent(r.Context(), program); err != nil || spent >= p.AppsUSD {
-			refuse(w, http.StatusPaymentRequired, "This app has used its AI for today")
-			return
-		}
-		// What they cost is known only at the end, so how many there are at once is what it can go over its limit.
 		calls := &p.programs.of(app.Program.ID).calls
 		defer calls.Add(-1)
 		if calls.Add(1) > 3 {
@@ -310,19 +317,29 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 		}
 	}
 
-	// ponytail: calls already in progress can go a little over the limit. Reserve an estimate if that matters.
+	raw, _ = json.Marshal(body)
+	held, err := p.hold(r.Context(), user.ID, model, raw, program)
+	if errors.Is(err, errLimit) || errors.Is(err, errAppLimit) {
+		refuse(w, http.StatusPaymentRequired, err.Error())
+		return
+	} else if err != nil {
+		log.Println("limits:", err)
+		refuse(w, http.StatusInternalServerError, "Try again")
+		return
+	}
+
 	// The call goes on if the person closes the page, because it is paid for and its cost comes at the end.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Minute)
 	defer cancel()
-	raw, _ = json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, "POST", p.OpenRouterURL+"/api/v1/"+path, bytes.NewReader(raw))
 	if err != nil {
+		p.release(ctx, held)
 		refuse(w, http.StatusInternalServerError, "Try again")
 		return
 	}
 	req.Header.Set("Authorization", "Bearer "+p.OpenRouterKey)
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := p.askHeld(req, held)
 	if err != nil {
 		log.Println("model call:", err)
 		refuse(w, http.StatusBadGateway, "The model provider does not answer")
@@ -354,16 +371,96 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 	}
 	u, ok := lastUsage(tail)
 	if !ok {
-		u, _ = lastUsage(head)
+		u, ok = lastUsage(head)
 	}
-	if err := p.q.AddUsage(ctx, db.AddUsageParams{UserID: user.ID, Model: model, InputTokens: u.Input, OutputTokens: u.Output, Usd: p.costOf(ctx, model, u), ProgramID: program}); err != nil {
-		log.Println("usage:", err)
+	if !ok { // it was cut short, and is paid for all the same
+		log.Println("model call: no usage reported by", model)
+		return
+	}
+	if usd, known := p.costOf(ctx, model, u); known {
+		p.settle(ctx, held, u, usd)
 	}
 }
 
-func (a *App) overLimit(ctx context.Context, id int64) (bool, error) {
-	limits, err := a.q.LimitsFor(ctx, id)
-	return slices.ContainsFunc(limits, func(l db.LimitsForRow) bool { return l.Spent >= l.Usd }), err
+var (
+	errLimit    = errors.New("Spending limit reached")
+	errAppLimit = errors.New("This app has used its AI for today")
+	// inline is a file inside of a request, which costs far less than text of its size.
+	inline = regexp.MustCompile(`data:[a-z]+/[^"]*`)
+)
+
+// hold writes a call down before it is made, with what it may cost, so that many at once cannot go over a limit.
+// It stays that way if the real cost never comes or cannot be saved.
+// ponytail: the last call can go over, and so can those that cost more than the latest ones, by the difference.
+func (a *App) hold(ctx context.Context, user int64, name string, request []byte, program *int64) (id int64, err error) {
+	least := 0.0
+	known := a.catalogue.known(ctx, a.OpenRouterURL)
+	if at := slices.IndexFunc(known, func(m model) bool { return m.ID == name }); at >= 0 {
+		input, _ := known[at].prices()
+		least = max(0, input*float64(len(inline.ReplaceAll(request, nil))/4)) // about four letters a token
+	}
+	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		q := a.q.WithTx(tx)
+		if err := q.LockSpending(ctx); err != nil {
+			return err
+		}
+		limits, err := q.LimitsFor(ctx, user)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(limits, func(l db.LimitsForRow) bool { return l.Spent >= l.Usd }) {
+			return errLimit
+		}
+		if program != nil {
+			if spent, err := q.ProgramSpent(ctx, program); err != nil {
+				return err
+			} else if spent >= a.AppsUSD {
+				return errAppLimit
+			}
+		}
+		id, err = q.HoldUsage(ctx, db.HoldUsageParams{UserID: user, Model: name, LeastUsd: least, ProgramID: program})
+		return err
+	})
+	return id, err
+}
+
+func (a *App) settle(ctx context.Context, id int64, u usage, usd float64) {
+	a.saveUsage(ctx, func(ctx context.Context) error {
+		return a.q.SettleUsage(ctx, db.SettleUsageParams{ID: id, InputTokens: u.Input, OutputTokens: u.Output, Usd: usd})
+	})
+}
+
+// askHeld makes the call that was held. If it never reached the provider it costs nothing, but without an answer it may have been paid for.
+func (a *App) askHeld(req *http.Request, held int64) (*http.Response, error) {
+	var sent atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		WroteRequest: func(wrote httptrace.WroteRequestInfo) { sent.Store(wrote.Err == nil) },
+	}))
+	res, err := http.DefaultClient.Do(req)
+	unsent := err != nil && !sent.Load() && req.Context().Err() == nil // when it ran out of time, nobody knows
+	if unsent || (err == nil && res.StatusCode != http.StatusOK) {
+		a.release(req.Context(), held)
+	}
+	return res, err
+}
+
+// release is for a call that was not made, or that the provider refused.
+func (a *App) release(ctx context.Context, id int64) {
+	a.saveUsage(ctx, func(ctx context.Context) error { return a.q.DropUsage(ctx, id) })
+}
+
+// saveUsage tries again for a moment, even when whoever asked has gone.
+func (a *App) saveUsage(ctx context.Context, save func(context.Context) error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	err := save(ctx)
+	for try := 0; err != nil && try < 2; try++ {
+		time.Sleep(time.Second)
+		err = save(ctx)
+	}
+	if err != nil {
+		log.Println("usage: what was held stays:", err)
+	}
 }
 
 type usage struct {
@@ -376,19 +473,19 @@ type usage struct {
 
 // costOf is what the provider says a call cost. Some answers, such as embeddings, may only say how many tokens it took,
 // and then it is what they cost on the provider's list.
-func (a *App) costOf(ctx context.Context, id string, u usage) float64 {
+func (a *App) costOf(ctx context.Context, id string, u usage) (usd float64, ok bool) {
 	if u.Cost != nil {
-		return *u.Cost
+		return *u.Cost, true
 	}
 	log.Println("model call: no cost reported by", id)
 	known, err := a.catalogue.list(ctx, a.OpenRouterURL)
 	if err != nil {
 		log.Println("models:", err)
-		return 0
+		return 0, false
 	}
 	at := slices.IndexFunc(known, func(m model) bool { return m.ID == id })
 	if at < 0 {
-		return 0
+		return 0, false
 	}
 	input, output := known[at].prices()
 	unit, _ := strconv.ParseFloat(known[at].Pricing.Request, 64)
@@ -396,7 +493,7 @@ func (a *App) costOf(ctx context.Context, id string, u usage) float64 {
 	if tokens == 0 {
 		tokens = u.Total - u.Output
 	}
-	return float64(tokens)*input + float64(u.Output)*output + float64(u.Units)*unit
+	return float64(tokens)*input + float64(u.Output)*output + float64(u.Units)*unit, true
 }
 
 // lastUsage finds the last usage block, which the provider puts at the end of streams and of most plain answers.

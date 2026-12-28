@@ -442,31 +442,6 @@ func (q *Queries) AddToolBuild(ctx context.Context, arg AddToolBuildParams) erro
 	return err
 }
 
-const addUsage = `-- name: AddUsage :exec
-insert into usage (user_id, model, input_tokens, output_tokens, usd, program_id) values ($1, $2, $3, $4, $5::float8, $6)
-`
-
-type AddUsageParams struct {
-	UserID       int64   `json:"userId"`
-	Model        string  `json:"model"`
-	InputTokens  int64   `json:"inputTokens"`
-	OutputTokens int64   `json:"outputTokens"`
-	Usd          float64 `json:"usd"`
-	ProgramID    *int64  `json:"programId"`
-}
-
-func (q *Queries) AddUsage(ctx context.Context, arg AddUsageParams) error {
-	_, err := q.db.Exec(ctx, addUsage,
-		arg.UserID,
-		arg.Model,
-		arg.InputTokens,
-		arg.OutputTokens,
-		arg.Usd,
-		arg.ProgramID,
-	)
-	return err
-}
-
 const administrators = `-- name: Administrators :many
 select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at from users where role in ('admin', 'owner') and not space and disabled_at is null
 `
@@ -1602,6 +1577,15 @@ func (q *Queries) DropProposals(ctx context.Context, itemID int64) error {
 	return err
 }
 
+const dropUsage = `-- name: DropUsage :exec
+delete from usage where id = $1
+`
+
+func (q *Queries) DropUsage(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, dropUsage, id)
+	return err
+}
+
 const dueForRecords = `-- name: DueForRecords :execrows
 update users set recorded_at = now() where id = $1 and recorded_at < now() - interval '12 hours'
 `
@@ -1965,6 +1949,34 @@ func (q *Queries) HeardNotes(ctx context.Context) ([]HeardNotesRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const holdUsage = `-- name: HoldUsage :one
+insert into usage (user_id, model, input_tokens, output_tokens, usd, program_id)
+select $1, $2::text, 0, 0, greatest($3::float8, coalesce(
+  (select avg(u.usd) from (select l.model, l.usd from usage l order by l.id desc limit 1000) u where u.model = $2::text), 0.05)),
+  $4
+returning id
+`
+
+type HoldUsageParams struct {
+	UserID    int64   `json:"userId"`
+	Model     string  `json:"model"`
+	LeastUsd  float64 `json:"leastUsd"`
+	ProgramID *int64  `json:"programId"`
+}
+
+// Until a call says what it cost, it counts as much as the latest ones of its model did, or as its text costs if that is more.
+func (q *Queries) HoldUsage(ctx context.Context, arg HoldUsageParams) (int64, error) {
+	row := q.db.QueryRow(ctx, holdUsage,
+		arg.UserID,
+		arg.Model,
+		arg.LeastUsd,
+		arg.ProgramID,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const holder = `-- name: Holder :one
@@ -2727,6 +2739,16 @@ lock table programs in share row exclusive mode
 
 func (q *Queries) LockPrograms(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockPrograms)
+	return err
+}
+
+const lockSpending = `-- name: LockSpending :exec
+select pg_advisory_xact_lock(3)
+`
+
+// Until the end of the transaction, so that calls at once see each other's cost.
+func (q *Queries) LockSpending(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockSpending)
 	return err
 }
 
@@ -4544,6 +4566,27 @@ func (q *Queries) Settings(ctx context.Context) ([]Setting, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const settleUsage = `-- name: SettleUsage :exec
+update usage set input_tokens = $2, output_tokens = $3, usd = $4::float8 where id = $1
+`
+
+type SettleUsageParams struct {
+	ID           int64   `json:"id"`
+	InputTokens  int64   `json:"inputTokens"`
+	OutputTokens int64   `json:"outputTokens"`
+	Usd          float64 `json:"usd"`
+}
+
+func (q *Queries) SettleUsage(ctx context.Context, arg SettleUsageParams) error {
+	_, err := q.db.Exec(ctx, settleUsage,
+		arg.ID,
+		arg.InputTokens,
+		arg.OutputTokens,
+		arg.Usd,
+	)
+	return err
 }
 
 const share = `-- name: Share :one
