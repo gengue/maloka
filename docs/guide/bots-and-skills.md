@@ -45,8 +45,9 @@ What you made for **Only me** you can share later: open it, select **Share** and
 
 People must have signed in once or been added by an administrator. Nobody sees your chats with a bot that you share.
 
-If you want it to be for everyone and you are not a content editor or administrator, choose **Everyone** when you create it. You cannot send one that you
-made for **Only me** to review.
+For the whole company, choose **Everyone** there. If you are not a content editor or administrator, that sends it to review. You keep using yours meanwhile,
+and a change you make replaces the one that waits. Once published, it changes through reviews, also for
+you, and its earlier versions are gone.
 
 ## Propose
 

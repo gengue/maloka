@@ -137,6 +137,7 @@ func (b *Backups) attempt(ctx context.Context, state backupState) {
 	if ctx.Err() != nil {
 		return // we are being turned off: it is tried again afterwards
 	}
+	before := state.Problem
 	state.Problem = ""
 	if err != nil {
 		state.Problem = err.Error()
@@ -147,6 +148,22 @@ func (b *Backups) attempt(ctx context.Context, state backupState) {
 	}
 	if err := b.save(ctx, state); err != nil {
 		log.Println("backup:", err)
+		return
+	}
+	if before == "" && state.Problem != "" {
+		b.tellAdministrators(ctx, "**The backup failed**\n\nIt is tried again every hour. The reason is in Admin, Server.")
+	}
+}
+
+func (a *App) tellAdministrators(ctx context.Context, text string) {
+	people, err := a.q.Administrators(ctx)
+	if err != nil {
+		log.Println("telling administrators:", err)
+	}
+	for _, p := range people {
+		if err := a.tell(ctx, p, text); err != nil {
+			log.Printf("telling person %d: %v", p.ID, err)
+		}
 	}
 }
 

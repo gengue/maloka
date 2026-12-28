@@ -157,6 +157,39 @@ await page.goto(`${APP}/admin#people`);
 check("and not the rest by its address", (await shown(page.getByRole("heading", { name: "Admin", exact: true }))) && (await page.getByText("carla@example.test").count()) === 0);
 await page.context().close();
 
+// Something made for oneself, proposed to everyone.
+page = await open(carla, "/skills");
+await page.getByRole("button", { name: /^Share: Secret lamp/ }).click();
+await page.getByRole("combobox", { name: "Who can use it?" }).click();
+await page.getByRole("option", { name: "Everyone", exact: true }).click();
+await shot(page, "propose-private");
+await page.getByRole("button", { name: "Submit for review", exact: true }).click();
+check("a member sends what is only theirs to review", await shown(page.getByText("In review", { exact: true }).nth(1)));
+await shot(page, "in-review");
+await page.context().close();
+page = await open(bruno, "/admin#reviews");
+const asked = page.getByRole("listitem").filter({ hasText: "Secret lamp" });
+await asked.getByRole("button", { name: "Publish", exact: true }).click();
+await asked.waitFor({ state: "detached" });
+check("and with a yes everyone may have it", (await ana.api("catalog")).body.items.some((i) => i.id === secret.id && !i.private && i.groupId === null));
+await page.context().close();
+
+// A team that is deleted.
+sql("delete from groups where name = 'Quay'");
+await ana.api("admin/groups", "POST", { name: "Quay" });
+const quay = (await ana.api("teams")).body.find((t) => t.name === "Quay").id;
+await teams("carla", [{ id: quay, editor: false }]);
+await bruno.api("catalog", "POST", { groupId: quay, kind: "bot", slug: "crane", title: "Crane", description: "x", body: "x", publish: true });
+page = await open(ana, "/admin#teams");
+let said = "";
+page.on("dialog", (dialog) => { said = dialog.message(); void dialog.accept(); });
+await page.getByText("Quay", { exact: true }).click();
+await page.getByRole("button", { name: "Delete team", exact: true }).locator("visible=true").click();
+await page.getByText("Quay", { exact: true }).waitFor({ state: "detached" });
+const kept = async (who) => (await who.api("catalog")).body.items.find((i) => i.slug === "crane");
+check("says what stays and what goes, and its bot stays", said.includes("Its people keep its bots") && (await kept(carla))?.role === "use" && (await kept(bruno))?.role === "own", said);
+await page.context().close();
+
 await role(ana, "bruno", "admin");
 page = await open(bruno, "/admin#people");
 const row = (p, email) => p.getByRole("main").locator("li:has(> details)").filter({ hasText: email });

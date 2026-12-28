@@ -39,8 +39,9 @@ connections in them are lost.
 
 ## When a copy fails
 
-**Admin**, **Server** shows the reason in red, and `docker compose logs platform` has it after `backup:`. Nobody gets a message, so look there from time to
-time. Maloka tries again every hour. If the files of one person fail, those of the others are still copied.
+**Admin**, **Server** shows the reason in red, and `docker compose logs platform` has it after `backup:`. Administrators and owners get one message when
+copies start to fail, in Google Chat or by email. For that, they must have written to the assistant in Google Chat, or `SMTP_URL` must be set. Maloka tries
+again every hour. If the files of one person fail, those of the others are still copied.
 
 | It says | Do this |
 | --- | --- |

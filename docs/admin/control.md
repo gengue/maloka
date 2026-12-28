@@ -54,7 +54,7 @@ The numbers here are the usual ones. Whoever runs the server can change them in 
 
 ### Backups
 
-The page shows when the last copy was made, and why one failed. **Back up now** makes one at once. **Not set up** means that everything is lost if the server is lost: see
+The page shows when the last copy was made, and why one failed. Administrators and owners get a message when copies start to fail. **Back up now** makes one at once. **Not set up** means that everything is lost if the server is lost: see
 [backups](../operate/backups.md).
 
 ## Activity log

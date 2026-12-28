@@ -106,6 +106,54 @@ insert into groups (name) values ($1) returning *;
 -- name: DeleteGroup :execrows
 delete from groups where id = $1;
 
+-- What a team had goes on with its people, step by step before DeleteGroup. Its texts, notes and connections go with it.
+
+-- name: LockGroup :exec
+-- First of all: nobody adds something to the team, or changes what it has, while it goes.
+select g.id from groups g where g.id = $1 for update;
+
+-- name: LockGroupItems :exec
+select i.id from catalog_items i where i.group_id = $1 order by i.id for update;
+
+-- name: LeaveItemsToMembers :exec
+-- Whoever ran the team looks after them now.
+insert into item_people (item_id, user_id, role) select i.id, m.user_id, case when m.editor then 'own' else 'use' end
+from catalog_items i join group_members m on m.group_id = i.group_id where i.group_id = $1 and not i.private and i.kind <> 'context' and i.current_revision is not null
+on conflict (item_id, user_id, group_id) do update set role = excluded.role where item_people.role = 'use';
+
+-- name: LeaveSharedToMembers :exec
+insert into item_people (item_id, user_id, role) select p.item_id, m.user_id, p.role
+from item_people p join group_members m on m.group_id = p.group_id where p.group_id = $1
+on conflict (item_id, user_id, group_id) do update set role = excluded.role where item_people.role = 'use';
+
+-- name: LeaveInstalls :exec
+-- What they had without adding it.
+insert into installs (user_id, item_id) select m.user_id, i.id from group_members m join catalog_items i on i.kind <> 'context'
+  and (i.group_id = m.group_id and i.everyone or i.id in (select p.item_id from item_people p where p.group_id = m.group_id and p.given))
+where m.group_id = $1 on conflict do nothing;
+
+-- name: LeaveItemsToAuthors :exec
+-- Whoever deletes the team stands in for those who left the company.
+insert into item_people (item_id, user_id, role) select i.id, case when u.disabled_at is null then u.id else sqlc.arg(actor)::bigint end, 'own'
+from catalog_items i join catalog_revisions r on r.id = i.current_revision join users u on u.id = r.author_id where i.group_id = sqlc.arg(id)::bigint and not i.private and i.kind <> 'context'
+on conflict (item_id, user_id, group_id) do update set role = 'own';
+
+-- name: Undecided :many
+-- The last thing each person proposed for a team, if nobody has published it. What they were asked to change counts while the item was never published.
+select r.id, i.kind, i.slug, case when u.disabled_at is null then u.id else sqlc.arg(actor)::bigint end::bigint as owner
+from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
+where i.group_id = sqlc.arg(id)::bigint and not i.private and i.kind <> 'context' and (r.state = 'proposed' or r.state = 'rejected' and i.current_revision is null)
+  and r.id = (select max(l.id) from catalog_revisions l where l.item_id = i.id and l.author_id = r.author_id);
+
+-- name: MoveRevision :exec
+update catalog_revisions set item_id = $2, state = 'published', note = '' where id = $1;
+
+-- name: LeaveTeam :exec
+with kept as (
+  update catalog_items set group_id = null, private = true, everyone = false where group_id = $1 and kind <> 'context' and current_revision is not null returning id
+)
+delete from catalog_revisions r using kept k where r.item_id = k.id and r.state = 'proposed';
+
 -- name: GroupName :one
 select name from groups where id = $1;
 
@@ -160,9 +208,14 @@ order by i.group_id nulls first, i.kind, i.slug;
 -- name: Item :one
 select * from catalog_items where id = $1;
 
+-- name: LockItem :one
+-- Nobody changes it, or who has it, until this transaction ends.
+select * from catalog_items where id = $1 for update;
+
 -- name: ItemByPlace :one
 select * from catalog_items
-where kind = sqlc.arg(kind) and ((kind <> 'context' and slug = sqlc.arg(slug)) or (kind = 'context' and coalesce(group_id, 0) = sqlc.arg(group_id)::bigint));
+where kind = sqlc.arg(kind) and ((kind <> 'context' and slug = sqlc.arg(slug)) or (kind = 'context' and coalesce(group_id, 0) = sqlc.arg(group_id)::bigint))
+for update;
 
 -- name: CreateItem :one
 insert into catalog_items (group_id, kind, slug, everyone, private) values ($1, $2, $3, $4, $5) returning *;
@@ -187,6 +240,25 @@ select i.slug from catalog_items i join catalog_revisions r on r.id = i.current_
 insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *;
 
+-- name: ProposeCurrent :exec
+-- Asks for a private item to be the company's, as it is now. What was asked before gives way: whoever decides must have seen what they publish.
+-- Without an author, only if it was asked before.
+with old as (delete from catalog_revisions d where d.item_id = sqlc.arg(item) and d.state = 'proposed' returning d.author_id)
+insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, settings, author_id)
+select c.item_id, c.title, c.description, c.body, c.files, c.needs, c.schedule, c.settings, w.author
+from catalog_items i join catalog_revisions c on c.id = i.current_revision, (select coalesce(sqlc.narg(author)::bigint, (select max(o.author_id) from old o)) as author) w
+where i.id = sqlc.arg(item) and w.author is not null;
+
+-- name: DropProposals :exec
+delete from catalog_revisions where item_id = $1 and state = 'proposed';
+
+-- name: SendBackProposals :exec
+update catalog_revisions set state = 'rejected', note = $2 where item_id = $1 and state = 'proposed';
+
+-- name: PrivateNeeds :many
+-- The skills that a private item has already. Those of a team that is gone are private too.
+select unnest(r.needs)::text from catalog_items i join catalog_revisions r on r.id = i.current_revision where i.kind = $1 and i.slug = $2 and i.private;
+
 -- name: Revision :one
 select * from catalog_revisions where id = $1;
 
@@ -196,7 +268,7 @@ from catalog_revisions r join users u on u.id = r.author_id where r.item_id = $1
 
 -- name: Proposals :many
 -- Those waiting, and those sent back that nobody has answered yet.
-select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, u.name as author
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, i.private as opens, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id;
@@ -413,6 +485,9 @@ delete from space_members where space_id = $1 and user_id = $2;
 -- name: PersonByEmail :one
 select * from users where email = $1 and not space and disabled_at is null;
 
+-- name: Administrators :many
+select * from users where role in ('admin', 'owner') and not space and disabled_at is null;
+
 -- name: Settings :many
 select * from settings;
 
@@ -609,6 +684,17 @@ insert into item_people (item_id, user_id, group_id, role, given) values ($1, $2
 
 -- name: SetPrivate :exec
 update catalog_items set private = $2 where id = $1;
+
+-- name: DropOlder :exec
+-- What nobody reviewed stays private: whoever looks after the company's items reads their history.
+delete from catalog_revisions where item_id = $1 and id <> $2;
+
+-- name: OnlyUse :exec
+-- What becomes the company's through a review changes through reviews.
+update item_people set role = 'use' where item_id = $1;
+
+-- name: OpenToAll :exec
+update catalog_items set private = false, group_id = null where id = $1;
 
 -- name: LoseItem :exec
 -- Whoever may no longer see it no longer has it.

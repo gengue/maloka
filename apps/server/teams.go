@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"math"
 	"net/http"
 	"slices"
@@ -105,10 +106,39 @@ func (a *App) removeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 	}
 	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
+		if err := q.LockGroup(r.Context(), id); err != nil {
+			return err
+		}
+		if err := q.LockGroupItems(r.Context(), &id); err != nil {
+			return err
+		}
 		for _, period := range []string{"day", "week", "month"} {
 			if err := q.ClearLimit(r.Context(), db.ClearLimitParams{Kind: "group", RefID: id, Period: period}); err != nil {
 				return err
 			}
+		}
+		for _, leave := range []func(context.Context, *int64) error{q.LeaveItemsToMembers, q.LeaveSharedToMembers} {
+			if err := leave(r.Context(), &id); err != nil {
+				return err
+			}
+		}
+		if err := q.LeaveInstalls(r.Context(), id); err != nil {
+			return err
+		}
+		waiting, err := q.Undecided(r.Context(), db.UndecidedParams{Actor: actor.ID, ID: id})
+		if err != nil {
+			return err
+		}
+		for _, one := range waiting {
+			if err := keepForAuthor(r.Context(), q, one); err != nil {
+				return err
+			}
+		}
+		if err := q.LeaveItemsToAuthors(r.Context(), db.LeaveItemsToAuthorsParams{Actor: actor.ID, ID: id}); err != nil {
+			return err
+		}
+		if err := q.LeaveTeam(r.Context(), &id); err != nil {
+			return err
 		}
 		if n, err := q.DeleteGroup(r.Context(), id); err != nil {
 			return err
@@ -124,6 +154,21 @@ func (a *App) removeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 		return err
 	}
 	return a.noted(w, r, actor, "remove group", name)
+}
+
+// keepForAuthor makes what someone proposed something of their own.
+func keepForAuthor(ctx context.Context, q *db.Queries, one db.UndecidedRow) error {
+	item, err := q.CreateItem(ctx, db.CreateItemParams{Kind: one.Kind, Slug: privateSlug(one.Slug), Private: true})
+	if err != nil {
+		return err
+	}
+	if err := q.MoveRevision(ctx, db.MoveRevisionParams{ID: one.ID, ItemID: item.ID}); err != nil {
+		return err
+	}
+	if err := q.SetCurrent(ctx, db.SetCurrentParams{ID: item.ID, CurrentRevision: &one.ID}); err != nil {
+		return err
+	}
+	return q.AddItemPerson(ctx, db.AddItemPersonParams{ItemID: item.ID, UserID: &one.Owner, Role: "own"})
 }
 
 // ---- For whoever runs a team ----

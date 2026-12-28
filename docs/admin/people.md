@@ -40,7 +40,9 @@ whoever goes. A team has no assistant of its own: that is a [team space](../guid
 In **Admin**, **Teams**, write a name and choose **Add team**. Open the team to add people and to choose **Models they can use**. Someone in several teams can use the
 models of all the teams that have a list. A team with **All models** does not widen another team's list.
 
-**Delete team** also deletes the team's limit, instructions, notes, connections and programs, and the bots and skills that were published only for it.
+**Delete team** leaves the team's bots, skills and automation templates with the people in it, for them alone: they keep using them, and the author and the
+team leads own them. If the author has left, whoever deletes the team owns them too. What waited for a review becomes its author's own copy. What someone shared with
+the team stays with its owner and with the people in the team. The team's limit, instructions, notes, connections and programs are deleted.
 
 ### Team leads
 

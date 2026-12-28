@@ -413,6 +413,11 @@ func TestChecks(t *testing.T) {
 	t.Run("23 several servers, one sign-in", func(t *testing.T) { checkFamily(t, a, ana, bruno, add) })
 	t.Run("24 many people at once", func(t *testing.T) { checkPeople(t, a, ana, bruno) })
 	t.Run("25 a GitLab of the company's own", func(t *testing.T) { checkGitLab(t, a, ana, bruno) })
+	t.Run("26 a team that is deleted leaves its work", func(t *testing.T) { checkTeamLeaves(t, a, ana, bruno, person("carla", "member")) })
+	t.Run("27 something private is proposed to everyone", func(t *testing.T) {
+		checkProposePrivate(t, a, ana, bruno, person("carla", "member"), person("dora", "content"))
+	})
+	t.Run("28 administrators hear once of a failed backup", func(t *testing.T) { checkBackupNotice(t, a) })
 }
 
 func checkFamily(t *testing.T, a *App, ana, bruno *tester, add func(*testing.T, map[string]any)) {

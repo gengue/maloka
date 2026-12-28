@@ -467,6 +467,42 @@ func (q *Queries) AddUsage(ctx context.Context, arg AddUsageParams) error {
 	return err
 }
 
+const administrators = `-- name: Administrators :many
+select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at from users where role in ('admin', 'owner') and not space and disabled_at is null
+`
+
+func (q *Queries) Administrators(ctx context.Context) ([]User, error) {
+	rows, err := q.db.Query(ctx, administrators)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Name,
+			&i.Role,
+			&i.DisabledAt,
+			&i.CreatedAt,
+			&i.Mode,
+			&i.About,
+			&i.Profile,
+			&i.Space,
+			&i.RecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const allowProgram = `-- name: AllowProgram :exec
 update programs set allowed = $2 where id = $1
 `
@@ -1542,6 +1578,30 @@ func (q *Queries) DropHookCalls(ctx context.Context) error {
 	return err
 }
 
+const dropOlder = `-- name: DropOlder :exec
+delete from catalog_revisions where item_id = $1 and id <> $2
+`
+
+type DropOlderParams struct {
+	ItemID int64 `json:"itemId"`
+	ID     int64 `json:"id"`
+}
+
+// What nobody reviewed stays private: whoever looks after the company's items reads their history.
+func (q *Queries) DropOlder(ctx context.Context, arg DropOlderParams) error {
+	_, err := q.db.Exec(ctx, dropOlder, arg.ItemID, arg.ID)
+	return err
+}
+
+const dropProposals = `-- name: DropProposals :exec
+delete from catalog_revisions where item_id = $1 and state = 'proposed'
+`
+
+func (q *Queries) DropProposals(ctx context.Context, itemID int64) error {
+	_, err := q.db.Exec(ctx, dropProposals, itemID)
+	return err
+}
+
 const dueForRecords = `-- name: DueForRecords :execrows
 update users set recorded_at = now() where id = $1 and recorded_at < now() - interval '12 hours'
 `
@@ -2106,6 +2166,7 @@ func (q *Queries) Item(ctx context.Context, id int64) (CatalogItem, error) {
 const itemByPlace = `-- name: ItemByPlace :one
 select id, group_id, kind, slug, current_revision, everyone, private from catalog_items
 where kind = $1 and ((kind <> 'context' and slug = $2) or (kind = 'context' and coalesce(group_id, 0) = $3::bigint))
+for update
 `
 
 type ItemByPlaceParams struct {
@@ -2352,6 +2413,70 @@ func (q *Queries) LeaveGroups(ctx context.Context, userID int64) error {
 	return err
 }
 
+const leaveInstalls = `-- name: LeaveInstalls :exec
+insert into installs (user_id, item_id) select m.user_id, i.id from group_members m join catalog_items i on i.kind <> 'context'
+  and (i.group_id = m.group_id and i.everyone or i.id in (select p.item_id from item_people p where p.group_id = m.group_id and p.given))
+where m.group_id = $1 on conflict do nothing
+`
+
+// What they had without adding it.
+func (q *Queries) LeaveInstalls(ctx context.Context, groupID int64) error {
+	_, err := q.db.Exec(ctx, leaveInstalls, groupID)
+	return err
+}
+
+const leaveItemsToAuthors = `-- name: LeaveItemsToAuthors :exec
+insert into item_people (item_id, user_id, role) select i.id, case when u.disabled_at is null then u.id else $1::bigint end, 'own'
+from catalog_items i join catalog_revisions r on r.id = i.current_revision join users u on u.id = r.author_id where i.group_id = $2::bigint and not i.private and i.kind <> 'context'
+on conflict (item_id, user_id, group_id) do update set role = 'own'
+`
+
+type LeaveItemsToAuthorsParams struct {
+	Actor int64 `json:"actor"`
+	ID    int64 `json:"id"`
+}
+
+// Whoever deletes the team stands in for those who left the company.
+func (q *Queries) LeaveItemsToAuthors(ctx context.Context, arg LeaveItemsToAuthorsParams) error {
+	_, err := q.db.Exec(ctx, leaveItemsToAuthors, arg.Actor, arg.ID)
+	return err
+}
+
+const leaveItemsToMembers = `-- name: LeaveItemsToMembers :exec
+insert into item_people (item_id, user_id, role) select i.id, m.user_id, case when m.editor then 'own' else 'use' end
+from catalog_items i join group_members m on m.group_id = i.group_id where i.group_id = $1 and not i.private and i.kind <> 'context' and i.current_revision is not null
+on conflict (item_id, user_id, group_id) do update set role = excluded.role where item_people.role = 'use'
+`
+
+// Whoever ran the team looks after them now.
+func (q *Queries) LeaveItemsToMembers(ctx context.Context, groupID *int64) error {
+	_, err := q.db.Exec(ctx, leaveItemsToMembers, groupID)
+	return err
+}
+
+const leaveSharedToMembers = `-- name: LeaveSharedToMembers :exec
+insert into item_people (item_id, user_id, role) select p.item_id, m.user_id, p.role
+from item_people p join group_members m on m.group_id = p.group_id where p.group_id = $1
+on conflict (item_id, user_id, group_id) do update set role = excluded.role where item_people.role = 'use'
+`
+
+func (q *Queries) LeaveSharedToMembers(ctx context.Context, groupID *int64) error {
+	_, err := q.db.Exec(ctx, leaveSharedToMembers, groupID)
+	return err
+}
+
+const leaveTeam = `-- name: LeaveTeam :exec
+with kept as (
+  update catalog_items set group_id = null, private = true, everyone = false where group_id = $1 and kind <> 'context' and current_revision is not null returning id
+)
+delete from catalog_revisions r using kept k where r.item_id = k.id and r.state = 'proposed'
+`
+
+func (q *Queries) LeaveTeam(ctx context.Context, groupID *int64) error {
+	_, err := q.db.Exec(ctx, leaveTeam, groupID)
+	return err
+}
+
 const limits = `-- name: Limits :many
 select kind, ref_id, period, usd::float8 as usd from spend_limits order by kind, ref_id, period
 `
@@ -2545,6 +2670,47 @@ func (q *Queries) LockConnection(ctx context.Context, arg LockConnectionParams) 
 	return secret, err
 }
 
+const lockGroup = `-- name: LockGroup :exec
+
+select g.id from groups g where g.id = $1 for update
+`
+
+// What a team had goes on with its people, step by step before DeleteGroup. Its texts, notes and connections go with it.
+// First of all: nobody adds something to the team, or changes what it has, while it goes.
+func (q *Queries) LockGroup(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, lockGroup, id)
+	return err
+}
+
+const lockGroupItems = `-- name: LockGroupItems :exec
+select i.id from catalog_items i where i.group_id = $1 order by i.id for update
+`
+
+func (q *Queries) LockGroupItems(ctx context.Context, groupID *int64) error {
+	_, err := q.db.Exec(ctx, lockGroupItems, groupID)
+	return err
+}
+
+const lockItem = `-- name: LockItem :one
+select id, group_id, kind, slug, current_revision, everyone, private from catalog_items where id = $1 for update
+`
+
+// Nobody changes it, or who has it, until this transaction ends.
+func (q *Queries) LockItem(ctx context.Context, id int64) (CatalogItem, error) {
+	row := q.db.QueryRow(ctx, lockItem, id)
+	var i CatalogItem
+	err := row.Scan(
+		&i.ID,
+		&i.GroupID,
+		&i.Kind,
+		&i.Slug,
+		&i.CurrentRevision,
+		&i.Everyone,
+		&i.Private,
+	)
+	return i, err
+}
+
 const lockNotes = `-- name: LockNotes :exec
 select pg_advisory_xact_lock(18, coalesce($1::bigint, 0)::int)
 `
@@ -2665,6 +2831,20 @@ func (q *Queries) Members(ctx context.Context, spaceID int64) ([]MembersRow, err
 		return nil, err
 	}
 	return items, nil
+}
+
+const moveRevision = `-- name: MoveRevision :exec
+update catalog_revisions set item_id = $2, state = 'published', note = '' where id = $1
+`
+
+type MoveRevisionParams struct {
+	ID     int64 `json:"id"`
+	ItemID int64 `json:"itemId"`
+}
+
+func (q *Queries) MoveRevision(ctx context.Context, arg MoveRevisionParams) error {
+	_, err := q.db.Exec(ctx, moveRevision, arg.ID, arg.ItemID)
+	return err
 }
 
 const nameOwners = `-- name: NameOwners :exec
@@ -2896,6 +3076,16 @@ func (q *Queries) Notices(ctx context.Context, accountID int64) ([]NoticesRow, e
 	return items, nil
 }
 
+const onlyUse = `-- name: OnlyUse :exec
+update item_people set role = 'use' where item_id = $1
+`
+
+// What becomes the company's through a review changes through reviews.
+func (q *Queries) OnlyUse(ctx context.Context, itemID int64) error {
+	_, err := q.db.Exec(ctx, onlyUse, itemID)
+	return err
+}
+
 const openPageVersion = `-- name: OpenPageVersion :execrows
 update shares s set version = $3, updated_at = now()
 where s.id = $1 and s.account_id = $2 and exists (select 1 from share_files f where f.share_id = s.id and f.version = $3)
@@ -2913,6 +3103,15 @@ func (q *Queries) OpenPageVersion(ctx context.Context, arg OpenPageVersionParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const openToAll = `-- name: OpenToAll :exec
+update catalog_items set private = false, group_id = null where id = $1
+`
+
+func (q *Queries) OpenToAll(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, openToAll, id)
+	return err
 }
 
 const otherActiveOwners = `-- name: OtherActiveOwners :one
@@ -3082,6 +3281,36 @@ func (q *Queries) PersonByEmail(ctx context.Context, email string) (User, error)
 	return i, err
 }
 
+const privateNeeds = `-- name: PrivateNeeds :many
+select unnest(r.needs)::text from catalog_items i join catalog_revisions r on r.id = i.current_revision where i.kind = $1 and i.slug = $2 and i.private
+`
+
+type PrivateNeedsParams struct {
+	Kind string `json:"kind"`
+	Slug string `json:"slug"`
+}
+
+// The skills that a private item has already. Those of a team that is gone are private too.
+func (q *Queries) PrivateNeeds(ctx context.Context, arg PrivateNeedsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, privateNeeds, arg.Kind, arg.Slug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var column_1 string
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const program = `-- name: Program :one
 select p.id, p.share_id, p.manifest, p.allowed, p.off, p.note, s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, (u.disabled_at is not null)::bool as gone
 from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id
@@ -3238,7 +3467,7 @@ func (q *Queries) ProgramsOf(ctx context.Context, accountID int64) ([]Program, e
 }
 
 const proposals = `-- name: Proposals :many
-select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, u.name as author
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, i.private as opens, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id
@@ -3261,6 +3490,7 @@ type ProposalsRow struct {
 	GroupID     *int64          `json:"groupId"`
 	Kind        string          `json:"kind"`
 	Slug        string          `json:"slug"`
+	Opens       bool            `json:"opens"`
 	Author      string          `json:"author"`
 }
 
@@ -3291,6 +3521,7 @@ func (q *Queries) Proposals(ctx context.Context) ([]ProposalsRow, error) {
 			&i.GroupID,
 			&i.Kind,
 			&i.Slug,
+			&i.Opens,
 			&i.Author,
 		); err != nil {
 			return nil, err
@@ -3367,6 +3598,26 @@ func (q *Queries) Propose(ctx context.Context, arg ProposeParams) (CatalogRevisi
 		&i.Settings,
 	)
 	return i, err
+}
+
+const proposeCurrent = `-- name: ProposeCurrent :exec
+with old as (delete from catalog_revisions d where d.item_id = $2 and d.state = 'proposed' returning d.author_id)
+insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, settings, author_id)
+select c.item_id, c.title, c.description, c.body, c.files, c.needs, c.schedule, c.settings, w.author
+from catalog_items i join catalog_revisions c on c.id = i.current_revision, (select coalesce($1::bigint, (select max(o.author_id) from old o)) as author) w
+where i.id = $2 and w.author is not null
+`
+
+type ProposeCurrentParams struct {
+	Author *int64 `json:"author"`
+	Item   int64  `json:"item"`
+}
+
+// Asks for a private item to be the company's, as it is now. What was asked before gives way: whoever decides must have seen what they publish.
+// Without an author, only if it was asked before.
+func (q *Queries) ProposeCurrent(ctx context.Context, arg ProposeCurrentParams) error {
+	_, err := q.db.Exec(ctx, proposeCurrent, arg.Author, arg.Item)
+	return err
 }
 
 const prunePage = `-- name: PrunePage :exec
@@ -3741,6 +3992,20 @@ type SaveCompanyFileParams struct {
 
 func (q *Queries) SaveCompanyFile(ctx context.Context, arg SaveCompanyFileParams) error {
 	_, err := q.db.Exec(ctx, saveCompanyFile, arg.Path, arg.Content, arg.Size)
+	return err
+}
+
+const sendBackProposals = `-- name: SendBackProposals :exec
+update catalog_revisions set state = 'rejected', note = $2 where item_id = $1 and state = 'proposed'
+`
+
+type SendBackProposalsParams struct {
+	ItemID int64  `json:"itemId"`
+	Note   string `json:"note"`
+}
+
+func (q *Queries) SendBackProposals(ctx context.Context, arg SendBackProposalsParams) error {
+	_, err := q.db.Exec(ctx, sendBackProposals, arg.ItemID, arg.Note)
 	return err
 }
 
@@ -4912,6 +5177,51 @@ type TriedListeningParams struct {
 func (q *Queries) TriedListening(ctx context.Context, arg TriedListeningParams) error {
 	_, err := q.db.Exec(ctx, triedListening, arg.ID, arg.Trouble)
 	return err
+}
+
+const undecided = `-- name: Undecided :many
+select r.id, i.kind, i.slug, case when u.disabled_at is null then u.id else $1::bigint end::bigint as owner
+from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
+where i.group_id = $2::bigint and not i.private and i.kind <> 'context' and (r.state = 'proposed' or r.state = 'rejected' and i.current_revision is null)
+  and r.id = (select max(l.id) from catalog_revisions l where l.item_id = i.id and l.author_id = r.author_id)
+`
+
+type UndecidedParams struct {
+	Actor int64 `json:"actor"`
+	ID    int64 `json:"id"`
+}
+
+type UndecidedRow struct {
+	ID    int64  `json:"id"`
+	Kind  string `json:"kind"`
+	Slug  string `json:"slug"`
+	Owner int64  `json:"owner"`
+}
+
+// The last thing each person proposed for a team, if nobody has published it. What they were asked to change counts while the item was never published.
+func (q *Queries) Undecided(ctx context.Context, arg UndecidedParams) ([]UndecidedRow, error) {
+	rows, err := q.db.Query(ctx, undecided, arg.Actor, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UndecidedRow{}
+	for rows.Next() {
+		var i UndecidedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Slug,
+			&i.Owner,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const uninstall = `-- name: Uninstall :exec

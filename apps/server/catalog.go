@@ -42,6 +42,14 @@ func (a *App) canPublish(ctx context.Context, user db.User, group *int64) (bool,
 	return slices.ContainsFunc(groups, func(g db.UserGroupsRow) bool { return g.ID == *group && g.Editor }), err
 }
 
+// mayDecide on what someone proposed. Of a private item, that is giving it to the whole company.
+func (a *App) mayDecide(ctx context.Context, user db.User, item int64, private bool) (bool, error) {
+	if private {
+		return edits(user), nil
+	}
+	return a.mayEdit(ctx, user, item)
+}
+
 func (a *App) canSee(ctx context.Context, user db.User, group *int64) (bool, error) {
 	if edits(user) || group == nil {
 		return true, nil
@@ -129,7 +137,7 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 	}
 	proposals := []proposal{}
 	for _, p := range all {
-		can, err := a.mayEdit(ctx, who, p.ItemID)
+		can, err := a.mayDecide(ctx, who, p.ItemID, p.Opens)
 		if err != nil {
 			return err
 		}
@@ -161,8 +169,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		in.Slug, in.Title, in.Description, in.Files, in.Needs, in.Everyone = "context", "", "", nil, nil, true
 	}
 	if in.Private && (in.Kind == "skill" || in.Kind == "bot") {
-		// The end says nothing, so a name already in use does not reveal someone else's.
-		in.GroupID, in.Everyone, in.Slug = nil, false, strings.TrimSuffix(in.Slug[:min(len(in.Slug), 50)], "-")+"-"+strings.ToLower(rand.Text()[:6])
+		in.GroupID, in.Everyone, in.Publish, in.Slug = nil, false, true, privateSlug(in.Slug)
 	} else {
 		in.Private = false
 	}
@@ -187,7 +194,14 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	case in.Kind == "routine" && (len(in.Schedule) == 0 || in.Schedule[0] != '{'):
 		return problem{http.StatusBadRequest, "The routine needs a schedule."}
 	}
-	if err := a.checkNeeds(ctx, in.Needs, in.GroupID); err != nil {
+	var had []string
+	if in.Publish {
+		var err error
+		if had, err = a.q.PrivateNeeds(ctx, db.PrivateNeedsParams{Kind: in.Kind, Slug: in.Slug}); err != nil {
+			return err
+		}
+	}
+	if err := a.checkNeeds(ctx, in.Needs, in.GroupID, had); err != nil {
 		return err
 	}
 	if see, err := a.canSee(ctx, user, in.GroupID); err != nil || !see {
@@ -199,6 +213,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	}
 	can = can || in.Private
 	publish := in.Publish && can
+	asks := false // for something private to be the company's
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
 		var group int64
@@ -219,8 +234,9 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 			if err == nil && (role == "" || in.Private || item.Private && role == "use") {
 				return problem{http.StatusConflict, "That name is already in use."}
 			}
-			publish = in.Publish && (role == "edit" || role == "own")
+			publish = (in.Publish || item.Private) && (role == "edit" || role == "own")
 			in.Everyone = in.Everyone && !item.Private
+			asks = item.Private && role == "own" && !in.Publish && (item.Kind == "skill" || item.Kind == "bot")
 		}
 		if err != nil {
 			return err
@@ -237,7 +253,12 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 			if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: in.Everyone}); err != nil {
 				return err
 			}
-			return setCurrent(ctx, q, user, item, revision.ID)
+			if err := setCurrent(ctx, q, user, item, revision.ID); err != nil || !asks {
+				return err
+			}
+			if err := q.ProposeCurrent(ctx, db.ProposeCurrentParams{Item: item.ID, Author: &user.ID}); err != nil {
+				return err
+			}
 		}
 		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "propose", Target: item.Slug})
 	})
@@ -247,9 +268,17 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	return a.published(w, ctx, publish)
 }
 
-// checkNeeds: whoever gets the item must also be able to get every skill it needs.
-func (a *App) checkNeeds(ctx context.Context, needs []string, group *int64) error {
+// privateSlug: the end says nothing, so a name already in use does not reveal someone else's.
+func privateSlug(slug string) string {
+	return strings.TrimSuffix(slug[:min(len(slug), 50)], "-") + "-" + strings.ToLower(rand.Text()[:6])
+}
+
+// checkNeeds: whoever gets the item must also be able to get every skill it needs, but for those it had.
+func (a *App) checkNeeds(ctx context.Context, needs []string, group *int64, had []string) error {
 	for _, slug := range needs {
+		if slices.Contains(had, slug) {
+			continue
+		}
 		skill, err := a.q.PublishedSkill(ctx, slug)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -281,6 +310,11 @@ func setCurrent(ctx context.Context, q *db.Queries, user db.User, item db.Catalo
 	}
 	if err := q.SetCurrent(ctx, db.SetCurrentParams{ID: item.ID, CurrentRevision: &revision}); err != nil {
 		return err
+	}
+	if item.Private {
+		if err := q.ProposeCurrent(ctx, db.ProposeCurrentParams{Item: item.ID}); err != nil {
+			return err
+		}
 	}
 	return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "publish", Target: item.Slug + " " + strconv.FormatInt(revision, 10)})
 }
@@ -315,14 +349,25 @@ func (a *App) decide(publish bool) handler {
 		if err != nil {
 			return err
 		}
-		if can, err := a.mayEdit(ctx, user, item.ID); err != nil || !can {
+		// Proposed, a private item is to become the company's. Its other revisions are only its own history.
+		opens := item.Private && revision.State == "proposed"
+		if can, err := a.mayDecide(ctx, user, item.ID, opens); err != nil || !can {
 			return orForbidden(err)
 		}
 		if !publish && revision.State != "proposed" {
 			return problem{http.StatusConflict, "It was already decided."}
 		}
 		if publish {
-			if err := a.checkNeeds(ctx, revision.Needs, item.GroupID); err != nil {
+			var had []string
+			group := item.GroupID
+			if opens {
+				group = nil
+			} else if item.Private {
+				if had, err = a.q.PrivateNeeds(ctx, db.PrivateNeedsParams{Kind: item.Kind, Slug: item.Slug}); err != nil {
+					return err
+				}
+			}
+			if err := a.checkNeeds(ctx, revision.Needs, group, had); err != nil {
 				return err
 			}
 		}
@@ -337,6 +382,32 @@ func (a *App) decide(publish bool) handler {
 		}
 		err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 			q := a.q.WithTx(tx)
+			locked, role, err := lockItem(ctx, q, user, item.ID)
+			if err != nil {
+				return err
+			}
+			if !opens && role != "own" && role != "edit" {
+				return orForbidden(nil)
+			}
+			again, err := q.Revision(ctx, revision.ID)
+			if err != nil {
+				return err
+			}
+			if locked.Private != item.Private || again.State != revision.State {
+				return errChanged
+			}
+			if publish && opens {
+				if err := setCurrent(ctx, q, user, item, revision.ID); err != nil {
+					return err
+				}
+				if err := q.DropOlder(ctx, db.DropOlderParams{ItemID: item.ID, ID: revision.ID}); err != nil {
+					return err
+				}
+				if err := q.OnlyUse(ctx, item.ID); err != nil {
+					return err
+				}
+				return q.OpenToAll(ctx, item.ID)
+			}
 			if publish {
 				return setCurrent(ctx, q, user, item, revision.ID)
 			}
@@ -350,6 +421,48 @@ func (a *App) decide(publish bool) handler {
 		}
 		return a.published(w, ctx, publish)
 	}
+}
+
+var errChanged = problem{http.StatusConflict, "It has just changed. Look at it again."}
+
+// lockItem also says what this person may do with it now, which someone else may have changed meanwhile.
+func lockItem(ctx context.Context, q *db.Queries, user db.User, id int64) (item db.CatalogItem, role string, err error) {
+	if item, err = q.LockItem(ctx, id); err == nil {
+		role, err = q.ItemRole(ctx, db.ItemRoleParams{Item: id, Person: user.ID})
+	}
+	return item, role, err
+}
+
+// proposePrivate asks for something private to be the whole company's, as it is now.
+func (a *App) proposePrivate(w http.ResponseWriter, r *http.Request, user db.User) error {
+	ctx := r.Context()
+	item, err := a.ownItem(r, user)
+	if err != nil {
+		return err
+	}
+	if !item.Private || item.CurrentRevision == nil || item.Kind != "skill" && item.Kind != "bot" {
+		return problem{http.StatusBadRequest, "The request is not valid."}
+	}
+	now, err := a.q.Revision(ctx, *item.CurrentRevision)
+	if err != nil {
+		return err
+	}
+	if err := a.checkNeeds(ctx, now.Needs, nil, nil); err != nil {
+		return err
+	}
+	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		q := a.q.WithTx(tx)
+		if locked, role, err := lockItem(ctx, q, user, item.ID); err != nil {
+			return err
+		} else if role != "own" || !locked.Private || locked.CurrentRevision == nil || *locked.CurrentRevision != now.ID {
+			return errChanged
+		}
+		return q.ProposeCurrent(ctx, db.ProposeCurrentParams{Item: item.ID, Author: &user.ID})
+	})
+	if err != nil {
+		return err
+	}
+	return a.noted(w, r, user, "propose", item.Slug)
 }
 
 func (a *App) withdraw(w http.ResponseWriter, r *http.Request, user db.User) error {

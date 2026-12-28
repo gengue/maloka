@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -396,6 +397,15 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 	if !in.Private && item.Private && !edits(user) {
 		return problem{http.StatusForbidden, "Only an administrator or a content editor gives it to the whole company."}
 	}
+	if !in.Private && item.Private && item.CurrentRevision != nil {
+		now, err := a.q.Revision(ctx, *item.CurrentRevision)
+		if err != nil {
+			return err
+		}
+		if err := a.checkNeeds(ctx, now.Needs, nil, nil); err != nil {
+			return err
+		}
+	}
 	before, err := a.q.ItemPeople(ctx, item.ID)
 	if err != nil {
 		return err
@@ -442,6 +452,11 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 	}
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
+		if locked, role, err := lockItem(ctx, q, user, item.ID); err != nil {
+			return err
+		} else if role != "own" || locked.Private != item.Private || !in.Private && item.Private && !reflect.DeepEqual(locked.CurrentRevision, item.CurrentRevision) {
+			return errChanged
+		}
 		if err := q.ClearItemPeople(ctx, item.ID); err != nil {
 			return err
 		}
@@ -450,7 +465,20 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 				return err
 			}
 		}
-		if err := q.SetPrivate(ctx, db.SetPrivateParams{ID: item.ID, Private: in.Private}); err != nil {
+		if !in.Private && item.Private {
+			err = q.OpenToAll(ctx, item.ID)
+		} else {
+			err = q.SetPrivate(ctx, db.SetPrivateParams{ID: item.ID, Private: in.Private})
+		}
+		if err != nil {
+			return err
+		}
+		if in.Private && !item.Private {
+			err = q.SendBackProposals(ctx, db.SendBackProposalsParams{ItemID: item.ID, Note: "It is no longer for everyone."})
+		} else if item.Private && !in.Private {
+			err = q.DropProposals(ctx, item.ID)
+		}
+		if err != nil {
 			return err
 		}
 		if in.Private && item.Everyone {

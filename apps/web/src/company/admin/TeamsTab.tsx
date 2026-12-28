@@ -81,7 +81,7 @@ export function TeamsTab() {
                     variant="ghost-destructive"
                     onClick={() =>
                       confirm(
-                        `Delete the team ${group.name}? What is shared with it stays with its owners.`,
+                        `Delete the team ${group.name}? Its people keep its bots, skills and automation templates. Its instructions, notes, connections, programs and limit are deleted.`,
                       ) && void act(`groups/${group.id}`, "DELETE")
                     }
                   >

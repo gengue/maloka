@@ -44,12 +44,14 @@ function Form({
   const [teams] = useApi<Team[]>("teams");
   // Someone always owns it.
   const owners = people.filter((who) => who.role === "own").length;
+  // Others decide on giving it to the whole company.
+  const asks = now.private && !closed && !me.content;
   const save = () =>
-    api(`catalog/${item.id}/people`, "PUT", {
-      private: closed,
-      people,
-    }).then(() => {
-      done("Saved");
+    (asks
+      ? api(`catalog/${item.id}/propose`, "POST")
+      : api(`catalog/${item.id}/people`, "PUT", { private: closed, people })
+    ).then(() => {
+      done(asks ? "Sent for review" : "Saved");
       onClose(true);
     }, failed);
   return (
@@ -60,83 +62,87 @@ function Form({
           <DialogDescription>Nobody sees your chats with it.</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {me.content ? (
-            <Choice
-              label="Who can use it?"
-              value={closed ? "people" : "company"}
-              options={[
-                ["people", "Specific people"],
-                ["company", "Everyone"],
-              ]}
-              onChange={(value) => setClosed(value === "people")}
-            />
-          ) : null}
-          <p className="font-medium text-sm">{closed ? "Shared with" : "Who can change it"}</p>
-          {people.length > 0 ? (
-            <List>
-              {people.map((who, n) =>
-                !closed && who.role === "use" && !who.given ? null : (
-                  <Row key={`${who.email}${who.groupId}`}>
-                    {who.groupId ? (
-                      <UsersIcon className="size-4 shrink-0 text-muted-foreground" />
-                    ) : null}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate">{who.name || who.email}</p>
-                      {who.groupId ? (
-                        <p className="text-muted-foreground text-xs">
-                          {count(teams?.find((team) => team.id === who.groupId)?.people ?? 0)}
-                        </p>
-                      ) : null}
-                      {who.groupId && runs(who.groupId) ? (
-                        // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is a child
-                        <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-xs">
-                          <Switch
-                            checked={who.given}
-                            onCheckedChange={(given) =>
-                              setPeople(people.with(n, { ...who, given }))
+          <Choice
+            label="Who can use it?"
+            value={closed ? "people" : "company"}
+            options={[
+              ["people", "Specific people"],
+              ["company", "Everyone"],
+            ]}
+            onChange={(value) => setClosed(value === "people")}
+          />
+          {asks ? null : (
+            <>
+              <p className="font-medium text-sm">{closed ? "Shared with" : "Who can change it"}</p>
+              {people.length > 0 ? (
+                <List>
+                  {people.map((who, n) =>
+                    !closed && who.role === "use" && !who.given ? null : (
+                      <Row key={`${who.email}${who.groupId}`}>
+                        {who.groupId ? (
+                          <UsersIcon className="size-4 shrink-0 text-muted-foreground" />
+                        ) : null}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate">{who.name || who.email}</p>
+                          {who.groupId ? (
+                            <p className="text-muted-foreground text-xs">
+                              {count(teams?.find((team) => team.id === who.groupId)?.people ?? 0)}
+                            </p>
+                          ) : null}
+                          {who.groupId && runs(who.groupId) ? (
+                            // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is a child
+                            <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-xs">
+                              <Switch
+                                checked={who.given}
+                                onCheckedChange={(given) =>
+                                  setPeople(people.with(n, { ...who, given }))
+                                }
+                              />
+                              Add it for the whole team
+                            </label>
+                          ) : null}
+                        </div>
+                        <div className="w-32 shrink-0 *:min-w-0">
+                          <Choice
+                            label={`Role of ${who.name || who.email}`}
+                            value={who.role}
+                            options={who.role === "own" && owners === 1 ? ROLES.slice(2) : ROLES}
+                            onChange={(role) =>
+                              setPeople(people.with(n, { ...who, role: role as Role }))
                             }
                           />
-                          Add it for the whole team
-                        </label>
-                      ) : null}
-                    </div>
-                    <div className="w-32 shrink-0 *:min-w-0">
-                      <Choice
-                        label={`Role of ${who.name || who.email}`}
-                        value={who.role}
-                        options={who.role === "own" && owners === 1 ? ROLES.slice(2) : ROLES}
-                        onChange={(role) =>
-                          setPeople(people.with(n, { ...who, role: role as Role }))
-                        }
-                      />
-                    </div>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      disabled={who.role === "own" && owners === 1}
-                      aria-label={`Remove ${who.email || who.name}`}
-                      onClick={() => setPeople(people.toSpliced(n, 1))}
-                    >
-                      <XIcon />
-                    </Button>
-                  </Row>
-                ),
-              )}
-            </List>
-          ) : null}
-          <FindPeople
-            teams={(teams ?? []).filter((team) => !people.some((who) => who.groupId === team.id))}
-            without={people.map((who) => who.email)}
-            onAdd={(who) =>
-              setPeople([...people, { ...who, role: closed ? "use" : "edit", given: false }])
-            }
-          />
+                        </div>
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          disabled={who.role === "own" && owners === 1}
+                          aria-label={`Remove ${who.email || who.name}`}
+                          onClick={() => setPeople(people.toSpliced(n, 1))}
+                        >
+                          <XIcon />
+                        </Button>
+                      </Row>
+                    ),
+                  )}
+                </List>
+              ) : null}
+              <FindPeople
+                teams={(teams ?? []).filter(
+                  (team) => !people.some((who) => who.groupId === team.id),
+                )}
+                without={people.map((who) => who.email)}
+                onAdd={(who) =>
+                  setPeople([...people, { ...who, role: closed ? "use" : "edit", given: false }])
+                }
+              />
+            </>
+          )}
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onClose(false)}>
             Cancel
           </Button>
-          <Button onClick={() => void save()}>Save</Button>
+          <Button onClick={() => void save()}>{asks ? "Submit for review" : "Save"}</Button>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

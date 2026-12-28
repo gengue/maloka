@@ -140,6 +140,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /company/catalog/draft", a.signedIn(a.draftBot))
 	m.HandleFunc("GET /company/catalog/{id}/people", a.signedIn(a.itemPeople))
 	m.HandleFunc("PUT /company/catalog/{id}/people", a.signedIn(a.setItemPeople))
+	m.HandleFunc("POST /company/catalog/{id}/propose", a.signedIn(a.proposePrivate))
 	m.HandleFunc("POST /company/main", a.account("editor", a.openMain))
 	m.HandleFunc("GET /company/catalog/{id}/history", a.signedIn(a.history))
 	m.HandleFunc("DELETE /company/catalog/{id}", a.signedIn(a.withdraw))
