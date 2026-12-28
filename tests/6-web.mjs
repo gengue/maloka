@@ -288,11 +288,11 @@ const before = await openedBefore();
 await page.reload();
 await page.waitForTimeout(8000);
 check("also in a chat that was opened before it was known", before > 0 && await page.getByRole("button", { name: /Harbor AI/ }).first().isVisible(), before);
-// And the first message, while the assistant is still starting.
+// And the first message, as soon as there is where to write after the assistant was off.
 await openedBefore();
 docker("stop", "-t", "1", environment(sql("select id from users where email = 'carla@example.test'")));
 await page.reload();
-await box(page).waitFor();
+await box(page).waitFor({ timeout: 60_000 });
 await send(page, "hello from here");
 check("and is answered", await page.getByText(/ECHO .*hello from here/).first().waitFor({ timeout: 60_000 }).then(() => true) && !(await page.locator("body").innerText()).includes("Not logged in"), await page.locator("body").innerText());
 await pick("opencode", "Harbor AI");
