@@ -20,6 +20,7 @@ import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "re
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { resolveThreadStatusPill } from "../../components/Sidebar.logic";
+import { useThreadIntentPrefetch } from "../../components/sidebar/useThreadIntentPrefetch";
 import { Input } from "../../components/ui/input";
 import { Kbd } from "../../components/ui/kbd";
 import {
@@ -487,11 +488,15 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
   const face = useFace(thread.id, thread.title);
   const cloud = usePrimaryEnvironmentId();
   const ref = scopeThreadRef(thread.environmentId, thread.id);
+  const early = useThreadIntentPrefetch(ref);
   const { openMenu } = useThreadActionMenu({
     threadRef: ref,
     projectCwd: null,
     canShareWithGuest: false,
-    onStartRename: () => setRenaming(true),
+    onStartRename: () => {
+      early.onPointerLeave();
+      setRenaming(true);
+    },
   });
   const [renaming, setRenaming] = useState(false);
   const update = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
@@ -533,6 +538,7 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
         className="h-9 gap-2"
         isActive={pathname.endsWith(`/${thread.id}`)}
         title={thread.title}
+        {...early}
         onContextMenu={open}
         render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(ref)} />}
       >
