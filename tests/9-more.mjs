@@ -120,7 +120,7 @@ check("nobody else has it", !(await ana.api("connectors")).body.some((c) => c.ti
 const answered = async (path) => {
   for (let i = 0; ; i++) {
     const answer = call(path);
-    if (answer || i > 60) return answer;
+    if ((answer && !/container .* is not running/.test(answer)) || i > 60) return answer;
     await new Promise((r) => setTimeout(r, 1000));
   }
 };
