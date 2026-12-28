@@ -24,7 +24,7 @@ A new chat asks where it works:
 - **This computer**: with the files and programs of the computer in front of you. It stops when the app closes or the computer sleeps.
 
 **This computer** needs your company's app, which is not the T3 Code app. Select **This computer** to download it, or to see that you have to ask your
-administrator. Then open it, sign in in your browser, and confirm with **Continue**. Only continue if you have just opened the app.
+administrator. Then open it, write your company's address, the one you see in your browser, sign in there, and confirm with **Continue**. Only continue if you have just opened the app.
 
 On your computer the assistant works in the folder `Maloka` in your home folder, and starts with **Ask every time**. It can reach your other files too,
 so read what it asks before you agree.

@@ -1,24 +1,28 @@
 // A window on the company's Maloka, and an unmodified T3 Code server beside it for work on this computer.
-const { app, BrowserWindow, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, shell } = require("electron");
 const { execFileSync, spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 
-// The only thing that a company sets. Its installer writes it.
-const { url } = JSON.parse(fs.readFileSync(process.env.MALOKA_CONFIG ?? path.join(process.resourcesPath, "maloka.json"), "utf8"));
-const company = new URL(url).origin;
-const own = path.join(app.getPath("userData"), "computer");
+// The company's address: from an app that was made for one company, or what the person wrote the first time.
+const chosen = path.join(app.getPath("userData"), "company.json");
+const fixed = [process.env.MALOKA_CONFIG, path.join(process.resourcesPath, "maloka.json")].find((file) => file && fs.existsSync(file));
+let company = fs.existsSync(fixed ?? chosen) ? new URL(JSON.parse(fs.readFileSync(fixed ?? chosen, "utf8")).url).origin : undefined;
+
 const work = path.join(os.homedir(), "Maloka");
-const t3 = path.join(process.resourcesPath, "t3.asar/apps/server/dist/bin.mjs");
+const t3 = path.join(process.resourcesPath, "t3", process.platform === "win32" ? "t3.exe" : "t3");
+/** What this computer keeps for a company. Another company's web does not see its chats. */
+const own = (...names) => path.join(app.getPath("userData"), "computer", new URL(company).host.replace(":", "_"), ...names);
 
 let server; // { child, pass, ready }, where ready becomes what the page needs to reach it
 
 /** Writes what the company says and starts T3 Code with it. Asked again, it only renews the files. */
 async function start({ pass, files, settings }) {
-  const catalog = path.join(own, "catalog");
+  const catalog = own("catalog");
   fs.rmSync(path.join(catalog, "skills"), { recursive: true, force: true });
   fs.mkdirSync(work, { recursive: true });
   for (const [name, text] of Object.entries(files)) {
@@ -31,26 +35,30 @@ async function start({ pass, files, settings }) {
   fs.closeSync(fs.openSync(path.join(work, ".memory.md"), "a"));
   if (server?.pass === pass && runs(server.child)) return server.ready;
   server?.child.kill();
-  keep(path.join(own, "t3/userdata/settings.json"), settings);
+  keep(own("t3/userdata/settings.json"), settings);
 
   const port = await freePort();
   const token = randomBytes(32).toString("hex");
-  const child = spawn(process.execPath, [t3, "--bootstrap-fd", "3"], {
+  const log = fs.openSync(own("t3.log"), "w");
+  const child = spawn(t3, ["--bootstrap-fd", "3"], {
     cwd: work,
-    stdio: ["ignore", fs.openSync(path.join(own, "t3.log"), "w"), "inherit", "pipe"],
+    windowsHide: true,
+    stdio: ["ignore", log, log, "pipe"],
     env: {
       ...process.env,
-      ELECTRON_RUN_AS_NODE: "1",
       // The assistant follows the company's settings, not those of the person's own OpenCode.
       OPENCODE_CONFIG_DIR: catalog,
-      XDG_DATA_HOME: path.join(own, "data"),
+      XDG_DATA_HOME: own("data"),
       OPENROUTER_API_KEY: pass,
       PAGES_URL: `${company}/computer/pages`,
       PATH: `${path.join(process.resourcesPath, "bin")}${path.delimiter}${programs()}`,
     },
   });
+  fs.closeSync(log);
+  child.on("error", () => {}); // it then never answers, which is noticed below
+  child.stdio[3].on("error", () => {});
   child.stdio[3].end(
-    JSON.stringify({ mode: "desktop", noBrowser: true, port, t3Home: path.join(own, "t3"), host: "127.0.0.1",
+    JSON.stringify({ mode: "desktop", noBrowser: true, port, t3Home: own("t3"), host: "127.0.0.1",
       desktopBootstrapToken: token, tailscaleServeEnabled: false, tailscaleServePort: 443 }) + "\n",
   );
   // Known from now on, so that it goes off with the app also if it never gets ready.
@@ -60,13 +68,13 @@ async function start({ pass, files, settings }) {
   return ready;
 }
 
-const runs = (child) => child.exitCode === null && child.signalCode === null;
+const runs = (child) => child.pid !== undefined && child.exitCode === null && child.signalCode === null;
 
-/** Waits until T3 Code answers, and says how to reach it. */
+/** Waits until T3 Code answers, and says how to reach it. The first time can take a minute, while the system looks for viruses. */
 async function opened(child, port, token) {
   const address = `http://127.0.0.1:${port}/`;
   for (let tries = 0; !(await fetch(`${address}.well-known/t3/environment`).then((r) => r.ok, () => false)); tries++) {
-    if (!runs(child) || tries > 120) throw new Error("T3 Code did not start");
+    if (!runs(child) || tries > 480) throw new Error("T3 Code did not start");
     await new Promise((next) => setTimeout(next, 250));
   }
   await makeFolder(address, token);
@@ -121,18 +129,69 @@ const freePort = () =>
     });
   });
 
-ipcMain.handle("start", (event, setup) => {
-  const { senderFrame, sender } = event;
+ipcMain.handle("start", ({ senderFrame, sender }, setup) => {
   if (senderFrame !== sender.mainFrame || new URL(senderFrame.url).origin !== company) throw new Error("Not allowed");
   return start(setup);
 });
 
+const addressPage = path.join(__dirname, "address.html");
+ipcMain.handle("open", async ({ senderFrame }, address) => {
+  if (senderFrame.url.split("?")[0] !== pathToFileURL(addressPage).href) throw new Error("Not allowed");
+  if (!fixed) {
+    const found = await companyAt(address);
+    if (!found) return "There is no Maloka at this address.";
+    company = found;
+    fs.writeFileSync(chosen, JSON.stringify({ url: company }));
+  }
+  void openCompany();
+});
+
+/** The origin of a Maloka, from what a person writes. Without https only on this computer. */
+async function companyAt(address) {
+  try {
+    const { origin, protocol, hostname } = new URL(/^https?:\/\//i.test(address.trim()) ? address.trim() : `https://${address.trim()}`);
+    if (protocol !== "https:" && !/^(localhost|127\.0\.0\.1|.+\.localhost)$/.test(hostname)) return;
+    const page = await fetch(`${origin}/desktop`, { redirect: "error", signal: AbortSignal.timeout(15_000) });
+    return page.ok && (await page.text()).includes("/desktop/session") ? origin : undefined;
+  } catch {}
+}
+
 const web = (link) => /^https?:/.test(link) && void shell.openExternal(link);
 let window;
+
+const openCompany = () => window.loadURL(`${company}/desktop`).catch(() => {}); // said by did-fail-load
+const askAddress = (say = "") => window.loadFile(addressPage, { query: { url: company ?? "", say, ...(fixed && { fixed: "yes" }) } });
+
+function changeCompany() {
+  server?.child.kill();
+  server = undefined;
+  void askAddress();
+}
+
+function menu() {
+  const change = fixed ? [] : [{ label: "Change company…", click: changeCompany }, { type: "separator" }];
+  const first = process.platform === "darwin"
+    ? { role: "appMenu", submenu: [{ role: "about" }, { type: "separator" }, ...change, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] }
+    : { label: "Maloka", submenu: [...change, { role: "quit" }] };
+  return Menu.buildFromTemplate([first, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }]);
+}
+
+/** New versions install themselves when the app closes. Only an app that was made with a place to get them from has the file. */
+function keepUpdated() {
+  if (!fs.existsSync(path.join(process.resourcesPath, "app-update.yml"))) return;
+  const { autoUpdater } = require("electron-updater");
+  autoUpdater.on("error", (error) => console.error("No update:", error.message));
+  const look = () => autoUpdater.checkForUpdates().catch(() => {});
+  look();
+  setInterval(look, 4 * 60 * 60 * 1000);
+}
+
 if (!app.requestSingleInstanceLock()) app.exit();
 app.on("second-instance", () => (window?.restore(), window?.focus()));
 app.whenReady().then(() => {
-  window = new BrowserWindow({ width: 1200, height: 800, title: app.name,
+  Menu.setApplicationMenu(menu());
+  window = new BrowserWindow({ width: 1200, height: 800, title: app.name, autoHideMenuBar: true,
+    ...(process.platform === "linux" && { icon: path.join(__dirname, "icons/icon.png") }),
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   window.webContents.setWindowOpenHandler(({ url: link }) => (web(link), { action: "deny" }));
   window.webContents.on("will-navigate", (event, link) => {
@@ -144,9 +203,14 @@ app.whenReady().then(() => {
   window.webContents.on("will-redirect", (event, link) => {
     if (!event.isMainFrame || new URL(link).origin === company) return;
     event.preventDefault();
-    void window.loadURL(`${company}/desktop`);
+    void openCompany();
   });
-  void window.loadURL(`${company}/desktop`);
+  window.webContents.on("did-fail-load", (_event, code, _why, _link, isMainFrame) => {
+    const stopped = -3; // by another page that opens instead
+    if (isMainFrame && code !== stopped) void askAddress("Could not reach it. Check your connection.");
+  });
+  void (company ? openCompany() : askAddress());
+  keepUpdated();
 });
 app.on("window-all-closed", () => app.quit());
 app.on("will-quit", () => server?.child.kill());

@@ -20,5 +20,9 @@ run("magick",[`${out}/apps/web/public/favicon-16x16.png`,`${out}/apps/web/public
 png(tile(.72,0),180,"apps/web/public/apple-touch-icon.png");
 for(const s of [192,512]) png(tile(.72,22),s,`apps/web/public/icon-${s}x${s}.png`);
 png(tile(.6,0),512,"apps/web/public/icon-maskable-512x512.png");
+// The desktop app's. macOS expects room around the tile.
+mkdirSync(out+"/apps/desktop/icons",{recursive:true});
+png(tile(.72,22),1024,"apps/desktop/icons/icon.png");
+png(svg(1024,1024,`<g transform="translate(100 100) scale(8.24)">${tile(.72,22).replace(/^<svg[^>]*>|<\/svg>\n$/g,"")}</g>`),1024,"apps/desktop/icons/mac.png");
 const icon=(src,sizes,purpose)=>({src,sizes,type:"image/png",purpose});
 save("apps/web/public/manifest.webmanifest",JSON.stringify({id:"/",name:"T3 Code",short_name:"T3 Code",start_url:"/",scope:"/",display:"standalone",background_color:"#08130d",theme_color:"#08130d",icons:[icon("/icon-192x192.png","192x192","any"),icon("/icon-512x512.png","512x512","any"),icon("/icon-maskable-512x512.png","512x512","maskable")]},null,2)+"\n");

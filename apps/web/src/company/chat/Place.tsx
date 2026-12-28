@@ -164,6 +164,7 @@ function Installers() {
     return <span className="mt-2 block text-foreground">Ask your administrator for the app.</span>;
   return (
     <span className="mt-3 flex flex-wrap gap-2">
+      <span className="w-full text-foreground">Its address: {location.host}</span>
       {installers.map(({ name, system }) => (
         <Button
           key={name}

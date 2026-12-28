@@ -1,1 +1,18 @@
-{ "name": "maloka", "productName": "Maloka", "version": "0.0.1", "private": true, "main": "main.cjs" }
+{
+  "name": "maloka",
+  "productName": "Maloka",
+  "version": "0.0.1",
+  "description": "Your company's assistant",
+  "homepage": "https://github.com/gengue/maloka",
+  "author": "Maloka",
+  "license": "MIT",
+  "private": true,
+  "main": "main.cjs",
+  "desktopName": "maloka.desktop",
+  "scripts": {
+    "pack": "node parts.mjs && electron-builder --config builder.cjs --publish never",
+    "check": "node check.mjs"
+  },
+  "dependencies": { "electron-updater": "6.8.11" },
+  "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0" }
+}

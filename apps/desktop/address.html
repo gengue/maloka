@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'" />
+<title>Maloka</title>
+<style>
+  body { font: 16px system-ui; display: grid; place-content: center; justify-items: center; min-height: 95vh; margin: 0; text-align: center; gap: 18px; background: Canvas; color: CanvasText; color-scheme: light dark; }
+  form { display: grid; gap: 14px; justify-items: center; }
+  h1 { font-size: 22px; margin: 0; }
+  input { font: inherit; width: 320px; padding: 11px 18px; border-radius: 99px; border: 1px solid color-mix(in srgb, CanvasText 25%, Canvas); background: Canvas; color: CanvasText; text-align: center; }
+  button { font: inherit; padding: 11px 26px; border-radius: 99px; border: 0; background: CanvasText; color: Canvas; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  p { margin: 0; min-height: 1.4em; }
+</style>
+<img src="icons/icon.png" width="72" alt="" />
+<form>
+  <h1><label for="address">Your company's address</label></h1>
+  <input id="address" placeholder="maloka.example.com" autocomplete="off" spellcheck="false" required autofocus />
+  <button>Continue</button>
+  <p role="alert"></p>
+</form>
+<script>
+  const [form, input, button, say] = ["form", "input", "button", "p"].map((one) => document.querySelector(one));
+  const about = new URLSearchParams(location.search);
+  input.value = about.get("url") ?? "";
+  say.textContent = about.get("say") ?? "";
+  // An app made for one company only tries again.
+  if (about.has("fixed")) {
+    document.querySelector("h1").textContent = "No connection";
+    input.hidden = true;
+    button.textContent = "Try again";
+  }
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    say.textContent = "";
+    say.textContent = (await maloka.open(input.value)) ?? "";
+    button.disabled = false;
+  };
+</script>

@@ -27,7 +27,7 @@ flowchart LR
 | Environment | A container with T3 Code, OpenCode, Codex and Claude Code. One for each person and each team space | `apps/environment` |
 | App | A program that an assistant wrote and that keeps running, in a container of its own | `apps/server/programs.go` |
 | Postgres | Everything the control plane knows | `apps/server/db` |
-| Desktop app | A window on the web, with T3 Code's server beside it on the person's computer | `apps/desktop` |
+| Desktop app | A window on the web, with T3 Code's server beside it on the person's computer. See [desktop app](desktop.md) | `apps/desktop` |
 
 A team space is a row in `users` like a person, with `space` set, and uses the same code. It has no virtual screen, no phone or desktop apps and no local work.
 

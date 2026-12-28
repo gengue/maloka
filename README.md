@@ -15,7 +15,7 @@ This is not an official T3 Code product.
 | `apps/server` | The control plane, in Go |
 | `apps/web` | Our pages and a small patch for T3 Code's web |
 | `apps/environment` | The image of one person's container |
-| `apps/desktop` | The app for people's own computers. Its installers are not signed |
+| `apps/desktop` | The app for people's own computers, for macOS, Windows and Linux |
 | `tests`, `scripts` | The suites that use the whole product, and what one runs while working on it |
 | `brand` | The logo, the icons and the themes |
 
