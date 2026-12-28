@@ -1,0 +1,62 @@
+# Bots and skills
+
+A skill teaches your assistant how to do a task. A bot is an assistant with one job, with its own instructions, files and skills.
+
+Both are in **Marketplace**, at the foot of the sidebar, together with [connections](connections.md).
+
+## Add and use
+
+- **Skill**: select **Add**. The assistant uses it when a task needs it.
+- **Bot**: select **Chat**. This adds the bot and starts a chat with it. Your bots are also in the sidebar, where a click continues your last chat with
+  the bot and **+** starts a new one.
+
+To take one out, open it and select **Remove**. Those that your company or team added for you cannot be removed.
+
+In a [team space](teams.md), what you add is for that space.
+
+If a colleague made it, Maloka asks before adding it: it works with your files and connections, and its owner can change it later.
+
+## Give work to several bots
+
+Open **Assistant** in the sidebar and write what you need. It passes each part to the bot whose job it is, up to six at once, and brings the answers back
+to that chat. Longer jobs arrive later as a message.
+
+A bot starts from what Assistant passes to it, not from the whole chat. It works with the same files and connections as your assistant. It remembers its earlier jobs from that chat until someone changes the bot.
+You can follow its work under **Asked by Assistant**.
+
+## Make one
+
+1. In **Marketplace**, select **Create**, then **New bot** or **New skill**.
+2. For a bot, say what it should do and Maloka writes a first version. **Fill it in myself** skips this.
+3. Check the name, the description and the instructions. The assistant decides from the description when to use a skill or a bot.
+4. If it needs examples or reference texts, add them as files. Only text files work, up to 1 MB in all.
+5. Under **Who can see it?**, choose **Only me**, **Everyone** or one of your teams.
+6. Select **Create**, **Publish** or **Submit for review**. Which one you see depends on your choice and your role.
+
+**Import a skill** brings one from a zip file, GitHub or GitLab. You see it before you save it.
+
+## Share
+
+What you made for **Only me** you can share later: open it, select **Share** and add people or teams.
+
+- **Can use**: adds it and works with it.
+- **Can edit**: also publishes new versions.
+- **Owner**: also decides who has it, and deletes it.
+
+People must have signed in once or been added by an administrator. Nobody sees your chats with a bot that you share.
+
+If you want it to be for everyone and you are not a content editor or administrator, choose **Everyone** when you create it. You cannot send one that you
+made for **Only me** to review.
+
+## Propose
+
+A proposal waits under **In review** until someone who looks after the company's or the team's bots and skills decides. If you see **Changes requested**, read
+the note, select **Edit** and send it again.
+
+You can also propose a change to a bot or skill of the company: open it and select **Edit**. The current version stays in use until yours is published.
+
+## Go back to an earlier version
+
+If you can edit a bot or skill, open it and select **Version history**. Open a version and select **Restore this version**.
+
+**Remove for everyone** takes a shared one away but keeps its versions. **Delete**, for those made for **Only me**, cannot be undone.

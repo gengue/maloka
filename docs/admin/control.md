@@ -1,0 +1,65 @@
+# Usage, apps, server and activity log
+
+## Usage and limits
+
+**Admin**, **Usage and limits** shows what was spent on models in the last 30 days, by person and team space, by team, and by model. Someone in two teams counts in both. You see amounts, never conversations.
+
+Set the most that can be spent in a month under **Monthly limits**:
+
+| Limit | What it covers |
+| --- | --- |
+| **Each person** | The same amount for each person and each team space. Someone's own **Monthly limit**, in **Admin**, **People**, takes its place |
+| A team | What all its members spend together |
+| **Whole company** | Everything |
+
+All limits that apply to someone count, and the first one reached stops their assistant until the next month. Empty means no limit, and 0 means nothing can be spent. Raising a limit works at once.
+To see who is about to stop, show **Close to their limit** in **Admin**, **People**: it lists those at 80% or more.
+
+Requests already in progress finish, so spending can go slightly over a limit. People's [own subscriptions](../guide/privacy-and-limits.md#spending-limit) are not counted here.
+
+## Apps
+
+Apps are small programs that people made with their assistant and that keep running behind a link. **Admin**, **Apps** lists all of them. Open one to see who can open it and what it uses.
+
+- **Turn off** stops an app until someone turns it on again. Its owner can do that too.
+- **Give to someone** makes another person its owner, with its data. The new owner has to allow again what the app uses.
+- **Delete** removes the app and its data for good.
+
+When someone loses access, their apps stop and are marked **Owner left**. Give each one to someone or delete it.
+
+What an app spends on AI counts for its owner. Each app also has a limit of its own for a day, 1 dollar unless the [settings](../operate/settings.md) say otherwise.
+
+## Server
+
+**Admin**, **Server** shows how much memory and disk are free, how many assistants are on, and the state of the backups.
+
+### Memory
+
+When less than 15% of the memory is free, the server turns off the assistants that have been unused for the longest. It never turns off one that is working, has automations or is open in someone's browser. Files and
+chats stay, and the assistant turns on again when the person returns.
+
+If memory is almost gone and nothing can be turned off, whoever comes next reads "Everything is in use right now. Try again in a few minutes." If that happens often:
+
+- Turn off the [screen](tools.md#the-assistants-screen) for people who do not use it.
+- Ask people to remove automations they no longer need, because those keep an assistant on.
+- Give the server more memory.
+
+### Disk
+
+Each person can have 20 GB of files. Whoever has more appears under **Out of space**, and their assistant waits until they delete some. Models used with an account of their own keep working.
+
+Files are counted every ten minutes, so someone can go over the limit for a while. If the disk is almost full, an assistant that is over its limit and keeps writing is turned off.
+
+The numbers here are the usual ones. Whoever runs the server can change them in the [settings](../operate/settings.md).
+
+### Backups
+
+The page shows when the last copy was made, and why one failed. **Back up now** makes one at once. **Not set up** means that everything is lost if the server is lost: see
+[backups](../operate/backups.md).
+
+## Activity log
+
+**Admin**, **Activity log** says who changed what, and when: roles, teams, limits, connections, apps, published bots and skills, and sign-ins. Search by person or by what changed, or choose an area. Some
+actions, such as changes to models or programs, only appear under **Everything**.
+
+Conversations never appear in it. Entries cannot be changed or deleted in the product.

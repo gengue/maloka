@@ -1,0 +1,124 @@
+# Tools: connections, chat apps, models and screen
+
+## Connections
+
+A connection lets assistants use another system, such as Notion or Google Workspace. The server adds the key to each request, so the assistant never sees it.
+
+### Add one
+
+1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has ClickUp, GitHub, GitLab, Google Workspace, Linear, Notion, Outline and Slack.
+2. Follow the steps in the form. Some systems want an app made there first: copy the **Redirect address** from the form, and paste the app's **Client ID** and **Client secret** back into it.
+3. Under **Who can see it?** choose everyone or one team, then **Add**.
+4. If each person signs in, tell them to do it in **Marketplace** or in **Settings**, **Connections**. The list under **In use** shows how many have connected.
+
+Assistants that are on restart to get the change, as soon as they finish what they are doing.
+
+About some of them:
+
+- **Google Workspace** has parts, such as Gmail, Google Calendar and Google Drive, with one sign-in for all. Google Docs and Google Sheets are not marked at first. A part you leave out
+  appears later under **More**. After you add it, people connect again to allow it.
+- **GitLab** gives assistants tools for issues and merge requests. **GitLab (glab)** is for people who write code: it covers git over https and the `glab` program. For your own GitLab, change the address in the form.
+- **GitHub (gh)** is the same for GitHub's `gh` program, with a key from each person.
+
+**Remove** takes a connection away from everyone.
+
+### Something else
+
+**Add connection** takes any MCP server, API or command-line program that is already in the environments. For your company's own programs, see [programs](programs.md).
+
+| How do people connect? | What it means |
+| --- | --- |
+| **Each person signs in** | The assistant can do what that person can do there. The best choice where the system allows it |
+| **Each person adds their own key** | The same, for systems without a sign-in |
+| **One key for the whole company** | Everyone's assistant has the rights of that key |
+| **I sign in once, for everyone** | Everyone's assistant acts as you there. Use an account made for this, and choose **Connect** after adding it |
+| **No key needed** | The system is open |
+
+Connections you add can lead to a system inside your company's network. The ones people add for themselves only reach the internet.
+
+If an MCP server asks the person a question while a tool runs (an elicitation), assistants on OpenCode refuse it at once, because the question cannot be shown yet.
+
+### From a file
+
+**From a file** fills in the form from a small YAML file, so that someone technical can prepare it for you. A key never goes in the file.
+
+```yaml
+name: Tickets
+about: Find and answer support tickets
+kind: mcp                 # mcp, api or cli
+address: https://tickets.example.com/mcp
+sign-in: account          # account, key, company, shared or open
+help: https://example.com/help
+steps:
+  - Ask the support team for access first.
+```
+
+The files of the ready connections are in [apps/server/connectors](../../apps/server/connectors) and show the other fields. To offer your own files to every administrator
+under **Chosen for your company**, set `CONNECTIONS_DIR` in the [settings](../operate/settings.md).
+
+## Chat apps
+
+People can write to the assistant from Google Chat, ClickUp or email. How they do it, and which assistant answers, is in
+[connections](../guide/connections.md#write-from-google-chat-clickup-or-email).
+
+Only people who have signed in once, or whom an administrator [added](people.md#add-people), get an answer. Others in your company are asked to sign in first, and people from outside are ignored.
+
+Before you connect Google Chat or ClickUp:
+
+- Create a [team space](../guide/teams.md), or become an owner of one. Everyone in the room can ask its assistant, and so can reach what the space knows.
+  **Only members of the team space can ask** limits that.
+- The server needs a public https address. Only the addresses under `/channels/` have to be reachable from outside.
+
+In each form you can also choose a **Bot** that answers.
+
+### Google Chat
+
+1. In a Google Cloud project, turn on the Google Chat API. Create a service account and download a JSON key for it. It needs no roles.
+2. In **Admin**, **Chat apps**, choose **Connect** and the app **Google Chat**. Write a name, choose the key file and the team space, and connect.
+3. In the list, choose **Copy address**.
+4. In the configuration of the Google Chat API, turn on interactive features and choose **HTTP endpoint URL**. Paste the address, and choose it as the authentication audience too.
+5. Make the app visible to your domain.
+
+Use another project than the one of the Google Workspace connection if that has **Google Chat sending**: there the interactive features are off.
+
+### ClickUp
+
+1. In ClickUp, create a user for the assistant and give it access to the tasks it should see.
+2. Create a personal API token with that user.
+3. In **Admin**, **Chat apps**, choose **Connect** and the app **ClickUp**. Paste the token and choose the team space. If the user is in several workspaces, write the name of one.
+
+The product creates the webhook in ClickUp. People mention that user in a comment, and the answer comes as another comment.
+
+### Email
+
+1. Create a mailbox that only the assistant uses. Every unread message in its inbox is read and marked as read.
+2. With Google, turn on 2-step verification for that account and create an app password.
+3. In **Admin**, **Chat apps**, choose **Connect** and the app **Email**. Write the address and the password.
+4. With another provider, choose **Another provider** and write its IMAP and SMTP servers. Then open an email that the mailbox received, find the header
+   `Authentication-Results`, and copy its first word, such as `mx.example.com`.
+
+The mailbox is checked every 15 seconds, so no public address is needed. A message counts only if the mail server confirmed its sender (DMARC or DKIM). Newsletters, automatic
+messages and messages over 25 MB get no answer.
+
+## Models
+
+**Admin**, **Models** decides which models the company pays for.
+
+- **New chats start with** sets the tool and model that a new chat begins with. If you choose one that people use with their own Claude or ChatGPT account, each person has to sign in to it.
+- **Paid by the company** lists the models people can choose, with prices for a million tokens. **Rename** gives a model a name people understand.
+- **Add a model** searches what the provider offers. For chats it only finds models that can use tools.
+- **Not for chats** has the models for images, embeddings and rerank. Assistants, and programs that use the [API](../develop/api.md), can call them.
+
+The first model on the list also does work in the background, such as reading chat groups for the company's memory, and is the one that apps use. Choose one that is good and not too expensive.
+
+To give a team fewer models, see [teams](people.md#teams). To limit spending, see [usage and limits](control.md#usage-and-limits).
+
+## The assistant's screen
+
+The screen is a desktop with a browser and office programs that the assistant can use while the person watches. Most people do not need it: files, commands and connections are faster.
+
+It is off for everyone at first. To turn it on, open the person in **Admin**, **People**, and switch on **Virtual screen (optional)**. Their assistant restarts when it has nothing to do. Its environment may then use 4 GB of
+memory instead of 2, so turn it on for a few people first and watch [the server](control.md#server).
+
+If you do not see the switch, the server does not have the screen's image yet: see [install](../operate/install.md). Team spaces cannot have a screen. How to use it is in
+[devices](../guide/devices.md).
