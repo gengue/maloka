@@ -189,7 +189,7 @@ index c610de97..512e128e 100644
          <SidebarControl showSidebar={showSidebar} />
          {isElectron ? <HistorySwipeNavigation /> : null}
 diff --git a/apps/web/src/components/ChatMarkdown.tsx b/apps/web/src/components/ChatMarkdown.tsx
-index b8d119e6..61b55f37 100644
+index 951ab410..b26b2056 100644
 --- a/apps/web/src/components/ChatMarkdown.tsx
 +++ b/apps/web/src/components/ChatMarkdown.tsx
 @@ -1,3 +1,4 @@
@@ -396,7 +396,7 @@ index 4b9f3b90..b0821cba 100644
            browserAvailable={canOperatePreview && browserAvailable}
            terminalAvailable={activeProject !== null && canOperateTerminal}
 diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
-index 0762eb43..bc117472 100644
+index 0d2ef25e..522fc817 100644
 --- a/apps/web/src/components/CommandPalette.logic.ts
 +++ b/apps/web/src/components/CommandPalette.logic.ts
 @@ -1,3 +1,4 @@
@@ -404,7 +404,7 @@ index 0762eb43..bc117472 100644
  import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
  import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
  import {
-@@ -906,7 +907,7 @@ export function buildRootGroups(
+@@ -905,7 +906,7 @@ export function buildRootGroups(
    if (input.recentThreadItems.length > 0) {
      groups.push({
        value: "recent-threads",
@@ -413,7 +413,7 @@ index 0762eb43..bc117472 100644
        items: input.recentThreadItems,
      });
    }
-@@ -919,7 +920,9 @@ export function getCommandPaletteInputPlaceholder(
+@@ -918,7 +919,9 @@ export function getCommandPaletteInputPlaceholder(
  ): string {
    switch (mode) {
      case "root":
@@ -485,7 +485,7 @@ index da26fae8..d19aa864 100644
        threadSearchItems:
          isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
 diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
-index 43c7cbd0..5254cd85 100644
+index e129d442..0875d8c7 100644
 --- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 +++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 @@ -8,6 +8,7 @@ import {
@@ -701,7 +701,7 @@ index b4ca6304..08962d94 100644
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 05aca846..902e5983 100644
+index a94ad894..7f9b2bd7 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -1,3 +1,4 @@
@@ -793,7 +793,7 @@ index 05aca846..902e5983 100644
      if (
        (activePendingProgress?.isLastQuestion && otherQuestionVoiceActive) ||
        submissionBlocked ||
-@@ -5568,7 +5598,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5567,7 +5597,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                      // Stop state belongs to one thread; the composer stays mounted across threads.
                      key={`${environmentId}:${activeThreadId ?? "new"}`}
                      compact={isComposerPrimaryActionsCompact}

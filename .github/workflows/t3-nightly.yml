@@ -3,6 +3,7 @@ name: T3 Code nightly
 on:
   schedule: [{ cron: "17 3 * * 1,4" }] # Monday and Thursday, before work in Europe
   workflow_dispatch:
+  push: { branches: [try-nightly] }
 
 permissions:
   contents: read
