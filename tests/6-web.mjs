@@ -262,6 +262,28 @@ if (process.env.SHOTS) await admin.screenshot({ path: `${process.env.SHOTS}/star
 await page.waitForTimeout(3000);
 await page.goto(APP);
 check("who has no account there starts with the company's model", await page.getByRole("button", { name: /Harbor AI/ }).first().waitFor({ timeout: 60_000 }).then(() => true) && await page.waitForTimeout(8000).then(() => page.getByRole("button", { name: /Harbor AI/ }).first().isVisible()));
+// One that was opened before it was known, which the page keeps in the browser.
+const before = await page.evaluate(() => {
+  let changed = 0;
+  const visit = (value) => {
+    if (!value || typeof value !== "object") return;
+    if (value.modelSelectionByProvider?.opencode) {
+      value.modelSelectionByProvider = { claudeAgent: { instanceId: "claudeAgent", model: "claude-opus-5-6" } };
+      value.activeProvider = "claudeAgent";
+      changed++;
+    }
+    Object.values(value).forEach(visit);
+  };
+  const next = Object.entries(localStorage).flatMap(([key, text]) => {
+    try { const value = JSON.parse(text), had = changed; visit(value); return changed > had ? [[key, JSON.stringify(value)]] : []; } catch { return []; }
+  });
+  // The page writes it again when it closes, so this goes after.
+  addEventListener("pagehide", () => next.forEach(([key, text]) => localStorage.setItem(key, text)));
+  return changed;
+});
+await page.reload();
+await page.waitForTimeout(8000);
+check("also in a chat that was opened before it was known", before > 0 && await page.getByRole("button", { name: /Harbor AI/ }).first().isVisible(), before);
 await send(page, "hello from here");
 check("and is answered", await page.getByText(/ECHO .*hello from here/).first().waitFor({ timeout: 60_000 }).then(() => true) && !(await page.locator("body").innerText()).includes("Not logged in"), await page.locator("body").innerText());
 await pick("opencode", "Harbor AI");
