@@ -31,6 +31,25 @@ so read what it asks before you agree.
 
 A chat stays where it started. Team spaces always work in the cloud.
 
+## Your own devices
+
+A chat can also work on a server or another computer of yours. Select **+** beside **Cloud** and **This computer**, or open **Settings**, **Connections**, **My devices**, **Add device**.
+
+- **In your company's app**, write what you would give to `ssh`, like `me@example.com`. The app suggests the names in your SSH settings and the devices that are on in your Tailscale network.
+  It asks for a password if there is no key, and forgets it when you close the app. The first time it installs T3 Code there, which takes a minute or two.
+- **In a browser**, or if you prefer, write the T3 Code link that `t3 serve` shows on that device. The address must be one that your computer can reach, for example over Tailscale.
+  A page with https can only use links with https.
+
+The chat uses the assistants installed on that device, such as Claude Code or Codex, with the accounts signed in there. Your company's skills, connections and
+limits do not apply. Chats that T3 Code already had there show too.
+
+If T3 Code already runs on the device, the app uses it and leaves it running. If not, the app starts it, and **its work stops when you close the app**.
+
+If the app says that an older T3 Code is running there, update it or use its link. When the app starts T3 Code on a device, an older version installed there can no
+longer open the same chats until you update it.
+
+Each app or browser has its own list. Removing a device from it deletes nothing on the device.
+
 To sign a computer out from somewhere else, open **Settings**, **Connections**, **Computers** and select **Sign out**.
 
 ## The assistant's screen

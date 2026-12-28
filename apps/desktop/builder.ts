@@ -26,7 +26,7 @@ const config: Configuration = {
   productName: "Maloka",
   artifactName: "Maloka-${arch}.${ext}",
   directories: { output: "dist", buildResources: "icons" },
-  files: ["main.ts", "preload.cjs", "address.html", "icons/icon.png"],
+  files: ["main.ts", "preload.cjs", "address.html", "icons/icon.png", ".run/ssh.cjs"],
   extraResources: [
     // Without its web, a quarter of the installer: the window shows the company's.
     { from: ".run/${os}-${arch}/t3", to: "t3", filter: ["**/*", "!client/assets"] },

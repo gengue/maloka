@@ -13,6 +13,8 @@ const program = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, "
 const resources = path.join(path.dirname(program), process.platform === "darwin" ? "../Resources" : "resources");
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "maloka-check-"));
 const debugPort = 48999;
+fs.mkdirSync(path.join(home, ".ssh"));
+fs.writeFileSync(path.join(home, ".ssh/config"), "Host devbox\n  HostName 127.0.0.1\n");
 
 const opencode = execFileSync(path.join(resources, "bin", process.platform === "win32" ? "opencode.exe" : "opencode"), ["--version"], { encoding: "utf8" });
 console.log("OpenCode runs:", opencode.trim());
@@ -55,6 +57,8 @@ try {
   const [, memory] = JSON.parse(fs.readFileSync(config!, "utf8")).instructions;
   assert.ok(fs.existsSync(memory), memory);
   ok("T3 Code answers beside the window");
+  assert.match(await inPage("maloka.ssh.discoverSshHosts().then(JSON.stringify, String)"), /"alias":"devbox"/);
+  ok("it knows the devices of ssh's settings");
 
   await quit();
   await within(20, "T3 Code goes off with the app", () => assert.rejects(fetch(it.httpBaseUrl)));
@@ -82,7 +86,7 @@ async function within(seconds: number, what: string, check: () => Promise<void>)
 
 /** Asks the window through Chromium's own debugging port. */
 async function inPage(expression: string) {
-  const { result } = await debug("Runtime.evaluate", { expression, userGesture: true });
+  const { result } = await debug("Runtime.evaluate", { expression, userGesture: true, awaitPromise: true });
   return result.value;
 }
 

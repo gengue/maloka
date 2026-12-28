@@ -1,6 +1,6 @@
 // A window on the company's Maloka, and an unmodified T3 Code server beside it for work on this computer.
-import { app, BrowserWindow, ipcMain, Menu, net as web, shell, type MenuItemConstructorOptions } from "electron";
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { app, BrowserWindow, ipcMain, Menu, net as web, powerMonitor, shell, type MenuItemConstructorOptions } from "electron";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net, { type AddressInfo } from "node:net";
@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 // The company's address: from an app that was made for one company, or what the person wrote the first time.
 const chosen = path.join(app.getPath("userData"), "company.json");
@@ -137,9 +138,93 @@ const freePort = () =>
     });
   });
 
-ipcMain.handle("start", ({ senderFrame, sender }, setup: Setup) => {
-  if (!senderFrame || senderFrame !== sender.mainFrame || new URL(senderFrame.url).origin !== company) throw new Error("Not allowed");
-  return start(setup);
+/** Something that only the company's page may ask for. */
+const answer = <A extends unknown[]>(name: string, does: (...asked: A) => unknown) =>
+  ipcMain.handle(name, ({ senderFrame, sender }, ...asked) => {
+    if (!senderFrame || senderFrame !== sender.mainFrame || new URL(senderFrame.url).origin !== company) throw new Error("Not allowed");
+    return does(...(asked as A));
+  });
+answer("start", start);
+
+type Device = { alias: string; hostname: string; username: string | null; port: number | null };
+/** What ssh.ts makes. */
+type Ssh = {
+  hosts(): Promise<(Device & { source: string })[]>;
+  resolve(alias: string): Promise<Device>;
+  ensure(device: Device, options?: object): Promise<unknown>;
+  disconnect(device: Device): Promise<void>;
+  close(): Promise<void>;
+  check(): Promise<void>;
+};
+let ssh: Promise<Ssh> | undefined;
+
+/** The person's other devices. Loaded only when someone has one or looks for one. */
+const devices = () =>
+  (ssh ??= (async () => {
+    process.env.PATH = programs(); // ssh's own settings may name a program of the person's
+    const code = path.join(import.meta.dirname, ".run/ssh.cjs");
+    const { connect }: { connect(options: object): Ssh } = await import(pathToFileURL(code).href);
+    const file = path.join(app.getPath("userData"), "launcher-id");
+    if (!fs.existsSync(file)) fs.writeFileSync(file, randomBytes(16).toString("hex"));
+    const version = /^\/\/ T3 Code ([^,]+),/.exec(fs.readFileSync(code, "utf8"))![1];
+    return connect({ version, launcher: fs.readFileSync(file, "utf8"), t3, password: askPassword });
+  })());
+
+answer("ssh-hosts", async () => {
+  const [known, tailnet] = await Promise.all([(await devices()).hosts(), tailscale()]);
+  const written = known.filter(({ source }) => source === "ssh-config");
+  const names = new Set(written.flatMap((one) => [one.alias, one.hostname]));
+  const on = tailnet.filter((one) => !one.names.some((name) => names.has(name)));
+  // By name and not by address, and those that are on before what ssh once visited.
+  const seen = new Set(tailnet.flatMap((one) => one.names));
+  return [...written, ...on.map((one) => one.device), ...known.filter((one) => one.source !== "ssh-config" && !seen.has(one.alias))];
+});
+answer("ssh-resolve", async (alias: string) => (await devices()).resolve(alias));
+answer("ssh-ensure", async (device: Device, options?: object) => (await devices()).ensure(device, options));
+answer("ssh-disconnect", async (device: Device) => (await devices()).disconnect(device));
+
+let leaving: Promise<unknown> | undefined;
+/** Closes them all. Whoever looks for one afterwards starts anew. */
+function leaveDevices() {
+  for (const answered of asked.values()) answered(null);
+  if (ssh) leaving = Promise.all([leaving, ssh.then((it) => it.close()).catch(() => {})]);
+  ssh = undefined;
+}
+
+/** The computers of the person's Tailscale network that are on now. Nothing if they do not use it. */
+async function tailscale() {
+  const inside = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+  for (const program of ["tailscale", ...(process.platform === "darwin" ? [inside] : [])]) {
+    try {
+      const { stdout } = await promisify(execFile)(program, ["status", "--json"], { timeout: 3000, maxBuffer: 1e8, windowsHide: true, env: { ...process.env, TAILSCALE_BE_CLI: "1" } });
+      const peers: { DNSName: string; TailscaleIPs?: string[]; OS: string; Online: boolean }[] = Object.values(JSON.parse(stdout).Peer ?? {});
+      return peers.filter(({ Online, OS, DNSName }) => Online && DNSName && /^(linux|macOS|windows)$/.test(OS)).map(({ DNSName, TailscaleIPs = [] }) => {
+        const name = DNSName.replace(/\.$/, "");
+        return { names: [name, name.split(".")[0]!, ...TailscaleIPs], device: { alias: name, hostname: name, username: null, port: null, source: "known-hosts" } };
+      });
+    } catch {}
+  }
+  return [];
+}
+
+/** What waits for a password, by its name. */
+const asked = new Map<string, (password: string | null) => void>();
+/** Asks in the window, as T3 Code does, and takes no answer for a no. */
+function askPassword({ destination, username, prompt }: { destination: string; username: string | null; prompt: string }) {
+  const requestId = crypto.randomUUID();
+  const most = 3 * 60_000;
+  return new Promise<string | null>((good) => {
+    asked.set(requestId, good);
+    setTimeout(good, most, null);
+    window.webContents.send("ssh-password", { requestId, destination, username, prompt, expiresAt: new Date(Date.now() + most).toISOString() });
+  }).finally(() => {
+    asked.delete(requestId);
+    if (!window.isDestroyed()) window.webContents.send("ssh-password-settled", requestId);
+  });
+}
+answer("ssh-answer", (requestId: string, password: string | null) => {
+  if (!asked.has(requestId)) throw new Error("This question is no longer pending.");
+  asked.get(requestId)!(password);
 });
 
 const addressPage = path.join(import.meta.dirname, "address.html");
@@ -174,6 +259,7 @@ const askAddress = (say = "") => window.loadFile(addressPage, { query: { url: co
 function changeCompany() {
   server?.child.kill();
   server = undefined;
+  leaveDevices();
   void askAddress();
 }
 
@@ -218,8 +304,18 @@ app.whenReady().then(() => {
     const stopped = -3; // by another page that opens instead
     if (isMainFrame && code !== stopped) void askAddress("Could not reach it. Check your connection.");
   });
+  powerMonitor.on("resume", () => void ssh?.then((it) => it.check()).catch(() => {}));
   void (company ? openCompany() : askAddress());
   void keepUpdated();
 });
 app.on("window-all-closed", () => app.quit());
-app.on("will-quit", () => server?.child.kill());
+app.on("will-quit", (event) => {
+  server?.child.kill();
+  leaveDevices();
+  if (!leaving) return;
+  // What the app started on other devices goes off too, if they answer soon.
+  event.preventDefault();
+  const left = leaving;
+  leaving = undefined;
+  void Promise.race([left, new Promise((next) => setTimeout(next, 15_000))]).then(() => app.quit());
+});

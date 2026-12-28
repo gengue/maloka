@@ -1,8 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
-import { CloudIcon, LaptopIcon } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import { CloudIcon, LaptopIcon, PlusIcon, ServerIcon } from "lucide-react";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../components/ui/popover";
@@ -12,19 +12,24 @@ import { cn } from "../../lib/utils";
 import { moveDraftToProject } from "../../lib/moveDraftToProject";
 import { useProjects } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { AddDevice } from "./add-device";
 import { useComputer } from "./computer";
+import { useDeviceName, useDevices, useFolder } from "./devices";
 import { me } from "../shared/me";
-import { useApi } from "../shared/parts";
+import { failed, Hint, useApi } from "../shared/parts";
 
-// Where an assistant works: in the company's cloud, or on the computer in front of the person.
+// Where an assistant works: in the company's cloud, on the computer in front of the person, or on another device of theirs.
 
 type Installer = { name: string; system: string };
 
 /** What a place is called, with its sign. */
 export function usePlace(environment: EnvironmentId) {
-  return environment === usePrimaryEnvironmentId()
-    ? { name: "Cloud", icon: CloudIcon, cloud: true }
-    : { name: "This computer", icon: LaptopIcon, cloud: false };
+  const primary = usePrimaryEnvironmentId();
+  const device = useDeviceName(environment);
+  if (environment === primary) return { name: "Cloud", icon: CloudIcon, cloud: true };
+  return device === null
+    ? { name: "This computer", icon: LaptopIcon, cloud: false }
+    : { name: device, icon: ServerIcon, cloud: false, device: true };
 }
 
 /** Explains where this chat works. It stays there: another place needs another chat. */
@@ -37,7 +42,7 @@ export function PlaceHelp({
   trigger: ReactElement<Record<string, unknown>>;
   children: ReactNode;
 }) {
-  const { name, cloud } = usePlace(environment);
+  const { name, cloud, device } = usePlace(environment);
   return (
     <Popover>
       <PopoverTrigger render={trigger}>{children}</PopoverTrigger>
@@ -47,7 +52,9 @@ export function PlaceHelp({
           <p className="text-muted-foreground">
             {cloud
               ? "The assistant uses a private computer in your company's cloud. It keeps working after you close this page."
-              : "The assistant uses the files and programs of this computer. It stops when the app closes or the computer sleeps."}
+              : device
+                ? "The assistant is the one installed on this device, with its files and programs."
+                : "The assistant uses the files and programs of this computer. It stops when the app closes or the computer sleeps."}
           </p>
           <p className="text-muted-foreground">
             A chat stays where it started. To change the place, start a new chat.
@@ -88,9 +95,16 @@ export function ChoosePlace({
   const primary = usePrimaryEnvironmentId();
   const projects = useProjects();
   const open = useNewThreadHandler();
+  const mine = useDevices();
+  const devices = me.space ? [] : mine;
+  const folder = useFolder();
+  const [adding, setAdding] = useState(false);
+  const chosen = activeProjectRef?.environmentId;
   const cloud = projects.find((one) => one.environmentId === primary);
-  const computer = projects.find((one) => one.environmentId !== primary);
-  const here = computer !== undefined && activeProjectRef?.environmentId === computer.environmentId;
+  const computer = projects.find(
+    ({ environmentId }) =>
+      environmentId !== primary && !mine.some((one) => one.environmentId === environmentId),
+  );
   const choose = (project: typeof cloud) => {
     if (!project || project.environmentId === activeProjectRef?.environmentId) return;
     if (draftId !== null && moveDraftToProject(draftId, project)) return;
@@ -98,6 +112,7 @@ export function ChoosePlace({
     const prompt = draft?.prompt ?? "";
     void open(scopeProjectRef(project.environmentId, project.id), { prompt }); // the bot's name goes along
   };
+  const chooseDevice = (environment: EnvironmentId) => folder(environment).then(choose, failed);
   const look = (on: boolean) => ({
     size: "sm" as const,
     variant: on ? ("secondary" as const) : ("ghost" as const),
@@ -108,14 +123,14 @@ export function ChoosePlace({
     <div
       role="group"
       aria-label="Where it works"
-      className="flex items-center gap-1 rounded-full border bg-background/60 p-1"
+      className="flex flex-wrap items-center justify-center gap-1 rounded-3xl border bg-background/60 p-1"
     >
-      <Button {...look(!here)} onClick={() => choose(cloud)}>
+      <Button {...look(chosen === undefined || chosen === primary)} onClick={() => choose(cloud)}>
         <CloudIcon />
         Cloud
       </Button>
       {computer ? (
-        <Button {...look(here)} onClick={() => choose(computer)}>
+        <Button {...look(chosen === computer.environmentId)} onClick={() => choose(computer)}>
           <LaptopIcon />
           This computer
         </Button>
@@ -130,6 +145,33 @@ export function ChoosePlace({
           </PopoverPopup>
         </Popover>
       )}
+      {devices.map(({ environmentId, label, connection }) => (
+        <Button
+          key={environmentId}
+          {...look(chosen === environmentId)}
+          disabled={connection.phase !== "connected"}
+          onClick={() => void chooseDevice(environmentId)}
+        >
+          <ServerIcon />
+          <span className="max-w-40 truncate">{label}</span>
+        </Button>
+      ))}
+      {me.space ? null : (
+        <Hint text="Add a device">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="rounded-full text-muted-foreground"
+            aria-label="Add a device"
+            onClick={() => setAdding(true)}
+          >
+            <PlusIcon />
+          </Button>
+        </Hint>
+      )}
+      {adding ? (
+        <AddDevice onClose={() => setAdding(false)} onAdded={(one) => void chooseDevice(one)} />
+      ) : null}
     </div>
   );
 }

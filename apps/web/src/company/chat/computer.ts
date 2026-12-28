@@ -1,11 +1,24 @@
-import type { DesktopEnvironmentBootstrap } from "@t3tools/contracts/ipc";
+import {
+  bootstrapRemoteBearerSession,
+  fetchRemoteSessionState,
+} from "@t3tools/client-runtime/authorization";
+import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
+import type { DesktopBridge, DesktopEnvironmentBootstrap } from "@t3tools/contracts/ipc";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import type * as HttpClient from "effect/http/HttpClient";
 import { create } from "zustand";
 
 import { api } from "../shared/api";
 
 /** What the program around this page needs to run the assistant on this computer. */
 type Setup = { pass: string; files: Record<string, string>; settings: Record<string, unknown> };
-type Shell = { start: (setup: Setup) => Promise<DesktopEnvironmentBootstrap> };
+type Shell = {
+  start: (setup: Setup) => Promise<DesktopEnvironmentBootstrap>;
+  /** Not in the first versions of the app. */
+  ssh?: Partial<DesktopBridge>;
+};
+const shell = (window as { maloka?: Shell }).maloka;
 
 let here: DesktopEnvironmentBootstrap[] = [];
 
@@ -20,7 +33,6 @@ export const useComputer = create<{
 
 /** Starts the assistant on this computer, if this page is inside a program that can. */
 export async function startComputer(): Promise<void> {
-  const shell = (window as { maloka?: Shell }).maloka;
   if (!shell) return;
   useComputer.setState({ state: "starting" });
   try {
@@ -31,3 +43,37 @@ export async function startComputer(): Promise<void> {
     throw error;
   }
 }
+
+const ask = <A, E>(what: Effect.Effect<A, E, HttpClient.HttpClient>) =>
+  Effect.runPromise(what.pipe(Effect.provide(FetchHttpClient.layer))).catch((error) => {
+    // T3 Code's web looks for this sign, to explain that the device has another version.
+    const broken = error?._tag === "EnvironmentInternalError" || error?.status === 500;
+    throw new Error(`${broken ? "[ssh_http:500] " : ""}${error?.message ?? error}`);
+  });
+
+/** T3 Code's web asks this for other devices over SSH, as it asks its own desktop app. A browser cannot reach them that way. */
+export const sshBridge =
+  shell?.ssh &&
+  ({
+    ...shell.ssh,
+    // Without a claim: a connection that was given up stays open until the app closes, and serves the next try.
+    ensureSshEnvironment: async (device, options) => {
+      try {
+        return await shell.ssh!.ensureSshEnvironment!(device, { ...options, claimTunnel: false });
+      } catch (error) {
+        // Ours is newer than the one at work there, and would have to change its data to get in.
+        if (String(error).includes("ServerOwnsDatabaseError"))
+          throw new Error(
+            "An older T3 Code is running there. Update it, or add the device with its T3 Code link.",
+            { cause: error },
+          );
+        throw error;
+      }
+    },
+    fetchSshEnvironmentDescriptor: (httpBaseUrl) =>
+      ask(fetchRemoteEnvironmentDescriptor({ httpBaseUrl })),
+    bootstrapSshBearerSession: (httpBaseUrl, credential) =>
+      ask(bootstrapRemoteBearerSession({ httpBaseUrl, credential })),
+    fetchSshSessionState: (httpBaseUrl, bearerToken) =>
+      ask(fetchRemoteSessionState({ httpBaseUrl, bearerToken })),
+  } as DesktopBridge);

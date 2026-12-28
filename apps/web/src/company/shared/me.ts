@@ -33,9 +33,10 @@ export async function start(): Promise<void> {
   }
   document.title = me.product;
   document.documentElement.dataset.mode = isSimple() ? "simple" : "advanced";
-  // T3 Code's settings live in the browser. Someone else's must not carry over on a shared computer.
+  // T3 Code's settings and the person's devices live in the browser. Someone else's must not carry over on a shared computer.
   if (localStorage.getItem("company:person") !== me.email) {
     localStorage.clear();
+    await forgetDatabases();
     localStorage.setItem("company:person", me.email);
     // The same start as in index.html, which clear() just undid.
     localStorage.setItem("t3code:theme", "maloka");
@@ -49,9 +50,28 @@ export async function start(): Promise<void> {
     };
     localStorage.setItem(SETTINGS, JSON.stringify(settings));
   }
+  // Then the other tabs start again, so that none stays connected to the devices of whoever was here before.
+  addEventListener("storage", ({ key, newValue }) => {
+    if (key === "company:person" && newValue !== me.email) location.reload();
+  });
   await prepareFolder();
   // The page does not wait for it: without this computer everything else works.
   if (currentSpace() === null) startComputer().catch((error) => console.error("computer", error));
+}
+
+/** Other tabs let go of theirs when asked, and T3 Code makes them again. */
+async function forgetDatabases() {
+  const all = await indexedDB.databases();
+  await Promise.all(
+    all.map(
+      ({ name }) =>
+        new Promise((done, failed) => {
+          const request = indexedDB.deleteDatabase(name!);
+          request.onsuccess = request.onblocked = done;
+          request.onerror = failed;
+        }),
+    ),
+  );
 }
 
 /** T3 Code asks for its own addresses. In a team space they say which one. */

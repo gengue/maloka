@@ -54,10 +54,7 @@ jobs:
         with: { node-version: 24, cache: npm, cache-dependency-path: apps/desktop/package-lock.json }
 
       - name: Get the parts
-        run: |
-          npm ci --no-audit --no-fund & install=$!
-          node parts.ts
-          wait $install
+        run: npm ci --no-audit --no-fund && node parts.ts
 
       - name: Mac's key for notarizing
         if: runner.os == 'macOS'

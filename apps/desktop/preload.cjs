@@ -1,6 +1,26 @@
 const { contextBridge, ipcRenderer } = require("electron");
-// `start` is for the company's web and `open` for our page that asks for its address. Each answers only to its own.
+// Without the words that Electron puts before what went wrong.
+const ask = (name, ...asked) =>
+  ipcRenderer.invoke(name, ...asked).catch((error) => {
+    throw new Error(error.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ""));
+  });
+const hear = (name) => (listener) => {
+  const heard = (_event, what) => listener(what);
+  ipcRenderer.on(name, heard);
+  return () => ipcRenderer.removeListener(name, heard);
+};
+// `open` is for our page that asks for the company's address, and the others for the company's web. Each answers only to its own.
 contextBridge.exposeInMainWorld("maloka", {
-  start: (setup) => ipcRenderer.invoke("start", setup),
-  open: (address) => ipcRenderer.invoke("open", address),
+  start: (setup) => ask("start", setup),
+  open: (address) => ask("open", address),
+  // With the names that T3 Code's web uses.
+  ssh: {
+    discoverSshHosts: () => ask("ssh-hosts"),
+    resolveSshHost: (alias) => ask("ssh-resolve", alias),
+    ensureSshEnvironment: (device, options) => ask("ssh-ensure", device, options),
+    disconnectSshEnvironment: (device) => ask("ssh-disconnect", device),
+    onSshPasswordPrompt: hear("ssh-password"),
+    onSshPasswordPromptSettled: hear("ssh-password-settled"),
+    resolveSshPasswordPrompt: (id, password) => ask("ssh-answer", id, password),
+  },
 });

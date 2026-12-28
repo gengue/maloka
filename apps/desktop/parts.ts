@@ -1,9 +1,10 @@
 // Gets what goes in the app beside our window: T3 Code's own server release and OpenCode, both as they are published and in the
-// versions that the cloud uses. Usage: parts.ts [--x64 | --arm64]
-import { execFileSync } from "node:child_process";
+// versions that the cloud uses, and T3 Code's way to reach other devices, made from its source. Usage: parts.ts [--x64 | --arm64]
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 
 const here = import.meta.dirname;
 const read = (file: string) => fs.readFileSync(path.join(here, "../..", file), "utf8");
@@ -18,11 +19,13 @@ const to = path.join(here, ".run", `${system === "darwin" ? "mac" : windows ? "w
 const made = path.join(to, "versions.json");
 const versions = JSON.stringify({ t3, opencode });
 
+const ssh = getSsh();
 if (!fs.existsSync(made) || fs.readFileSync(made, "utf8") !== versions) {
   fs.rmSync(to, { recursive: true, force: true });
   await Promise.all([getT3(), getOpenCode()]);
   fs.writeFileSync(made, versions);
 }
+await ssh;
 console.log(`T3 Code ${t3} and OpenCode ${opencode} are in ${to}`);
 
 async function getT3() {
@@ -38,6 +41,26 @@ async function getOpenCode() {
   const name = `@opencode/cli-${windows ? "windows" : system}-${arch}${arch === "x64" ? "-baseline" : ""}`;
   const { dist } = JSON.parse(String(await get(`https://registry.npmjs.org/${name}/${opencode}`)));
   unpack(await get(dist.tarball), "opencode.tgz", "sha512", "base64", dist.integrity.replace("sha512-", ""), "opencode");
+}
+
+/** ssh.ts and the part of T3 Code that it uses, in one file. T3 Code does not publish that part by itself. */
+async function getSsh() {
+  const source = fs.readFileSync(path.join(here, "ssh.ts"), "utf8");
+  const file = path.join(here, ".run/ssh.cjs");
+  const banner = `// T3 Code ${t3}, ${createHash("sha256").update(source).digest("hex")}`;
+  if (fs.existsSync(file) && fs.readFileSync(file, "utf8").startsWith(banner)) return;
+  const from = path.join(here, ".run/t3-source");
+  fs.rmSync(from, { recursive: true, force: true });
+  const run = promisify(execFile);
+  await run("git", ["-c", "core.longpaths=true", "clone", "-q", "--depth", "1", "--branch", `v${t3}`, "https://github.com/pingdotgg/t3code", from]);
+  // A name with an ending on Windows, which only its shell finds. There is nothing in it to escape.
+  await run("corepack pnpm install --frozen-lockfile --ignore-scripts --filter @t3tools/ssh...", { cwd: from, shell: true, maxBuffer: 1e8,
+    env: { ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" } });
+  const entry = path.join(from, "packages/ssh/src/maloka.ts");
+  fs.writeFileSync(entry, source);
+  const { build } = await import("esbuild");
+  await build({ entryPoints: [entry], outfile: file, bundle: true, platform: "node", target: "node24", format: "cjs", banner: { js: banner }, legalComments: "eof" });
+  fs.rmSync(from, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 });
 }
 
 async function get(url: string) {

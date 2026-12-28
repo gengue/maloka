@@ -4,6 +4,9 @@ A window on the company's Maloka, with T3 Code's server and OpenCode beside it f
 [electron-builder](https://www.electron.build) from Electron, T3 Code's own server release and OpenCode's npm package, all as they are
 published. T3 Code's and OpenCode's versions are those of `compose.yaml` and `apps/environment/Dockerfile`.
 
+People reach their own devices with T3 Code's SSH package, which it does not publish. `parts.ts` makes `.run/ssh.cjs` from T3 Code's source of that
+version and `ssh.ts`, and runs it in the app's main process. It uses the `ssh` program of the computer. Signing in with a password was tried only on macOS.
+
 | System | Installer | Notes |
 | --- | --- | --- |
 | macOS, Apple silicon | `Maloka-arm64.dmg` | T3 Code publishes no server for Macs with Intel |

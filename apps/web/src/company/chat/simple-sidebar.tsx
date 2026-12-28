@@ -10,7 +10,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   EllipsisIcon,
-  LaptopIcon,
   PlusIcon,
   SearchIcon,
   StoreIcon,
@@ -49,6 +48,7 @@ import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useBotOf, useFace } from "./chat-face";
 import { CompanyLogo, Logo } from "../shared/logo";
 import { askedByMain, atWork, isMain, useMyBots, WORKING } from "./main-chat";
+import { usePlace } from "./place";
 import { me } from "../shared/me";
 import { chatTitle } from "../files/sharing";
 import { AccountMenu } from "../account/account-menu";
@@ -68,8 +68,10 @@ export function SimpleSidebar() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const newChat = useNewChat();
   useSettling();
+  const cloud = usePrimaryEnvironmentId();
   const all = useVisibleThreadShells()
-    .filter((thread) => thread.archivedAt === null)
+    // A team's space does not show the chats on one's own devices.
+    .filter((one) => one.archivedAt === null && (!me.space || one.environmentId === cloud))
     .toSorted((a, b) => lastUse(b) - lastUse(a));
   const botOf = useBotOf();
   const mine = all.filter((thread) => !ofMain(thread) && thread.lineage.parentThreadId === null);
@@ -501,7 +503,7 @@ const ofMain = (thread: EnvironmentThreadShell) => isMain(thread.id) || askedByM
 
 function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: string }) {
   const face = useFace(thread.id, thread.title);
-  const cloud = usePrimaryEnvironmentId();
+  const { name: place, icon: Place, cloud } = usePlace(thread.environmentId);
   const ref = scopeThreadRef(thread.environmentId, thread.id);
   const early = useThreadIntentPrefetch(ref);
   const { openMenu } = useThreadActionMenu({
@@ -571,9 +573,7 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
         >
           {chatTitle(thread.title)}
         </span>
-        {thread.environmentId === cloud ? null : (
-          <LaptopIcon aria-label="On a computer" className="size-3.5" />
-        )}
+        {cloud ? null : <Place aria-label={`Works in: ${place}`} className="size-3.5" />}
         <span className="flex min-w-6 shrink-0 items-center justify-end text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/chat:opacity-0 group-hover/chat:opacity-0 pointer-coarse:mr-6">
           {status ? (
             <Hint text={m(status.label)}>

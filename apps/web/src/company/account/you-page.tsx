@@ -16,6 +16,7 @@ import { Apps } from "./apps";
 import { Connections } from "./connections";
 import { CompanyWords } from "../admin/context-tab";
 import { Computers } from "./computers";
+import { Devices } from "./devices";
 import { Keys } from "./keys";
 import { LedTeams } from "./led-teams";
 import { MemoryTab } from "./memory";
@@ -56,6 +57,7 @@ export function YouPage() {
           <Subscriptions />
           <Connections />
           <Apps />
+          <Devices />
           <Computers />
           <Keys />
         </>
