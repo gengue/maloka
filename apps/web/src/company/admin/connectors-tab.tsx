@@ -236,6 +236,7 @@ export function NewConnector({
     selfHosted,
     more = false,
     chosen: _,
+    icon: _icon,
     ...rest
   }: Partial<Known> = known ?? {};
   // Only the site is asked, and what comes after it is always the same.
