@@ -262,7 +262,7 @@ func (a *App) allPrograms(w http.ResponseWriter, r *http.Request, _ db.User) err
 	if err != nil {
 		return err
 	}
-	on, err := a.envs.running(r.Context(), "app")
+	on, err := a.envs.running(r.Context(), a.envs.own, "app")
 	if err != nil {
 		return err
 	}

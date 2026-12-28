@@ -91,6 +91,9 @@ func (a *App) programBy(ctx context.Context, pass string) (db.ProgramRow, bool) 
 	if err != nil {
 		return db.ProgramRow{}, false
 	}
+	if ctx.Value(fromServer{}) != nil { // apps are all here
+		return db.ProgramRow{}, false
+	}
 	row, err := a.q.Program(ctx, db.ProgramParams{ID: &id})
 	return row, err == nil && hmac.Equal([]byte(pass), []byte(a.programPass(row))) && !row.Gone && !row.Program.Off
 }
@@ -148,7 +151,7 @@ func (p *Programs) hold(ctx context.Context, id, account int64, do func(ctx cont
 // stop turns a program off. What it keeps stays in its volume.
 func (p *Programs) stop(ctx context.Context, id int64) error {
 	p.of(id).ready = false
-	err := p.envs.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/stop?t=5", nil, nil)
+	err := p.envs.own.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/stop?t=5", nil, nil)
 	if docker.Missing(err) {
 		return nil
 	}
@@ -168,7 +171,7 @@ func (p *Programs) run(ctx context.Context, row db.ProgramRow, version int32, m 
 		if err := p.create(ctx, row, version, m); err != nil {
 			return err
 		}
-		return p.envs.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/start", nil, nil)
+		return p.envs.own.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/start", nil, nil)
 	}()
 	if err != nil {
 		return err
@@ -196,7 +199,7 @@ func (p *Programs) answers(ctx context.Context, row db.ProgramRow, strict bool) 
 		}
 		if try%5 == 0 {
 			var found struct{ State struct{ Running bool } }
-			if err := p.envs.docker.Do(ctx, "GET", "/containers/"+p.name(id)+"/json", nil, &found); err == nil && !found.State.Running {
+			if err := p.envs.own.docker.Do(ctx, "GET", "/containers/"+p.name(id)+"/json", nil, &found); err == nil && !found.State.Running {
 				return errors.New("It ended right after it started.")
 			}
 		}
@@ -223,7 +226,7 @@ func (p *Programs) answers(ctx context.Context, row db.ProgramRow, strict bool) 
 
 // makeRoom keeps how many are on within what the server is given for them: the one unused for longest goes off.
 func (p *Programs) makeRoom(ctx context.Context, id int64) error {
-	on, err := p.envs.running(ctx, "app")
+	on, err := p.envs.running(ctx, p.envs.own, "app")
 	if err != nil || on[id] || len(on) < p.AppsOn {
 		return err
 	}
@@ -257,11 +260,11 @@ func (p *Programs) makeRoom(ctx context.Context, id int64) error {
 
 // create leaves a stopped container of this version, making it again only if something changed.
 func (p *Programs) create(ctx context.Context, row db.ProgramRow, version int32, m manifest) error {
-	id, d := row.Program.ID, p.envs.docker
+	id, d := row.Program.ID, p.envs.own.docker
 	if err := p.unpack(ctx, row, version); err != nil {
 		return err
 	}
-	if err := p.envs.connectTo(ctx, p.name(id), "app", p.slot(id)); err != nil {
+	if err := p.envs.connectTo(ctx, p.envs.own, p.name(id), "app", p.slot(id)); err != nil {
 		return err
 	}
 	models, err := p.envs.AllModels(ctx)
@@ -324,7 +327,7 @@ func (p *Programs) create(ctx context.Context, row db.ProgramRow, version int32,
 
 // logs are the last lines that it wrote.
 func (p *Programs) logs(ctx context.Context, row db.ProgramRow) (string, error) {
-	said, err := p.envs.docker.Open(ctx, "GET", "/containers/"+p.name(row.Program.ID)+"/logs?stdout=1&stderr=1&tail=100", nil)
+	said, err := p.envs.own.docker.Open(ctx, "GET", "/containers/"+p.name(row.Program.ID)+"/logs?stdout=1&stderr=1&tail=100", nil)
 	if err != nil {
 		return "", err
 	}
@@ -346,8 +349,8 @@ func (p *Programs) Delete(ctx context.Context, id, account int64) error {
 		if err := p.empty(ctx, id); err != nil {
 			return err
 		}
-		d := p.envs.docker
-		d.Do(ctx, "POST", "/networks/"+p.name(id)+"/disconnect", map[string]any{"Container": p.envs.self, "Force": true}, nil)
+		d := p.envs.own.docker
+		d.Do(ctx, "POST", "/networks/"+p.name(id)+"/disconnect", map[string]any{"Container": p.envs.own.self(), "Force": true}, nil)
 		if err := d.Do(ctx, "DELETE", "/networks/"+p.name(id), nil, nil); err != nil && !docker.Missing(err) {
 			return err
 		}
@@ -387,7 +390,7 @@ func (p *Programs) Watch(ctx context.Context) {
 }
 
 func (p *Programs) sweep(ctx context.Context) error {
-	on, err := p.envs.running(ctx, "app")
+	on, err := p.envs.running(ctx, p.envs.own, "app")
 	if err != nil {
 		return err
 	}
@@ -439,7 +442,7 @@ func (p *Programs) look(ctx context.Context, row db.ProgramRow, always bool) err
 	}
 	// ponytail: Docker gives volumes no limit, so what a program writes between two looks is not caught. A disk of their own
 	// for the volumes, with quotas, if that matters.
-	if out, err := p.envs.docker.Run(ctx, p.name(id), "/", "du", "-sk", programHome); err == nil {
+	if out, err := p.envs.own.docker.Run(ctx, p.name(id), "/", "du", "-sk", programHome); err == nil {
 		if used, _ := strconv.ParseInt(strings.Fields(string(out) + " 0")[0], 10, 64); used<<10 > programSpace {
 			if err := p.stop(ctx, id); err != nil {
 				return err

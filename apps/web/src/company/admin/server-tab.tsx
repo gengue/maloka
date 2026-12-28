@@ -6,6 +6,7 @@ import { api, type Size } from "../shared/api";
 import { when } from "../shared/format";
 import { done, failed, List, Row, Section, useApi, useEvery } from "../shared/parts";
 import { usePeople } from "./people";
+import { Servers } from "./servers";
 
 type Room = { free: number; total: number };
 type Server = {
@@ -43,6 +44,7 @@ export function ServerTab() {
   };
   return (
     <>
+      <Servers groups={people?.groups ?? []} copies={backup.on} />
       <Section title="Room left">
         <List>
           <Room name="Memory" room={memory} />

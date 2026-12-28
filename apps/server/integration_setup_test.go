@@ -10,6 +10,7 @@ import (
 
 	"platform/db"
 	"platform/internal/docker"
+	"platform/internal/tunnel"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -35,11 +36,11 @@ func newApp(ctx context.Context, shared string) *App {
 	if err := migrate(ctx, pool); err != nil {
 		panic(err)
 	}
-	a := &App{Config: config, pool: pool, q: db.New(pool)}
+	a := &App{Config: config, pool: pool, q: db.New(pool), modelCalls: tunnel.NewQueue(), wayOut: tunnel.NewQueue()}
 	a.auth = &Auth{Config: config, q: a.q, provider: provider(os.Getenv("INTEG_SIM") + "/dcr")}
 	a.envs = newEnvironments(config, a.q)
-	a.envs.docker = &docker.Client{HTTP: &http.Client{Transport: noDocker{}}} // the tests start no environments
-	a.envs.authorities = []byte("test")                                       // NEW
+	a.envs.own.docker = &docker.Client{HTTP: &http.Client{Transport: noDocker{}}} // the tests start no environments
+	a.envs.authorities = []byte("test")                                           // NEW
 	return a
 }
 

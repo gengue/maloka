@@ -27,6 +27,7 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `23-listening` | What the company learns from groups in Google Chat and Slack, also in Chrome |
 | `24-gitlab` | A company's own GitLab, also in Chrome and in T3 Code's pages |
 | `25-market` | Icons, what is verified, who publishes, and what everyone has, in Chrome |
+| `26-servers` | A second server, in a Docker inside Docker: connecting it, moving someone, going away in the middle, its copies and losing it |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 
 By hand:

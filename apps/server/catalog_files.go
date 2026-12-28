@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"platform/db"
@@ -198,7 +199,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 			return err
 		}
 	}
-	return nil
+	return e.on(id).receives(ctx, e.SharedDir, strconv.FormatInt(id, 10)+"/catalog")
 }
 
 // prune removes what is no longer in the catalog.

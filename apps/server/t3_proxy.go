@@ -35,6 +35,14 @@ func (a *App) toT3(w http.ResponseWriter, r *http.Request, user db.User) error {
 	return a.toEnvironment(w, r, space, role == "viewer")
 }
 
+// notStarted is what the person reads. Only what was written for them says more.
+func notStarted(err error) error {
+	if known, ok := err.(problem); ok {
+		return known
+	}
+	return problem{http.StatusBadGateway, "Your environment did not start. Try again."}
+}
+
 // T3 Code's own addresses.
 var t3Paths = []string{"/ws", "/api/", "/.well-known/", "/oauth/", "/mcp/"}
 
@@ -48,10 +56,7 @@ func (a *App) toEnvironment(w http.ResponseWriter, r *http.Request, user db.User
 	address, token, err := a.envs.Start(r.Context(), user.ID, reads)
 	if err != nil {
 		log.Printf("environment %d: %v", user.ID, err)
-		if err == errNoRoom {
-			return err
-		}
-		return problem{http.StatusBadGateway, "Your environment did not start. Try again."}
+		return notStarted(err)
 	}
 	proxy := httputil.ReverseProxy{
 		FlushInterval: -1,
@@ -91,7 +96,7 @@ func (a *App) toEnvironment(w http.ResponseWriter, r *http.Request, user db.User
 	return nil
 }
 
-// wakes turns an environment on again when it went down by itself, and repeats the request that found out.
+// wakes turns an environment on again when it went down by itself, or waits for it if it was starting, and repeats the request that found out.
 type wakes struct {
 	*App
 	id    int64
@@ -100,10 +105,12 @@ type wakes struct {
 
 func (t wakes) RoundTrip(r *http.Request) (*http.Response, error) {
 	res, err := t3.Transport.RoundTrip(r)
-	var failed *net.OpError
-	// Only what never left, and has nothing to send twice.
-	if !errors.As(err, &failed) || failed.Op != "dial" || r.Body != nil || r.Context().Err() != nil {
+	// Only what never arrived, and has nothing to send twice.
+	if !unheard(res, err) || r.Body != nil || r.Context().Err() != nil {
 		return res, err
+	}
+	if res != nil {
+		res.Body.Close()
 	}
 	t.envs.Lost(t.id)
 	_, token, err := t.envs.Start(r.Context(), t.id, t.reads)
@@ -113,6 +120,15 @@ func (t wakes) RoundTrip(r *http.Request) (*http.Response, error) {
 	again := r.Clone(r.Context())
 	again.Header.Set("Authorization", "Bearer "+token)
 	return t3.Transport.RoundTrip(again)
+}
+
+// unheard says whether T3 Code did not get a request: nobody answered, or it was starting, which it says with a 503 of its own.
+func unheard(res *http.Response, err error) bool {
+	if err == nil {
+		return res.StatusCode == http.StatusServiceUnavailable && res.Header.Get("Retry-After") != ""
+	}
+	var failed *net.OpError
+	return errors.As(err, &failed) && failed.Op == "dial"
 }
 
 func ours(cookie string) bool { return strings.HasPrefix(strings.TrimPrefix(cookie, "__Host-"), "ws_") }

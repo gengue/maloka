@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"runtime"
 	"testing"
 )
 
@@ -28,7 +29,7 @@ func TestASizeFitsItsServer(t *testing.T) {
 func checkSizes(t *testing.T, a *App, ana, bruno *tester) {
 	a.Normal = Size{4, 2, 20}
 	a.envs.Normal = a.Normal
-	a.envs.memory = func() room { return room{} }
+	a.envs.own.at = serverState{CPUs: 8, Arch: runtime.GOARCH}
 	ctx := context.Background()
 	var team int64
 	if err := a.pool.QueryRow(ctx, "insert into groups (name) values ('Builders') returning id").Scan(&team); err != nil {

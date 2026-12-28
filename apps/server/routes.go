@@ -21,6 +21,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("GET /callback", a.auth.Callback)
 	a.desktopRoutes(m)
 	a.screenRoutes(m)
+	a.workerRoutes(m)
 
 	// T3 Code's own addresses, answered by the person's environment.
 	for _, path := range t3Paths {

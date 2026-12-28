@@ -11,11 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
-// One server for everyone: what each environment may take of it, and what is turned off when it gets short.
+// What everyone on a server shares: what each environment may take of it, and what is turned off when it gets short.
 
 const (
 	restTime     = 2 * time.Minute  // an environment used more recently is never turned off to make room
@@ -55,56 +54,48 @@ func parseMemory(text string) room {
 	return room{kb("MemAvailable"), kb("MemTotal")}
 }
 
-// disk is the one with Docker's volumes: the shared folder is one of them.
-func (c Config) disk() room {
-	var s syscall.Statfs_t
-	if err := syscall.Statfs(c.SharedDir, &s); err != nil {
-		return room{}
-	}
-	return room{s.Bavail * uint64(s.Bsize), s.Blocks * uint64(s.Bsize)}
-}
-
-// capacity is what has to be known to decide who can start.
+// capacity is what has to be known to decide who can start on a server.
 type capacity struct {
 	mu       sync.Mutex // held while making room, so that each one sees what the one before took
 	starting int
 }
 
-func (e *Environments) short(percent int) bool {
-	return e.memory().without(uint64(e.capacity.starting) * starterBytes).under(percent)
+func (s *Server) short(ctx context.Context, percent int) bool {
+	return s.now(ctx).Memory.without(uint64(s.capacity.starting) * starterBytes).under(percent)
 }
 
 // makeRoom keeps memory free for one more environment. The returned function says that it has started, or not.
 func (e *Environments) makeRoom(ctx context.Context, id int64) (func(), error) {
-	if on, err := e.Running(ctx); err != nil || on[id] {
+	s := e.on(id)
+	if on, err := e.running(ctx, s, "environment"); err != nil || on[id] {
 		return func() {}, err // it has its memory already
 	}
-	e.capacity.mu.Lock()
-	defer e.capacity.mu.Unlock()
-	e.capacity.starting++
-	if e.short(e.FreeMemory) {
-		e.relieve(ctx)
-		if e.short(min(e.FreeMemory, lastMemory)) {
-			e.capacity.starting--
+	s.capacity.mu.Lock()
+	defer s.capacity.mu.Unlock()
+	s.capacity.starting++
+	if s.short(ctx, e.FreeMemory) {
+		e.relieve(ctx, s)
+		if s.short(ctx, min(e.FreeMemory, lastMemory)) {
+			s.capacity.starting--
 			return nil, errNoRoom
 		}
 	}
 	return func() {
-		e.capacity.mu.Lock()
-		e.capacity.starting--
-		e.capacity.mu.Unlock()
+		s.capacity.mu.Lock()
+		s.capacity.starting--
+		s.capacity.mu.Unlock()
 	}, nil
 }
 
 // relieve turns off what nobody uses, the longest unused first, until enough memory is free. Needs capacity.mu.
-func (e *Environments) relieve(ctx context.Context) {
-	on, err := e.Running(ctx)
+func (e *Environments) relieve(ctx context.Context, s *Server) {
+	on, err := e.running(ctx, s, "environment")
 	if err != nil {
 		log.Println("memory:", err)
 		return
 	}
 	for _, id := range e.idlest(on) {
-		if !e.short(e.FreeMemory) {
+		if !s.short(ctx, e.FreeMemory) {
 			return
 		}
 		e.look(ctx, id, restTime)
@@ -130,7 +121,7 @@ func (e *Environments) measure(ctx context.Context, id int64) {
 	if _, err := e.sizeOf(ctx, id); err != nil { // it may be another by now
 		log.Printf("environment %d: %v", id, err)
 	}
-	out, err := e.docker.Run(ctx, e.name(id), "/", "sh", "-c", "du -skx /home/node 2>/dev/null || true") // some can go away meanwhile
+	out, err := e.on(id).docker.Run(ctx, e.name(id), "/", "sh", "-c", "du -skx /home/node 2>/dev/null || true") // some can go away meanwhile
 	if err != nil {
 		log.Printf("environment %d: could not count its files: %v", id, err)
 		return
@@ -166,12 +157,14 @@ func (e *Environments) full(ctx context.Context, id int64) string {
 // watchFiles counts everyone's files from time to time, one after another so that the disk can do something else.
 func (e *Environments) watchFiles(ctx context.Context) {
 	for ctx.Err() == nil {
-		on, err := e.Running(ctx)
-		if err != nil {
-			log.Println("files:", err)
-		}
-		for id := range on {
-			e.checkFiles(ctx, id)
+		for _, s := range e.connected() {
+			on, err := e.running(ctx, s, "environment")
+			if err != nil {
+				log.Println("files:", err)
+			}
+			for id := range on {
+				e.checkFiles(ctx, s, id)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -182,8 +175,8 @@ func (e *Environments) watchFiles(ctx context.Context) {
 
 // checkFiles counts someone's files if it is time to. Whoever is over the limit and goes on filling a disk that is almost
 // full is stopped, because everyone shares it.
-func (e *Environments) checkFiles(ctx context.Context, id int64) {
-	env, low := e.of(id), e.disk().under(diskReserve)
+func (e *Environments) checkFiles(ctx context.Context, s *Server, id int64) {
+	env, low := e.of(id), s.now(ctx).Disk.under(diskReserve)
 	if !low && !e.over(id) && time.Since(time.Unix(env.counted.Load(), 0)) < measureEvery {
 		return
 	}

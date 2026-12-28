@@ -8,8 +8,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
@@ -37,17 +37,17 @@ const (
 type Environments struct {
 	Config
 	q           *db.Queries
-	docker      *docker.Client
-	self        string
+	own         *Server // the one that we are on
 	mu          sync.Mutex
 	all         map[int64]*environment
-	folder      sync.Mutex  // held while writing the company folder
-	tools       sync.Mutex  // held while using the copies of uploaded programs
-	authorities []byte      // that an environment trusts: the usual ones and our way out
-	memory      func() room // of the server
-	capacity    capacity
+	others      map[int64]*Server
+	placing     sync.Mutex
+	still       sync.RWMutex  // nobody moves while copies are made, or the database would not match the files in them
+	carrying    chan struct{} // as many as may move at the same time
+	folder      sync.Mutex    // held while writing the company folder
+	tools       sync.Mutex    // held while using the copies of uploaded programs
+	authorities []byte        // that an environment trusts: the usual ones and our way out
 	ran         func(ctx context.Context, id int64, address, token string, tasks []t3.Task) error
-	joining     sync.Mutex
 }
 
 // hostname is what T3 Code's own apps call an environment.
@@ -59,7 +59,9 @@ func hostname(product string) string {
 type environment struct {
 	stale   atomic.Bool // its agents started before the connectors changed
 	id      int64
-	catalog sync.Mutex // held while writing the catalog
+	server  atomic.Int64 // where it is, 0 if nowhere yet
+	moving  atomic.Bool  // it is on its way to another, and cannot be used
+	catalog sync.Mutex   // held while writing the catalog
 
 	lock  sync.Mutex   // held while starting or stopping
 	calls atomic.Int32 // to AI, that an app has going on
@@ -73,9 +75,10 @@ type environment struct {
 	counted atomic.Int64 // when that was
 	allowed atomic.Int64 // bytes that they may take
 
-	use  sync.Mutex
-	open int // requests and connections in progress
-	last time.Time
+	use   sync.Mutex
+	open  int                // requests and connections in progress
+	leave context.CancelFunc // stops its move to another server
+	last  time.Time
 	// Only of an app: when it last failed to start.
 	failed time.Time
 	here   map[int64]map[*context.CancelFunc]bool // in a team space, how to close what each member has open
@@ -83,7 +86,10 @@ type environment struct {
 
 func newEnvironments(c Config, q *db.Queries) *Environments {
 	self, _ := os.Hostname()
-	return &Environments{Config: c, q: q, docker: docker.New(), self: self, memory: memory, all: map[int64]*environment{}}
+	shelf := localShelf{c.SharedDir, self}
+	now, _ := shelf.state(context.Background())
+	return &Environments{Config: c, q: q, all: map[int64]*environment{}, others: map[int64]*Server{}, carrying: make(chan struct{}, 2),
+		own: &Server{id: ownServer, docker: docker.New(), shelf: shelf, volume: c.SharedVolume, at: now, ready: true}}
 }
 
 func (e *Environments) of(id int64) *environment {
@@ -120,22 +126,30 @@ func (e *Environments) Holder(ctx context.Context, pass string) (db.User, bool) 
 		return db.User{}, false
 	}
 	found, err := e.q.Holder(ctx, id)
-	return found.User, err == nil && hmac.Equal([]byte(pass), []byte(e.Pass(id, found.Generation)))
+	return found.User, err == nil && hmac.Equal([]byte(pass), []byte(e.Pass(id, found.Generation))) && e.livesThere(ctx, id)
 }
 
 // At says whose environment has this address. Only that environment can use it: each one is alone in its network.
 func (e *Environments) At(ctx context.Context, address string) (db.User, bool) {
 	from, err := netip.ParseAddrPort(address)
-	if err != nil || !from.Addr().Unmap().Is4() {
+	if err != nil {
 		return db.User{}, false
 	}
-	ip := from.Addr().Unmap().As4()
-	id := (int64(ip[2])<<8 | int64(ip[3])) / 8
-	if id == 0 || id >= addressesInUse || from.Addr().Unmap().String() != e.address(id, 3) {
+	id, ok := e.holderOf(from.Addr())
+	if !ok || !e.livesThere(ctx, id) {
 		return db.User{}, false
 	}
 	user, err := e.q.User(ctx, id)
 	return user, err == nil && user.DisabledAt == nil
+}
+
+func (e *Environments) holderOf(at netip.Addr) (int64, bool) {
+	if at = at.Unmap(); !at.Is4() {
+		return 0, false
+	}
+	ip := at.As4()
+	id := (int64(ip[2])<<8 | int64(ip[3])) / 8
+	return id, id > 0 && id < addressesInUse && at.String() == e.address(id, 3)
 }
 
 // Use marks the environment as busy until the returned function is called.
@@ -159,8 +173,14 @@ func (e *Environments) Start(ctx context.Context, id int64, reads bool) (address
 		return "", "", errors.New("no addresses left for more environments")
 	}
 	env := e.of(id)
+	if env.moving.Load() {
+		return "", "", errMoving
+	}
 	env.lock.Lock()
 	defer env.lock.Unlock()
+	if env.moving.Load() {
+		return "", "", errMoving
+	}
 	address = fmt.Sprintf("%s:%d", e.address(id, 3), envPort)
 	pick := func() string {
 		if reads {
@@ -175,6 +195,12 @@ func (e *Environments) Start(ctx context.Context, id int64, reads bool) (address
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
 	defer cancel()
 	started := time.Now()
+	if err := e.settle(ctx, id); err != nil {
+		return "", "", err
+	}
+	if !e.on(id).isReady() {
+		return "", "", errServerAway
+	}
 	arrived, err := e.makeRoom(ctx, id)
 	if err != nil {
 		return "", "", err
@@ -186,7 +212,7 @@ func (e *Environments) Start(ctx context.Context, id int64, reads bool) (address
 	if env.token, err = e.waitReady(ctx, id, address); err != nil {
 		return "", "", err
 	}
-	if env.reads = e.readToken(id, "reads"); reads && env.reads == "" {
+	if env.reads = e.readToken(ctx, id, "reads"); reads && env.reads == "" {
 		return "", "", errors.New("this version has no way to only read")
 	}
 	env.ready = true
@@ -203,6 +229,7 @@ func (e *Environments) Lost(id int64) {
 }
 
 func (e *Environments) start(ctx context.Context, id int64) error {
+	s := e.on(id)
 	record, err := e.q.Environment(ctx, id)
 	if err != nil {
 		return err
@@ -240,7 +267,7 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 		State  struct{ Running bool }
 		Config struct{ Labels map[string]string }
 	}
-	err = e.docker.Do(ctx, "GET", "/containers/"+e.name(id)+"/json", nil, &found)
+	err = s.docker.Do(ctx, "GET", "/containers/"+e.name(id)+"/json", nil, &found)
 	if err != nil && !docker.Missing(err) {
 		return err
 	}
@@ -254,7 +281,7 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 		if err := e.stop(ctx, id); err != nil {
 			return err
 		}
-		if err := e.docker.Do(ctx, "DELETE", "/containers/"+e.name(id), nil, nil); err != nil {
+		if err := s.docker.Do(ctx, "DELETE", "/containers/"+e.name(id), nil, nil); err != nil {
 			return err
 		}
 		found.State.Running = false
@@ -268,15 +295,11 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 	if found.State.Running {
 		return nil
 	}
-	// A leftover token belongs to the previous run.
-	if dir, err := os.OpenRoot(e.shared(id, "handoff")); err == nil {
-		dir.Remove("token")
-		dir.Remove("reads")
-		dir.Remove("screen")
-		dir.Close()
+	if err := s.shelf.prepare(ctx, id); err != nil {
+		return err
 	}
 	e.of(id).stale.Store(false)
-	return e.docker.Do(ctx, "POST", "/containers/"+e.name(id)+"/start", nil, nil)
+	return s.docker.Do(ctx, "POST", "/containers/"+e.name(id)+"/start", nil, nil)
 }
 
 func (e *Environments) versionOf(record db.Environment) string {
@@ -291,18 +314,19 @@ func (e *Environments) shared(id int64, name string) string {
 }
 
 func (e *Environments) connectNetwork(ctx context.Context, id int64) error {
-	return e.connectTo(ctx, e.name(id), "environment", id)
+	return e.connectTo(ctx, e.on(id), e.name(id), "environment", id)
 }
 
 // connectTo makes a network where only its container and we are, and joins it.
-func (e *Environments) connectTo(ctx context.Context, name, kind string, id int64) error {
+func (e *Environments) connectTo(ctx context.Context, s *Server, name, kind string, id int64) error {
 	// Starting and watching can both find it missing, and Docker refuses the second one.
-	e.joining.Lock()
-	defer e.joining.Unlock()
+	s.joining.Lock()
+	defer s.joining.Unlock()
+	self := s.self()
 	var network struct{ Containers map[string]any }
-	err := e.docker.Do(ctx, "GET", "/networks/"+name, nil, &network)
+	err := s.docker.Do(ctx, "GET", "/networks/"+name, nil, &network)
 	if docker.Missing(err) {
-		err = e.docker.Do(ctx, "POST", "/networks/create", map[string]any{
+		err = s.docker.Do(ctx, "POST", "/networks/create", map[string]any{
 			"Name": name, "Internal": true, "Labels": map[string]string{e.Prefix: kind},
 			// Without this the environment could reach whatever listens on the server itself.
 			"Options": map[string]string{"com.docker.network.bridge.gateway_mode_ipv4": "isolated"},
@@ -313,24 +337,24 @@ func (e *Environments) connectTo(ctx context.Context, name, kind string, id int6
 		return err
 	}
 	for container := range network.Containers {
-		if strings.HasPrefix(container, e.self) {
+		if strings.HasPrefix(container, self) {
 			return nil
 		}
 	}
 	connect := func() error {
-		return e.docker.Do(ctx, "POST", "/networks/"+name+"/connect", map[string]any{
-			"Container":      e.self,
+		return s.docker.Do(ctx, "POST", "/networks/"+name+"/connect", map[string]any{
+			"Container":      self,
 			"EndpointConfig": map[string]any{"IPAMConfig": map[string]string{"IPv4Address": e.address(id, 2)}},
 		}, nil)
 	}
 	err = connect()
 	if refused, ok := err.(docker.Error); ok && refused.Status == http.StatusForbidden {
 		// The container that this one replaced can still be written down there under the same name.
-		var self struct{ Name string }
-		if err := e.docker.Do(ctx, "GET", "/containers/"+e.self+"/json", nil, &self); err != nil {
+		var ours struct{ Name string }
+		if err := s.docker.Do(ctx, "GET", "/containers/"+self+"/json", nil, &ours); err != nil {
 			return err
 		}
-		if err := e.docker.Do(ctx, "POST", "/networks/"+name+"/disconnect", map[string]any{"Container": strings.TrimPrefix(self.Name, "/"), "Force": true}, nil); err != nil {
+		if err := s.docker.Do(ctx, "POST", "/networks/"+name+"/disconnect", map[string]any{"Container": strings.TrimPrefix(ours.Name, "/"), "Force": true}, nil); err != nil {
 			return err
 		}
 		err = connect()
@@ -339,17 +363,11 @@ func (e *Environments) connectTo(ctx context.Context, name, kind string, id int6
 }
 
 func (e *Environments) createContainer(ctx context.Context, id int64, image, tag, pass string, size Size, extra []string) error {
-	handoff := e.shared(id, "handoff")
-	if err := os.MkdirAll(handoff, 0o700); err != nil {
-		return err
-	}
-	if err := os.Chown(handoff, envUser, envUser); err != nil {
-		return err
-	}
+	s := e.on(id)
 	folder := strconv.FormatInt(id, 10)
 	proxy := "http://env:" + pass + "@platform:8091"
 	mount := func(target, sub string, readOnly bool) map[string]any {
-		return map[string]any{"Type": "volume", "Source": e.SharedVolume, "Target": target, "ReadOnly": readOnly,
+		return map[string]any{"Type": "volume", "Source": s.volume, "Target": target, "ReadOnly": readOnly,
 			"VolumeOptions": map[string]any{"Subpath": sub, "NoCopy": true}}
 	}
 	host := map[string]any{
@@ -378,7 +396,7 @@ func (e *Environments) createContainer(ctx context.Context, id int64, image, tag
 	}
 	// Chrome's own sandbox needs rights that neither Docker nor gVisor gives here. The environment is what shuts it in.
 	env = append(env, "T3CODE_SERVER_BROWSER_SANDBOX=0")
-	return e.docker.Do(ctx, "POST", "/containers/create?name="+e.name(id), map[string]any{
+	return s.docker.Do(ctx, "POST", "/containers/create?name="+e.name(id), map[string]any{
 		"Image": image, "Env": env, "Hostname": hostname(e.Product), "HostConfig": host,
 		"Labels": map[string]string{e.Prefix: "environment", e.Prefix + ".tag": tag, e.Prefix + ".size": size.limits()},
 		"NetworkingConfig": map[string]any{"EndpointsConfig": map[string]any{
@@ -387,7 +405,7 @@ func (e *Environments) createContainer(ctx context.Context, id int64, image, tag
 }
 
 func (e *Environments) waitReady(ctx context.Context, id int64, address string) (string, error) {
-	client := http.Client{Timeout: 2 * time.Second}
+	s, client := e.on(id), http.Client{Timeout: 2 * time.Second, Transport: t3.Transport}
 	for try := 1; ; try++ {
 		time.Sleep(150 * time.Millisecond)
 		if ctx.Err() != nil {
@@ -395,11 +413,11 @@ func (e *Environments) waitReady(ctx context.Context, id int64, address string) 
 		}
 		if try%10 == 0 {
 			var found struct{ State struct{ Running bool } }
-			if err := e.docker.Do(ctx, "GET", "/containers/"+e.name(id)+"/json", nil, &found); err != nil || !found.State.Running {
+			if err := s.docker.Do(ctx, "GET", "/containers/"+e.name(id)+"/json", nil, &found); err != nil || !found.State.Running {
 				return "", fmt.Errorf("the environment went off while starting; see its log: %v", err)
 			}
 		}
-		token := e.readToken(id, "token")
+		token := s.shelf.token(ctx, id, "token")
 		if token == "" {
 			continue
 		}
@@ -414,29 +432,16 @@ func (e *Environments) waitReady(ctx context.Context, id int64, address string) 
 	}
 }
 
-// The person controls this folder, so a link in it must not lead to anyone else's.
-func (e *Environments) readToken(id int64, name string) string {
-	dir, err := os.OpenRoot(e.shared(id, "handoff"))
-	if err != nil {
-		return ""
-	}
-	defer dir.Close()
-	info, err := dir.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() {
-		return ""
-	}
-	file, err := dir.Open(name)
-	if err != nil {
-		return ""
-	}
-	defer file.Close()
-	raw, _ := io.ReadAll(io.LimitReader(file, 4096))
-	return strings.TrimSpace(string(raw))
+func (e *Environments) readToken(ctx context.Context, id int64, name string) string {
+	return e.on(id).shelf.token(ctx, id, name)
 }
 
 // Stop turns an environment off. Files and conversations stay in its volume.
 func (e *Environments) Stop(ctx context.Context, id int64) error {
 	env := e.of(id)
+	if env.moving.Load() {
+		return nil // it is off already
+	}
 	env.lock.Lock()
 	defer env.lock.Unlock()
 	env.ready = false
@@ -444,7 +449,7 @@ func (e *Environments) Stop(ctx context.Context, id int64) error {
 }
 
 func (e *Environments) stop(ctx context.Context, id int64) error {
-	err := e.docker.Do(ctx, "POST", "/containers/"+e.name(id)+"/stop?t=10", nil, nil)
+	err := e.on(id).docker.Do(ctx, "POST", "/containers/"+e.name(id)+"/stop?t=10", nil, nil)
 	if docker.Missing(err) {
 		return nil
 	}
@@ -454,26 +459,44 @@ func (e *Environments) stop(ctx context.Context, id int64) error {
 // Delete removes an environment with everything in it.
 func (e *Environments) Delete(ctx context.Context, id int64) error {
 	env := e.of(id)
+	if env.moving.Load() {
+		return errMoving
+	}
 	env.lock.Lock()
 	defer env.lock.Unlock()
 	env.ready = false
-	if err := e.stop(ctx, id); err != nil {
+	s := e.on(id)
+	if !s.isReady() {
+		return errServerAway
+	}
+	if err := e.takeAway(ctx, s, id, true); err != nil {
 		return err
 	}
-	for _, step := range [][2]string{{"DELETE", "/containers/" + e.name(id)}, {"POST", "/networks/" + e.name(id) + "/disconnect"},
-		{"DELETE", "/networks/" + e.name(id)}, {"DELETE", "/volumes/" + e.volume(id)}} {
+	return e.q.ForgetOldFiles(ctx, id)
+}
+
+// takeAway removes what a server has of someone.
+func (e *Environments) takeAway(ctx context.Context, s *Server, id int64, files bool) error {
+	steps := [][2]string{{"DELETE", "/containers/" + e.name(id)}, {"POST", "/networks/" + e.name(id) + "/disconnect"}, {"DELETE", "/networks/" + e.name(id)}}
+	if files {
+		steps = append(steps, [2]string{"DELETE", "/volumes/" + e.volume(id)})
+	}
+	if err := s.docker.Do(ctx, "POST", "/containers/"+e.name(id)+"/stop?t=10", nil, nil); err != nil && !docker.Missing(err) {
+		return err
+	}
+	for _, step := range steps {
 		var body any
 		if step[0] == "POST" {
-			body = map[string]any{"Container": e.self, "Force": true}
+			body = map[string]any{"Container": s.self(), "Force": true}
 		}
-		if err := e.docker.Do(ctx, step[0], step[1], body, nil); err != nil && !docker.Missing(err) && step[0] != "POST" {
+		if err := s.docker.Do(ctx, step[0], step[1], body, nil); err != nil && !docker.Missing(err) && step[0] != "POST" {
 			if refused, ok := err.(docker.Error); ok && refused.Status == http.StatusConflict {
 				return problem{http.StatusConflict, "A copy of these files is being made. Try again in a few minutes."}
 			}
 			return err
 		}
 	}
-	return os.RemoveAll(filepath.Join(e.SharedDir, strconv.FormatInt(id, 10)))
+	return s.shelf.remove(ctx, id)
 }
 
 // Visit remembers what a member has open in a team space until the returned function is called.
@@ -524,15 +547,25 @@ func (e *Environments) Again(ctx context.Context) error {
 
 // Running lists who has an environment on.
 func (e *Environments) Running(ctx context.Context) (map[int64]bool, error) {
-	return e.running(ctx, "environment")
+	all := map[int64]bool{}
+	for _, s := range e.connected() {
+		on, err := e.running(ctx, s, "environment")
+		if err != nil && s == e.own {
+			return nil, err
+		} else if err != nil { // the others go on
+			log.Printf("server %d: %v", s.id, err)
+		}
+		maps.Copy(all, on)
+	}
+	return all, nil
 }
 
-func (e *Environments) running(ctx context.Context, kind string) (map[int64]bool, error) {
+func (e *Environments) running(ctx context.Context, s *Server, kind string) (map[int64]bool, error) {
 	var list []struct{ Names []string }
-	err := e.docker.Do(ctx, "GET", e.listing(kind), nil, &list)
+	err := s.docker.Do(ctx, "GET", e.listing(kind), nil, &list)
 	on := map[int64]bool{}
 	for _, c := range list {
-		if id, ok := idIn(c.Names[0]); ok {
+		if id, ok := idIn(c.Names); ok && (kind != "environment" || e.on(id) == s) {
 			on[id] = true
 		}
 	}
@@ -544,7 +577,9 @@ func (e *Environments) listing(kind string) string {
 	return `/containers/json?filters=%7B%22label%22%3A%5B%22` + e.Prefix + `%3D` + kind + `%22%5D%7D`
 }
 
-func idIn(name string) (int64, bool) {
+// idIn takes the names of a container as Docker gives them, or a server that says it is Docker.
+func idIn(names []string) (int64, bool) {
+	name := strings.Join(names, "")
 	id, err := strconv.ParseInt(name[strings.LastIndex(name, "-")+1:], 10, 64)
 	return id, err == nil
 }
@@ -589,11 +624,19 @@ func (e *Environments) sweep(ctx context.Context) {
 		looks.Go(func() { e.look(ctx, id, e.Idle) })
 	}
 	looks.Wait()
-	e.capacity.mu.Lock()
-	if e.short(e.FreeMemory) {
-		e.relieve(ctx)
+	for _, s := range e.connected() {
+		s.capacity.mu.Lock()
+		if s.short(ctx, e.FreeMemory) {
+			e.relieve(ctx, s)
+		}
+		s.capacity.mu.Unlock()
+		if s.behind.Load() {
+			if err := e.sendCompany(ctx, s); err != nil {
+				log.Printf("server %d: %v", s.id, err)
+			}
+		}
 	}
-	e.capacity.mu.Unlock()
+	e.tidyMoves(ctx)
 	if err := e.q.DeleteExpiredSessions(ctx); err != nil {
 		log.Println("watch:", err)
 	}
@@ -658,7 +701,7 @@ func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool,
 	if err := e.connectNetwork(ctx, id); err != nil {
 		return false, false, err
 	}
-	address, token := fmt.Sprintf("%s:%d", e.address(id, 3), envPort), e.readToken(id, "token")
+	address, token := fmt.Sprintf("%s:%d", e.address(id, 3), envPort), e.readToken(ctx, id, "token")
 	busy, tasks, err := t3.Busy(ctx, address, token)
 	if err != nil {
 		return false, false, err

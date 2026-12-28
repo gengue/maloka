@@ -14,6 +14,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -147,7 +148,7 @@ func getsKey(c db.ConnectorsForRow, to *url.URL) bool {
 }
 
 // open answers a connection as the host itself, and passes each request on with the key in the stand-in's place.
-func (e *Egress) open(in net.Conn, user db.User, host string, list []db.ConnectorsForRow) {
+func (e *Egress) open(ctx context.Context, in net.Conn, user db.User, host string, list []db.ConnectorsForRow) {
 	name, _, _ := net.SplitHostPort(host)
 	cert, err := e.certFor(name)
 	if err != nil {
@@ -169,11 +170,14 @@ func (e *Egress) open(in net.Conn, user db.User, host string, list []db.Connecto
 			refuse(w, http.StatusBadGateway, list[0].Title+" does not answer")
 		}}
 	one := &single{conn: tls.Server(in, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}}), done: make(chan struct{})}
-	server := &http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, ConnState: func(_ net.Conn, s http.ConnState) {
-		if s == http.StateClosed || s == http.StateHijacked {
-			one.Close()
-		}
-	}}
+	server := &http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
+		BaseContext: func(net.Listener) context.Context {
+			return context.WithValue(context.Background(), fromServer{}, ctx.Value(fromServer{}))
+		}, ConnState: func(_ net.Conn, s http.ConnState) {
+			if s == http.StateClosed || s == http.StateHijacked {
+				one.Close()
+			}
+		}}
 	server.Serve(one)
 }
 
@@ -184,6 +188,9 @@ type standing struct {
 }
 
 func (s standing) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !s.e.envs.livesThere(r.Context(), s.user.ID) {
+		return nil, errors.New("they are on another server now")
+	}
 	var used []string
 	for _, c := range s.e.cliFor(r.Context(), s.user, r.URL.Host) { // asked again each time: a connection can outlive what one may do
 		word := wordOf(c)

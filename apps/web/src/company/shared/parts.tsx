@@ -216,20 +216,26 @@ export function Choice({
   value,
   options,
   onChange,
+  disabled = false,
 }: {
   label: string;
   value: string;
-  options: readonly (readonly [value: string, label: string])[];
+  options: readonly (readonly [value: string, label: string, disabled?: boolean])[];
   onChange: (value: string) => void;
+  disabled?: boolean;
 }) {
   return (
-    <Select value={value} onValueChange={(next) => next !== null && onChange(next)}>
+    <Select
+      disabled={disabled}
+      value={value}
+      onValueChange={(next) => next !== null && onChange(next)}
+    >
       <SelectTrigger aria-label={label}>
         <SelectValue>{options.find(([key]) => key === value)?.[1] ?? label}</SelectValue>
       </SelectTrigger>
       <SelectPopup>
-        {options.map(([key, name]) => (
-          <SelectItem key={key} value={key}>
+        {options.map(([key, name, off]) => (
+          <SelectItem key={key} value={key} disabled={off ?? false}>
             {name}
           </SelectItem>
         ))}

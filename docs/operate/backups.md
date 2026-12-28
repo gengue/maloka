@@ -37,6 +37,11 @@ connections in them are lost.
   six months. Both take longer if copies fail or are turned off, because old ones only go after a new one works.
 - Caches (`~/.cache`) and the earlier versions of apps' data are not copied.
 
+## With several servers
+
+[Each other server](servers.md) sends the files of its own people straight to the same place, in a folder of its own there (`server-2`). It needs no settings.
+A server that does not answer makes the copy fail, and the others are still copied.
+
 ## When a copy fails
 
 **Admin**, **Server** shows the reason in red, and `docker compose logs platform` has it after `backup:`. Administrators and owners get one message when
@@ -66,6 +71,8 @@ On an empty server, with the same version of Maloka, the same `.env` and `compos
     docker compose up -d
 
 `restore 2030-01-31` brings back how everything was that day. It refuses if the installation has people already.
+
+The people on [other servers](servers.md) are still there: those servers connect again by themselves. If one of them is lost too, use **Bring people back**.
 
 Try it once on another server. In that trial, take `RESTIC_REPOSITORY` out of `.env` before the last command, or both servers write to the same copies. Once
 it is on, the trial also runs people's automations and answers their email. Turn it off as soon as you have looked.

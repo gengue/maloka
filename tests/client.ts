@@ -98,7 +98,15 @@ async function ask(client: T3, text: string, threadId?: string, assistant?: Assi
   });
 }
 
-export const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();
+// An assistant is paused for some seconds while its files are copied, and Docker runs nothing in it then.
+export function docker(...args: string[]): string {
+  for (let tries = 0; ; tries++) {
+    try { return execFileSync("docker", args, { encoding: "utf8" }).trim(); } catch (e) {
+      if (tries >= 60 || !String(e.stderr).includes("is paused, unpause")) throw e;
+      execFileSync("sleep", ["0.5"]);
+    }
+  }
+}
 export const sql = (query: string) => docker("exec", `${PREFIX}-postgres-1`, "psql", "-U", "postgres", "-Atc", query);
 let failed = 0;
 export function check(name: string, ok: unknown, detail?: unknown): void {

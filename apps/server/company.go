@@ -201,6 +201,12 @@ func (e *Environments) WriteCompany(ctx context.Context) error {
 		p := filepath.Join(root, name)
 		err = errors.Join(err, os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, content, 0o644), os.Chtimes(p, f.UpdatedAt, f.UpdatedAt.Truncate(time.Microsecond)))
 	}
+	for _, s := range e.connected() {
+		if err := s.receives(ctx, e.SharedDir, "company"); err != nil { // it gets them later
+			log.Printf("server %d: %v", s.id, err)
+			s.behind.Store(true)
+		}
+	}
 	return err
 }
 
@@ -312,7 +318,7 @@ func (a *App) export(w http.ResponseWriter, r *http.Request, user db.User) error
 	if _, _, err := a.envs.Start(r.Context(), user.ID, false); err != nil {
 		return err
 	}
-	files, err := a.envs.docker.Open(r.Context(), "GET", "/containers/"+a.envs.name(user.ID)+"/archive?path="+workFolder, nil)
+	files, err := a.envs.on(user.ID).docker.Open(r.Context(), "GET", "/containers/"+a.envs.name(user.ID)+"/archive?path="+workFolder, nil)
 	if err != nil {
 		return err
 	}
@@ -372,7 +378,7 @@ func (a *App) put(ctx context.Context, account int64, name string, size int64, c
 		to.CloseWithError(errors.Join(err, t.Close()))
 	}()
 	// Docker resolves links inside the container, so none of them leads outside of it.
-	return a.envs.docker.Do(ctx, "PUT", "/containers/"+a.envs.name(account)+"/archive?copyUIDGID=1&path="+workFolder, from, nil)
+	return a.envs.on(account).docker.Do(ctx, "PUT", "/containers/"+a.envs.name(account)+"/archive?copyUIDGID=1&path="+workFolder, from, nil)
 }
 
 // removeWork deletes a file or folder of the work folder.
@@ -385,7 +391,7 @@ func (a *App) removeWork(w http.ResponseWriter, r *http.Request, user db.User) e
 	if _, _, err := a.envs.Start(r.Context(), user.ID, false); err != nil {
 		return err
 	}
-	if _, err := a.envs.docker.Run(r.Context(), a.envs.name(user.ID), workFolder, "rm", "-r", "--", name); err != nil {
+	if _, err := a.envs.on(user.ID).docker.Run(r.Context(), a.envs.name(user.ID), workFolder, "rm", "-r", "--", name); err != nil {
 		log.Printf("files of user %d: %v", user.ID, err)
 		return problem{http.StatusConflict, "The file could not be deleted."}
 	}

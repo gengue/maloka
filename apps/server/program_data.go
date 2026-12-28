@@ -23,7 +23,7 @@ func (p *Programs) volume(id int64) string { return fmt.Sprintf("%s-data-%d", p.
 
 // keep writes a copy of the data of a program that is off or paused. It says whether there was any.
 func (p *Programs) keep(ctx context.Context, id int64, name string) (bool, error) {
-	data, err := p.envs.docker.Open(ctx, "GET", "/containers/"+p.name(id)+"/archive?path="+programData, nil)
+	data, err := p.envs.own.docker.Open(ctx, "GET", "/containers/"+p.name(id)+"/archive?path="+programData, nil)
 	if docker.Missing(err) {
 		return false, nil
 	}
@@ -55,7 +55,7 @@ func (p *Programs) keep(ctx context.Context, id int64, name string) (bool, error
 // empty leaves a program that is off without data, and without its container.
 func (p *Programs) empty(ctx context.Context, id int64) error {
 	for _, thing := range []string{"/containers/" + p.name(id), "/volumes/" + p.volume(id)} {
-		if err := p.envs.docker.Do(ctx, "DELETE", thing, nil, nil); err != nil && !docker.Missing(err) {
+		if err := p.envs.own.docker.Do(ctx, "DELETE", thing, nil, nil); err != nil && !docker.Missing(err) {
 			return err
 		}
 	}
@@ -79,7 +79,7 @@ func (p *Programs) putBack(ctx context.Context, row db.ProgramRow, name string) 
 	if err := p.create(ctx, row, row.Version, manifestOf(row.Program.Manifest)); err != nil {
 		return err
 	}
-	return p.envs.docker.Do(ctx, "PUT", "/containers/"+p.name(id)+"/archive?copyUIDGID=1&path="+programHome, from, nil)
+	return p.envs.own.docker.Do(ctx, "PUT", "/containers/"+p.name(id)+"/archive?copyUIDGID=1&path="+programHome, from, nil)
 }
 
 type programCopy struct {
@@ -132,8 +132,8 @@ func (p *Programs) daily(ctx context.Context, id int64, on bool) error {
 	}
 	if on {
 		// A copy of what is being written could not be used. Paused, it is as after a power cut, which SQLite recovers from.
-		defer p.envs.unpause(p.name(id))
-		if err := p.envs.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/pause", nil, nil); err != nil {
+		defer p.envs.own.unpause(p.name(id))
+		if err := p.envs.own.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/pause", nil, nil); err != nil {
 			return err
 		}
 	}

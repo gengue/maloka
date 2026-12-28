@@ -67,6 +67,8 @@ select count(*) from users where role = 'owner' and disabled_at is null and id <
 
 -- name: People :many
 select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen, coalesce(e.size, '') as size, (u.id in (select user_id from power_users))::bool as power,
+  coalesce(e.server_id, 0)::bigint as server_id, coalesce((select m.to_server from moves m where m.user_id = u.id and m.moved_at is null and m.problem is null), 0)::bigint as moving_to,
+  coalesce((select m.problem from moves m where m.user_id = u.id and m.started_at > now() - interval '1 day' order by m.id desc limit 1), '')::text as move_problem,
   coalesce((select sum(usd) from usage where user_id = u.id and at >= date_trunc('month', now())), 0)::float8 as month_usd,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id), '{}')::bigint[] as groups,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
@@ -1018,3 +1020,68 @@ update connectors set family = $2 where id = $1 or part_of = $1;
 
 -- name: DisconnectAll :exec
 delete from connections where connector_id = $1;
+
+-- name: Servers :many
+-- Who is on their way counts where they go.
+with placed as (select e.user_id, coalesce(m.to_server, e.server_id) as server_id from environments e
+  left join moves m on m.user_id = e.user_id and m.moved_at is null and m.problem is null where e.server_id is not null)
+select s.*, (select count(*) from placed p where p.server_id = s.id) as people,
+  (select count(*) from placed p join power_users u on u.user_id = p.user_id where p.server_id = s.id) as powerful
+from servers s order by s.id;
+
+-- name: CreateServer :one
+insert into servers (name, group_id) values ($1, $2) returning id;
+
+-- name: ChangeServer :execrows
+update servers set name = $2, group_id = $3, paused = $4 where id = $1;
+
+-- name: DeleteServer :execrows
+delete from servers where id = $1 and id <> 1;
+
+-- name: GiveServerCode :execrows
+update servers set code = $2, code_until = now() + interval '10 minutes' where id = $1 and id <> 1;
+
+-- name: RedeemServerCode :one
+update servers set token = $2, code = null, code_until = null where code = $1 and code_until > now() returning id;
+
+-- name: ServerByToken :one
+select id from servers where token = $1;
+
+-- name: Placed :many
+select user_id, server_id::bigint as server_id from environments where server_id is not null;
+
+-- name: PlaceEnvironment :one
+insert into environments (user_id, server_id) values ($1, $2)
+on conflict (user_id) do update set server_id = coalesce(environments.server_id, excluded.server_id)
+returning server_id::bigint;
+
+-- name: StartMove :one
+insert into moves (user_id, from_server, to_server) values ($1, $2, $3) returning id;
+
+-- name: EndMove :execrows
+with done as (update moves set moved_at = now() where moves.id = sqlc.arg(id) and problem is null returning user_id, to_server)
+update environments set server_id = done.to_server from done where environments.user_id = done.user_id;
+
+-- name: FailMove :exec
+update moves set problem = $2 where id = $1;
+
+-- name: CutMoves :exec
+update moves set problem = 'Maloka was restarted. Try again.' where moved_at is null and problem is null;
+
+-- name: MovesToTidy :many
+select * from moves where not tidy and (problem is not null or moved_at < now() - interval '7 days') order by id;
+
+-- name: TidyMove :exec
+update moves set tidy = true where id = $1;
+
+-- name: PeopleOn :many
+select user_id from environments where server_id = $1 order by user_id;
+
+-- name: ServerOf :one
+select coalesce(server_id, 0)::bigint from environments where user_id = $1;
+
+-- name: PauseServer :execrows
+update servers set paused = true where id = $1;
+
+-- name: ForgetOldFiles :exec
+update moves set moved_at = 'epoch' where user_id = $1 and moved_at is not null and not tidy;

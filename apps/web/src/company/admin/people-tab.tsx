@@ -37,6 +37,7 @@ import {
   useSome,
 } from "../shared/parts";
 import { type Act, teamsWith, usePeople } from "./people";
+import { PersonServer } from "./person-server";
 import { ScreenSwitch } from "./screen-switch";
 
 const SHOW = [
@@ -535,6 +536,7 @@ function PersonForm({
           />
         </div>
       </div>
+      <PersonServer person={person} act={act} />
       {data.images.length > 1 ? (
         <div className="flex items-center justify-between gap-3">
           Assistant version

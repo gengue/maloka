@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -51,6 +52,11 @@ func (d *Client) Do(ctx context.Context, method, path string, body, out any) err
 
 // Open makes a call whose answer is read bit by bit. A body that is a Reader is sent as a tar.
 func (d *Client) Open(ctx context.Context, method, path string, body any) (io.ReadCloser, error) {
+	return d.open(ctx, method, path, body, false)
+}
+
+// open can ask for a connection of which both ways stay open.
+func (d *Client) open(ctx context.Context, method, path string, body any, both bool) (io.ReadCloser, error) {
 	content, tarred := body.(io.Reader)
 	if !tarred {
 		raw, err := json.Marshal(body)
@@ -67,6 +73,10 @@ func (d *Client) Open(ctx context.Context, method, path string, body any) (io.Re
 	if tarred {
 		req.Header.Set("Content-Type", "application/x-tar")
 	}
+	if both {
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "tcp")
+	}
 	res, err := d.HTTP.Do(req)
 	if err != nil {
 		return nil, err
@@ -82,28 +92,59 @@ func (d *Client) Open(ctx context.Context, method, path string, body any) (io.Re
 
 // Run gives what a command writes in a container that is on.
 func (d *Client) Run(ctx context.Context, container, folder string, command ...string) ([]byte, error) {
-	var made struct{ ID string }
-	if err := d.Do(ctx, "POST", "/containers/"+container+"/exec",
-		map[string]any{"Cmd": command, "WorkingDir": folder, "AttachStdout": true, "AttachStderr": true}, &made); err != nil {
-		return nil, err
-	}
-	said, err := d.Open(ctx, "POST", "/exec/"+made.ID+"/start", map[string]any{})
+	var out bytes.Buffer
+	err := d.Pipe(ctx, container, folder, nil, &out, command...)
 	if err != nil {
 		return nil, err
 	}
+	return out.Bytes(), nil
+}
+
+// Pipe runs a command in a container that is on, with what it reads, if anything, and where it writes. The command has to
+// know by itself when it has read enough, as tar does.
+func (d *Client) Pipe(ctx context.Context, container, folder string, in io.Reader, out io.Writer, command ...string) error {
+	var made struct{ ID string }
+	if err := d.Do(ctx, "POST", "/containers/"+container+"/exec",
+		map[string]any{"Cmd": command, "WorkingDir": folder, "AttachStdin": in != nil, "AttachStdout": true, "AttachStderr": true}, &made); err != nil {
+		return err
+	}
+	said, err := d.open(ctx, "POST", "/exec/"+made.ID+"/start", map[string]any{}, in != nil)
+	if err != nil {
+		return err
+	}
+	defer context.AfterFunc(ctx, func() { said.Close() })()
 	defer said.Close()
-	var out, wrong bytes.Buffer
-	if err := Split(said, &out, &wrong); err != nil {
-		return nil, err
+	fed := make(chan error, 1)
+	if in != nil {
+		to, ok := said.(io.Writer)
+		if !ok {
+			return errors.New("docker does not take anything for " + command[0])
+		}
+		go func() {
+			_, err := io.Copy(to, in)
+			if err != nil {
+				said.Close() // or the command would wait for the rest
+			}
+			fed <- err
+		}()
+	}
+	var wrong bytes.Buffer
+	if err := Split(said, out, &wrong); err != nil {
+		select {
+		case why := <-fed:
+			err = errors.Join(err, why)
+		default:
+		}
+		return errors.Join(err, ctx.Err())
 	}
 	var ended struct{ ExitCode int }
 	if err := d.Do(ctx, "GET", "/exec/"+made.ID+"/json", nil, &ended); err != nil {
-		return nil, err
+		return err
 	}
 	if ended.ExitCode != 0 {
-		return nil, fmt.Errorf("%s: %s", command[0], bytes.TrimSpace(wrong.Bytes()))
+		return fmt.Errorf("%s: %s", command[0], bytes.TrimSpace(wrong.Bytes()))
 	}
-	return out.Bytes(), nil
+	return nil
 }
 
 // Split takes apart what a container writes. Docker sends both outputs in pieces, each after which one it is and how long.

@@ -42,7 +42,7 @@ If memory is almost gone and nothing can be turned off, whoever comes next reads
 
 - Turn off the [screen](tools.md#the-assistants-screen) for people who do not use it.
 - Ask people to remove automations they no longer need, because those keep an assistant on.
-- Give the server more memory.
+- Give the server more memory, or [add another server](../operate/servers.md).
 
 ### Disk
 

@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,6 +17,7 @@ import (
 
 	"platform/db"
 	"platform/internal/t3"
+	"platform/internal/tunnel"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
@@ -25,20 +27,22 @@ import (
 
 type App struct {
 	Config
-	pool      *pgxpool.Pool
-	q         *db.Queries
-	envs      *Environments
-	backups   *Backups
-	listening *Listening
-	programs  *Programs
-	auth      *Auth
-	profile   *Profile
-	catalogue catalogue
-	renewals  singleflight.Group
-	icons     singleflight.Group                                                                    // one choice at a time for each item
-	updates   sync.Mutex                                                                            // held while a program is changed for another version
-	asks      func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
-	google    func(context.Context) (*oidc.Provider, error)                                         // who signs what Google Chat sends
+	pool       *pgxpool.Pool
+	modelCalls *tunnel.Queue // from environments on other servers, as is the next one
+	wayOut     *tunnel.Queue
+	q          *db.Queries
+	envs       *Environments
+	backups    *Backups
+	listening  *Listening
+	programs   *Programs
+	auth       *Auth
+	profile    *Profile
+	catalogue  catalogue
+	renewals   singleflight.Group
+	icons      singleflight.Group                                                                    // one choice at a time for each item
+	updates    sync.Mutex                                                                            // held while a program is changed for another version
+	asks       func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
+	google     func(context.Context) (*oidc.Provider, error)                                         // who signs what Google Chat sends
 }
 
 //go:embed db/migrations/*.sql
@@ -75,6 +79,12 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) == 2 && os.Args[1] == "worker" {
+		if err := work(ctx); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	config := loadConfig()
 	pool, err := pgxpool.New(ctx, config.DatabaseURL)
 	if err != nil {
@@ -95,7 +105,7 @@ func main() {
 	if err := migrate(ctx, pool); err != nil {
 		log.Fatal(err)
 	}
-	app := &App{Config: config, pool: pool, q: db.New(pool)}
+	app := &App{Config: config, pool: pool, q: db.New(pool), modelCalls: tunnel.NewQueue(), wayOut: tunnel.NewQueue()}
 	if err := app.q.NameOwners(ctx, config.Owners); err != nil { // those already signed in do not sign in again
 		log.Fatal(err)
 	}
@@ -105,10 +115,17 @@ func main() {
 	app.auth = &Auth{Config: config, q: app.q, provider: provider(config.Issuer), arrived: func(user db.User) { go app.learn(user) }}
 	app.envs = newEnvironments(config, app.q)
 	app.envs.ran = app.tellRuns
+	if err := app.envs.learnPlaces(ctx); err != nil {
+		log.Fatal(err)
+	}
+	if err := app.q.CutMoves(ctx); err != nil {
+		log.Fatal(err)
+	}
+	t3.Transport.DialContext = app.envs.dial
 	app.programs = &Programs{App: app, all: map[int64]*environment{}}
 	app.backups = &Backups{App: app, now: make(chan struct{}, 1)}
 	app.listening = &Listening{App: app, now: make(chan struct{}, 1)}
-	if err := app.backups.tidy(ctx); err != nil {
+	if err := app.envs.tidyServer(ctx, app.envs.own); err != nil {
 		log.Println("backup:", err)
 	}
 	if err := app.envs.WriteCompany(ctx); err != nil {
@@ -131,19 +148,29 @@ func main() {
 	go app.listening.Watch(ctx)
 	go app.pickIcons(ctx)
 
-	serve := func(addr string, h http.Handler) *http.Server {
-		s := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
-		go func() {
-			if err := s.ListenAndServe(); err != http.ErrServerClosed {
-				log.Fatal(err)
-			}
-		}()
+	serve := func(addr string, h http.Handler, more ...*tunnel.Queue) *http.Server {
+		s := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second, ConnContext: rememberServer}
+		own, err := net.Listen("tcp", addr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		listeners := []net.Listener{own}
+		for _, one := range more {
+			listeners = append(listeners, one)
+		}
+		for _, one := range listeners {
+			go func() {
+				if err := s.Serve(one); err != http.ErrServerClosed {
+					log.Fatal(err)
+				}
+			}()
+		}
 		return s
 	}
 	servers := []*http.Server{
 		serve(":8080", app.routes()),
-		serve(":8090", &ModelProxy{App: app}),
-		serve(":8091", &Egress{App: app}),
+		serve(":8090", &ModelProxy{App: app}, app.modelCalls),
+		serve(":8091", &Egress{App: app}, app.wayOut),
 	}
 	log.Println("ready")
 	<-ctx.Done()

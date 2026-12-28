@@ -185,6 +185,21 @@ export type Found = Pick<Content, "slug" | "title" | "description" | "body" | "f
   skipped: number;
 };
 export type Size = { memoryGb: number; cpus: number; filesGb: number };
+export type Server = {
+  id: number;
+  name: string;
+  groupId: number | null;
+  paused: boolean;
+  state: "on" | "preparing" | "away" | "new";
+  problem: string;
+  people: number;
+  running: number;
+  used: number;
+  room: number;
+  memory: { free: number; total: number };
+  disk: { free: number; total: number };
+  cpus: number;
+};
 export type Person = {
   id: number;
   email: string;
@@ -199,6 +214,9 @@ export type Person = {
   monthUsd: number;
   groups: number[];
   editorOf: number[];
+  serverId: number;
+  movingTo: number;
+  moveProblem: string;
   /** 1970 if they never used it. */
   lastAt: string;
 };

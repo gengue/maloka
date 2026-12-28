@@ -61,7 +61,7 @@ check("a member does not change the sizes", (await bruno.api("admin/sizes", "PUT
 await ana.api("admin/sizes", "PUT", { ...sizes, power: { memoryGb: 3, cpus: 1, filesGb: 2 } });
 await ana.api(`admin/people/${id.ana}`, "PATCH", { size: "power" });
 const limits = () => { const at = docker("inspect", environment(id.ana)); return at.startsWith("[") ? JSON.parse(at)[0].HostConfig : {}; };
-check("a change of size reaches the assistant", await until(async () => limits().Memory === 3 * 2 ** 30 && limits().NanoCpus === 1e9, 80, 3), limits());
+check("a change of size reaches the assistant", await until(async () => limits()?.Memory === 3 * 2 ** 30 && limits()?.NanoCpus === 1e9, 80, 3), limits());
 await healthy();
 check("and it goes on with its chat", (await a.ask("after the change", chat)).text.includes("after the change"));
 

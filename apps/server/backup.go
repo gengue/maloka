@@ -5,7 +5,10 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,9 +49,14 @@ type Backups struct {
 type backupState struct {
 	Last    time.Time `json:"last"`    // when the last good copy began
 	Tried   time.Time `json:"tried"`   // when the last one began, good or not
-	Checked time.Time `json:"checked"` // when the copies were last looked over
 	Problem string    `json:"problem"` // of the last one
+	copiesState
+	Others map[int64]*copiesState `json:"others"` // each other server has a place of its own
+}
+
+type copiesState struct {
 	Place   string    `json:"place"`   // which restic repository is ours
+	Checked time.Time `json:"checked"` // when the copies were last looked over
 	// Since when something in the copies is no longer here.
 	Gone map[string]time.Time `json:"gone"`
 }
@@ -172,20 +180,51 @@ func (b *Backups) save(ctx context.Context, state backupState) error {
 }
 
 func (b *Backups) backUp(ctx context.Context, state *backupState) error {
-	r, err := b.envs.restic(ctx)
+	b.envs.still.Lock()
+	defer b.envs.still.Unlock()
+	r, err := b.open(ctx, state, b.envs.own, ownServer, &state.copiesState)
 	if err != nil {
-		return err
-	}
-	if err := b.claim(ctx, r, state); err != nil {
-		return err
-	}
-	if _, err := r.run(ctx, nil, "restic", "unlock"); err != nil {
 		return err
 	}
 	// Listed before the database is copied, so every folder in the copies belongs to someone who is in it.
-	homes, err := b.homes(ctx)
+	apps, err := b.homes(ctx, b.envs.own, volumeKinds[1])
 	if err != nil {
 		return err
+	}
+	servers, err := b.q.Servers(ctx)
+	if err != nil {
+		return err
+	}
+	var wrong []error
+	homes := map[int64][]home{}
+	places := map[int64]*restic{ownServer: r}
+	if state.Others == nil {
+		state.Others = map[int64]*copiesState{}
+	}
+	for _, one := range servers {
+		s := b.envs.server(one.ID)
+		people, err := b.q.PeopleOn(ctx, &one.ID)
+		if err != nil {
+			return err
+		}
+		if len(people) == 0 {
+			continue
+		}
+		if !s.isReady() {
+			wrong = append(wrong, fmt.Errorf("%s does not answer", one.Name))
+			continue
+		}
+		if homes[s.id], err = b.homes(ctx, s, volumeKinds[0]); err == nil && s != b.envs.own {
+			// Before the database is copied, so a restored one knows that these copies are its own.
+			places[s.id], err = b.openOther(ctx, state, s, s.id)
+		}
+		if err != nil {
+			delete(homes, s.id)
+			if s != b.envs.own {
+				delete(places, s.id)
+			}
+			wrong = append(wrong, fmt.Errorf("%s: %w", one.Name, err))
+		}
 	}
 	// The database before the folders: whatever it speaks of is then in them.
 	if _, err := r.run(ctx, nil, "restic", "backup", "--quiet", copiesOf, "--stdin-filename", databaseFile,
@@ -203,13 +242,62 @@ func (b *Backups) backUp(ctx context.Context, state *backupState) error {
 		break
 	}
 	here := map[string]bool{databaseFile: true, "/shared": true}
+	wrong = append(wrong, b.copyHomes(ctx, r, &state.copiesState, append(homes[ownServer], apps...), here))
+	// ponytail: one server after another. At the same time, if a night becomes too short.
+	for _, one := range servers {
+		if one.ID == ownServer || places[one.ID] == nil {
+			continue
+		}
+		if err := b.copyHomes(ctx, places[one.ID], state.Others[one.ID], homes[one.ID], map[string]bool{}); err != nil {
+			wrong = append(wrong, fmt.Errorf("%s: %w", one.Name, err))
+		}
+	}
+	// Where nobody is left the copies still have to go in time, also if there is no such server any more.
+	for id, its := range state.Others {
+		people, err := b.q.PeopleOn(ctx, &id)
+		if err == nil && len(people) == 0 {
+			var r *restic
+			if r, err = b.openOther(ctx, state, b.envs.own, id); err == nil {
+				err = b.forget(ctx, r, its, map[string]bool{})
+			}
+		}
+		if err != nil {
+			wrong = append(wrong, fmt.Errorf("the copies of server %d: %w", id, err))
+		}
+	}
+	return errors.Join(wrong...)
+}
+
+// openOther opens the copies of another server, there or on our own.
+func (b *Backups) openOther(ctx context.Context, state *backupState, on *Server, of int64) (*restic, error) {
+	if state.Others[of] == nil {
+		state.Others[of] = &copiesState{}
+	}
+	return b.open(ctx, state, on, of, state.Others[of])
+}
+
+// open is the place for the copies of a server, ready to be written.
+func (b *Backups) open(ctx context.Context, state *backupState, on *Server, of int64, its *copiesState) (*restic, error) {
+	r, err := b.envs.restic(ctx, on, of)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.claim(ctx, r, state, its); err != nil {
+		return nil, err
+	}
+	_, err = r.run(ctx, nil, "restic", "unlock")
+	return r, err
+}
+
+// copyHomes goes on when one fails: the others still get their copy.
+func (b *Backups) copyHomes(ctx context.Context, r *restic, its *copiesState, homes []home, here map[string]bool) error {
 	var wrong []error
 	for _, one := range homes {
 		copied, err := b.copyHome(ctx, r, one)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil { // the others still get their copy
+		if err != nil {
 			wrong = append(wrong, fmt.Errorf("%s: %w", one.path, err))
 		}
 		here[one.path] = copied || err != nil
@@ -217,11 +305,11 @@ func (b *Backups) backUp(ctx context.Context, state *backupState) error {
 	if len(wrong) > 0 {
 		return errors.Join(wrong...)
 	}
-	return b.forget(ctx, r, state, here)
+	return b.forget(ctx, r, its, here)
 }
 
 // claim makes sure that the copies in that place are of this installation, or that there are none.
-func (b *Backups) claim(ctx context.Context, r *restic, state *backupState) error {
+func (b *Backups) claim(ctx context.Context, r *restic, state *backupState, its *copiesState) error {
 	place, err := r.place(ctx)
 	var ended exited
 	if errors.As(err, &ended) && ended.code == 10 { // there is nothing there yet
@@ -230,7 +318,7 @@ func (b *Backups) claim(ctx context.Context, r *restic, state *backupState) erro
 		}
 		place, err = r.place(ctx)
 	}
-	if err != nil || place == state.Place {
+	if err != nil || place == its.Place {
 		return err
 	}
 	copies, err := r.copies(ctx)
@@ -240,7 +328,7 @@ func (b *Backups) claim(ctx context.Context, r *restic, state *backupState) erro
 	if len(copies) > 0 {
 		return errors.New("there are copies of another installation in that place: restore them, or use an empty place")
 	}
-	state.Place, state.Checked, state.Gone = place, time.Time{}, nil
+	its.Place, its.Checked, its.Gone = place, time.Time{}, nil
 	// Before the database is copied, so a restored one knows that these copies are its own.
 	return b.save(ctx, *state)
 }
@@ -248,25 +336,31 @@ func (b *Backups) claim(ctx context.Context, r *restic, state *backupState) erro
 type home struct {
 	env                     *environment
 	container, volume, path string
+	moved                   func() bool
 }
 
-// homes are the files of every environment and app.
-func (b *Backups) homes(ctx context.Context) ([]home, error) {
+// homes are the files of every environment on a server, or of every app.
+func (b *Backups) homes(ctx context.Context, s *Server, kind volumeKind) ([]home, error) {
+	ids, err := s.volumes(ctx, b.Prefix, kind.label)
+	if err != nil {
+		return nil, err
+	}
 	var list []home
-	for _, kind := range volumeKinds {
-		ids, err := b.envs.volumes(ctx, kind.label)
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range ids {
-			one := home{b.envs.of(id), b.envs.name(id), kind.volume(b.Prefix, id), kind.path(id)}
-			if kind.label == "data" {
-				one.env, one.container = b.programs.of(id), b.programs.name(id)
-			}
+	for _, id := range ids {
+		one := b.homeOf(s, kind, id)
+		if !one.moved() { // the old files of someone who moved are not theirs any more
 			list = append(list, one)
 		}
 	}
 	return list, nil
+}
+
+func (b *Backups) homeOf(s *Server, kind volumeKind, id int64) home {
+	volume, path := kind.volume(b.Prefix, id), kind.path(id)
+	if kind.label == "data" {
+		return home{b.programs.of(id), b.programs.name(id), volume, path, func() bool { return false }}
+	}
+	return home{b.envs.of(id), b.envs.name(id), volume, path, func() bool { return b.envs.on(id) != s }}
 }
 
 // copyHome copies the files of an environment or app, and says whether they still exist. The first copy is only a draft, made
@@ -274,7 +368,7 @@ func (b *Backups) homes(ctx context.Context) ([]home, error) {
 // all of it is from the same moment.
 func (b *Backups) copyHome(ctx context.Context, r *restic, one home) (bool, error) {
 	// Asked just before, because Docker would make a volume that is missing.
-	if exists, err := b.envs.volumeExists(ctx, one.volume); err != nil || !exists {
+	if exists, err := r.s.volumeExists(ctx, one.volume); err != nil || !exists {
 		return false, err
 	}
 	if err := r.copy(ctx, one.volume, one.path, true); err != nil && !errors.Is(err, errUnread) {
@@ -282,18 +376,23 @@ func (b *Backups) copyHome(ctx context.Context, r *restic, one home) (bool, erro
 	}
 	one.env.lock.Lock()
 	defer one.env.lock.Unlock()
-	if exists, err := b.envs.volumeExists(ctx, one.volume); err != nil || !exists {
+	r.s.copying.Lock()
+	defer r.s.copying.Unlock()
+	if one.moved() {
+		return false, nil
+	}
+	if exists, err := r.s.volumeExists(ctx, one.volume); err != nil || !exists {
 		return false, err
 	}
 	var found struct{ State struct{ Running bool } }
-	if err := b.envs.docker.Do(ctx, "GET", "/containers/"+one.container+"/json", nil, &found); err != nil && !docker.Missing(err) {
+	if err := r.s.docker.Do(ctx, "GET", "/containers/"+one.container+"/json", nil, &found); err != nil && !docker.Missing(err) {
 		return true, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, pausedFor)
 	defer cancel()
 	if found.State.Running {
-		defer b.envs.unpause(one.container)
-		if err := b.envs.docker.Do(ctx, "POST", "/containers/"+one.container+"/pause", nil, nil); err != nil {
+		defer r.s.unpause(one.container)
+		if err := r.s.docker.Do(ctx, "POST", "/containers/"+one.container+"/pause", nil, nil); err != nil {
 			return true, err
 		}
 	}
@@ -304,12 +403,17 @@ func (b *Backups) copyHome(ctx context.Context, r *restic, one home) (bool, erro
 	return true, err
 }
 
-// unpause does not give up, or someone's assistant would stay frozen.
-func (e *Environments) unpause(container string) {
+// unpause does not give up, or someone's assistant would stay frozen. If the server connects again meanwhile, tidyServer
+// does it, after it stops what still reads their files.
+func (s *Server) unpause(container string) {
+	link := s.linked()
 	try := func() bool {
+		if s.linked() != link {
+			return true
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		err := e.docker.Do(ctx, "POST", "/containers/"+container+"/unpause", nil, nil)
+		err := s.docker.Do(ctx, "POST", "/containers/"+container+"/unpause", nil, nil)
 		if refused, ok := err.(docker.Error); err == nil || ok && (refused.Status == http.StatusConflict || refused.Status == http.StatusNotFound) {
 			return true // or it was not paused, or it is gone
 		}
@@ -330,7 +434,7 @@ func (e *Environments) unpause(container string) {
 }
 
 // forget keeps one copy of each of the last 7 days, 4 weeks and 6 months. Of what is gone from here, none after some time.
-func (b *Backups) forget(ctx context.Context, r *restic, state *backupState, here map[string]bool) error {
+func (b *Backups) forget(ctx context.Context, r *restic, state *copiesState, here map[string]bool) error {
 	const waitForLock = "--retry-lock=35m" // one that was cut short leaves its lock for half an hour
 	if _, err := r.run(ctx, nil, "restic", "forget", waitForLock, "--quiet", copiesOf, "--tag", draft, "--unsafe-allow-remove-all"); err != nil {
 		return err
@@ -372,18 +476,22 @@ func (b *Backups) forget(ctx context.Context, r *restic, state *backupState, her
 	return nil
 }
 
-// tidy undoes what a copy leaves behind when the server is turned off in the middle.
-func (b *Backups) tidy(ctx context.Context) error {
-	if err := b.envs.removeAll(ctx, "backup"); err != nil {
-		return err
+// tidyServer undoes what a copy leaves behind when it is cut short, because we or the server were turned off.
+func (e *Environments) tidyServer(ctx context.Context, s *Server) error {
+	s.copying.Lock()
+	defer s.copying.Unlock()
+	for _, kind := range []string{"backup", "move"} {
+		if err := s.removeAll(ctx, e.Prefix+"="+kind); err != nil {
+			return err
+		}
 	}
 	for _, kind := range []string{"environment", "app"} {
-		paused, err := b.envs.containers(ctx, map[string][]string{"label": {b.Prefix + "=" + kind}, "status": {"paused"}})
+		paused, err := s.containers(ctx, map[string][]string{"label": {e.Prefix + "=" + kind}, "status": {"paused"}})
 		if err != nil {
 			return err
 		}
 		for _, name := range paused {
-			b.envs.unpause(name)
+			s.unpause(name)
 		}
 	}
 	return nil
@@ -434,7 +542,7 @@ func (e *Environments) restore(ctx context.Context, pool *pgxpool.Pool, before t
 	if people > 0 {
 		return errors.New("this installation has people already, and restoring would delete what they have. Do it on an empty one")
 	}
-	r, err := e.restic(ctx)
+	r, err := e.restic(ctx, e.own, ownServer)
 	if err != nil {
 		return err
 	}
@@ -452,7 +560,7 @@ func (e *Environments) restore(ctx context.Context, pool *pgxpool.Pool, before t
 	}
 	log.Println("restoring the copy of", database.Time.Local().Format(time.DateTime))
 	for _, kind := range []string{"environment", "app"} { // nobody's, as there are no people
-		if err := e.removeAll(ctx, kind); err != nil {
+		if err := e.own.removeAll(ctx, e.Prefix+"="+kind); err != nil {
 			return err
 		}
 	}
@@ -467,7 +575,7 @@ func (e *Environments) restore(ctx context.Context, pool *pgxpool.Pool, before t
 			continue
 		}
 		if label != "" {
-			if err := e.docker.Do(ctx, "POST", "/volumes/create", map[string]any{"Name": volume, "Labels": map[string]string{e.Prefix: label}}, nil); err != nil {
+			if err := e.own.docker.Do(ctx, "POST", "/volumes/create", map[string]any{"Name": volume, "Labels": map[string]string{e.Prefix: label}}, nil); err != nil {
 				return err
 			}
 		}
@@ -476,8 +584,7 @@ func (e *Environments) restore(ctx context.Context, pool *pgxpool.Pool, before t
 		} else {
 			log.Println(path)
 		}
-		// Deleting the rest matters: a newer journal beside an older database would damage it.
-		if _, err := r.run(ctx, []any{volumeMount(volume, path, false)}, "restic", "restore", found[path].ID, "--quiet", "--target", "/", "--include", path, "--delete"); err != nil {
+		if err := r.restore(ctx, found[path].ID, volume, path); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
@@ -517,9 +624,9 @@ func (e *Environments) volumeAt(path string) (volume, label string) {
 	return "", ""
 }
 
-func (e *Environments) volumes(ctx context.Context, label string) ([]int64, error) {
+func (s *Server) volumes(ctx context.Context, prefix, label string) ([]int64, error) {
 	var list struct{ Volumes []struct{ Name string } }
-	err := e.docker.Do(ctx, "GET", "/volumes?filters="+url.QueryEscape(string(encode(map[string][]string{"label": {e.Prefix + "=" + label}}))), nil, &list)
+	err := s.docker.Do(ctx, "GET", "/volumes?filters="+url.QueryEscape(string(encode(map[string][]string{"label": {prefix + "=" + label}}))), nil, &list)
 	var ids []int64
 	for _, one := range list.Volumes {
 		if id, err := strconv.ParseInt(one.Name[strings.LastIndex(one.Name, "-")+1:], 10, 64); err == nil {
@@ -530,17 +637,17 @@ func (e *Environments) volumes(ctx context.Context, label string) ([]int64, erro
 	return ids, err
 }
 
-func (e *Environments) volumeExists(ctx context.Context, name string) (bool, error) {
-	err := e.docker.Do(ctx, "GET", "/volumes/"+name, nil, nil)
+func (s *Server) volumeExists(ctx context.Context, name string) (bool, error) {
+	err := s.docker.Do(ctx, "GET", "/volumes/"+name, nil, nil)
 	if docker.Missing(err) {
 		return false, nil
 	}
 	return err == nil, err
 }
 
-func (e *Environments) containers(ctx context.Context, filters map[string][]string) ([]string, error) {
+func (s *Server) containers(ctx context.Context, filters map[string][]string) ([]string, error) {
 	var list []struct{ ID string }
-	err := e.docker.Do(ctx, "GET", "/containers/json?all=1&filters="+url.QueryEscape(string(encode(filters))), nil, &list)
+	err := s.docker.Do(ctx, "GET", "/containers/json?all=1&filters="+url.QueryEscape(string(encode(filters))), nil, &list)
 	var ids []string
 	for _, one := range list {
 		ids = append(ids, one.ID)
@@ -548,11 +655,11 @@ func (e *Environments) containers(ctx context.Context, filters map[string][]stri
 	return ids, err
 }
 
-// removeAll takes away the containers of a kind. What they keep is in volumes.
-func (e *Environments) removeAll(ctx context.Context, kind string) error {
-	list, err := e.containers(ctx, map[string][]string{"label": {e.Prefix + "=" + kind}})
+// removeAll takes away the containers with a label. What they keep is in volumes.
+func (s *Server) removeAll(ctx context.Context, label string) error {
+	list, err := s.containers(ctx, map[string][]string{"label": {label}})
 	for _, id := range list {
-		if err := e.docker.Do(ctx, "DELETE", "/containers/"+id+"?force=1", nil, nil); err != nil && !docker.Missing(err) {
+		if err := s.docker.Do(ctx, "DELETE", "/containers/"+id+"?force=1", nil, nil); err != nil && !docker.Missing(err) {
 			return err
 		}
 	}
@@ -564,13 +671,43 @@ func (e *Environments) removeAll(ctx context.Context, kind string) error {
 // restic runs in a container of its own for each step, from our image: only a new container can mount someone's volume.
 type restic struct {
 	*Environments
+	s     *Server // where it runs, because the volume is there
+	vars  []string
 	image string
 }
 
-func (e *Environments) restic(ctx context.Context) (*restic, error) {
+// restic opens the copies of one server on another, or on itself.
+func (e *Environments) restic(ctx context.Context, on *Server, of int64) (*restic, error) {
 	var self struct{ Image string }
-	err := e.docker.Do(ctx, "GET", "/containers/"+e.self+"/json", nil, &self)
-	return &restic{e, self.Image}, err
+	err := on.docker.Do(ctx, "GET", "/containers/"+on.self()+"/json", nil, &self)
+	return &restic{e, on, copiesPlace(e.Restic, of), self.Image}, err
+}
+
+// copiesPlace gives each other server a place and a password of its own, made from ours. Whoever has the main ones can open
+// them all, and a server can only read its own.
+func copiesPlace(ours []string, server int64) []string {
+	if server == ownServer {
+		return ours
+	}
+	name := "server-" + strconv.FormatInt(server, 10)
+	vars := slices.Clone(ours)
+	for i, one := range vars {
+		switch key, value, _ := strings.Cut(one, "="); key {
+		case "RESTIC_REPOSITORY":
+			kind, rest, _ := strings.Cut(value, ":")
+			if slices.Contains([]string{"gs", "b2", "azure"}, kind) && !strings.Contains(rest, ":") {
+				value += ":" // a bucket, and then a folder in it
+			} else if !strings.HasSuffix(value, "/") && !strings.HasSuffix(value, ":") {
+				value += "/"
+			}
+			vars[i] = key + "=" + value + name
+		case "RESTIC_PASSWORD":
+			mac := hmac.New(sha256.New, []byte(value))
+			mac.Write([]byte("copies:" + name))
+			vars[i] = key + "=" + hex.EncodeToString(mac.Sum(nil))
+		}
+	}
+	return vars
 }
 
 type exited struct {
@@ -588,36 +725,39 @@ func (r *restic) run(ctx context.Context, mounts []any, command ...string) (stri
 	var made struct{ ID string }
 	cache := volumeMount(r.Prefix+"-backup-cache", "/cache", false)
 	cache["VolumeOptions"] = map[string]any{"Labels": map[string]string{r.Prefix: "cache"}}
-	env := append([]string{"DATABASE_URL=" + r.DatabaseURL, "RESTIC_CACHE_DIR=/cache"}, r.Restic...)
+	env := append([]string{"RESTIC_CACHE_DIR=/cache"}, r.vars...)
+	if r.s == r.own { // no other server has anything to do with the database
+		env = append(env, "DATABASE_URL="+r.DatabaseURL)
+	}
 	if r.GoogleKey != nil {
 		env = append(env, "GOOGLE_APPLICATION_CREDENTIALS=/google.json")
 	}
-	if err := r.docker.Do(ctx, "POST", "/containers/create", map[string]any{
+	if err := r.s.docker.Do(ctx, "POST", "/containers/create", map[string]any{
 		"Image": r.image, "Entrypoint": command, "Labels": map[string]string{r.Prefix: "backup"},
 		"Env": env,
 		"HostConfig": map[string]any{
 			"Mounts": append([]any{cache}, mounts...),
 			// It reaches the database and the way out as we do.
-			"NetworkMode": "container:" + r.self, "CpuShares": 128, "SecurityOpt": []string{"no-new-privileges:true"},
+			"NetworkMode": "container:" + r.s.self(), "CpuShares": 128, "SecurityOpt": []string{"no-new-privileges:true"},
 			"LogConfig": map[string]any{"Type": "json-file"},
 		},
 	}, &made); err != nil {
 		return "", err
 	}
-	defer r.docker.Do(context.WithoutCancel(ctx), "DELETE", "/containers/"+made.ID+"?force=1", nil, nil)
+	defer r.s.docker.Do(context.WithoutCancel(ctx), "DELETE", "/containers/"+made.ID+"?force=1", nil, nil)
 	if r.GoogleKey != nil {
-		if err := r.docker.Do(ctx, "PUT", "/containers/"+made.ID+"/archive?path=/", tarred("google.json", r.GoogleKey), nil); err != nil {
+		if err := r.s.docker.Do(ctx, "PUT", "/containers/"+made.ID+"/archive?path=/", tarred("google.json", r.GoogleKey), nil); err != nil {
 			return "", err
 		}
 	}
-	if err := r.docker.Do(ctx, "POST", "/containers/"+made.ID+"/start", nil, nil); err != nil {
+	if err := r.s.docker.Do(ctx, "POST", "/containers/"+made.ID+"/start", nil, nil); err != nil {
 		return "", err
 	}
 	var ended struct{ StatusCode int }
-	if err := r.docker.Do(ctx, "POST", "/containers/"+made.ID+"/wait", nil, &ended); err != nil {
+	if err := r.s.docker.Do(ctx, "POST", "/containers/"+made.ID+"/wait", nil, &ended); err != nil {
 		return "", err
 	}
-	logs, err := r.docker.Open(ctx, "GET", "/containers/"+made.ID+"/logs?stdout=1&stderr=1", nil)
+	logs, err := r.s.docker.Open(ctx, "GET", "/containers/"+made.ID+"/logs?stdout=1&stderr=1", nil)
 	if err != nil {
 		return "", err
 	}
@@ -646,7 +786,7 @@ var credentials = regexp.MustCompile(`//[^/@\s]+@`)
 
 // clean makes what restic says fit to be shown: short, and without keys.
 func (r *restic) clean(said string) string {
-	for _, one := range r.Restic {
+	for _, one := range r.vars {
 		key, value, _ := strings.Cut(one, "=")
 		if len(value) > 3 && (strings.Contains(key, "PASSWORD") || strings.Contains(key, "KEY") || strings.Contains(key, "TOKEN") || strings.Contains(key, "SAS")) {
 			said = strings.ReplaceAll(said, value, "...")
@@ -660,6 +800,12 @@ func (r *restic) clean(said string) string {
 const draft = "draft"
 
 var errUnread = errors.New("some files could not be read")
+
+// restore puts a copy in a volume. Deleting the rest matters: a newer journal beside an older database would damage it.
+func (r *restic) restore(ctx context.Context, id, volume, path string) error {
+	_, err := r.run(ctx, []any{volumeMount(volume, path, false)}, "restic", "restore", id, "--quiet", "--target", "/", "--include", path, "--delete")
+	return err
+}
 
 // copy makes a copy of a volume.
 func (r *restic) copy(ctx context.Context, volume, path string, inUse bool) error {
@@ -737,11 +883,12 @@ func (a *App) server(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	if err != nil {
 		return err
 	}
+	now := a.envs.own.now(r.Context())
 	sizes, err := a.envs.sizes(r.Context())
 	if err != nil {
 		return err
 	}
-	return reply(w, map[string]any{"memory": a.envs.memory(), "disk": a.disk(), "running": len(on), "sizes": sizes, "full": a.envs.fullOnes(),
+	return reply(w, map[string]any{"memory": now.Memory, "disk": now.Disk, "running": len(on), "sizes": sizes, "full": a.envs.fullOnes(),
 		"backup": map[string]any{"on": len(a.Restic) > 0, "working": a.backups.working.Load(), "last": state.Last, "problem": state.Problem}})
 }
 

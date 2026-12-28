@@ -9,6 +9,8 @@ Maloka gives each person's assistant a container of its own and keeps the keys o
 - An assistant's container has no Linux capabilities and cannot gain rights. Its memory, processors and processes are limited by its [size](../admin/people.md#sizes).
 - An app has less: 512 MB of memory, one processor, 128 processes, 1 GB of space, and a read-only system.
 - A normal container shares the server's kernel. gVisor puts a second kernel in between.
+- [Other servers](servers.md) only speak for the people who are on them. Whoever takes one over can read the files of those people and use their passes, and
+  reaches nobody else's.
 - What an assistant or an app shows in the browser never runs with the person's session.
 
 ## Network
@@ -25,6 +27,8 @@ Maloka gives each person's assistant a container of its own and keeps the keys o
 - Keys and sign-ins of connections, programs and chat apps are encrypted in the database with `APP_SECRET`. They never enter an assistant's container.
 - Sessions and API keys are stored only as hashes. A session lasts 12 hours.
 - `.env` holds `APP_SECRET`, the model key, the sign-in secret, and the passwords of the database and the backups. Let only the server's administrator read it.
+- [Other servers](servers.md) have a pass of their own and never get the database, `APP_SECRET` or the model key. While a copy is made, they hold the keys
+  of the place for backups, and a password that only opens their own copies. Those keys can delete the copies of everyone.
 - Exception: a person's own Claude or ChatGPT subscription is signed in inside their assistant, and its key is in their files.
 
 ## Who can see what

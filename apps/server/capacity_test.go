@@ -75,7 +75,7 @@ func TestWhichCopyIsRestored(t *testing.T) {
 }
 
 func TestKeysAreNotShown(t *testing.T) {
-	r := &restic{Environments: &Environments{Config: Config{Restic: []string{"RESTIC_PASSWORD=opensesame", "AWS_SECRET_ACCESS_KEY=hidden", "RESTIC_REPOSITORY=rest:https://me:word@copies.test/x"}}}}
+	r := &restic{vars: []string{"RESTIC_PASSWORD=opensesame", "AWS_SECRET_ACCESS_KEY=hidden", "RESTIC_REPOSITORY=rest:https://me:word@copies.test/x"}}
 	if got := r.clean("Fatal: rest:https://me:word@copies.test/x opensesame hidden\n"); got != "Fatal: rest:https://copies.test/x ... ..." {
 		t.Error(got)
 	}

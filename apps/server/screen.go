@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"platform/db"
-	"platform/internal/docker"
 	"platform/internal/t3"
 )
 
@@ -46,7 +45,7 @@ func (e *Environments) imageOf(ctx context.Context, user db.User) (image string,
 	if !record.Screen || user.Space {
 		return image, false, nil
 	}
-	if screen, err = e.hasImage(ctx, image+screenImage); err != nil {
+	if screen, err = e.on(user.ID).hasImage(ctx, image+screenImage); err != nil {
 		return "", false, err
 	}
 	if !screen {
@@ -55,14 +54,6 @@ func (e *Environments) imageOf(ctx context.Context, user db.User) (image string,
 		return image, false, nil
 	}
 	return image + screenImage, true, nil
-}
-
-func (e *Environments) hasImage(ctx context.Context, name string) (bool, error) {
-	err := e.docker.Do(ctx, "GET", "/images/"+name+"/json", nil, nil)
-	if docker.Missing(err) {
-		return false, nil
-	}
-	return err == nil, err
 }
 
 // addScreen gives the three harnesses the tools of the screen.
@@ -121,7 +112,7 @@ func (a *App) setScreen(w http.ResponseWriter, r *http.Request, actor db.User) e
 		return err
 	}
 	if in.On {
-		if ok, err := a.envs.hasImage(ctx, a.envs.versionOf(record)+screenImage); err != nil {
+		if ok, err := a.envs.on(person.ID).hasImage(ctx, a.envs.versionOf(record)+screenImage); err != nil {
 			return err
 		} else if !ok {
 			return problem{http.StatusConflict, "The server does not have the programs for a screen yet. docs/operate/install.md says how to add them."}
@@ -171,14 +162,11 @@ func (a *App) watchScreen(w http.ResponseWriter, r *http.Request, user db.User) 
 	defer env.screens.Add(-1)
 	if _, _, err := a.envs.Start(ctx, user.ID, false); err != nil {
 		log.Printf("environment %d: %v", user.ID, err)
-		if err == errNoRoom {
-			return err
-		}
-		return problem{http.StatusBadGateway, "Your environment did not start. Try again."}
+		return notStarted(err)
 	}
 	var token string
 	for tries := 0; token == ""; tries++ {
-		if token = a.envs.readToken(user.ID, "screen"); token != "" {
+		if token = a.envs.readToken(ctx, user.ID, "screen"); token != "" {
 			break
 		}
 		if tries > 30 || ctx.Err() != nil {

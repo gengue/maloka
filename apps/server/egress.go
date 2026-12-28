@@ -93,7 +93,7 @@ func (e *Egress) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			log.Printf("egress of user %d: %v", user.ID, err)
 			return
 		}
-		e.open(resumed{in, buffered}, user, r.Host, list)
+		e.open(r.Context(), resumed{in, buffered}, user, r.Host, list)
 		return
 	}
 	out, err := publicOnly.DialContext(r.Context(), "tcp", r.Host)

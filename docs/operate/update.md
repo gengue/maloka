@@ -4,7 +4,11 @@ An update has two parts: Maloka itself, and the image of the assistants. People'
 
 ## Update Maloka
 
-1. Make a copy: **Admin**, **Server**, **Back up now**. Wait until **Last copy** shows the new time.
+1. Make a copy: **Admin**, **Server**, **Back up now**. Wait until **Last copy** shows the new time, and do not go on if it
+   failed. Without [backups](backups.md), copy at least the database, and go on only if this says "copied":
+
+       docker compose exec -T postgres pg_dump -U postgres --clean --if-exists postgres > before-update.sql && echo copied
+
 2. Note the version you have: `git rev-parse HEAD`.
 3. Get the new one and build its images:
 
@@ -14,6 +18,8 @@ An update has two parts: Maloka itself, and the image of the assistants. People'
 
 4. If that name is not in `ENVIRONMENT_IMAGES`, change it in `.env`. Leave the old name behind the new one, separated by a comma, to be able to go back.
 5. Run `docker compose up -d --build`.
+
+With [several servers](servers.md), do this on the first one only.
 
 Maloka is away for some seconds and changes its database by itself. Assistants stay on, but an answer in progress can fail.
 

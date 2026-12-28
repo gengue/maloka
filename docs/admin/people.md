@@ -68,6 +68,11 @@ under **Sizes**. On a small server, no assistant gets more than three quarters o
 
 A change reaches each assistant when it finishes what it is doing, usually within a minute.
 
+## Servers
+
+If the company has [several servers](../operate/servers.md), a person's page shows theirs under **Server**. Choose another to move them with all their files and
+chats. The move begins when their assistant has nothing to do, and they cannot use it for a few minutes.
+
 ## Reviews
 
 What members want to share with the company waits in **Admin**, **Reviews**: bots, skills, automations and changes to the instructions. The menu behind your name shows how many wait.

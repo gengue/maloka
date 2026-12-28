@@ -155,6 +155,7 @@ type Environment struct {
 	Apps       string          `json:"apps"`
 	Screen     bool            `json:"screen"`
 	Size       *string         `json:"size"`
+	ServerID   *int64          `json:"serverId"`
 }
 
 type Feedback struct {
@@ -223,6 +224,17 @@ type Listened struct {
 	Trouble  string    `json:"trouble"`
 }
 
+type Move struct {
+	ID         int64      `json:"id"`
+	UserID     int64      `json:"userId"`
+	FromServer int64      `json:"fromServer"`
+	ToServer   int64      `json:"toServer"`
+	StartedAt  time.Time  `json:"startedAt"`
+	MovedAt    *time.Time `json:"movedAt"`
+	Problem    *string    `json:"problem"`
+	Tidy       bool       `json:"tidy"`
+}
+
 type Note struct {
 	ID         int64       `json:"id"`
 	GroupID    *int64      `json:"groupId"`
@@ -263,6 +275,17 @@ type Reading struct {
 	At         time.Time `json:"at"`
 	Messages   int32     `json:"messages"`
 	Usd        float64   `json:"usd"`
+}
+
+type Server struct {
+	ID        int64      `json:"id"`
+	Name      string     `json:"name"`
+	GroupID   *int64     `json:"groupId"`
+	Paused    bool       `json:"paused"`
+	Token     []byte     `json:"token"`
+	Code      []byte     `json:"code"`
+	CodeUntil *time.Time `json:"codeUntil"`
+	CreatedAt time.Time  `json:"createdAt"`
 }
 
 type Session struct {

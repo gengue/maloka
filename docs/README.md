@@ -26,6 +26,7 @@
 - [Install](operate/install.md): a try on your computer, and a real installation
 - [Settings](operate/settings.md): every variable
 - [Security](operate/security.md): what is isolated, what is not, and what to check before real use
+- [Several servers](operate/servers.md): add one, move people and what to do when one is lost
 - [Backups](operate/backups.md): turn them on and bring everything back
 - [Update](operate/update.md): a new version, and going back
 

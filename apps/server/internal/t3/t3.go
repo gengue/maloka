@@ -23,8 +23,8 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-// Transport keeps connections to environments open between requests. They are on this same machine, so one that
-// takes longer to connect went down by itself, and has to be turned on again.
+// Transport keeps connections to environments open between requests. They are near, so one that takes longer to connect
+// went down by itself, and has to be turned on again.
 var Transport = &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second,
 	DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext}
 
@@ -566,7 +566,7 @@ type connection struct {
 
 func dial(ctx context.Context, address, token string) (*connection, error) {
 	conn, _, err := websocket.Dial(ctx, "ws://"+address+"/ws?orchestrationProtocol=2",
-		&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}})
+		&websocket.DialOptions{HTTPClient: &http.Client{Transport: Transport}, HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}})
 	if err != nil {
 		return nil, err
 	}
@@ -635,7 +635,7 @@ func (t *connection) call(ctx context.Context, tag string, payload, into any) er
 			return err
 		}
 		var frames []frame
-		if raw[0] != '[' {
+		if !bytes.HasPrefix(raw, []byte("[")) {
 			raw = slices.Concat([]byte("["), raw, []byte("]"))
 		}
 		if err := json.Unmarshal(raw, &frames); err != nil {

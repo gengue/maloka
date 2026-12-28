@@ -26,6 +26,7 @@ flowchart LR
 | Web | T3 Code's web with our pages, served by the control plane | `apps/web` |
 | Environment | A container with T3 Code, OpenCode, Codex and Claude Code. One for each person and each team space | `apps/environment` |
 | App | A program that an assistant wrote and that keeps running, in a container of its own | `apps/server/programs.go` |
+| Worker | The same program on every [other server](../operate/servers.md). It calls the control plane and passes on what goes between that server's Docker and environments and the control plane | `apps/server/worker.go`, `apps/server/servers.go`, `apps/server/internal/tunnel` |
 | Postgres | Everything the control plane knows | `apps/server/db` |
 | Desktop app | A window on the web, with T3 Code's server beside it on the person's computer. See [desktop app](desktop.md) | `apps/desktop` |
 
@@ -78,6 +79,7 @@ An environment runs whatever its agent decides, so nothing in it is trusted. Wha
 | Environment and connections | Keys stay in the control plane. Command-line programs hold a stand-in, which is changed for the key on its way to the hosts it is for. Only for those hosts does `connector_programs.go` open the TLS connection |
 | Environment and internet | Only public addresses, on ports 80, 443 and 22. The address is checked after the name is resolved |
 | App and everything else | A container, volume, network and web address of its own. Its pass is worth only what its owner allowed |
+| Worker and control plane | A pass of its own, of which only a hash is stored. What comes through its connection counts only for people who are on that server |
 | Control plane and server | None: it has Docker's socket, so whoever takes it over has the server |
 
 ## What is stored where
@@ -104,6 +106,10 @@ answered, so a backup can contain one that was waiting.
 - **An environment starts again only when its agent has finished**, if its connections or the default image change. When an administrator stops it or gives a
   person another version, it stops at once.
 - **The catalog is mounted read-only**, where OpenCode, Codex and Claude Code each look for administrators' files. So is the company's folder, at `/company`.
+- **A worker opens the only connection there is**, a WebSocket that carries many others (yamux). Its server needs no open port, and the control plane uses its
+  Docker as it uses its own.
+- **A person stays on one server.** Their files are there, and a disk shared by all servers would be slower and one more thing to run. Moving them copies the
+  files, compares both copies and then changes one row in Postgres (`move.go`).
 - **Networks have 8 addresses each**, chosen by us. Docker's own ranges run out after about 30 networks.
 - **Hosts are written into each container.** Docker's name server does not answer inside gVisor.
 - **Limits are checked before a call.** Its cost is known only at the end, so until then an estimate is written down and counts, and it stays if the cost never

@@ -289,7 +289,7 @@ func (a *App) listWork(w http.ResponseWriter, r *http.Request, account db.User) 
 	if _, _, err := a.envs.Start(r.Context(), account.ID, false); err != nil {
 		return err
 	}
-	out, err := a.envs.docker.Run(r.Context(), a.envs.name(account.ID), workFolder,
+	out, err := a.envs.on(account.ID).docker.Run(r.Context(), a.envs.name(account.ID), workFolder,
 		"find", ".", "(", "-name", ".?*", "-o", "-name", "node_modules", ")", "-prune", "-o", "-type", "f", "-printf", `%T@ %s %P\0`)
 	if err != nil {
 		return err
@@ -324,7 +324,7 @@ func (a *App) readWork(w http.ResponseWriter, r *http.Request, account db.User) 
 	if _, _, err := a.envs.Start(r.Context(), account.ID, false); err != nil {
 		return err
 	}
-	archive, err := a.envs.docker.Open(r.Context(), "GET", "/containers/"+a.envs.name(account.ID)+"/archive?path="+url.QueryEscape(workFolder+"/"+name), nil)
+	archive, err := a.envs.on(account.ID).docker.Open(r.Context(), "GET", "/containers/"+a.envs.name(account.ID)+"/archive?path="+url.QueryEscape(workFolder+"/"+name), nil)
 	if docker.Missing(err) {
 		return problem{http.StatusNotFound, "Not found."}
 	} else if err != nil {

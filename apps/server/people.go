@@ -45,7 +45,7 @@ func (a *App) people(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	}
 	screens := false // whether this server has the programs for one
 	for _, image := range a.Images {
-		has, err := a.envs.hasImage(r.Context(), image+screenImage)
+		has, err := a.envs.own.hasImage(r.Context(), image+screenImage)
 		if err != nil {
 			return err
 		}

@@ -725,6 +725,30 @@ func (q *Queries) CatalogFor(ctx context.Context, userID int64) ([]CatalogForRow
 	return items, nil
 }
 
+const changeServer = `-- name: ChangeServer :execrows
+update servers set name = $2, group_id = $3, paused = $4 where id = $1
+`
+
+type ChangeServerParams struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	GroupID *int64 `json:"groupId"`
+	Paused  bool   `json:"paused"`
+}
+
+func (q *Queries) ChangeServer(ctx context.Context, arg ChangeServerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, changeServer,
+		arg.ID,
+		arg.Name,
+		arg.GroupID,
+		arg.Paused,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const changeShare = `-- name: ChangeShare :execrows
 update shares set access = $3, people = $4 where id = $1 and account_id = $2
 `
@@ -1433,6 +1457,22 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Catalog
 	return i, err
 }
 
+const createServer = `-- name: CreateServer :one
+insert into servers (name, group_id) values ($1, $2) returning id
+`
+
+type CreateServerParams struct {
+	Name    string `json:"name"`
+	GroupID *int64 `json:"groupId"`
+}
+
+func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, createServer, arg.Name, arg.GroupID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createSession = `-- name: CreateSession :exec
 insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)
 `
@@ -1476,6 +1516,15 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (User,
 	return i, err
 }
 
+const cutMoves = `-- name: CutMoves :exec
+update moves set problem = 'Maloka was restarted. Try again.' where moved_at is null and problem is null
+`
+
+func (q *Queries) CutMoves(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, cutMoves)
+	return err
+}
+
 const deleteCompanyFile = `-- name: DeleteCompanyFile :execrows
 delete from company_files where path = $1
 `
@@ -1516,6 +1565,18 @@ delete from catalog_items where id = $1 and private
 func (q *Queries) DeleteItem(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, deleteItem, id)
 	return err
+}
+
+const deleteServer = `-- name: DeleteServer :execrows
+delete from servers where id = $1 and id <> 1
+`
+
+func (q *Queries) DeleteServer(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteServer, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteSession = `-- name: DeleteSession :exec
@@ -1674,6 +1735,19 @@ func (q *Queries) EndHookCall(ctx context.Context, arg EndHookCallParams) error 
 	return err
 }
 
+const endMove = `-- name: EndMove :execrows
+with done as (update moves set moved_at = now() where moves.id = $1 and problem is null returning user_id, to_server)
+update environments set server_id = done.to_server from done where environments.user_id = done.user_id
+`
+
+func (q *Queries) EndMove(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, endMove, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const endNotes = `-- name: EndNotes :execrows
 update notes set ended_at = now(), replaced_by = $1 where id = any($2::bigint[]) and ended_at is null
 `
@@ -1718,7 +1792,7 @@ func (q *Queries) EnterGroup(ctx context.Context, arg EnterGroupParams) error {
 const environment = `-- name: Environment :one
 insert into environments (user_id) values ($1)
 on conflict (user_id) do update set user_id = excluded.user_id
-returning user_id, generation, keep_on, image, told, main, apps, screen, size
+returning user_id, generation, keep_on, image, told, main, apps, screen, size, server_id
 `
 
 func (q *Queries) Environment(ctx context.Context, userID int64) (Environment, error) {
@@ -1734,8 +1808,23 @@ func (q *Queries) Environment(ctx context.Context, userID int64) (Environment, e
 		&i.Apps,
 		&i.Screen,
 		&i.Size,
+		&i.ServerID,
 	)
 	return i, err
+}
+
+const failMove = `-- name: FailMove :exec
+update moves set problem = $2 where id = $1
+`
+
+type FailMoveParams struct {
+	ID      int64   `json:"id"`
+	Problem *string `json:"problem"`
+}
+
+func (q *Queries) FailMove(ctx context.Context, arg FailMoveParams) error {
+	_, err := q.db.Exec(ctx, failMove, arg.ID, arg.Problem)
+	return err
 }
 
 const family = `-- name: Family :many
@@ -1875,6 +1964,15 @@ func (q *Queries) ForgetNotes(ctx context.Context) error {
 	return err
 }
 
+const forgetOldFiles = `-- name: ForgetOldFiles :exec
+update moves set moved_at = 'epoch' where user_id = $1 and moved_at is not null and not tidy
+`
+
+func (q *Queries) ForgetOldFiles(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, forgetOldFiles, userID)
+	return err
+}
+
 const giveProgram = `-- name: GiveProgram :exec
 with given as (update programs set allowed = '{}' where programs.id = $2 returning share_id)
 update shares s set account_id = $1, author_id = $1,
@@ -1891,6 +1989,23 @@ type GiveProgramParams struct {
 func (q *Queries) GiveProgram(ctx context.Context, arg GiveProgramParams) error {
 	_, err := q.db.Exec(ctx, giveProgram, arg.AccountID, arg.ID)
 	return err
+}
+
+const giveServerCode = `-- name: GiveServerCode :execrows
+update servers set code = $2, code_until = now() + interval '10 minutes' where id = $1 and id <> 1
+`
+
+type GiveServerCodeParams struct {
+	ID   int64  `json:"id"`
+	Code []byte `json:"code"`
+}
+
+func (q *Queries) GiveServerCode(ctx context.Context, arg GiveServerCodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, giveServerCode, arg.ID, arg.Code)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const googleChannel = `-- name: GoogleChannel :one
@@ -2936,6 +3051,39 @@ func (q *Queries) MoveRevision(ctx context.Context, arg MoveRevisionParams) erro
 	return err
 }
 
+const movesToTidy = `-- name: MovesToTidy :many
+select id, user_id, from_server, to_server, started_at, moved_at, problem, tidy from moves where not tidy and (problem is not null or moved_at < now() - interval '7 days') order by id
+`
+
+func (q *Queries) MovesToTidy(ctx context.Context) ([]Move, error) {
+	rows, err := q.db.Query(ctx, movesToTidy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Move{}
+	for rows.Next() {
+		var i Move
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.FromServer,
+			&i.ToServer,
+			&i.StartedAt,
+			&i.MovedAt,
+			&i.Problem,
+			&i.Tidy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nameOwners = `-- name: NameOwners :exec
 update users set role = 'owner' where email = any($1::text[]) and not space and role <> 'owner'
 `
@@ -3312,8 +3460,22 @@ func (q *Queries) PageVersions(ctx context.Context, shareID string) ([]PageVersi
 	return items, nil
 }
 
+const pauseServer = `-- name: PauseServer :execrows
+update servers set paused = true where id = $1
+`
+
+func (q *Queries) PauseServer(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, pauseServer, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const people = `-- name: People :many
 select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen, coalesce(e.size, '') as size, (u.id in (select user_id from power_users))::bool as power,
+  coalesce(e.server_id, 0)::bigint as server_id, coalesce((select m.to_server from moves m where m.user_id = u.id and m.moved_at is null and m.problem is null), 0)::bigint as moving_to,
+  coalesce((select m.problem from moves m where m.user_id = u.id and m.started_at > now() - interval '1 day' order by m.id desc limit 1), '')::text as move_problem,
   coalesce((select sum(usd) from usage where user_id = u.id and at >= date_trunc('month', now())), 0)::float8 as month_usd,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id), '{}')::bigint[] as groups,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
@@ -3323,20 +3485,23 @@ where not (u.space and u.disabled_at is not null) order by u.space, u.email
 `
 
 type PeopleRow struct {
-	ID       int64     `json:"id"`
-	Email    string    `json:"email"`
-	Name     string    `json:"name"`
-	Role     string    `json:"role"`
-	Space    bool      `json:"space"`
-	Disabled bool      `json:"disabled"`
-	Image    *string   `json:"image"`
-	Screen   bool      `json:"screen"`
-	Size     string    `json:"size"`
-	Power    bool      `json:"power"`
-	MonthUsd float64   `json:"monthUsd"`
-	Groups   []int64   `json:"groups"`
-	EditorOf []int64   `json:"editorOf"`
-	LastAt   time.Time `json:"lastAt"`
+	ID          int64     `json:"id"`
+	Email       string    `json:"email"`
+	Name        string    `json:"name"`
+	Role        string    `json:"role"`
+	Space       bool      `json:"space"`
+	Disabled    bool      `json:"disabled"`
+	Image       *string   `json:"image"`
+	Screen      bool      `json:"screen"`
+	Size        string    `json:"size"`
+	Power       bool      `json:"power"`
+	ServerID    int64     `json:"serverId"`
+	MovingTo    int64     `json:"movingTo"`
+	MoveProblem string    `json:"moveProblem"`
+	MonthUsd    float64   `json:"monthUsd"`
+	Groups      []int64   `json:"groups"`
+	EditorOf    []int64   `json:"editorOf"`
+	LastAt      time.Time `json:"lastAt"`
 }
 
 func (q *Queries) People(ctx context.Context) ([]PeopleRow, error) {
@@ -3359,6 +3524,9 @@ func (q *Queries) People(ctx context.Context) ([]PeopleRow, error) {
 			&i.Screen,
 			&i.Size,
 			&i.Power,
+			&i.ServerID,
+			&i.MovingTo,
+			&i.MoveProblem,
 			&i.MonthUsd,
 			&i.Groups,
 			&i.EditorOf,
@@ -3367,6 +3535,30 @@ func (q *Queries) People(ctx context.Context) ([]PeopleRow, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const peopleOn = `-- name: PeopleOn :many
+select user_id from environments where server_id = $1 order by user_id
+`
+
+func (q *Queries) PeopleOn(ctx context.Context, serverID *int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, peopleOn, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -3419,6 +3611,53 @@ func (q *Queries) PersonByEmail(ctx context.Context, email string) (User, error)
 		&i.RecordedAt,
 	)
 	return i, err
+}
+
+const placeEnvironment = `-- name: PlaceEnvironment :one
+insert into environments (user_id, server_id) values ($1, $2)
+on conflict (user_id) do update set server_id = coalesce(environments.server_id, excluded.server_id)
+returning server_id::bigint
+`
+
+type PlaceEnvironmentParams struct {
+	UserID   int64  `json:"userId"`
+	ServerID *int64 `json:"serverId"`
+}
+
+func (q *Queries) PlaceEnvironment(ctx context.Context, arg PlaceEnvironmentParams) (int64, error) {
+	row := q.db.QueryRow(ctx, placeEnvironment, arg.UserID, arg.ServerID)
+	var server_id int64
+	err := row.Scan(&server_id)
+	return server_id, err
+}
+
+const placed = `-- name: Placed :many
+select user_id, server_id::bigint as server_id from environments where server_id is not null
+`
+
+type PlacedRow struct {
+	UserID   int64 `json:"userId"`
+	ServerID int64 `json:"serverId"`
+}
+
+func (q *Queries) Placed(ctx context.Context) ([]PlacedRow, error) {
+	rows, err := q.db.Query(ctx, placed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlacedRow{}
+	for rows.Next() {
+		var i PlacedRow
+		if err := rows.Scan(&i.UserID, &i.ServerID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const powerUserIDs = `-- name: PowerUserIDs :many
@@ -3916,6 +4155,22 @@ func (q *Queries) ReadTo(ctx context.Context, arg ReadToParams) error {
 	return err
 }
 
+const redeemServerCode = `-- name: RedeemServerCode :one
+update servers set token = $2, code = null, code_until = null where code = $1 and code_until > now() returning id
+`
+
+type RedeemServerCodeParams struct {
+	Code  []byte `json:"code"`
+	Token []byte `json:"token"`
+}
+
+func (q *Queries) RedeemServerCode(ctx context.Context, arg RedeemServerCodeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, redeemServerCode, arg.Code, arg.Token)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const removeChannel = `-- name: RemoveChannel :exec
 delete from channels where id = $1
 `
@@ -4177,6 +4432,81 @@ type SendBackProposalsParams struct {
 func (q *Queries) SendBackProposals(ctx context.Context, arg SendBackProposalsParams) error {
 	_, err := q.db.Exec(ctx, sendBackProposals, arg.ItemID, arg.Note)
 	return err
+}
+
+const serverByToken = `-- name: ServerByToken :one
+select id from servers where token = $1
+`
+
+func (q *Queries) ServerByToken(ctx context.Context, token []byte) (int64, error) {
+	row := q.db.QueryRow(ctx, serverByToken, token)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const serverOf = `-- name: ServerOf :one
+select coalesce(server_id, 0)::bigint from environments where user_id = $1
+`
+
+func (q *Queries) ServerOf(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, serverOf, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const servers = `-- name: Servers :many
+with placed as (select e.user_id, coalesce(m.to_server, e.server_id) as server_id from environments e
+  left join moves m on m.user_id = e.user_id and m.moved_at is null and m.problem is null where e.server_id is not null)
+select s.id, s.name, s.group_id, s.paused, s.token, s.code, s.code_until, s.created_at, (select count(*) from placed p where p.server_id = s.id) as people,
+  (select count(*) from placed p join power_users u on u.user_id = p.user_id where p.server_id = s.id) as powerful
+from servers s order by s.id
+`
+
+type ServersRow struct {
+	ID        int64      `json:"id"`
+	Name      string     `json:"name"`
+	GroupID   *int64     `json:"groupId"`
+	Paused    bool       `json:"paused"`
+	Token     []byte     `json:"token"`
+	Code      []byte     `json:"code"`
+	CodeUntil *time.Time `json:"codeUntil"`
+	CreatedAt time.Time  `json:"createdAt"`
+	People    int64      `json:"people"`
+	Powerful  int64      `json:"powerful"`
+}
+
+// Who is on their way counts where they go.
+func (q *Queries) Servers(ctx context.Context) ([]ServersRow, error) {
+	rows, err := q.db.Query(ctx, servers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ServersRow{}
+	for rows.Next() {
+		var i ServersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.GroupID,
+			&i.Paused,
+			&i.Token,
+			&i.Code,
+			&i.CodeUntil,
+			&i.CreatedAt,
+			&i.People,
+			&i.Powerful,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const sessionUser = `-- name: SessionUser :one
@@ -5134,6 +5464,23 @@ func (q *Queries) SpacesOf(ctx context.Context, userID int64) ([]SpacesOfRow, er
 	return items, nil
 }
 
+const startMove = `-- name: StartMove :one
+insert into moves (user_id, from_server, to_server) values ($1, $2, $3) returning id
+`
+
+type StartMoveParams struct {
+	UserID     int64 `json:"userId"`
+	FromServer int64 `json:"fromServer"`
+	ToServer   int64 `json:"toServer"`
+}
+
+func (q *Queries) StartMove(ctx context.Context, arg StartMoveParams) (int64, error) {
+	row := q.db.QueryRow(ctx, startMove, arg.UserID, arg.FromServer, arg.ToServer)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const stopListening = `-- name: StopListening :execrows
 update listened set active = false where place = $1
 `
@@ -5220,6 +5567,15 @@ func (q *Queries) Teams(ctx context.Context) ([]TeamsRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const tidyMove = `-- name: TidyMove :exec
+update moves set tidy = true where id = $1
+`
+
+func (q *Queries) TidyMove(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, tidyMove, id)
+	return err
 }
 
 const tool = `-- name: Tool :one
