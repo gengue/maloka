@@ -26,6 +26,7 @@ export function useSendOnceAwake<How extends readonly unknown[]>({
   text,
   draft,
   mayWait,
+  preparing,
   send,
 }: {
   environmentId: EnvironmentId;
@@ -35,19 +36,25 @@ export function useSendOnceAwake<How extends readonly unknown[]>({
   text: () => string;
   draft: () => ComposerThreadDraftState | null;
   mayWait: () => boolean;
+  /** Whether an image is still on its way in. */
+  preparing: () => boolean;
   send: (...how: How) => void;
 }): (...how: How) => boolean {
-  type Held = { chat: string; message: string; since: number; how: How };
+  /** `files` is null until those on their way are in. */
+  type Held = { chat: string; text: string; files: string | null; since: number; how: How };
   const [held, setHeld] = useState<Held | null>(null);
   const reconnect = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
-  const message = () => JSON.stringify([text(), attached(draft())]);
+  const files = () => (preparing() ? null : JSON.stringify(attached(draft())));
   const look = useStableCallback((held: Held) => {
-    if (held.chat !== chat || !mayWait() || held.message !== message()) return setHeld(null);
+    if (held.chat !== chat || !mayWait() || held.text !== text()) return setHeld(null);
+    const now = files();
+    if (held.files === null && now !== null) return setHeld({ ...held, files: now });
+    if (held.files !== now) return setHeld(null);
     if (Date.now() - held.since > PATIENCE) {
       setHeld(null);
       return failed("Not sent. Try again.");
     }
-    if (ready) {
+    if (ready && now !== null) {
       setHeld(null);
       return send(...held.how);
     }
@@ -61,9 +68,9 @@ export function useSendOnceAwake<How extends readonly unknown[]>({
     return () => clearInterval(timer);
   }, [held, look]);
   return (...how) => {
-    const empty = text().trim() === "" && attached(draft()).length === 0;
+    const empty = text().trim() === "" && files() === "[]";
     if (empty || !mayWait()) return false;
-    setHeld({ chat, message: message(), since: Date.now(), how });
+    setHeld({ chat, text: text(), files: files(), since: Date.now(), how });
     done("Getting ready. Your message goes in a moment.");
     return true;
   };

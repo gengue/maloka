@@ -674,7 +674,7 @@ index 849b8a65..1333470a 100644
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index dad74273..e9a983be 100644
+index dad74273..8bc7d506 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -1,3 +1,4 @@
@@ -736,7 +736,7 @@ index dad74273..e9a983be 100644
    const composerSuggestionsVisible =
      composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
    const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
-@@ -3003,6 +3017,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3003,6 +3017,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        staysInThread: followsUp && (isFollowUpDraft(composerDraftTarget) || threadOwesWork()),
      };
    };
@@ -746,18 +746,16 @@ index dad74273..e9a983be 100644
 +    chat: composerDraftTargetKey,
 +    text: () => promptRef.current,
 +    draft: () => getComposerDraft(composerDraftTarget),
-+    // An edit is not a new message, and an image may still be on its way in.
-+    mayWait: () =>
-+      !isEditingQueuedMessage &&
-+      activePendingProgress === null &&
-+      countPreparingComposerImages(attachmentTargetKey) === 0,
++    // An answer or an edit is not a new message.
++    mayWait: () => !isEditingQueuedMessage && activePendingProgress === null,
++    preparing: () => countPreparingComposerImages(attachmentTargetKey) > 0,
 +    send: (...how: Parameters<typeof submitComposerRef.current>) =>
 +      submitComposerRef.current(...how),
 +  });
    const submitComposer = (
      event?: { preventDefault: () => void },
      dispatchMode?: ComposerDispatchMode,
-@@ -3091,6 +3119,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3091,6 +3117,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        });
        return false;
      }
