@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { api, type Entry } from "../shared/api";
@@ -81,14 +81,11 @@ export function ActivityTab() {
   const [found, setFound] = useState<{ list: Entry[]; more: boolean }>();
   const [text, setText] = useState("");
   const [area, setArea] = useState("");
-  const load = useCallback(
-    async (before: number) => {
-      const ask = new URLSearchParams({ words: text.trim(), before: String(before) });
-      for (const word of AREAS.find(([id]) => id === area)![2]) ask.append("about", word);
-      return api<Entry[]>(`admin/audit?${ask}`);
-    },
-    [text, area],
-  );
+  const load = async (before: number) => {
+    const ask = new URLSearchParams({ words: text.trim(), before: String(before) });
+    for (const word of AREAS.find(([id]) => id === area)![2]) ask.append("about", word);
+    return api<Entry[]>(`admin/audit?${ask}`);
+  };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the company's server for what is searched
   useEffect(() => {
     let old = false;

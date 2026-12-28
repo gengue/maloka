@@ -2,10 +2,17 @@
 # Brings what was changed in .t3-source back to apps/web: our pages, and t3.patch with the changes to T3 Code's own files.
 set -eu
 cd "$(dirname "$0")/.."
-web=$PWD/apps/web; ours="apps/web/src apps/web/index.html packages/client-runtime/src packages/shared/src"
+web=$PWD/apps/web
 cd .t3-source
-npx vp fmt apps/web/src/company $(git diff --name-only -- $ours | grep -v routeTree) | tail -1
-rm -r "$web/src/company"; cp -R apps/web/src/company "$web/src/company"
-for route in "$web"/src/routes/*; do cp "apps/web/src/routes/$(basename "$route")" "$route"; done
-git diff -- $ours ':!apps/web/src/routeTree.gen.ts' > "$web/t3.patch"
-git diff --stat -- $ours ':!apps/web/src/routeTree.gen.ts' | tail -1
+# What T3 Code has and we changed goes in the patch. The list of pages is written by the build.
+patch() { git diff "$@" -- apps/web/src apps/web/index.html packages/client-runtime/src packages/shared/src ':!apps/web/src/routeTree.gen.ts'; }
+new=$(git ls-files --others --exclude-standard apps/web/src/routes)
+# shellcheck disable=SC2046,SC2086 # one name for each word
+npx vp fmt apps/web/src/company $new $(patch --name-only --diff-filter=d)
+# Copied before anything is taken away, so that a failure leaves what there was.
+next=$(mktemp -d); trap 'rm -rf "$next"' EXIT
+mkdir "$next/routes"; cp -R apps/web/src/company "$next/company"
+for route in $new; do cp "$route" "$next/routes/"; done
+patch > "$next/t3.patch"
+rm -rf "$web/src"; mkdir "$web/src"; mv "$next/company" "$next/routes" "$web/src/"; mv "$next/t3.patch" "$web/t3.patch"
+patch --stat | tail -1

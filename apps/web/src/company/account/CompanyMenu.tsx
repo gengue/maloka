@@ -5,7 +5,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../../components/ui/sidebar";
 import { chooseMode, isSimple, me } from "../shared/me";
 import { myPages } from "../shared/pages";
-import { failed } from "../shared/parts";
+import { failed, Hint } from "../shared/parts";
 import { SpaceMenu } from "./SpaceMenu";
 
 /** What the company adds, for those who use T3 Code's own sidebar. */
@@ -50,10 +50,9 @@ export function ViewSwitch() {
 
 /** How many proposals wait for this person. */
 export const Waiting = () => (
-  <span
-    title="Waiting for your review"
-    className="rounded-full bg-primary px-1.5 text-primary-foreground text-xs tabular-nums"
-  >
-    {me.waiting}
-  </span>
+  <Hint text="Waiting for your review">
+    <span className="rounded-full bg-primary px-1.5 text-primary-foreground text-xs tabular-nums">
+      {me.waiting}
+    </span>
+  </Hint>
 );

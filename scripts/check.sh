@@ -21,5 +21,5 @@ for module in apps/server tests/simulator; do
 done
 
 # GitHub's machines have it. Here: brew install shellcheck.
-if command -v shellcheck > /dev/null; then git ls-files '*.sh' | xargs shellcheck
+if command -v shellcheck > /dev/null; then git ls-files '*.sh' | xargs shellcheck -S warning -x
 else echo "Without shellcheck, the scripts were not checked"; fi

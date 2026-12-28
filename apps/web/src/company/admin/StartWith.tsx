@@ -1,6 +1,5 @@
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useAtomValue } from "@effect/atom-react";
-import { useMemo } from "react";
 
 import { ProviderModelPicker } from "../../components/chat/ProviderModelPicker";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../../components/settings/settingsLayout";
@@ -28,31 +27,23 @@ export function StartWith({
   const environmentId = usePrimaryEnvironmentId();
   const providers = useAtomValue(primaryServerProvidersAtom);
   // Whoever chooses does not need an account in each harness, so here all of them are ready.
-  const entries = useMemo(
-    () =>
-      deriveProviderInstanceEntries(
-        providers
-          .filter((one) => one.enabled && one.models.length > 0)
-          .map((one) => ({
-            ...one,
-            installed: true,
-            status: "ready" as const,
-            auth: { ...one.auth, status: "authenticated" as const },
-          })),
-      ).filter((one) => one.isDefault),
-    [providers],
-  );
-  const options = useMemo(
-    () =>
-      new Map(
-        entries.map((one) => [
-          one.instanceId,
-          one.instanceId === COMPANY
-            ? models.map(({ id, name }) => ({ slug: PREFIX + id, name }))
-            : one.models,
-        ]),
-      ),
-    [entries, models],
+  const entries = deriveProviderInstanceEntries(
+    providers
+      .filter((one) => one.enabled && one.models.length > 0)
+      .map((one) => ({
+        ...one,
+        installed: true,
+        status: "ready" as const,
+        auth: { ...one.auth, status: "authenticated" as const },
+      })),
+  ).filter((one) => one.isDefault);
+  const options = new Map(
+    entries.map((one) => [
+      one.instanceId,
+      one.instanceId === COMPANY
+        ? models.map(({ id, name }) => ({ slug: PREFIX + id, name }))
+        : one.models,
+    ]),
   );
   const own = start.harness !== "";
   if (entries.length === 0) return null;

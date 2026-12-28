@@ -90,7 +90,6 @@ function Form({
                             </p>
                           ) : null}
                           {who.groupId && runs(who.groupId) ? (
-                            // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is a child
                             <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-xs">
                               <Switch
                                 checked={who.given}

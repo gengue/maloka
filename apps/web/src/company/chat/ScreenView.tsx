@@ -43,6 +43,7 @@ export function ScreenView({
   const [attempt, setAttempt] = useState(0);
   const using = useChat(state.chat, chat);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the connection to the screen
   useEffect(() => {
     const target = place.current;
     if (!target) return;
@@ -87,8 +88,10 @@ export function ScreenView({
       viewer.current = null;
       ws.close();
     };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each attempt connects again
   }, [attempt]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the panel around it what the connection says
   useEffect(() => onState?.(state), [onState, state]);
 
   const mine = state.control === "me";
@@ -204,6 +207,7 @@ function channelOf(ws: WebSocket, told: (state: State) => void): Channel {
 /** Which chat has the screen: "here" if it is the one beside it. */
 function useChat(name: string | null, beside: string | null) {
   const [found, setFound] = useState<{ name: string; id: string; title: string } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the chat's title from the company's server
   useEffect(() => {
     if (name === null || name === beside) return;
     let left = false;

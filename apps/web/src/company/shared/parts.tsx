@@ -1,8 +1,8 @@
 import { type LucideIcon, PlusIcon, SearchIcon, UsersIcon, XIcon } from "lucide-react";
 import {
   type CSSProperties,
+  type ReactElement,
   type ReactNode,
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -22,8 +22,10 @@ import { SidebarInset } from "../../components/ui/sidebar";
 import { Switch } from "../../components/ui/switch";
 import { toastManager } from "../../components/ui/toast";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { WorkspacePageContainer } from "../../components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { api, type Colleague, type People, type Team } from "./api";
 
@@ -158,9 +160,16 @@ export const Empty = ({
   </div>
 );
 
+/** Says something about `children`, one element, when it is pointed at. */
+export const Hint = ({ text, children }: { text: ReactNode; children: ReactElement }) => (
+  <Tooltip>
+    <TooltipTrigger render={children} />
+    <TooltipPopup>{text}</TooltipPopup>
+  </Tooltip>
+);
+
 export function Labeled({ label, children }: { label: string; children: ReactNode }) {
   return (
-    // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the control is a child
     <label className="flex flex-col gap-1.5 font-medium text-sm">
       {label}
       {children}
@@ -280,7 +289,6 @@ export function Check({
   onChange: (on: boolean) => void;
 }) {
   return (
-    // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is a child
     <label className="flex cursor-pointer items-center gap-3">
       <Switch checked={on} disabled={disabled} onCheckedChange={onChange} />
       {label}
@@ -298,7 +306,6 @@ export function Amount({
   onChange: (usd: number | null) => void;
 }) {
   return (
-    // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the input is a child
     <label className="flex items-center justify-between gap-3">
       {label}
       <span className="flex items-center gap-2">
@@ -325,20 +332,24 @@ export const monthly = (data: People, kind: string, refId: number) =>
 export function useApi<T>(path: string, state = ""): [T | undefined, () => Promise<void>] {
   const [data, setData] = useState<T>();
   const asked = useRef(0);
-  const load = useCallback(() => {
+  const load = () => {
     const turn = ++asked.current;
     // Only the last answer counts: an earlier one can come after it.
     return api<T>(path).then((next) => {
       if (turn === asked.current) setData(next);
     }, failed);
-  }, [path]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads from the company's server when the page opens
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync, react/exhaustive-effect-dependencies -- reads from the company's server when the page opens and when `state` changes
   useEffect(() => void load(), [load, state]);
   return [data, load];
 }
 
+/** The time, in milliseconds. What shows it is drawn again each minute. */
+export const useNow = () => Date.parse(`${useNowMinute()}Z`);
+
 /** Asks again while somebody looks at the page. */
 export function useEvery(seconds: number, ask: () => Promise<void>): void {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer that asks the company's server
   useEffect(() => {
     const timer = setInterval(() => document.hidden || void ask(), seconds * 1000);
     return () => clearInterval(timer);

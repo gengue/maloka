@@ -237,7 +237,7 @@ export function PickAvatar({
       type="button"
       aria-label={label}
       aria-pressed={on}
-      className="flex cursor-pointer items-center justify-center rounded-lg p-1 hover:bg-accent aria-pressed:bg-accent aria-pressed:ring-1 aria-pressed:ring-foreground/30"
+      className="flex cursor-pointer items-center justify-center rounded-lg p-1 hover:bg-accent aria-pressed:bg-accent aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-foreground/30"
       onClick={() => onChange(value)}
     >
       {content}

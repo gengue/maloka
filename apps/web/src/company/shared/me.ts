@@ -23,7 +23,7 @@ export async function start(): Promise<void> {
     enter(space > 0 ? space : null, here.pathname + here.search);
     return new Promise(() => {});
   }
-  useSpace();
+  tellSpace();
   try {
     me = await api<Me>("me");
   } catch (error) {
@@ -55,7 +55,7 @@ export async function start(): Promise<void> {
 }
 
 /** T3 Code asks for its own addresses. In a team space they say which one. */
-function useSpace(): void {
+function tellSpace(): void {
   const space = currentSpace();
   if (space === null) return;
   const own = /^\/(ws$|api\/|\.well-known\/|oauth\/|mcp\/)/;
@@ -98,11 +98,15 @@ export async function chooseMode(mode: "simple" | "advanced"): Promise<void> {
 
 /** Everyone starts with one project, so nobody has to know what a project is. */
 async function prepareFolder() {
-  const listed = await fetch("/api/projects");
-  if (!listed.ok) throw new Error("Your workspace did not start. Reload the page to try again.");
-  const { projects } = (await listed.json()) as { projects?: { id: string }[] };
-  if (projects?.some((project) => project.id === "work")) return;
-  await fetch("/api/projects/mutate", {
+  const wrong = () => new Error("Your workspace did not start. Reload the page to try again.");
+  const isThere = async () => {
+    const listed = await fetch("/api/projects");
+    if (!listed.ok) throw wrong();
+    const { projects } = (await listed.json()) as { projects?: { id: string }[] };
+    return projects?.some((project) => project.id === "work") ?? false;
+  };
+  if (await isThere()) return;
+  const made = await fetch("/api/projects/mutate", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -114,4 +118,6 @@ async function prepareFolder() {
       createWorkspaceRootIfMissing: true,
     }),
   });
+  // Another tab can have made it first.
+  if (!made.ok && !(await isThere())) throw wrong();
 }

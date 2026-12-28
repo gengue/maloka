@@ -318,10 +318,18 @@ export async function api<T = void>(path: string, method = "GET", body?: unknown
     return new Promise(() => {});
   }
   if (response.ok && method !== "GET") dispatchEvent(new Event(CHANGED));
-  if (response.status === 204) return undefined as T;
-  const value = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Refused(value.error ?? "Something failed.", response.status);
-  return value;
+  const text = await response.text();
+  if (!response.ok) throw new Refused(reasonIn(text) ?? "Something failed.", response.status);
+  return text === "" ? (undefined as T) : (JSON.parse(text) as T);
+}
+
+/** What the company's server says went wrong. Something between it and the browser can answer with a page instead. */
+function reasonIn(text: string): string | undefined {
+  try {
+    return (JSON.parse(text) as { error?: string }).error;
+  } catch {
+    return undefined;
+  }
 }
 
 export class Refused extends Error {

@@ -53,7 +53,7 @@ import { me } from "../shared/me";
 import { chatTitle } from "../files/sharing";
 import { AccountMenu } from "../account/AccountMenu";
 import { Waiting } from "../account/CompanyMenu";
-import { failed, Tile } from "../shared/parts";
+import { failed, Hint, Tile, useNow } from "../shared/parts";
 
 const MOST_BOTS = 8;
 const SOME_DONE = 20;
@@ -79,7 +79,8 @@ export function SimpleSidebar() {
     .slice(0, MOST_BOTS);
   const threads = mine.filter((thread) => !bots.some((one) => one.thread === thread));
   const asked = all.filter(askedByMain).slice(0, 6);
-  const today = new Date().setHours(0, 0, 0, 0);
+  const now = useNow();
+  const today = new Date(now).setHours(0, 0, 0, 0);
   const groupOf = (thread: EnvironmentThreadShell) =>
     resolveThreadRequest(thread) !== null
       ? "Needs you"
@@ -89,7 +90,7 @@ export function SimpleSidebar() {
           ? "Done"
           : thread.pinnedAt !== null
             ? "Pinned"
-            : later(thread)
+            : later(thread, now)
               ? "Later"
               : lastUse(thread) >= today
                 ? "Today"
@@ -99,7 +100,7 @@ export function SimpleSidebar() {
   const used = Math.max(0, ...me.limits.map((limit) => limit.used));
 
   return (
-    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- closes the drawer after any choice in it
+    // Closes the drawer after any choice in it.
     <div
       className="flex h-full min-h-0 flex-col"
       onClick={(event) => {
@@ -111,16 +112,17 @@ export function SimpleSidebar() {
           <Logo className="size-6 dark:text-primary" />
           <span className="truncate font-semibold tracking-tight">{me.product}</span>
         </Link>
-        <button
-          type="button"
-          data-goes
-          aria-label="New chat"
-          title="New chat"
-          className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
-          onClick={() => void newChat()}
-        >
-          <PlusIcon className="size-4.5" />
-        </button>
+        <Hint text="New chat">
+          <button
+            type="button"
+            data-goes
+            aria-label="New chat"
+            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-primary-foreground focus-visible:-outline-offset-4"
+            onClick={() => void newChat()}
+          >
+            <PlusIcon className="size-4.5" />
+          </button>
+        </Hint>
       </SidebarHeader>
       <button
         type="button"
@@ -213,15 +215,16 @@ const Heading = ({ children }: { children: ReactNode }) => (
 function AllDone({ group, threads }: { group: string; threads: EnvironmentThreadShell[] }) {
   if (me.space?.role === "viewer") return null;
   return (
-    <button
-      type="button"
-      aria-label={`Mark all as done: ${group}`}
-      title="Mark all as done"
-      onClick={() => threads.forEach(settle)}
-      className="mr-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground hover:bg-accent hover:text-foreground"
-    >
-      <CheckCheckIcon className="size-4" />
-    </button>
+    <Hint text="Mark all as done">
+      <button
+        type="button"
+        aria-label={`Mark all as done: ${group}`}
+        onClick={() => threads.forEach(settle)}
+        className="mr-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground hover:bg-accent hover:text-foreground"
+      >
+        <CheckCheckIcon className="size-4" />
+      </button>
+    </Hint>
   );
 }
 
@@ -230,6 +233,7 @@ const STILL_WORKING = "This chat is still working. Try again when it finishes.";
 /** Lets anything mark a chat as done. It is here and not in the chat's row, which leaves the list before T3 Code has answered. */
 function useSettling() {
   const { settleThread } = useThreadActions();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers with T3 Code who settles a chat
   useEffect(
     () =>
       registerSettleAndAdvance((thread) => {
@@ -410,7 +414,7 @@ function Bot({
             </span>
             {thread && !status ? (
               <span className="shrink-0 font-normal text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/bot:opacity-0 group-hover/bot:opacity-0 pointer-coarse:mr-6">
-                {ago(lastUse(thread))}
+                <Ago at={lastUse(thread)} />
               </span>
             ) : null}
           </span>
@@ -419,25 +423,27 @@ function Bot({
           </span>
         </span>
         {status ? (
-          <span
-            role="img"
-            aria-label={m(status.label)}
-            title={m(status.label)}
-            className={`size-2 shrink-0 rounded-full ${status.dotClass}`}
-          />
+          <Hint text={m(status.label)}>
+            <span
+              role="img"
+              aria-label={m(status.label)}
+              className={`size-2 shrink-0 rounded-full ${status.dotClass}`}
+            />
+          </Hint>
         ) : null}
       </SidebarMenuButton>
       {thread ? (
-        <button
-          type="button"
-          data-goes
-          aria-label={`New chat with ${name}`}
-          title={`New chat with ${name}`}
-          onClick={start}
-          className="absolute top-1.5 right-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md bg-sidebar opacity-0 hover:bg-accent focus-visible:opacity-100 group-hover/bot:opacity-100 pointer-coarse:opacity-100"
-        >
-          <PlusIcon className="size-4" />
-        </button>
+        <Hint text={`New chat with ${name}`}>
+          <button
+            type="button"
+            data-goes
+            aria-label={`New chat with ${name}`}
+            onClick={start}
+            className="absolute top-1.5 right-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md bg-sidebar opacity-0 hover:bg-accent focus-visible:opacity-100 group-hover/bot:opacity-100 pointer-coarse:opacity-100"
+          >
+            <PlusIcon className="size-4" />
+          </button>
+        </Hint>
       ) : null}
     </SidebarMenuItem>
   );
@@ -561,27 +567,29 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
         )}
         <span className="flex min-w-6 shrink-0 items-center justify-end text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/chat:opacity-0 group-hover/chat:opacity-0 pointer-coarse:mr-6">
           {status ? (
-            <span
-              role="img"
-              aria-label={m(status.label)}
-              title={m(status.label)}
-              className={`size-2 rounded-full ${status.dotClass} ${status.pulse ? "motion-safe:animate-status-pulse" : ""}`}
-            />
+            <Hint text={m(status.label)}>
+              <span
+                role="img"
+                aria-label={m(status.label)}
+                className={`size-2 rounded-full ${status.dotClass} ${status.pulse ? "motion-safe:animate-status-pulse" : ""}`}
+              />
+            </Hint>
           ) : (
-            ago(lastUse(thread))
+            <Ago at={lastUse(thread)} />
           )}
         </span>
       </SidebarMenuButton>
       {isDone(thread) || status?.pulse || me.space?.role === "viewer" ? null : (
-        <button
-          type="button"
-          aria-label={`Done: ${thread.title}`}
-          title="Done"
-          onClick={() => settle(thread)}
-          className="absolute top-1.5 right-8 flex size-6 cursor-pointer items-center justify-center rounded-md bg-sidebar opacity-0 hover:bg-accent focus-visible:opacity-100 group-hover/chat:opacity-100 pointer-coarse:hidden"
-        >
-          <CheckIcon className="size-4" />
-        </button>
+        <Hint text="Done">
+          <button
+            type="button"
+            aria-label={`Done: ${thread.title}`}
+            onClick={() => settle(thread)}
+            className="absolute top-1.5 right-8 flex size-6 cursor-pointer items-center justify-center rounded-md bg-sidebar opacity-0 hover:bg-accent focus-visible:opacity-100 group-hover/chat:opacity-100 pointer-coarse:hidden"
+          >
+            <CheckIcon className="size-4" />
+          </button>
+        </Hint>
       )}
       <button
         type="button"
@@ -597,8 +605,8 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
 }
 
 /** Put aside until a time that has not come. */
-const later = (thread: EnvironmentThreadShell) =>
-  Boolean(thread.snoozedUntil) && Date.parse(String(thread.snoozedUntil)) > Date.now();
+const later = (thread: EnvironmentThreadShell, now: number) =>
+  Boolean(thread.snoozedUntil) && Date.parse(String(thread.snoozedUntil)) > now;
 
 /** T3 Code calls it settled: by hand, or by itself after a week without use. A new message brings it back. */
 const isDone = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";
@@ -609,8 +617,8 @@ const lastUse = (thread: EnvironmentThreadShell) =>
   Date.parse(thread.latestUserMessageAt ?? thread.createdAt);
 
 /** How long ago, in as little as possible: 5m, 3h, Mon, 2 Dec. */
-function ago(at: number): string {
-  const minutes = Math.floor((Date.now() - at) / 60_000);
+function Ago({ at }: { at: number }): string {
+  const minutes = Math.floor((useNow() - at) / 60_000);
   if (minutes < 1) return "now";
   if (minutes < 60) return `${minutes}m`;
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;

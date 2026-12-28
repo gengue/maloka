@@ -17,7 +17,7 @@ import { ASSISTANT, Avatar } from "../shared/Avatar";
 import { Inbox } from "./Inbox";
 import { useMyBots } from "./MainChat";
 import { me } from "../shared/me";
-import { failed, Tile } from "../shared/parts";
+import { failed, Hint, Tile, useNow } from "../shared/parts";
 import { ChoosePlace } from "./Place";
 import { useNewChat } from "./SimpleSidebar";
 
@@ -27,7 +27,7 @@ const READ = "company:announcement";
 type Draft = { draftId: DraftId | null; activeProjectRef: ScopedProjectRef | null };
 
 export function SimpleHeadline(draft: Draft) {
-  const hour = new Date().getHours();
+  const hour = new Date(useNow()).getHours();
   const greeting =
     hour < 5 || hour >= 19 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon";
   const name = me.name.split(/[\s@]/)[0];
@@ -50,16 +50,16 @@ function Crew() {
   const bots = useMyBots().slice(0, 4);
   const half = Math.ceil(bots.length / 2);
   const face = (bot: (typeof bots)[number]) => (
-    <button
-      key={bot.id}
-      type="button"
-      title={bot.title}
-      aria-label={`Ask ${bot.title}`}
-      className="cursor-pointer rounded-full transition-transform hover:-translate-y-1.5 focus-visible:outline-2 focus-visible:outline-ring"
-      onClick={() => void chat(`$bot-${bot.slug} `).catch(failed)}
-    >
-      <Avatar icon={bot.settings.icon} name={bot.slug} className="size-11 text-4xl sm:size-13" />
-    </button>
+    <Hint key={bot.id} text={bot.title}>
+      <button
+        type="button"
+        aria-label={`Ask ${bot.title}`}
+        className="cursor-pointer rounded-full transition-transform hover:-translate-y-1.5 focus-visible:outline-2 focus-visible:outline-ring"
+        onClick={() => void chat(`$bot-${bot.slug} `).catch(failed)}
+      >
+        <Avatar icon={bot.settings.icon} name={bot.slug} className="size-11 text-4xl sm:size-13" />
+      </button>
+    </Hint>
   );
   return (
     <div className="company-crew flex items-end justify-center gap-1.5">
@@ -101,16 +101,16 @@ export function Starters() {
       <Inbox />
       <div className="grid max-h-72 grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2.5 overflow-y-auto p-1 pt-5">
         {prompts.map(({ title, text, icon }, n) => (
-          <button
-            key={title}
-            type="button"
-            title={text}
-            className="company-card company-lift flex cursor-pointer flex-col items-start gap-3 rounded-2xl border bg-card p-3.5 text-left font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring"
-            onClick={() => void chat(text).catch(failed)}
-          >
-            <Tile icon={icon ?? SparklesIcon} name={title} hue={HUES[n % HUES.length]!} />
-            {title}
-          </button>
+          <Hint key={title} text={text}>
+            <button
+              type="button"
+              className="company-card company-lift flex cursor-pointer flex-col items-start gap-3 rounded-2xl border bg-card p-3.5 text-left font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring"
+              onClick={() => void chat(text).catch(failed)}
+            >
+              <Tile icon={icon ?? SparklesIcon} name={title} hue={HUES[n % HUES.length]!} />
+              {title}
+            </button>
+          </Hint>
         ))}
       </div>
     </>

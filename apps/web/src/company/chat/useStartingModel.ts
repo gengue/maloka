@@ -29,6 +29,7 @@ export function useStartingModel(
     now !== null &&
     kept.instanceId !== now.instanceId &&
     (kept.instanceId === chosen.instanceId || kept.instanceId === otherwise?.instanceId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- seeds T3 Code's store of drafts once the person's accounts are known
   useEffect(() => {
     if (other && draftId && environmentId && projectId)
       seedDraftModelSelection(draftId, scopeProjectRef(environmentId, projectId));

@@ -11,7 +11,6 @@ export function ScreenSwitch({
 }) {
   if (person.space) return null;
   return (
-    // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is a child
     <label className="flex cursor-pointer items-center gap-3">
       <Switch
         checked={person.screen}

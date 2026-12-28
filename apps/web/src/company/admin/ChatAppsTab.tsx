@@ -277,7 +277,6 @@ function NewChatApp({ onClose }: { onClose: () => void }) {
               </div>
             ) : null}
             {email ? null : (
-              // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is a child
               <label className="flex items-center gap-3 text-sm">
                 <span className="flex-1 font-medium">Only members of the team space can ask</span>
                 <Switch

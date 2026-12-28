@@ -5,4 +5,5 @@ cd "$(dirname "$0")/.."
 [ -e .t3-source ] && { echo ".t3-source is already there"; exit 1; }
 git clone -q --depth 1 --branch "v$(scripts/version.sh)" https://github.com/pingdotgg/t3code .t3-source
 apps/web/prepare.sh .t3-source
-cd .t3-source && corepack pnpm install --frozen-lockfile --filter '@t3tools/web...'
+# The web, and what T3 Code checks its code with.
+cd .t3-source && corepack pnpm install --frozen-lockfile --filter '@t3tools/web...' --filter '@t3tools/monorepo' --filter './oxlint-plugin-t3code'

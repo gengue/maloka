@@ -134,7 +134,6 @@ const Allow = ({
   on: boolean;
   onChange: (on: boolean) => void;
 }) => (
-  // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is a child
   <label className="flex min-h-10 items-center gap-3">
     <span className="min-w-0 flex-1">
       <span className="block truncate">{label}</span>

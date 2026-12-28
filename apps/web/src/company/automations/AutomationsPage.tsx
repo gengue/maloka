@@ -512,7 +512,7 @@ function Editor({
                   />
                 ) : null}
               </div>
-              {zone && zone !== Intl.DateTimeFormat().resolvedOptions().timeZone ? (
+              {zone && zone !== new Intl.DateTimeFormat().resolvedOptions().timeZone ? (
                 <span className="text-muted-foreground text-xs">{zone}</span>
               ) : null}
             </div>

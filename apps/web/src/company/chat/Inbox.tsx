@@ -16,6 +16,7 @@ import { useVisibleThreadShells } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { chatTitle } from "../files/sharing";
 import { ASSISTANT, Avatar } from "../shared/Avatar";
+import { useNow } from "../shared/parts";
 import { useFace } from "./ChatFace";
 
 const RECENT = 2 * 24 * 60 * 60 * 1000;
@@ -29,13 +30,13 @@ const ASKS = {
 
 /** Under the box of a new chat: the chats that wait for an answer, and those that ended without being read. */
 export function Inbox() {
-  const now = new Date().toISOString();
+  const now = useNow();
   const threads = useVisibleThreadShells().filter(
     (thread) =>
       thread.archivedAt === null &&
       thread.settledOverride !== "settled" &&
       thread.lineage.parentThreadId === null && // what a helper asks shows on the chat it helps
-      !effectiveSnoozed(thread, { now }),
+      !effectiveSnoozed(thread, { now: new Date(now).toISOString() }),
   );
   const news = [
     ...threads.flatMap((thread) => {
@@ -43,7 +44,7 @@ export function Inbox() {
       return text ? [{ thread, text, dot: "bg-warning" }] : [];
     }),
     ...threads
-      .filter((thread) => !asksFor(thread) && isNew(thread))
+      .filter((thread) => !asksFor(thread) && isNew(thread, now))
       .toSorted((a, b) => endedAt(b) - endedAt(a))
       .map((thread) =>
         thread.latestRun?.status === "failed"
@@ -112,7 +113,7 @@ const endedAt = (thread: EnvironmentThreadShell) =>
   Date.parse(thread.latestRun?.completedAt ?? "") || 0;
 
 /** It ended and nobody has looked. */
-function isNew(thread: EnvironmentThreadShell): boolean {
+function isNew(thread: EnvironmentThreadShell, now: number): boolean {
   if (thread.id.startsWith("bot-")) return false; // the assistant tells what its bots answered
   if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return false;
   if (thread.lastVisitedAt) return hasUnseenCompletion(thread) || hasUnseenRunFailure(thread);
@@ -120,6 +121,6 @@ function isNew(thread: EnvironmentThreadShell): boolean {
   return (
     thread.source.latestRunQuiet !== true &&
     ["completed", "failed"].includes(thread.latestRun?.status ?? "") &&
-    Date.now() - endedAt(thread) < RECENT
+    now - endedAt(thread) < RECENT
   );
 }

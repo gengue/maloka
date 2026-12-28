@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # The setup for development and tests, next to the one in use. Read by dev.sh and test.sh.
 # Give it other names and ports to have one more.
 export PREFIX=${PREFIX:-next} PORT=${PORT:-48190} DEX_PORT=${DEX_PORT:-48192} SUBNET=${SUBNET:-214}

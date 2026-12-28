@@ -392,7 +392,6 @@ export function NewConnector({
                 <legend className="mb-1.5 font-medium">What to connect</legend>
                 {parts.map((part) => (
                   <div key={part.title}>
-                    {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the checkbox is a child */}
                     <label className="flex cursor-pointer items-center gap-3">
                       <Checkbox
                         checked={on.includes(part.title)}

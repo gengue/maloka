@@ -9,6 +9,9 @@ if [ "${1:-web}" = web ]; then
   types=0; (cd .t3-source/apps/web && npx -y -p typescript@7.1.2 tsc --noEmit -p .) > .dev/types.log 2>&1 || types=1
   wait $build || { tail -20 .dev/build.log; exit 1; }
   [ $types = 0 ] || { tail -20 .dev/types.log; exit 1; }
+  # After the build, which writes the list of pages that the types need.
+  cp apps/web/lint.ts .t3-source/company.lint.ts
+  (cd .t3-source && npx effect-tsgo vp lint -c company.lint.ts apps/web/src/company && npx vp fmt --check apps/web/src/company) > .dev/lint.log 2>&1 || { tail -40 .dev/lint.log; exit 1; }
 fi
 if [ "${1:-server}" = server ]; then
   (cd apps/server && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o ../../.dev/platform .)

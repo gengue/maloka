@@ -30,7 +30,7 @@ export function ModelsTab() {
   const [data, setData] = useState<Models>();
   const load = () => api<Models>("admin/models").then(setData);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads from the company's server when the page opens
-  useEffect(() => void load().catch(failed), []);
+  useEffect(() => void api<Models>("admin/models").then(setData, failed), []);
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();

@@ -1,11 +1,13 @@
 import { money } from "./format";
+import { Hint, useNow } from "./parts";
 
 /** Spending of the last 30 days: the sum, and a bar for each day. */
 export function Days({ days }: { days: { day: string; usd: number }[] }) {
   const spent = new Map(days.map((day) => [day.day.slice(0, 10), day.usd]));
   const top = Math.max(...days.map((day) => day.usd), 0.0001);
+  const now = useNow();
   const shown = Array.from({ length: 30 }, (_, index) =>
-    new Date(Date.now() - (29 - index) * 86_400_000).toISOString().slice(0, 10),
+    new Date(now - (29 - index) * 86_400_000).toISOString().slice(0, 10),
   );
   const name = (day: string) =>
     new Date(day).toLocaleDateString("en", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -19,12 +21,12 @@ export function Days({ days }: { days: { day: string; usd: number }[] }) {
         {shown.map((day) => {
           const usd = spent.get(day) ?? 0;
           return (
-            <span
-              key={day}
-              title={`${name(day)}: ${money(usd)}`}
-              className={`flex-1 rounded-t-md ${usd > 0 ? "bg-primary" : "bg-muted"}`}
-              style={{ height: `${Math.max(3, (usd / top) * 100)}%` }}
-            />
+            <Hint key={day} text={`${name(day)}: ${money(usd)}`}>
+              <span
+                className={`flex-1 rounded-t-md ${usd > 0 ? "bg-primary" : "bg-muted"}`}
+                style={{ height: `${Math.max(3, (usd / top) * 100)}%` }}
+              />
+            </Hint>
           );
         })}
       </div>

@@ -131,7 +131,6 @@ export function ItemEditor({
         </div>
       ) : null}
       {publish && !mine && !draft.private && value.kind !== "routine" ? (
-        // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is a child
         <label className="flex items-center gap-3 text-sm">
           <Switch checked={everyone} onCheckedChange={setEveryone} />
           Add it for everyone automatically

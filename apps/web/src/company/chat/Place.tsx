@@ -68,7 +68,6 @@ export function PlaceSign({ environment }: { environment: EnvironmentId }) {
         <button
           type="button"
           aria-label={`Works in: ${name}`}
-          title={`Works in: ${name}`}
           className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         />
       }
@@ -89,14 +88,14 @@ export function ChoosePlace({
   const primary = usePrimaryEnvironmentId();
   const projects = useProjects();
   const open = useNewThreadHandler();
-  const { getComposerDraft } = useComposerDraftStore.getState();
   const cloud = projects.find((one) => one.environmentId === primary);
   const computer = projects.find((one) => one.environmentId !== primary);
   const here = computer !== undefined && activeProjectRef?.environmentId === computer.environmentId;
   const choose = (project: typeof cloud) => {
     if (!project || project.environmentId === activeProjectRef?.environmentId) return;
     if (draftId !== null && moveDraftToProject(draftId, project)) return;
-    const prompt = (draftId && getComposerDraft(draftId)?.prompt) ?? "";
+    const draft = draftId && useComposerDraftStore.getState().getComposerDraft(draftId);
+    const prompt = draft?.prompt ?? "";
     void open(scopeProjectRef(project.environmentId, project.id), { prompt }); // the bot's name goes along
   };
   const look = (on: boolean) => ({

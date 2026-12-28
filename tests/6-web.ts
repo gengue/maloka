@@ -54,6 +54,7 @@ await page.goto(APP);
 await button(page, "This computer").click();
 check("a browser says why this computer cannot be chosen", await page.getByText("Use the Maloka app").waitFor().then(() => true));
 await page.keyboard.press("Escape");
+await page.getByText("Use the Maloka app").waitFor({ state: "detached" }); // until then a click only closes it
 
 await page.getByRole("button", { name: /^Menu: hello from the web/ }).first().click({ force: true });
 await page.getByText("Rename", { exact: true }).click();

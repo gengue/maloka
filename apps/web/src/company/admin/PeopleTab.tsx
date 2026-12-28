@@ -27,6 +27,7 @@ import {
   count,
   done,
   failed,
+  Hint,
   Labeled,
   List,
   monthly,
@@ -394,12 +395,13 @@ function PersonRow({
           <span className="relative">
             <Initial name={nameOf(person)} className="size-9 text-sm" />
             {on ? (
-              <span
-                role="img"
-                aria-label="Running"
-                title="Their assistant is running"
-                className="absolute right-0 bottom-0 size-2.5 rounded-full bg-success ring-2 ring-card"
-              />
+              <Hint text="Their assistant is running">
+                <span
+                  role="img"
+                  aria-label="Running"
+                  className="absolute right-0 bottom-0 size-2.5 rounded-full bg-success ring-2 ring-card"
+                />
+              </Hint>
             ) : null}
           </span>
           <span className="min-w-0 flex-1">
