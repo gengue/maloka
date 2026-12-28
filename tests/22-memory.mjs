@@ -19,7 +19,8 @@ const chat = t3For(bruno.cookie); await chat.online; await chat.ask("Hello"); //
 const id = Object.fromEntries((await ana.api("admin/people")).body.people.map((p) => [p.email.split("@")[0], p.id]));
 const hers = t3For(carla.cookie); await hers.online; await hers.ask("Hello");
 const boxed = t3For(ana.cookie); await boxed.online; await boxed.ask("Hello");
-const inside = (who, command) => docker("exec", environment(id[who]), "sh", "-c", command);
+// An environment that nobody uses is paused, and this goes around the server.
+const inside = (who, command) => { try { docker("unpause", environment(id[who])); } catch {} return docker("exec", environment(id[who]), "sh", "-c", command); };
 check("the three harnesses have it", ["opencode.json", "codex.toml", "claude-mcp.json"].every((f) => inside("bruno", `cat /catalog/${f}`).includes("http://platform:8090/memory")));
 const rules = inside("bruno", "cat /catalog/RULES.md");
 check("the rules name the person's teams, not others'", rules.includes("Sail team") && !rules.includes("Dock team"));

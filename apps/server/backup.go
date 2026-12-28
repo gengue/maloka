@@ -296,7 +296,7 @@ func (e *Environments) unpause(container string) {
 		if refused, ok := err.(docker.Error); err == nil || ok && (refused.Status == http.StatusConflict || refused.Status == http.StatusNotFound) {
 			return true // or it was not paused, or it is gone
 		}
-		log.Printf("backup: %s stays paused: %v", container, err)
+		log.Printf("%s stays paused: %v", container, err)
 		return false
 	}
 	for range 3 {

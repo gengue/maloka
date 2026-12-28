@@ -191,6 +191,7 @@ type HookCall struct {
 	At       time.Time `json:"at"`
 	State    string    `json:"state"`
 	ThreadID string    `json:"threadId"`
+	Body     []byte    `json:"body"`
 }
 
 type Install struct {

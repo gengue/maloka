@@ -101,7 +101,9 @@ process.exit();
 async function restored(chat) {
   await healthy();
   const ana = await login("ana@example.test");
-  const id = (await ana.api("admin/people")).body.people.find((one) => one.email === "ana@example.test").id;
+  const signed = await ana.api("admin/people");
+  check("the same people sign in there", signed.status === 200, [ana.status, ana.landed, signed]);
+  const id = signed.body.people.find((one) => one.email === "ana@example.test").id;
   const { client, online, ask } = t3For(ana.cookie);
   await online;
   check("with the files", inside(id, "cat /home/node/work/kept.txt") === "kept");

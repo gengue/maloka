@@ -74,11 +74,14 @@ insert into environments (user_id) values ($1)
 on conflict (user_id) do update set user_id = excluded.user_id
 returning *;
 
+-- name: Holder :one
+select sqlc.embed(u), e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null;
+
 -- name: RaiseGeneration :exec
 update environments set generation = generation + 1, keep_on = false where user_id = $1;
 
 -- name: SetKeepOn :exec
-update environments set keep_on = $2 where user_id = $1;
+update environments set keep_on = $2 where user_id = $1 and keep_on <> $2;
 
 -- name: SetImage :exec
 insert into environments (user_id, image) values ($1, $2) on conflict (user_id) do update set image = excluded.image;
@@ -193,6 +196,11 @@ from catalog_revisions r join catalog_items i on i.id = r.item_id join users u o
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id;
 
+-- name: ProposalsWaiting :one
+-- Those that this person can decide on: all of them if they edit everything, or those of the teams they run.
+select count(*) from catalog_revisions r join catalog_items i on i.id = r.item_id
+where r.state = 'proposed' and (sqlc.arg(everything)::bool or i.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(person) and m.editor));
+
 -- name: SetRevisionState :exec
 update catalog_revisions set state = $2, note = $3 where id = $1;
 
@@ -204,10 +212,12 @@ insert into usage (user_id, model, input_tokens, output_tokens, usd, program_id)
 
 -- name: LimitsFor :many
 select l.kind, l.period, l.usd::float8 as usd,
-  coalesce((select sum(u.usd) from usage u where u.at >= date_trunc(l.period, now()) and (
-    l.kind = 'company'
-    or (l.kind = 'group' and u.user_id in (select m.user_id from group_members m where m.group_id = l.ref_id))
-    or (l.kind in ('person', 'user') and u.user_id = sqlc.arg(user_id)::bigint))), 0)::float8 as spent
+  -- One sum for each kind: in a single one with "or", those of a person read everyone's.
+  coalesce(case l.kind
+    when 'company' then (select sum(u.usd) from usage u where u.at >= date_trunc(l.period, now()))
+    when 'group' then (select sum(u.usd) from usage u join group_members m on m.user_id = u.user_id where m.group_id = l.ref_id and u.at >= date_trunc(l.period, now()))
+    else (select sum(u.usd) from usage u where u.user_id = sqlc.arg(user_id)::bigint and u.at >= date_trunc(l.period, now()))
+  end, 0)::float8 as spent
 from spend_limits l
 where l.kind = 'company'
   or (l.kind = 'group' and l.ref_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id)::bigint))
@@ -330,8 +340,9 @@ select h.id, h.title, h.text, h.created_at, coalesce((select max(c.at) from hook
 from hooks h where h.account_id = $1 order by h.title;
 
 -- name: HookAt :one
+-- Whoever made it has to be still allowed there.
 select h.*, (select count(*) from hook_calls c where c.hook_id = h.id and c.at > now() - interval '1 hour') as lately
-from hooks h where h.address = $1;
+from hooks h where h.address = $1 and may_use(h.author_id, h.account_id);
 
 -- name: AddHook :one
 insert into hooks (account_id, author_id, title, text, address, secret) values ($1, $2, $3, $4, $5, $6) returning id;
@@ -343,11 +354,18 @@ update hooks set secret = $2 where id = $1;
 delete from hooks where id = $1 and account_id = $2 returning title;
 
 -- name: AddHookCall :execrows
-insert into hook_calls (hook_id, delivery, thread_id) values ($1, $2, $3)
-on conflict (hook_id, delivery) do update set state = 'working', at = now() where hook_calls.state = 'failed';
+insert into hook_calls (hook_id, delivery, thread_id, body) values ($1, $2, $3, $4)
+on conflict (hook_id, delivery) do update set state = 'working', at = now(), body = excluded.body where hook_calls.state = 'failed';
 
 -- name: EndHookCall :exec
-update hook_calls set state = $3 where hook_id = $1 and delivery = $2;
+update hook_calls set state = $3, body = null where hook_id = $1 and delivery = $2;
+
+-- name: DropHookCalls :exec
+-- Those of whoever may not use the account anymore.
+update hook_calls c set state = 'failed', body = null from hooks h where h.id = c.hook_id and c.state = 'working' and not may_use(h.author_id, h.account_id);
+
+-- name: HookCallsLeft :many
+select sqlc.embed(h), c.delivery, c.thread_id, c.body from hook_calls c join hooks h on h.id = c.hook_id where c.state = 'working' order by c.at;
 
 -- name: UsageOf :many
 select date_trunc('day', at)::timestamptz as day, sum(usd)::float8 as usd
@@ -540,9 +558,8 @@ select k.id, k.name, k.created_at, k.used_at, u.name as author from api_keys k j
 delete from api_keys where id = $1 and account_id = $2 returning name;
 
 -- name: KeyUsed :one
--- Whoever made the key has to be still allowed in.
-update api_keys k set used_at = now() from users a, users p
-where k.token_hash = $1 and a.id = k.account_id and p.id = k.author_id and a.disabled_at is null and p.disabled_at is null
+-- Whoever made the key has to be still allowed there.
+update api_keys k set used_at = now() where k.token_hash = $1 and may_use(k.author_id, k.account_id)
 returning k.account_id, k.author_id;
 
 -- name: AddFeedback :exec

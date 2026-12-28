@@ -28,6 +28,7 @@ services:
     networks: [main]
   mail:
     image: greenmail/standalone:2.1.5
+    cpus: 1 # a connection that is cut leaves one of its threads spinning
     environment: { GREENMAIL_OPTS: "-Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=helper:secret@example.test,bruno:secret@example.test,mallory:secret@evil.test -Dgreenmail.users.login=email" }
     ports: ["127.0.0.1:${MAIL_PORT:-48186}:3025", "127.0.0.1:${MAIL_API_PORT:-48187}:8080"]
     networks: [main]
