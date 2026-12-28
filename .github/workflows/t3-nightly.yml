@@ -35,13 +35,18 @@ jobs:
           git diff --quiet && { echo "nothing newer"; exit 0; }
           version=$(scripts/version.sh)
           git -c user.name="Maloka CI" -c user.email=bot@maloka.invalid commit -qam "Move to T3 Code $version"
-          open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')
+          # The last pull request from there: "OPEN 12 T3 Code 1.2.3: ready"
+          last=$(gh pr list --head "$BRANCH" --state all --limit 1 --json state,number,title --jq '.[] | "\(.state) \(.number) \(.title)"')
+          open=; case "$last" in "OPEN "*) open=$(echo "$last" | cut -d' ' -f2) ;; esac
           there=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
-          if [ -n "$there" ] && [ -n "$open" ]; then
+          if [ -n "$there" ]; then
             git fetch -q --depth 1 origin "$there"
-            git diff --quiet "$there" HEAD && { echo "pull request $open already has it"; exit 0; }
-            # What someone fixed there by hand is not thrown away.
-            [ "$(git log -1 --format='%ae %ce' "$there")" = "bot@maloka.invalid bot@maloka.invalid" ] || { echo "::warning::$BRANCH has work by hand, so it stays as it is"; exit 0; }
+            # One left at "testing" was cut short, so it is tested again.
+            case "$last" in *": testing") ;; "OPEN "*) git diff --quiet "$there" HEAD && { echo "pull request $open already has it"; exit 0; } ;; esac
+            # What someone fixed there by hand is not thrown away, unless it is already in main.
+            case "$last" in "MERGED "*) ;; *)
+              [ "$(git log -1 --format='%ae %ce' "$there")" = "bot@maloka.invalid bot@maloka.invalid" ] || { echo "::warning::$BRANCH has work by hand, so it stays as it is"; exit 0; } ;;
+            esac
           fi
           git push -q --force-with-lease="$BRANCH:$there" origin "HEAD:refs/heads/$BRANCH"
           if [ "$APPLIES" = yes ]; then title="T3 Code $version: testing"; echo "The suites are running." > /tmp/body; else
@@ -66,10 +71,11 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions: { contents: read, pull-requests: write, actions: read }
-    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", RESULT: "${{ needs.suites.result }}", TITLE: "T3 Code ${{ needs.update.outputs.version }}" }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", RESULT: "${{ needs.suites.result }}", COMMIT: "${{ needs.update.outputs.commit }}", TITLE: "T3 Code ${{ needs.update.outputs.version }}" }
     steps:
       - run: |
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          [ "$(gh pr view "$BRANCH" --json headRefOid --jq .headRefOid)" = "$COMMIT" ] || { echo "::warning::someone pushed to $BRANCH meanwhile: $RESULT is not about that"; exit 0; }
           if [ "$RESULT" = success ]; then
             gh pr edit "$BRANCH" --title "$TITLE: ready" --body "Every suite passed: $run"
             exit
@@ -79,7 +85,8 @@ jobs:
             gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.conclusion == "failure") | "\(.id) \(.name)"' |
               while read -r id name; do
                 echo; echo "$name"; echo '```'
-                gh api "repos/$GH_REPO/actions/jobs/$id/logs" | cut -d' ' -f2- | grep -aE '^FAIL|error TS|^--- FAIL|ended with [1-9]|Error: ' | cut -c1-300 | head -20 || true
+                gh api --allow-escape-sequences "repos/$GH_REPO/actions/jobs/$id/logs" | cut -d' ' -f2- | sed 's/\x1b\[[0-9;]*m//g' |
+                  grep -aE '^ *(FAIL|--- FAIL|[a-z_]+\.go:[0-9]+:)|error TS|ended with [1-9]|Error: |^##\[error\]' | cut -c1-300 | head -20 || true
                 echo '```'
               done
           } > /tmp/body
