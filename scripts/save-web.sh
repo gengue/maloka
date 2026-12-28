@@ -4,6 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 web=$PWD/apps/web
 cd .t3-source
+git reset -q # what is staged counts too
 # What T3 Code has and we changed goes in the patch. The list of pages is written by the build.
 patch() { git diff "$@" -- apps/web/src apps/web/index.html packages/client-runtime/src packages/shared/src ':!apps/web/src/routeTree.gen.ts'; }
 new=$(git ls-files --others --exclude-standard apps/web/src/routes)
