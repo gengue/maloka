@@ -2,7 +2,7 @@ import { Button } from "../../components/ui/button";
 import { api } from "../shared/api";
 import { when } from "../shared/format";
 import { done, failed, List, Row, Section, useApi, useEvery } from "../shared/parts";
-import { usePeople } from "./PeopleTab";
+import { usePeople } from "./people";
 
 type Room = { free: number; total: number };
 type Server = {

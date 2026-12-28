@@ -245,6 +245,9 @@ export const Search = ({
 
 const PAGE = 50;
 
+/** Longer lists than this can be searched. */
+export const FEW = 8;
+
 /** The first of a long list, and the button for more. It starts over when what was asked changes. */
 export function useSome<T>(all: T[], asked = "", page = PAGE): [T[], ReactNode] {
   const [shown, setShown] = useState({ asked, many: page });

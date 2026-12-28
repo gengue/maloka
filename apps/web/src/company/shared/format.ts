@@ -15,3 +15,8 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 
 /** 0 is Sunday, as in T3 Code's schedules. */
 export const weekday = (day: number): string => DAYS[day] ?? "";
+
+/** A file's path, to put in an address. */
+export const address = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+
+export const shortModel = (model: string) => model.split("/").at(-1) ?? model;

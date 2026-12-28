@@ -24,6 +24,7 @@ const votes = publish('votes "Lunch votes"'), probe = publish('probe "Price watc
 const its = probe.link.split("/").at(-1), app = page.frameLocator("iframe");
 // The app in its frame.
 await page.goto(votes.link);
+await app.getByText("Hello,").waitFor(); // or its first list can come after the vote, without it
 await app.getByRole("button", { name: "Soup" }).click();
 check("an app works in the browser", await app.getByText("Soup: 1").waitFor().then(() => true));
 await shot(page, "app");

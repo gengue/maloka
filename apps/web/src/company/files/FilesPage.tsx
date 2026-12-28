@@ -31,6 +31,7 @@ import { projectEnvironment } from "../../state/projects";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { api } from "../shared/api";
 import { freeName, projectFileResource, typed, WORK_FOLDER } from "./files";
+import { address } from "../shared/format";
 import { me } from "../shared/me";
 import { done, Empty, failed, List, Page, PickFiles, Row, Tabs, Tile } from "../shared/parts";
 import { SharedList } from "./SharedList";
@@ -297,5 +298,3 @@ function FileTile({ path, folder }: { path: string; folder: boolean }) {
   const [icon, hue] = folder ? ([FolderIcon, 232] as const) : kindOf(path);
   return <Tile icon={icon} name={path} hue={hue} />;
 }
-
-const address = (path: string) => path.split("/").map(encodeURIComponent).join("/");

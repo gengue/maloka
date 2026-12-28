@@ -2,7 +2,7 @@ import { GlobeIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { api, type Shares } from "../shared/api";
+import type { Shares } from "../shared/api";
 import { me } from "../shared/me";
 import { useApi } from "../shared/parts";
 import { ChangeShare } from "../files/SharedList";

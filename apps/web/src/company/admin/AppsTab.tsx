@@ -8,6 +8,7 @@ import {
   done,
   Empty,
   failed,
+  FEW,
   FindPeople,
   List,
   Note,
@@ -43,7 +44,7 @@ export function AppsTab() {
       .then(reload);
   return (
     <>
-      {apps.length > 8 ? (
+      {apps.length > FEW ? (
         <Search label="Search by app or person" value={text} onChange={setText} />
       ) : null}
       {some.length === 0 ? <Note>Nothing found.</Note> : null}
