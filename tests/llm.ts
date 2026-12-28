@@ -21,6 +21,7 @@ http.createServer(async (req, res) => {
   if (req.url!.endsWith("/embeddings")) return embeddings(res, JSON.parse(body));
   const { messages, tools = [], stream } = JSON.parse(body);
   if (text(messages[0]?.content).startsWith("A person who does not program describes a bot")) return bot(res, JSON.parse(text(messages[1].content)));
+  if (text(messages[0]?.content).startsWith("Someone finished a chat")) return json(res, { title: "Lamp watch", description: "Says who keeps watch", body: `From the chat: ${JSON.parse(text(messages[1].content)).chat}` });
   if (text(messages[0]?.content).startsWith("A new note was added")) return oldNotes(res, JSON.parse(text(messages[1].content)), text(messages[0].content).includes("\"unclear\""));
   if (text(messages[0]?.content).startsWith("You keep a company's shared memory")) return heard(res, JSON.parse(text(messages[1].content)));
   if (text(messages[0]?.content).startsWith("You tidy up a company's shared memory")) return json(res, { remove: JSON.parse(text(messages[1].content)).notes.filter((n) => n.text.includes("STALE")).map((n) => n.number).concat(999999) });

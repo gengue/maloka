@@ -157,6 +157,17 @@ await page.getByRole("button", { name: /^Harbor\b/ }).click();
 check("and goes on from the list of bots", await page.waitForURL(talk).then(() => true));
 await page.getByRole("button", { name: "New chat with Harbor" }).click({ force: true });
 check("where a new one can start too", await page.waitForURL((url) => url.href !== talk).then(() => true) && await box(page).getByText("Harbor").waitFor().then(() => true));
+// What went well becomes a skill of one's own, from the chat's menu.
+await button(page, "Menu: Lighthouse").click({ force: true });
+await page.getByText("Make a skill").click();
+await page.getByLabel("Name").waitFor();
+check("a skill is written from a chat", (await page.getByLabel("Name").inputValue()) === "Lamp watch" && /> hello from the web[^]*ECHO/.test(await page.getByLabel("Instructions").inputValue()));
+await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+await page.getByRole("dialog").waitFor({ state: "hidden" });
+const watch = (await who.api("catalog")).body.items.find((item) => item.title === "Lamp watch");
+check("and is theirs alone", watch.private && watch.role === "own");
+await who.api(`catalog/${watch.id}`, "DELETE");
+check("a chat that is too long for the model is not sent to it", (await who.api("catalog/draft/skill", "POST", { chat: "é".repeat(100_001) })).status === 400);
 await page.goto(`${APP}/skills#bots`);
 await button(page, "Chat").first().click(); // and not asked anything: see the advanced view below
 await box(page).getByText("Harbor").waitFor();

@@ -64,6 +64,8 @@ export function ItemEditor({
   const [value, setValue] = useState(draft);
   const [everyone, setEveryone] = useState(draft.everyone ?? false);
   const [busy, setBusy] = useState(false);
+  // For a name with nothing to make an address of, as in Chinese.
+  const [unnamed] = useState(() => `${draft.kind}-${Math.random().toString(36).slice(2, 10)}`);
   const mayBePrivate = draft.id === undefined && (value.kind === "skill" || value.kind === "bot");
   const [mine, setMine] = useState(mayBePrivate);
   const set = (change: Partial<Content>) => setValue({ ...value, ...change });
@@ -79,7 +81,7 @@ export function ItemEditor({
       (item.groupId === null || item.groupId === value.groupId),
   );
   const isNew = draft.id === undefined;
-  const slug = value.slug || slugOf(value.title);
+  const slug = value.slug || slugOf(value.title) || unnamed;
   const leads =
     me.content || catalog.groups.some((group) => group.id === value.groupId && group.editor);
   // Without reviews, something new for the whole company needs nobody's yes.

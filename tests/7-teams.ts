@@ -33,6 +33,8 @@ const rules = inside(space, "cat /etc/claude-code/CLAUDE.md");
 check("its assistant knows the team", rules.includes("We only speak about tides.") && rules.includes("bruno@example.test"), rules);
 check("someone who can read cannot change it", (await carla.api(`spaces/${space}`, "PATCH", { name: "x", about: "x" })).status === 403 && (await carla.api("export", "GET", undefined, space)).status === 403);
 
+check("nor spend its money on a skill", (await carla.api("catalog/draft/skill", "POST", { chat: "x" }, space)).status === 403 && (await bruno.api("catalog/draft/skill", "POST", { chat: "x" }, space)).body.title === "Lamp watch");
+
 const c = t3For(carla.cookie, space); await c.online;
 check("someone who can read sees the chat", (await threads(c.client)).some((t) => t.id === chat));
 const refused = await call(carla, space, "orchestration.dispatchCommand", { type: "thread.archive", commandId: "x1", threadId: chat });

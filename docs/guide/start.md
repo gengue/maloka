@@ -41,7 +41,7 @@ The sidebar has, from top to bottom:
 Point at a chat and select **✓** (**Done**) when you are finished with it. It moves to the **Done** list at the end of the sidebar. A chat that you do
 not use for seven days goes there by itself. Write in it again to bring it back.
 
-The **…** menu of a chat has the rest, such as **Pin**, **Rename**, **Remind me later**, [**Share a copy**](files-and-sharing.md), **Archive** and
-**Delete**. Archived chats are in **Settings**, **Preferences**, **Archived chats**.
+The **…** menu of a chat has the rest, such as **Pin**, **Rename**, **Remind me later**, [**Share a copy**](files-and-sharing.md),
+[**Make a skill**](bots-and-skills.md#make-one), **Archive** and **Delete**. Archived chats are in **Settings**, **Preferences**, **Archived chats**.
 
 To be told when a chat finishes or needs you, turn on **Notifications** in **Settings**, **Preferences**. It works on that device while the page is open.

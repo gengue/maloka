@@ -37,6 +37,9 @@ You can follow its work under **Asked by Assistant**.
 6. A skill gets an icon by itself: the logo of the service it works with, or a drawing. A bot has a face. To choose another, select it, next to the name.
 7. Select **Create**, **Publish** or **Submit for review**. Which one you see depends on your choice and your role.
 
+A chat that went well can become a skill too: open its **…** menu and choose **Make a skill**. The company's AI writes it from the chat, also if you had
+that chat with your own subscription, and you check it before you save it. Until you share it, only you have it.
+
 **Import a skill** brings one from a zip file, GitHub or GitLab. You see it before you save it.
 
 ## Share

@@ -33,12 +33,17 @@ export const AUDIENCE: Record<Audience, string> = {
 type Chat = Pick<EnvironmentThreadShell, "id" | "environmentId">;
 
 export const shareChat = (chat: Chat, title: string) =>
-  share({ kind: "chat", source: chat.id, title, content: () => chatText(chat) });
+  share({
+    kind: "chat",
+    source: chat.id,
+    title,
+    content: async () => new Blob([await chatText(chat)]),
+  });
 
 type Item = { item: { type: string; text?: string; inputIntent?: string } };
 
 /** The conversation as text: what people wrote and what the assistant answered, without its steps. */
-async function chatText({ id, environmentId }: Chat): Promise<Blob> {
+export async function chatText({ id, environmentId }: Chat): Promise<string> {
   // It is where the chat works: in the cloud, at our own address, or on this computer.
   const where = readPreparedConnection(environmentId);
   const pass = where?.httpAuthorization;
@@ -57,7 +62,7 @@ async function chatText({ id, environmentId }: Chat): Promise<Blob> {
     if (item.type === "user_message") return [text.replace(/^/gm, "> ")];
     return item.type === "assistant_message" ? [text] : [];
   });
-  if (parts.length === 0) throw new Error("There is nothing to share in this chat yet.");
-  // Addresses of the environment mean nothing to whoever reads the copy.
-  return new Blob([parts.join("\n\n").replaceAll(`${WORK_FOLDER}/`, "")]);
+  if (parts.length === 0) throw new Error("There is nothing in this chat yet.");
+  // Addresses of the environment mean nothing outside it.
+  return parts.join("\n\n").replaceAll(`${WORK_FOLDER}/`, "");
 }
