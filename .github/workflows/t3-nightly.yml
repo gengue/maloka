@@ -35,8 +35,8 @@ jobs:
           git diff --quiet && { echo "nothing newer"; exit 0; }
           version=$(scripts/version.sh)
           git -c user.name="Maloka CI" -c user.email=bot@maloka.invalid commit -qam "Move to T3 Code $version"
-          # The last pull request from there: "OPEN 12 T3 Code 1.2.3: ready"
-          last=$(gh pr list --head "$BRANCH" --state all --limit 1 --json state,number,title --jq '.[] | "\(.state) \(.number) \(.title)"')
+          # The last pull request from there: "OPEN 12 its-commit T3 Code 1.2.3: ready"
+          last=$(gh pr list --head "$BRANCH" --state all --limit 1 --json state,number,headRefOid,title --jq '.[] | "\(.state) \(.number) \(.headRefOid) \(.title)"')
           open=; case "$last" in "OPEN "*) open=$(echo "$last" | cut -d' ' -f2) ;; esac
           there=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
           if [ -n "$there" ]; then
@@ -44,17 +44,18 @@ jobs:
             # One left at "testing" was cut short, so it is tested again.
             case "$last" in *": testing") ;; "OPEN "*) git diff --quiet "$there" HEAD && { echo "pull request $open already has it"; exit 0; } ;; esac
             # What someone fixed there by hand is not thrown away, unless it is already in main.
-            case "$last" in "MERGED "*) ;; *)
+            case "$last" in "MERGED "*" $there "*) ;; *)
               [ "$(git log -1 --format='%ae %ce' "$there")" = "bot@maloka.invalid bot@maloka.invalid" ] || { echo "::warning::$BRANCH has work by hand, so it stays as it is"; exit 0; } ;;
             esac
           fi
-          git push -q --force-with-lease="$BRANCH:$there" origin "HEAD:refs/heads/$BRANCH"
           if [ "$APPLIES" = yes ]; then title="T3 Code $version: testing"; echo "The suites are running." > /tmp/body; else
             title="T3 Code $version: our patch does not apply"
             { echo "Fix it as docs/develop/development.md says under \"A newer T3 Code\"."; echo; echo '```'; cat /tmp/said; echo '```'; } > /tmp/body
           fi
-          if [ -n "$open" ]; then gh pr edit "$open" --title "$title" --body-file /tmp/body
-          else gh pr create --head "$BRANCH" --title "$title" --body-file /tmp/body; fi
+          # The title goes first: cut short here, the next run still sees that it is not tested.
+          [ -z "$open" ] || gh pr edit "$open" --title "$title" --body-file /tmp/body
+          git push -q --force-with-lease="$BRANCH:$there" origin "HEAD:refs/heads/$BRANCH"
+          [ -n "$open" ] || gh pr create --head "$BRANCH" --title "$title" --body-file /tmp/body
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           [ "$APPLIES" = yes ]
