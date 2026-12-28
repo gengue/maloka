@@ -89,13 +89,15 @@ func Ask(ctx context.Context, address, token string, first bool, ask Question) (
 	if err := t.send(ctx, address, token, first, ask); err != nil {
 		return "", err
 	}
-	for {
+	for wait := time.Second; ; {
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
-		case <-time.After(time.Second):
+		case <-time.After(wait):
 		}
+		began := time.Now()
 		chat, err := t.chat(ctx, ask.Thread)
+		wait = pause(began)
 		if err != nil {
 			return "", err
 		}
@@ -109,6 +111,11 @@ func Ask(ctx context.Context, address, token string, first bool, ask Question) (
 			return answer, err
 		}
 	}
+}
+
+// pause is how long to wait before a chat is read again. All of it comes each time, so a long one is read less often.
+func pause(began time.Time) time.Duration {
+	return min(max(time.Second, 10*time.Since(began)), 10*time.Second)
 }
 
 // sending keeps two requests with the same message from both finding that it is not there yet.

@@ -71,7 +71,6 @@ check("leaving the group takes it away", !inside("bruno", "ls /catalog/skills").
 // Limits.
 const limit = (kind, refId, usd) => ana.api("admin/limits", "PUT", { kind, refId, period: "month", usd });
 check("spending is written down", Number(sql(`select sum(usd) from usage where user_id=${id.ana}`)) > 0);
-a.use();
 await a.client.addAssistant("mine", "opencode");
 const spent = () => Number(sql(`select sum(usd) from usage where user_id=${id.ana}`));
 const before = spent();
@@ -92,9 +91,8 @@ check("the company limit stops everyone", (await b.ask("all stopped")).error !==
 await limit("company", 0, null);
 
 // An environment that went down by itself, like one without memory.
-a.use();
 docker("stop", "-t", "1", environment(id.ana));
-check("one that went down is on again for whoever asks", (await fetch("/api/projects")).status === 200);
+check("one that went down is on again for whoever asks", (await a.fetch("/api/projects")).status === 200);
 
 
 const usage = (await ana.api("admin/usage?days=30")).body;

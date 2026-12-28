@@ -49,13 +49,42 @@ func TestCostWithoutTheProvidersWord(t *testing.T) {
 	if got := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1, Cost: &said}); got != 0 {
 		t.Error("what the provider says comes first, got", got)
 	}
-	for range 2 { // the second time the list is old and there is no other
+	for range 2 { // the second time the provider did not give another list
 		if got := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1}); got != 3 {
 			t.Error("got", got)
 		}
 		if got := a.costOf(t.Context(), "a/sorter", usage{Total: 150, Units: 2}); got != 0.5 {
 			t.Error("by search units, got", got)
 		}
-		answers, a.catalogue.at = false, time.Time{}
+		answers = false
+		a.catalogue.renew(t.Context(), provider.URL)
+	}
+}
+
+func TestOldModelsWhileTheProviderIsSlow(t *testing.T) {
+	asked, answer := make(chan bool, 10), make(chan string)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked <- true
+		io.WriteString(w, `{"data":[{"id":"`+<-answer+`"}]}`)
+	}))
+	defer provider.Close()
+	c := &catalogue{models: []model{{ID: "old"}}}
+	for range 3 {
+		if got, err := c.list(t.Context(), provider.URL); err != nil || got[0].ID != "old" {
+			t.Fatal("got", got, err)
+		}
+	}
+	<-asked
+	answer <- "new"
+	for tries := 0; ; tries++ {
+		if got, _ := c.list(t.Context(), provider.URL); got[0].ID == "new" {
+			break
+		} else if tries > 200 {
+			t.Fatal("the new list never came")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(asked) != 0 {
+		t.Error("it asked more than once")
 	}
 }

@@ -100,7 +100,6 @@ for (let n = 0; n < 120 && started() === before; n++) await sleep(1000);
 const asking = t3For(bruno.cookie);
 await asking.online;
 const use = async (mode, tool, args) => {
-  asking.use();
   const id = await asking.client.start(`CALL execute ${JSON.stringify({ code: `return await tools[${JSON.stringify(tool[0])}].${tool[1]}(${JSON.stringify(args)})` })}`, "deepseek/deepseek-v4.1-flash", mode);
   const kinds = [], done = new Set();
   return new Promise((resolve) => {

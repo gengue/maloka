@@ -14,7 +14,8 @@ for _ in $(seq 60); do curl -sf "localhost:$PORT/healthz" > /dev/null && break; 
 wrong=0
 for suite; do
   start=$(date +%s); ended=0
-  node --no-warnings "tests/$suite.mjs" > "$out/$suite.txt" 2>&1 || ended=$?
+  # At most a quarter of an hour. Perl, because a Mac has no "timeout".
+  perl -e 'alarm 900; exec @ARGV' node --no-warnings "tests/$suite.mjs" > "$out/$suite.txt" 2>&1 || ended=$?
   ok=$(grep -c '^ok' "$out/$suite.txt" || true); fail=$(grep -c '^FAIL' "$out/$suite.txt" || true)
   [ "$ended$fail" = 00 ] || wrong=1
   echo "$suite: $ok ok, $fail failed, ended with $ended, $(($(date +%s) - start)) s" | tee -a $out/summary

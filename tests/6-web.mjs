@@ -106,7 +106,6 @@ check("a terminal opens beside the chat, where the chat works", typed() === "typ
 await page.goto(APP);
 const theirs = t3For(who.cookie);
 await theirs.online;
-theirs.use();
 const asks = await theirs.client.start('CALL shell {"command":"echo tide > tide.txt","description":"Write"}', "deepseek/deepseek-v4.1-flash", "approval-required");
 check("and what waits for an answer", await news("Needs your OK").first().waitFor().then(() => true));
 if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/news.png` });

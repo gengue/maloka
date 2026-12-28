@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 mkdir -p .dev/installers
 if [ "${1:-}" != server ]; then
   # The TypeScript that T3 Code checks its web with. The errors left out are its own.
-  (cd .t3-source/apps/web && node ../../node_modules/.pnpm/typescript@6*/node_modules/typescript/bin/tsc --noEmit -p . | grep "error TS" | grep -v "connection/routes") && exit 1
+  (cd .t3-source/apps/web && node ../../node_modules/.pnpm/typescript@6*/node_modules/typescript/bin/tsc --noEmit -p .) > .dev/types.log 2>&1 || grep -q "error TS" .dev/types.log || { tail -20 .dev/types.log; exit 1; }
+  grep "error TS" .dev/types.log | grep -v "connection/routes" && exit 1
   (cd .t3-source/apps/web && T3CODE_WEB_SOURCEMAP=0 npx vp build --outDir "$OLDPWD/.dev/web" --emptyOutDir > "$OLDPWD/.dev/build.log" 2>&1) || { tail -20 .dev/build.log; exit 1; }
 fi
 (cd apps/server && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o ../../.dev/platform .)

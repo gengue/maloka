@@ -14,7 +14,7 @@ const own = path.join(app.getPath("userData"), "computer");
 const work = path.join(os.homedir(), "Maloka");
 const t3 = path.join(process.resourcesPath, "t3.asar/apps/server/dist/bin.mjs");
 
-let server; // { computer, child, pass }
+let server; // { child, pass, ready }, where ready becomes what the page needs to reach it
 
 /** Writes what the company says and starts T3 Code with it. Asked again, it only renews the files. */
 async function start({ pass, files, settings }) {
@@ -29,7 +29,7 @@ async function start({ pass, files, settings }) {
     fs.writeFileSync(to, text.replaceAll("{catalog}", catalog).replaceAll("{work}", work));
   }
   fs.closeSync(fs.openSync(path.join(work, ".memory.md"), "a"));
-  if (server?.pass === pass && server.child.exitCode === null) return server.computer;
+  if (server?.pass === pass && runs(server.child)) return server.ready;
   server?.child.kill();
   keep(path.join(own, "t3/userdata/settings.json"), settings);
 
@@ -53,16 +53,25 @@ async function start({ pass, files, settings }) {
     JSON.stringify({ mode: "desktop", noBrowser: true, port, t3Home: path.join(own, "t3"), host: "127.0.0.1",
       desktopBootstrapToken: token, tailscaleServeEnabled: false, tailscaleServePort: 443 }) + "\n",
   );
+  // Known from now on, so that it goes off with the app also if it never gets ready.
+  const ready = opened(child, port, token);
+  server = { child, pass, ready };
+  ready.catch(() => child.kill());
+  return ready;
+}
+
+const runs = (child) => child.exitCode === null && child.signalCode === null;
+
+/** Waits until T3 Code answers, and says how to reach it. */
+async function opened(child, port, token) {
   const address = `http://127.0.0.1:${port}/`;
   for (let tries = 0; !(await fetch(`${address}.well-known/t3/environment`).then((r) => r.ok, () => false)); tries++) {
-    if (child.exitCode !== null || tries > 120) throw new Error("T3 Code did not start");
+    if (!runs(child) || tries > 120) throw new Error("T3 Code did not start");
     await new Promise((next) => setTimeout(next, 250));
   }
   await makeFolder(address, token);
-  const computer = { id: "this-computer", label: "This computer", runningDistro: null, httpBaseUrl: address,
+  return { id: "this-computer", label: "This computer", runningDistro: null, httpBaseUrl: address,
     wsBaseUrl: address.replace("http", "ws"), bootstrapToken: token };
-  server = { computer, child, pass };
-  return computer;
 }
 
 /** Where the person's programs are. An app opened from the Finder does not know what their terminal knows. */

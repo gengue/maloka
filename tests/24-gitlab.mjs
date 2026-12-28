@@ -66,8 +66,7 @@ const status = await run("glab auth status 2>&1; env | grep -c gitlab-key-of; gr
 check("glab knows who it is, and the key is nowhere in there", /as bruno/.test(status) && !status.includes("gitlab-key-of") && /\n0\s+end/.test(status), status);
 
 // T3 Code's own pages, for people who write code.
-chat.use();
-const made = await fetch("/api/projects/mutate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "project.create", commandId: crypto.randomUUID(), projectId: folder, title: "tables", workspaceRoot: `/home/node/work/${folder}`, createdAt: new Date().toISOString() }) });
+const made = await chat.fetch("/api/projects/mutate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "project.create", commandId: crypto.randomUUID(), projectId: folder, title: "tables", workspaceRoot: `/home/node/work/${folder}`, createdAt: new Date().toISOString() }) });
 check("the repository is a project", made.ok, made.status);
 await bruno.api("me", "PATCH", { mode: "advanced" });
 await his.goto(`${APP}/settings/source-control`);

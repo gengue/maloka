@@ -2,9 +2,8 @@
 import { APP, check, environment, docker, login, realFetch, sql, t3For } from "./client.mjs";
 
 const { cookie } = await login("carla@example.test");
-const { client, online, use } = t3For(cookie);
+const { client, online } = t3For(cookie);
 await online;
-use();
 const id = sql("select id from users where email = 'carla@example.test'");
 await client.files("");
 docker("exec", environment(id), "sh", "-c", "cd /home/node/work && mkdir -p sub && echo a,b > list.csv && echo hi > 'sub/año #1.txt' && echo '<p>x' > page.html");

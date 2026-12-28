@@ -42,31 +42,29 @@ export async function login(email, page = "/") {
   };
 }
 
-// The web module expects a browser: give it an address and this person's cookie.
+// Under a second name for the suites that have a "fetch" of their own.
 export const realFetch = globalThis.fetch;
 export const RealSocket = globalThis.WebSocket;
-globalThis.location = { origin: APP };
+
+/** T3 Code as one person sees it, in their own environment or in a team space. Several can be open at once. */
 export function t3For(cookie, space) {
-  globalThis.WebSocket = class extends RealSocket { constructor(url) { super(within(url, space), { headers: { cookie } }); } };
+  const within = (path) => {
+    const address = new URL(path, APP);
+    if (space) address.searchParams.set("space", space);
+    return address;
+  };
+  const net = {
+    fetch: (path, init = {}) => fetch(within(path), { ...init, headers: { ...init.headers, cookie } }),
+    open: (path) => new WebSocket(String(within(path)).replace("http", "ws"), { headers: { cookie } }),
+  };
   let up;
   const online = new Promise((resolve) => (up = resolve));
-  const client = new T3((on) => on && up());
-  return { client, online, use: () => useCookie(cookie, space), ask: (text, threadId, assistant) => ask(client, cookie, text, threadId, space, assistant) };
-}
-
-function within(url, space) {
-  const address = new URL(url, APP);
-  if (space) address.searchParams.set("space", space);
-  return address;
-}
-
-function useCookie(cookie, space) {
-  globalThis.fetch = (url, init = {}) => realFetch(within(url, space), { ...init, headers: { ...init.headers, cookie } });
+  const client = new T3((on) => on && up(), net);
+  return { client, online, fetch: net.fetch, ask: (text, threadId, assistant) => ask(client, text, threadId, assistant) };
 }
 
 /** Sends a message and waits for the finished answer. */
-async function ask(client, cookie, text, threadId, space, assistant) {
-  useCookie(cookie, space);
+async function ask(client, text, threadId, assistant) {
   const model = "deepseek/deepseek-v4.1-flash";
   const seen = threadId ? await new Promise((r) => { const stop = client.thread(threadId, (c) => { r(c.messages.length); setTimeout(() => stop()); }); }) : 0;
   const id = threadId ? (await client.send(threadId, text, model), threadId) : await client.start(text, model, undefined, assistant);

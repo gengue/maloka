@@ -92,7 +92,7 @@ await ana.api("admin/limits", "PUT", { kind: "user", refId: id.bruno, period: "d
 
 // In a team space only the company's.
 const space = (await bruno.api("spaces", "POST", { name: "Deck" })).body.id;
-const deck = t3For(bruno.cookie, space); await deck.online; deck.use(); await deck.ask("Hello");
+const deck = t3For(bruno.cookie, space); await deck.online; await deck.ask("Hello");
 id.deck = space;
 check("a space knows the company's and no team's", call("deck", "recall", { query: "red ship harbor office" }).includes("closes at seven") && !call("deck", "recall", { query: "red ship" }).includes("Tuesday"));
 await bruno.api(`spaces/${space}`, "DELETE");

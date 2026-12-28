@@ -16,7 +16,7 @@ for (const name of TEAMS) {
   if (added.status !== 204) throw new Error(JSON.stringify(added));
 }
 // All but ten have been here, and used it.
-for (const one of crowd.filter((one) => one.l !== 9)) sql(`update users set name = '${one.name}' where email = '${one.email}'`);
+sql(crowd.filter((one) => one.l !== 9).map((one) => `update users set name = '${one.name}' where email = '${one.email}'`).join("; "));
 sql(`delete from usage where model = 'test/crowd'`);
 sql(`insert into usage (at, user_id, model, input_tokens, output_tokens, usd) select now() - (u.id % 20) * interval '1 hour', u.id, 'test/crowd', 1, 1, (u.id * 7 % 40) from users u where u.email like '%.%@example.test' and u.name <> ''`);
 await ana.api("admin/limits", "PUT", { kind: "person", refId: 0, period: "month", usd: 40 });

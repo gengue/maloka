@@ -14,7 +14,7 @@ WORKDIR /src
 COPY apps/server/go.mod apps/server/go.sum ./
 RUN go mod download
 COPY apps/server ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /platform .
+RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /platform .
 
 FROM alpine:3.23
 # restic and pg_dump are for the copies outside of the server. pg_dump cannot be older than the database.

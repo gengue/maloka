@@ -7,7 +7,10 @@ const WORKING = new Set(["preparing", "queued", "starting", "running", "waiting"
 export type Thread = { id: string; title: string; working: boolean; asks: boolean; at: string };
 export type Message = { id: string; role: "user" | "assistant"; text: string };
 export type Entry = { path: string; folder: boolean };
-export type Conversation = { messages: Message[]; working: boolean; runId?: string; error?: string; asked?: any };
+export type Conversation = { messages: Message[]; working: boolean; error?: string; asked?: any };
+
+/** How a client reaches the server, as its own person. */
+export type Net = { fetch: typeof fetch; open: (path: string) => WebSocket };
 
 type Listener = (value: any) => void;
 type Call = { tag: string; payload: unknown; onValue?: Listener; done: (error?: Error, value?: any) => void };
@@ -18,26 +21,19 @@ export class T3 {
   #next = 0;
   #wait = 500;
   #closed = false;
-  #paused = false;
 
   #onOnline: (online: boolean) => void;
+  #net: Net;
 
-  constructor(onOnline: (online: boolean) => void) {
+  constructor(onOnline: (online: boolean) => void, net: Net) {
     this.#onOnline = onOnline;
+    this.#net = net;
     this.#open();
   }
 
   close() {
     this.#closed = true;
     this.#socket?.close();
-  }
-
-  /** Lets go of the connection while nobody looks, so the environment can turn off. */
-  pause(paused: boolean) {
-    if (paused === this.#paused) return;
-    this.#paused = paused;
-    if (paused) this.#socket?.close();
-    else if (this.#socket?.readyState === WebSocket.CLOSED) this.#open();
   }
 
   /** Conversations, newest first, now and on every change. */
@@ -102,7 +98,6 @@ export class T3 {
         messages: [...messages.values()],
         working: [...runs.values()].some((run) => WORKING.has(run.status)),
         asked: [...asked.values()].findLast((one) => one.status === "pending"),
-        runId: [...runs.values()].findLast((run) => WORKING.has(run.status))?.id,
         error: last?.status === "failed" ? (failure ?? "") : undefined,
       });
     });
@@ -155,10 +150,6 @@ export class T3 {
     return this.#dispatch({ type: "thread.archive", threadId });
   }
 
-  stop(threadId: string, runId: string) {
-    return this.#dispatch({ type: "run.interrupt", threadId, runId });
-  }
-
   /** What a folder of the person's work holds, folders first. "" is the work folder itself. */
   async files(folder: string): Promise<Entry[]> {
     await this.#ensureProject();
@@ -180,9 +171,9 @@ export class T3 {
   }
 
   async #ensureProject() {
-    const list = await (await fetch("/api/projects")).json();
+    const list = await (await this.#net.fetch("/api/projects")).json();
     if (list.projects?.some((project: { id: string }) => project.id === PROJECT)) return;
-    const response = await fetch("/api/projects/mutate", {
+    const response = await this.#net.fetch("/api/projects/mutate", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -200,7 +191,7 @@ export class T3 {
   // ---- Connection: opens again by itself and repeats the subscriptions ----
 
   #open() {
-    const socket = new WebSocket(`${location.origin.replace("http", "ws")}/ws?orchestrationProtocol=2`);
+    const socket = this.#net.open("/ws?orchestrationProtocol=2");
     this.#socket = socket;
     socket.onopen = () => {
       this.#wait = 500;
@@ -219,7 +210,7 @@ export class T3 {
         this.#calls.delete(id);
         call.done(new Error("offline"));
       }
-      if (!this.#paused) setTimeout(() => !this.#closed && !this.#paused && this.#open(), this.#wait);
+      setTimeout(() => !this.#closed && this.#open(), this.#wait);
       this.#wait = Math.min(this.#wait * 2, 15_000);
     };
   }

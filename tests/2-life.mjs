@@ -12,7 +12,7 @@ const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const threads = (c) => new Promise((r) => { const stop = c.threads((l) => { r(l); setTimeout(() => stop()); }); });
 
 async function call(who, tag, payload) {
-  const ws = new WebSocket(`${APP.replace("http", "ws")}/ws?orchestrationProtocol=2`);
+  const ws = new WebSocket(`${APP.replace("http", "ws")}/ws?orchestrationProtocol=2`, { headers: { cookie: who.cookie } });
   await new Promise((r, no) => { ws.onopen = r; ws.onerror = no; });
   ws.send(JSON.stringify({ _tag: "Request", id: "1", tag, payload, headers: [] }));
   const frame = await new Promise((r) => (ws.onmessage = ({ data }) => { const f = [JSON.parse(data)].flat().find((x) => x.requestId === "1"); if (f) r(f); }));
@@ -40,7 +40,7 @@ async function routine() {
   const { client, online, ask } = t3For(bruno.cookie);
   await online;
   await ask("set up");
-  const made = await call("bruno", "scheduledTasks.upsert", {
+  const made = await call(bruno, "scheduledTasks.upsert", {
     id: "tick", title: "Tick", enabled: true, projectId: "work", prompt: 'CALL shell {"command":"date +%s >> /home/node/work/tick.txt","description":"x"}', schedule: { type: "interval", everyMs: 60000 },
     workspaceStrategy: { type: "root" }, modelSelection: { instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash" }, runtimeMode: "full-access", interactionMode: "default" });
   check("a routine is made", made.exit?._tag === "Success", made);
@@ -75,7 +75,7 @@ async function version() {
   await use("");
 }
 
-// Each uses its own person, but t3For sets a global, so the clients are made one after another.
+// Each uses its own person. They start one after another, so that the machine is not busy when each one measures.
 const work = [version()];
 await sleep(25);
 work.push(routine());

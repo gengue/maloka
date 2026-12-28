@@ -64,6 +64,7 @@ type catalogue struct {
 	mu     sync.Mutex
 	models []model
 	at     time.Time
+	asking bool // for a new list, while the old one is in use
 }
 
 func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -199,23 +200,35 @@ func (p *ModelProxy) models(w http.ResponseWriter, r *http.Request, allowed []st
 	reply(w, map[string]any{"data": out})
 }
 
+// list only makes people wait the first time. Later, the old list is in use until there is a new one, for what calls cost too.
 func (c *catalogue) list(ctx context.Context, provider string) ([]model, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if time.Since(c.at) < 10*time.Minute {
-		return c.models, nil
+	if len(c.models) == 0 {
+		list, err := readModels(ctx, provider)
+		if err == nil {
+			c.models, c.at = list, time.Now()
+		}
+		return list, err
 	}
+	if time.Since(c.at) >= 10*time.Minute && !c.asking {
+		c.asking = true
+		go c.renew(context.WithoutCancel(ctx), provider)
+	}
+	return c.models, nil
+}
+
+func (c *catalogue) renew(ctx context.Context, provider string) {
 	list, err := readModels(ctx, provider)
-	if err != nil && len(c.models) > 0 {
-		// An old list is better than none, for what calls cost too. It asks again in a minute.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.asking = false
+	if err != nil {
 		log.Println("models:", err)
-		c.at = time.Now().Add(-9 * time.Minute)
-		return c.models, nil
+		c.at = time.Now().Add(-9 * time.Minute) // it asks again in a minute
+		return
 	}
-	if err == nil {
-		c.models, c.at = list, time.Now()
-	}
-	return list, err
+	c.models, c.at = list, time.Now()
 }
 
 func readModels(ctx context.Context, provider string) ([]model, error) {
