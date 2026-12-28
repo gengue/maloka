@@ -3,7 +3,7 @@
   <img src="brand/logo/logo-on-light.svg" alt="Maloka" width="260">
 </picture>
 
-An AI assistant for everyone in the company, on your own server. People sign in with the company account, and each gets an assistant with
+An AI assistant for everyone in the company, on your own servers. People sign in with the company account, and each gets an assistant with
 its own private computer. The company decides what assistants know, which tools they use and how much they may spend.
 
 <picture>
@@ -62,6 +62,8 @@ models through the [API](docs/develop/api.md).
 - **[A Marketplace you look after](docs/admin/people.md#reviews).** Review what people publish before it is out, or let them publish at once and mark
   what you have verified. Choose the bots and skills that everyone has.
 - **[Your own programs](docs/admin/programs.md).** Upload a command-line tool, and every assistant can use it.
+- **[One server or several](docs/operate/servers.md).** Add servers when the first gets full, and move people between them. Give a
+  [Power](docs/admin/people.md#sizes) assistant, with more memory and processors, to those who build software.
 - **[Isolation](docs/operate/security.md).** One container and network for each person. The company's keys stay outside of it, and no role in
   Maloka shows other people's chats.
 - **[Backups](docs/operate/backups.md).** An encrypted copy every night to your own storage, once you set it up.
