@@ -31,10 +31,10 @@ You can follow its work under **Asked by Assistant**.
 
 1. In **Marketplace**, select **Create**, then **New bot** or **New skill**.
 2. For a bot, say what it should do and Maloka writes a first version. **Fill it in myself** skips this.
-3. Check the name, the description and the instructions. The assistant decides from the description when to use a skill or a bot.
+3. Check the name, the description and the instructions. In the description, say what it does and when to use it: colleagues read it, and the assistant decides from it.
 4. If it needs examples or reference texts, add them as files. Only text files work, up to 1 MB in all.
 5. Under **Who can see it?**, choose **Only me**, **Everyone** or one of your teams.
-6. A skill gets an icon by itself: the logo of the service it works with, or a drawing. To choose another, select **Change icon**. A bot has a face: **Change look**.
+6. A skill gets an icon by itself: the logo of the service it works with, or a drawing. A bot has a face. To choose another, select it, next to the name.
 7. Select **Create**, **Publish** or **Submit for review**. Which one you see depends on your choice and your role.
 
 **Import a skill** brings one from a zip file, GitHub or GitLab. You see it before you save it.
@@ -63,6 +63,6 @@ You can also propose a change to a bot or skill of the company: open it and sele
 
 ## Go back to an earlier version
 
-If you can edit a bot or skill, open it and select **Version history**. Open a version and select **Restore this version**.
+If you can edit a bot or skill, open it and select **⋯**, then **Version history**. Open a version and select **Restore this version**.
 
-**Remove for everyone** takes a shared one away but keeps its versions. **Delete**, for those made for **Only me**, cannot be undone.
+In the same menu, **Remove for everyone** takes a shared one away but keeps its versions. **Delete**, for those made for **Only me**, cannot be undone.

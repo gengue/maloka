@@ -31,7 +31,7 @@ await add(ana, "skill", "Offer writer", "Write an offer for a customer in our st
 await add(ana, "skill", "Pull request notes", "Summarize what changed in a GitHub repository");
 await add(ana, "skill", "Holiday policy", "Answer questions about days off and vacation");
 await add(ana, "skill", "Invoice check", "Find mistakes in an invoice before it is paid");
-await add(ana, "skill", "Meeting minutes", "Turn a transcript into minutes with tasks", { settings: { icon: "logo:googlemeet" } });
+await add(ana, "skill", "Meeting minutes", "Turn a transcript into minutes with tasks", { body: "Read the whole transcript first.\n\nThen write, in this order:\n1. What was decided, one line each.\n2. The tasks, with who does them and until when.\n3. What is still open.\n\nLeave out small talk. If nobody took a task, say so.\nKeep it under one page.", settings: { icon: "logo:googlemeet" } });
 await add(ana, "bot", "Welcome guide", "Helps new colleagues in their first weeks", { settings: { icon: "face:star:mint:happy" } });
 const chosen = { github: (await item(ana, "Pull request notes")).icon, words: (await item(ana, "Invoice check")).icon, author: (await item(ana, "Meeting minutes")).icon };
 check("icons without a model, and the author's own", chosen.github === "logo:github" && chosen.words === "glyph:receipt" && chosen.author === "logo:googlemeet", chosen);
@@ -42,6 +42,12 @@ await bruno.page.getByRole("button", { name: "Invoice check" }).waitFor();
 check("the logo of a service is there", await bruno.page.locator('img[src="/assets/logos/github.svg"]').first().evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth > 0)));
 check("while everything is reviewed, nothing says so", (await bruno.page.getByLabel("Verified").count()) === 0 && (await bruno.page.getByRole("button", { name: "Only verified" }).count()) === 0);
 await shot(bruno.page, "1-marketplace");
+await bruno.page.getByRole("button", { name: "Meeting minutes" }).click();
+await shot(bruno.page, "12-skill");
+await bruno.page.keyboard.press("Escape");
+await bruno.page.getByRole("button", { name: "Welcome guide" }).click();
+await shot(bruno.page, "13-bot");
+await bruno.page.keyboard.press("Escape");
 
 // Reviews off, by an administrator.
 await ana.page.goto(`${APP}/admin#marketplace`);
@@ -55,8 +61,9 @@ await bruno.page.reload();
 await bruno.page.getByRole("button", { name: "Create" }).first().click();
 await bruno.page.getByRole("menuitem", { name: "New skill" }).click();
 const editor = bruno.page.getByRole("dialog");
+await shot(bruno.page, "14-new-skill");
 await editor.getByLabel("Name").fill("Board tidy-up");
-await editor.getByLabel("When should the assistant use it?").fill("Close old tasks on our board");
+await editor.getByLabel("Description").fill("Close old tasks on our board");
 await editor.getByLabel("Instructions").fill("Close what nobody touched in a month.");
 await editor.getByRole("button", { name: "Change icon" }).click();
 await editor.getByLabel("Search icons and logos").fill("trell");
@@ -104,6 +111,10 @@ await ana.page.getByRole("button", { name: /^Board tidy-up/ }).click();
 await ana.page.getByRole("switch", { name: "Verified" }).click();
 await ana.page.getByRole("dialog").getByRole("img", { name: "Verified" }).waitFor();
 await shot(ana.page, "6-look-and-verify");
+const look = ana.page.getByRole("dialog"), said = await look.innerText();
+check("what it does, who wrote it and its instructions are in sight", said.includes("Close old tasks on our board") && /bruno · /i.test(said) && said.includes("Close what nobody touched"), said);
+check("to take it away is not among the buttons in sight", !said.includes("Remove for everyone") && await look.getByRole("button", { name: "More" }).click().then(() => ana.page.getByRole("menuitem", { name: "Remove for everyone" }).waitFor()).then(() => true));
+await ana.page.keyboard.press("Escape");
 check("verified", (await item(bruno, "Board tidy-up")).verified && (await item(bruno, "Travel report")).verified);
 
 // What everyone has.

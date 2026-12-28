@@ -557,6 +557,7 @@ const catalog = `-- name: Catalog :many
 select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
   coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
+  coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
   false::bool as given,
   (select count(*) from installs n where n.item_id = i.id) as people, false::bool as mine
@@ -581,6 +582,8 @@ type CatalogRow struct {
 	Files       json.RawMessage `json:"files"`
 	Needs       []string        `json:"needs"`
 	Schedule    json.RawMessage `json:"schedule"`
+	Author      string          `json:"author"`
+	ChangedAt   time.Time       `json:"changedAt"`
 	Teams       []string        `json:"teams"`
 	Given       bool            `json:"given"`
 	People      int64           `json:"people"`
@@ -613,6 +616,8 @@ func (q *Queries) Catalog(ctx context.Context) ([]CatalogRow, error) {
 			&i.Files,
 			&i.Needs,
 			&i.Schedule,
+			&i.Author,
+			&i.ChangedAt,
 			&i.Teams,
 			&i.Given,
 			&i.People,
@@ -642,6 +647,7 @@ with seen as (
 select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
   coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
+  coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
   (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))::bool as given,
   (select count(*) from installs n where n.item_id = i.id) as people,
@@ -667,6 +673,8 @@ type CatalogForRow struct {
 	Files       json.RawMessage `json:"files"`
 	Needs       []string        `json:"needs"`
 	Schedule    json.RawMessage `json:"schedule"`
+	Author      string          `json:"author"`
+	ChangedAt   time.Time       `json:"changedAt"`
 	Teams       []string        `json:"teams"`
 	Given       bool            `json:"given"`
 	People      int64           `json:"people"`
@@ -700,6 +708,8 @@ func (q *Queries) CatalogFor(ctx context.Context, userID int64) ([]CatalogForRow
 			&i.Files,
 			&i.Needs,
 			&i.Schedule,
+			&i.Author,
+			&i.ChangedAt,
 			&i.Teams,
 			&i.Given,
 			&i.People,

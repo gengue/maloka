@@ -1,10 +1,10 @@
 import { BadgeCheckIcon, SparklesIcon, UploadIcon, type LucideIcon } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { type ReactNode, useDeferredValue, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import type { Content } from "./api";
-import { Avatar, hueOf, small } from "./avatar";
+import { Avatar, ChangeLook, hueOf, small } from "./avatar";
 import { GLYPHS } from "./glyphs";
 import { failed, Hint, PickFiles, Search, Tile } from "./parts";
 
@@ -80,12 +80,15 @@ export function PickLook({
   automatic,
   name,
   onChange,
+  children,
 }: {
   icon: string | undefined;
   /** What it has if nobody chooses. */
   automatic: string | undefined;
   name: string;
   onChange: (icon: string | undefined) => void;
+  /** What is beside it. */
+  children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -104,13 +107,10 @@ export function PickLook({
   ];
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <Look icon={icon || automatic} name={name} className="size-12" />
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-expanded={open}
+      <div className="flex items-end gap-3">
+        <ChangeLook
+          label="Change icon"
+          open={open}
           onClick={() => {
             setOpen(!open);
             if (logos.length === 0)
@@ -119,13 +119,9 @@ export function PickLook({
                 .then(setLogos, failed);
           }}
         >
-          Change icon
-        </Button>
-        {icon ? (
-          <Button type="button" size="sm" variant="ghost" onClick={() => onChange(undefined)}>
-            Automatic
-          </Button>
-        ) : null}
+          <Look icon={icon || automatic} name={name} className="size-14" />
+        </ChangeLook>
+        {children}
       </div>
       {open ? (
         <>
@@ -140,6 +136,11 @@ export function PickLook({
               accept="image/*"
               onPick={([file]) => file && void small(file).then(onChange, failed)}
             />
+            {icon ? (
+              <Button type="button" size="sm" variant="ghost" onClick={() => onChange(undefined)}>
+                Automatic
+              </Button>
+            ) : null}
           </div>
           <div className="grid max-h-56 grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1 overflow-y-auto p-0.5">
             {found.map((one) => (

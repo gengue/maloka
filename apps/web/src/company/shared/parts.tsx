@@ -168,9 +168,17 @@ export const Hint = ({ text, children }: { text: ReactNode; children: ReactEleme
   </Tooltip>
 );
 
-export function Labeled({ label, children }: { label: string; children: ReactNode }) {
+export function Labeled({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <label className="flex flex-col gap-1.5 font-medium text-sm">
+    <label className={cn("flex flex-col gap-1.5 font-medium text-sm", className)}>
       {label}
       {children}
     </label>

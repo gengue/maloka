@@ -1,3 +1,4 @@
+import { EllipsisIcon, HistoryIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
@@ -11,14 +12,16 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../../components/ui/dialog";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Switch } from "../../components/ui/switch";
+import { cn } from "../../lib/utils";
 import { api, type Item, type Revision } from "../shared/api";
 import { Avatar } from "../shared/avatar";
 import { Look, Verified } from "../shared/look";
 import { me } from "../shared/me";
 import { ItemPeople } from "./item-people";
 import { failed, List, Row, Section } from "../shared/parts";
-import { describe, when } from "../shared/format";
+import { day, describe, when } from "../shared/format";
 
 /** What a catalog item says, and its past versions for those who look after it. */
 export function ItemView({
@@ -70,18 +73,29 @@ export function ItemView({
     <Dialog open onOpenChange={(open) => open || onClose()}>
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>
-            <span className="flex items-center gap-3">
-              {item.kind === "bot" ? (
-                <Avatar icon={item.settings.icon} name={item.slug} className="size-16 text-5xl" />
-              ) : item.kind === "context" ? null : (
-                <Look icon={item.icon} name={item.slug} className="size-11" />
-              )}
-              {item.title || item.slug}
-              {item.verified ? <Verified className="-ml-1.5 size-5" /> : null}
-            </span>
-          </DialogTitle>
-          <DialogDescription>{item.description}</DialogDescription>
+          <div className="flex gap-4">
+            {item.kind === "bot" ? (
+              <Avatar icon={item.settings.icon} name={item.slug} className="size-14 text-5xl" />
+            ) : item.kind === "context" ? null : (
+              <Look icon={item.icon} name={item.slug} className="size-14" />
+            )}
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 pr-6">
+              <DialogTitle>
+                <span className="flex items-center gap-1.5">
+                  {item.title || item.slug}
+                  {item.verified ? <Verified className="size-5" /> : null}
+                </span>
+              </DialogTitle>
+              <DialogDescription className="text-base text-foreground">
+                {item.description}
+              </DialogDescription>
+              {item.author ? (
+                <p className="text-muted-foreground text-xs">
+                  {item.author} · {day(item.changedAt)}
+                </p>
+              ) : null}
+            </div>
+          </div>
         </DialogHeader>
         <DialogPanel>
           {item.schedule ? <p className="text-sm">{describe(item.schedule)}</p> : null}
@@ -114,10 +128,9 @@ export function ItemView({
               </div>
             </Section>
           ) : null}
-          <details className="rounded-xl border px-4 py-2 text-sm">
-            <summary className="cursor-pointer">Instructions</summary>
-            <p className="mt-2 whitespace-pre-wrap">{item.body}</p>
-          </details>
+          <Section title="Instructions">
+            <Long text={item.body} />
+          </Section>
           {Object.entries(item.files).map(([name, content]) => (
             <details key={name} className="rounded-xl border px-4 py-2 text-sm">
               <summary className="cursor-pointer">{name}</summary>
@@ -145,35 +158,37 @@ export function ItemView({
           <Marks item={item} onChanged={onChanged} />
         </DialogPanel>
         <DialogFooter>
-          {onChoose ? (
-            <Button variant={item.mine ? "ghost" : "default"} onClick={onChoose}>
-              {item.mine ? "Remove" : "Add"}
-            </Button>
-          ) : null}
           {item.canPublish ? (
-            <>
-              {versions ? null : (
-                <Button
-                  variant="ghost"
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button size="icon" variant="ghost" aria-label="More" className="sm:mr-auto" />
+                }
+              >
+                <EllipsisIcon />
+              </MenuTrigger>
+              <MenuPopup align="start">
+                <MenuItem
+                  disabled={versions !== undefined}
                   onClick={() =>
                     void api<Revision[]>(`catalog/${item.id}/history`).then(setVersions, failed)
                   }
                 >
-                  Version history
-                </Button>
-              )}
-              {item.revision === 0 || (item.private && item.role !== "own") ? null : (
-                <Button
-                  variant="ghost-destructive"
-                  onClick={() =>
-                    confirm(`Remove ${item.title} for everyone who has it?`) &&
-                    void act(api(`catalog/${item.id}`, "DELETE"))
-                  }
-                >
-                  {item.private ? "Delete" : "Remove for everyone"}
-                </Button>
-              )}
-            </>
+                  <HistoryIcon /> Version history
+                </MenuItem>
+                {item.revision === 0 || (item.private && item.role !== "own") ? null : (
+                  <MenuItem
+                    variant="destructive"
+                    onClick={() =>
+                      confirm(`Remove ${item.title} for everyone who has it?`) &&
+                      void act(api(`catalog/${item.id}`, "DELETE"))
+                    }
+                  >
+                    <Trash2Icon /> {item.private ? "Delete" : "Remove for everyone"}
+                  </MenuItem>
+                )}
+              </MenuPopup>
+            </Menu>
           ) : null}
           {item.role === "own" &&
           item.revision > 0 &&
@@ -187,9 +202,34 @@ export function ItemView({
               Edit
             </Button>
           )}
+          {onChoose ? (
+            <Button variant={item.mine ? "ghost" : "default"} onClick={onChoose}>
+              {item.mine ? "Remove" : "Add"}
+            </Button>
+          ) : null}
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** The beginning of a text, and the rest when asked. */
+function Long({ text }: { text: string }) {
+  const [all, setAll] = useState(false);
+  const long = text.length > 500 || text.split("\n").length > 6;
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-xl bg-muted px-4 py-3 text-sm">
+      <p className={cn("whitespace-pre-wrap", long && !all && "line-clamp-6")}>{text}</p>
+      {long ? (
+        <button
+          type="button"
+          className="cursor-pointer font-medium text-muted-foreground hover:text-foreground"
+          onClick={() => setAll(!all)}
+        >
+          {all ? "Show less" : "Show all"}
+        </button>
+      ) : null}
+    </div>
   );
 }
 

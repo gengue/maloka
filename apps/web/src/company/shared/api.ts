@@ -153,6 +153,9 @@ export type Item = Content & {
   icon: string;
   /** Someone who looks after what the company shares has seen this version. */
   verified: boolean;
+  /** Who wrote this version, and when. */
+  author: string;
+  changedAt: string;
 };
 /** For the whole company, and nobody who looks after what it shares has seen it. */
 export const isUnverified = (item: Item) =>

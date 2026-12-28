@@ -124,6 +124,17 @@ export function ItemEditor({
     routine: "New automation",
     context: "Company",
   };
+  const name = (
+    <Labeled label="Name" className="min-w-0 flex-1">
+      <Input
+        autoFocus={isNew}
+        required
+        maxLength={100}
+        value={value.title}
+        onChange={(event) => set({ title: event.target.value })}
+      />
+    </Labeled>
+  );
   const audience = (
     <>
       {isNew && (mayBePrivate || catalog.groups.length > 0) ? (
@@ -186,34 +197,38 @@ export function ItemEditor({
                   icon={value.settings.icon}
                   name={value.slug || value.title}
                   onChange={(icon) => set({ settings: { ...value.settings, icon } })}
-                />
-              ) : value.kind === "context" ? null : (
+                >
+                  {name}
+                </PickAvatar>
+              ) : value.kind === "context" ? (
+                name
+              ) : (
                 <PickLook
                   icon={value.settings.icon}
                   automatic={draft.settings.icon ? undefined : draft.icon}
                   name={value.slug || value.title}
                   onChange={(icon) => set({ settings: icon ? { icon } : {} })}
-                />
+                >
+                  {name}
+                </PickLook>
               )}
-              <Labeled label="Name">
-                <Input
-                  autoFocus={isNew}
+              <Labeled label="Description">
+                <Textarea
                   required
-                  maxLength={100}
-                  value={value.title}
-                  onChange={(event) => set({ title: event.target.value })}
-                />
-              </Labeled>
-              <Labeled
-                label={
-                  value.kind === "skill" ? "When should the assistant use it?" : "What does it do?"
-                }
-              >
-                <Input
-                  required
+                  rows={2}
                   maxLength={1000}
+                  placeholder={
+                    value.kind === "bot"
+                      ? "Answers questions about our products. Ask it before you write to support."
+                      : value.kind === "skill"
+                        ? "Checks an invoice for mistakes. Use it before one is paid."
+                        : undefined
+                  }
                   value={value.description}
-                  onChange={(event) => set({ description: event.target.value })}
+                  // One line: that is how the assistant reads it.
+                  onChange={(event) =>
+                    set({ description: event.target.value.replace(/\s*\n\s*/g, " ") })
+                  }
                 />
               </Labeled>
               {value.kind === "bot" ? (

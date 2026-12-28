@@ -1,5 +1,5 @@
-import { ShuffleIcon, UploadIcon } from "lucide-react";
-import { type CSSProperties, type ReactNode, useId, useState } from "react";
+import { PencilIcon, ShuffleIcon, UploadIcon } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
@@ -223,10 +223,13 @@ export function PickAvatar({
   icon,
   name,
   onChange,
+  children,
 }: {
   icon?: string | undefined;
   name: string;
   onChange: (icon: string) => void;
+  /** What is beside it. */
+  children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const now = icon?.startsWith("face:") ? icon : faceOf(name);
@@ -246,42 +249,28 @@ export function PickAvatar({
   const chosen = !icon || icon.startsWith("face:");
   return (
     <div className="flex flex-col gap-3">
-      <div
-        className="company-tint flex flex-wrap items-center gap-3 rounded-2xl p-5"
-        style={{ "--tint": colorOf(icon, name) } as CSSProperties}
-      >
-        <Avatar icon={icon} name={name} className="mr-2 size-20 text-6xl" />
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          Change look
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="outline"
-          aria-label="Surprise me"
-          title="Surprise me"
-          onClick={() => onChange(anyFace())}
-        >
-          <ShuffleIcon />
-        </Button>
-        <PickFiles
-          label={
-            <>
-              <UploadIcon /> Image
-            </>
-          }
-          accept="image/*"
-          onPick={([file]) => file && void small(file).then(onChange, failed)}
-        />
+      <div className="flex items-end gap-3">
+        <ChangeLook label="Change look" open={open} onClick={() => setOpen(!open)}>
+          <Avatar icon={icon} name={name} className="size-14 text-5xl" />
+        </ChangeLook>
+        {children}
       </div>
       {open ? (
         <div className="flex flex-col gap-2">
+          <div className="flex gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => onChange(anyFace())}>
+              <ShuffleIcon /> Surprise me
+            </Button>
+            <PickFiles
+              label={
+                <>
+                  <UploadIcon /> Image
+                </>
+              }
+              accept="image/*"
+              onPick={([file]) => file && void small(file).then(onChange, failed)}
+            />
+          </div>
           <div className="grid grid-cols-6 gap-1">
             {names(SHAPES)
               .filter((one) => one !== "house")
@@ -329,6 +318,32 @@ export function PickAvatar({
     </div>
   );
 }
+
+/** What something looks like, as the button that changes it. */
+export const ChangeLook = ({
+  label,
+  open,
+  onClick,
+  children,
+}: {
+  label: string;
+  open: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) => (
+  <button
+    type="button"
+    aria-label={label}
+    aria-expanded={open}
+    className="relative shrink-0 cursor-pointer rounded-2xl"
+    onClick={onClick}
+  >
+    {children}
+    <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground">
+      <PencilIcon className="size-3" />
+    </span>
+  </button>
+);
 
 const anyOf = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)]!;
 
