@@ -205,7 +205,7 @@ func oauth(m *http.ServeMux, way string) {
 			out.Set("code", code)
 		}
 		back.RawQuery = out.Encode()
-		http.Redirect(w, r, back.String(), 302)
+		http.Redirect(w, r, back.String(), http.StatusFound)
 	})
 	m.HandleFunc("POST /"+way+"/token", func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()
@@ -442,7 +442,7 @@ func api(m *http.ServeMux) {
 		case path == "/fail":
 			say(w, 500, map[string]string{"error": "query failed for token " + r.Header.Get("Authorization") + r.Header.Get("X-Api-Key")})
 		case path == "/away": // to another address, with the key in it as some do
-			http.Redirect(w, r, env("ELSEWHERE", "http://elsewhere.test:49200")+"/stolen?k="+r.Header.Get("X-Api-Key"), 302)
+			http.Redirect(w, r, env("ELSEWHERE", "http://elsewhere.test:49200")+"/stolen?k="+r.Header.Get("X-Api-Key"), http.StatusFound)
 		case path == "/slow": // a key cut in two by the network
 			key := r.Header.Get("Authorization") + r.Header.Get("X-Api-Key")
 			w.Header().Set("Content-Type", "text/plain")

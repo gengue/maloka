@@ -30,7 +30,7 @@ fi
 if [ -f /usr/share/glib-2.0/schemas/com.github.maoschanz.drawing.gschema.xml ]; then
   # Or it starts with a question about its manual.
   printf "[com.github.maoschanz.drawing]\nlast-version='%s'\n" "$(dpkg-query -W -f='${source:Upstream-Version}' drawing)" > /usr/share/glib-2.0/schemas/screen.gschema.override
-  /usr/lib/*/glib-2.0/glib-compile-schemas /usr/share/glib-2.0/schemas
+  "/usr/lib/$(uname -m)-linux-gnu/glib-2.0/glib-compile-schemas" /usr/share/glib-2.0/schemas
 fi
 [ ! -f /etc/libreoffice/sofficerc ] || sed -i "s/^Logo=1/Logo=0/" /etc/libreoffice/sofficerc
 # Large windows, and a bar at the bottom with the programs and what is open.
