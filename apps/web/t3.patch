@@ -2422,11 +2422,45 @@ index d57ca1e6..4ef7f03e 100644
    T3_CHAT_THEME,
    GROVE_THEME,
    OCEAN_THEME,
+diff --git a/packages/shared/src/usageLimits.test.ts b/packages/shared/src/usageLimits.test.ts
+index 21e57c63..a14fc53e 100644
+--- a/packages/shared/src/usageLimits.test.ts
++++ b/packages/shared/src/usageLimits.test.ts
+@@ -105,6 +105,29 @@ describe("new thread model fallback", () => {
+       }).selection,
+     ).toEqual(selection);
+   });
++  it.each([
++    [{ auth: { status: "unauthenticated" as const } }, {}, true],
++    // Before the first checks
++    [
++      { auth: { status: "unknown" as const }, status: "warning" as const },
++      { auth: { status: "unknown" as const }, status: "warning" as const, installed: false },
++      true,
++    ],
++    [{ auth: { status: "unknown" as const } }, {}, false],
++    [{ status: "warning" as const }, {}, false],
++  ])("starts elsewhere without an account: %j %j", (chosen, other, elsewhere) => {
++    expect(
++      resolveNewThreadModelSelection({
++        defaultSelection: fallback,
++        fallbackSelection: selection,
++        providers: [
++          { ...available, ...chosen },
++          { ...provider({}), ...other },
++        ],
++        now,
++      }).selection,
++    ).toEqual(elsewhere ? selection : fallback);
++  });
+   const monthlySpend = {
+     id: "monthly_spend",
+     kind: "monthly",
 diff --git a/packages/shared/src/usageLimits.ts b/packages/shared/src/usageLimits.ts
-index 64cc952d..fd3e88ac 100644
+index 64cc952d..14f8a9b6 100644
 --- a/packages/shared/src/usageLimits.ts
 +++ b/packages/shared/src/usageLimits.ts
-@@ -167,12 +167,17 @@ export function resolveNewThreadModelSelection(input: {
+@@ -167,17 +167,24 @@ export function resolveNewThreadModelSelection(input: {
    if (input.explicitSelection || !selection || !input.fallbackSelection) return unchanged;
    const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
    const window = exhaustedUsageWindow(provider, input.now, selection.model);
@@ -2443,9 +2477,20 @@ index 64cc952d..fd3e88ac 100644
 -    !window ||
 +    (!window && !signedOut) ||
      !fallback?.enabled ||
-     !fallback.installed ||
-     fallback.auth.status === "unauthenticated" ||
-@@ -188,7 +193,7 @@ export function resolveNewThreadModelSelection(input: {
+-    !fallback.installed ||
+-    fallback.auth.status === "unauthenticated" ||
+-    !isProviderAvailable(fallback) ||
+-    exhaustedUsageWindow(fallback, input.now, input.fallbackSelection.model) ||
++    // Without an account in the other, it goes even before its first check: the company's is always there.
++    (!signedOut &&
++      (!fallback.installed ||
++        fallback.auth.status === "unauthenticated" ||
++        !isProviderAvailable(fallback) ||
++        exhaustedUsageWindow(fallback, input.now, input.fallbackSelection.model))) ||
+     (input.settings &&
+       !resolveProjectProviderInstanceEnabled(
+         input.settings,
+@@ -188,7 +195,7 @@ export function resolveNewThreadModelSelection(input: {
      return unchanged;
    return {
      selection: input.fallbackSelection,
