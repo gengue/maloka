@@ -7,7 +7,7 @@ Four pages in **Admin** decide what assistants know about your company and what 
 | **Instructions** | What the company does, how it writes, its rules | In every chat |
 | **Company files** | Long documents: price lists, guides, policies | When a question needs them |
 | **Memory** | Single facts that change, such as a price or who is responsible | When a question may depend on them |
-| **Home screen** | An announcement and suggested prompts | Never. It is for people |
+| **Home screen** | The company's name and logo, an announcement and suggested prompts | Never. It is for people |
 
 Never put passwords in any of them. Except for a team's instructions, everyone in the company can see what is there.
 
@@ -63,7 +63,7 @@ such as rules, prices, dates and who is responsible. Messages are not kept. Each
 
 ## Home screen
 
-People see it in the simple view.
-
-- **Announcement**: up to 500 characters, shown above a new chat until each person closes it. A new text appears again for everyone. To take it away, empty the box and choose **Remove**.
-- **Suggested prompts**: up to 12 buttons under the box of a new chat. Each has a button text and what it asks the assistant. Without any, a few examples appear.
+- **Company**: your company's name and logo, both optional. They take the place of Maloka's at the top left of the simple view, name the company menu of the advanced view,
+  and appear on what people share with a link, also for people outside. If the logo already contains the name, leave the name empty. Only administrators see this part.
+- **Announcement**: up to 500 characters, shown in the simple view above a new chat until each person closes it. A new text appears again for everyone. To take it away, empty the box and choose **Remove**.
+- **Suggested prompts**: up to 12 buttons under the box of a new chat in the simple view. Each has a button text and what it asks the assistant. Without any, a few examples appear.

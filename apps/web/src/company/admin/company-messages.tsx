@@ -1,4 +1,4 @@
-import { XIcon } from "lucide-react";
+import { UploadIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -6,7 +6,8 @@ import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { api, type Prompt } from "../shared/api";
 import { me } from "../shared/me";
-import { done, failed, Section } from "../shared/parts";
+import { smallLogo } from "../shared/avatar";
+import { done, failed, PickFiles, Section } from "../shared/parts";
 
 const save = (change: object) => api("admin/settings", "PUT", change).then(() => done("Saved"));
 
@@ -14,6 +15,7 @@ const save = (change: object) => api("admin/settings", "PUT", change).then(() =>
 export function CompanyMessages() {
   return (
     <>
+      {me.admin ? <Identity /> : null}
       <Announce />
       <Prompts />
     </>
@@ -87,6 +89,68 @@ function Prompts() {
             </Button>
           )}
         </div>
+      </form>
+    </Section>
+  );
+}
+
+function Identity() {
+  const [now, setNow] = useState(me.company);
+  const changed = now.logo !== me.company.logo || now.name.trim() !== me.company.name;
+  return (
+    <Section title="Company" about="Shown at the top left and on what people share with a link.">
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          // Loaded again, because it is all over the page.
+          void save({ company: now }).then(() => location.reload(), failed);
+        }}
+      >
+        {now.logo ? (
+          <>
+            <img
+              src={now.logo}
+              alt="Logo"
+              className="h-8 w-auto max-w-32 rounded-md object-contain dark:bg-white dark:p-0.5"
+            />
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Remove logo"
+              onClick={() => setNow({ ...now, logo: "" })}
+            >
+              <XIcon />
+            </Button>
+          </>
+        ) : (
+          <PickFiles
+            label={
+              <>
+                <UploadIcon /> Logo
+              </>
+            }
+            accept="image/*"
+            onPick={([file]) =>
+              file &&
+              void smallLogo(file).then((logo) => setNow((before) => ({ ...before, logo })), failed)
+            }
+          />
+        )}
+        <Input
+          className="min-w-48 flex-1"
+          maxLength={80}
+          aria-label="Company name"
+          placeholder="Company name"
+          value={now.name}
+          onChange={(event) => setNow({ ...now, name: event.target.value })}
+        />
+        {changed ? (
+          <Button size="sm" type="submit">
+            Save
+          </Button>
+        ) : null}
       </form>
     </Section>
   );

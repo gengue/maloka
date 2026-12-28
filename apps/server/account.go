@@ -42,6 +42,10 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 	if err != nil {
 		return err
 	}
+	company, err := setting[Company](ctx, a.q, "company")
+	if err != nil {
+		return err
+	}
 	waiting, err := a.waiting(ctx, user)
 	if err != nil {
 		return err
@@ -68,7 +72,7 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 		}
 		used = append(used, limit{l.Kind, l.Period, part})
 	}
-	return reply(w, map[string]any{"product": a.Product, "name": user.Name, "email": user.Email, "admin": administers(user), "owner": user.Role == "owner", "content": edits(user),
+	return reply(w, map[string]any{"product": a.Product, "company": company, "name": user.Name, "email": user.Email, "admin": administers(user), "owner": user.Role == "owner", "content": edits(user),
 		"mode": user.Mode, "about": user.About, "profile": user.Profile, "groups": groups, "limits": used, "models": models,
 		"space": space, "spaces": spaces, "prompts": prompts, "announcement": announcement, "waiting": waiting, "publicLinks": a.PublicLinks, "notices": notices, "screen": screen})
 }

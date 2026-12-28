@@ -51,7 +51,7 @@ func (a *App) openProgram(w http.ResponseWriter, r *http.Request, s db.SharedRow
 	can := a.mayChange(r, s, user)
 	nonce := rand.Text()
 	viewerHeaders(w.Header(), nonce, at+"/")
-	pageView.Execute(w, map[string]any{"Title": s.Title, "ID": s.ID, "At": enter, "Nonce": nonce, "Sandbox": programSandbox, "Can": can, "By": s.Owner,
+	pageView.Execute(w, map[string]any{"Title": s.Title, "ID": s.ID, "At": enter, "Nonce": nonce, "Sandbox": programSandbox, "Can": can, "By": s.Owner, "Company": a.company(r.Context()),
 		"Waiting": can && manifestOf(row.Program.Manifest).missing(mayHave(row.Program))})
 }
 
@@ -221,7 +221,7 @@ func (p *Programs) lost(id int64) {
 func viewerHeaders(h http.Header, nonce, frame string) {
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	// frame-src also stops what is inside from taking its frame to another site.
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; frame-src "+frame+"; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'nonce-"+nonce+"'; frame-src "+frame+"; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")

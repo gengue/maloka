@@ -47,7 +47,7 @@ import { api, type Item } from "../shared/api";
 import { myAdmin } from "../admin/admin";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useBotOf, useFace } from "./chat-face";
-import { Logo } from "../shared/logo";
+import { CompanyLogo, Logo } from "../shared/logo";
 import { askedByMain, atWork, isMain, useMyBots, WORKING } from "./main-chat";
 import { me } from "../shared/me";
 import { chatTitle } from "../files/sharing";
@@ -109,8 +109,17 @@ export function SimpleSidebar() {
     >
       <SidebarHeader className="h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 px-3">
         <Link to="/" data-goes className="flex min-w-0 flex-1 items-center gap-1.5 pl-9">
-          <Logo className="size-6 dark:text-primary" />
-          <span className="truncate font-semibold tracking-tight">{me.product}</span>
+          {me.company.logo ? (
+            <CompanyLogo className="h-6 max-w-28" />
+          ) : (
+            <Logo className="size-6 dark:text-primary" />
+          )}
+          {/* Many logos are the name already. */}
+          {me.company.name || !me.company.logo ? (
+            <span className="truncate font-semibold tracking-tight">
+              {me.company.name || me.product}
+            </span>
+          ) : null}
         </Link>
         <Hint text="New chat">
           <button

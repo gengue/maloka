@@ -3,6 +3,7 @@ import { ArrowLeftRightIcon, Building2Icon } from "lucide-react";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../../components/ui/sidebar";
+import { CompanyLogo } from "../shared/logo";
 import { chooseMode, isSimple, me } from "../shared/me";
 import { myPages } from "../shared/pages";
 import { failed, Hint } from "../shared/parts";
@@ -17,8 +18,8 @@ export function CompanyMenu() {
       <SidebarMenuItem>
         <Menu>
           <MenuTrigger render={<SidebarMenuButton />}>
-            <Building2Icon />
-            <span className="flex-1">Company</span>
+            {me.company.logo ? <CompanyLogo className="h-4 max-w-16" /> : <Building2Icon />}
+            <span className="flex-1 truncate">{me.company.name || "Company"}</span>
             {me.waiting > 0 ? <Waiting /> : null}
           </MenuTrigger>
           <MenuPopup side="top" align="start">

@@ -1,4 +1,5 @@
 import { cn } from "../../lib/utils";
+import { me } from "./me";
 
 const DOOR = "V65A11 11 0 0 0";
 
@@ -21,3 +22,16 @@ export function Logo({ className, busy = false }: { className?: string; busy?: b
     </svg>
   );
 }
+
+/** The company's own logo, if it has one. On a light ground in the dark, where many would not be seen. */
+export const CompanyLogo = ({ className }: { className?: string }) =>
+  me.company.logo ? (
+    <img
+      src={me.company.logo}
+      alt={me.company.name ? "" : me.product}
+      className={cn(
+        "w-auto shrink-0 rounded-md object-contain dark:bg-white dark:p-0.5",
+        className,
+      )}
+    />
+  ) : null;

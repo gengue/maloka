@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"log"
 	"net/http"
 	"regexp"
@@ -28,6 +29,31 @@ type Prompt struct {
 type Announcement struct {
 	ID   string `json:"id"` // a new one shows again to those who closed the last
 	Text string `json:"text"`
+}
+
+// Company is whose Maloka this is. Without a name or a logo, the product's are shown.
+type Company struct {
+	Name string `json:"name"`
+	Logo string `json:"logo"` // a data: address
+}
+
+var logoFormat = regexp.MustCompile(`^data:image/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$`)
+
+// Picture is the logo for a template, which would not take a data: address as a string.
+func (c Company) Picture() template.URL {
+	if !logoFormat.MatchString(c.Logo) {
+		return ""
+	}
+	return template.URL(c.Logo)
+}
+
+// company for the pages that the server makes. They open without it too.
+func (a *App) company(ctx context.Context) Company {
+	company, err := setting[Company](ctx, a.q, "company")
+	if err != nil {
+		log.Println("company:", err)
+	}
+	return company
 }
 
 func setting[T any](ctx context.Context, q *db.Queries, key string) (value T, err error) {
@@ -65,6 +91,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 	var in struct {
 		Prompts      *[]Prompt
 		Announcement *string
+		Company      *Company
 		Models       *[]string
 		MoreModels   *[]string
 		Start        *Start
@@ -73,7 +100,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	if (in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil) && !administers(user) {
+	if (in.Company != nil || in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil) && !administers(user) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
 	save := func(key string, value any) error {
@@ -104,6 +131,18 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			return problem{http.StatusBadRequest, "That is too long."}
 		}
 		if err := save("announcement", Announcement{ID: strconv.FormatInt(time.Now().UnixMilli(), 36), Text: text}); err != nil {
+			return err
+		}
+	}
+	if in.Company != nil {
+		company := Company{strings.TrimSpace(in.Company.Name), in.Company.Logo}
+		if len(company.Name) > 80 {
+			return problem{http.StatusBadRequest, "That name is too long."}
+		}
+		if company.Logo != "" && (len(company.Logo) > 60_000 || !logoFormat.MatchString(company.Logo)) {
+			return problem{http.StatusBadRequest, "That image cannot be used."}
+		}
+		if err := save("company", company); err != nil {
 			return err
 		}
 	}

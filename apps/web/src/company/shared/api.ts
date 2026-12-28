@@ -3,6 +3,8 @@
 export type Group = { id: number; name: string; models: string[]; editor: boolean };
 export type Me = {
   product: string;
+  /** Whose this is. Each is empty until an administrator sets it. */
+  company: { name: string; logo: string };
   name: string;
   email: string;
   /** What this person may do: owners also administer, and administrators also edit content. */

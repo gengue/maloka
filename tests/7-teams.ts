@@ -79,6 +79,21 @@ check("a shared chat reads like a page", text.includes("<strong>Noon</strong>") 
 check("a member sets nothing for the others", (await bruno.api("admin/settings", "PUT", { announcement: "x" })).status === 403);
 await ana.api("admin/settings", "PUT", { announcement: "The harbor closes at six.", prompts: [{ title: "Tides", text: "When is high tide?" }] });
 check("an announcement and prompts reach everyone", (await me(bruno)).announcement.text.includes("closes at six") && (await me(bruno)).prompts[0]?.title === "Tides");
+
+// Whose this is.
+const logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const reads = async (link: string) => (await see(carla, link)).text();
+check("without a company, a shared page says the product", (await reads(talk.id)).includes("<span>Maloka</span>"));
+check("a member does not name the company", (await bruno.api("admin/settings", "PUT", { company: { name: "x", logo: "" } })).status === 403);
+check("a logo has to be a picture", (await ana.api("admin/settings", "PUT", { company: { name: "x", logo: "data:image/svg+xml;base64,PHN2Zy8+" } })).status === 400 && (await ana.api("admin/settings", "PUT", { company: { name: "x", logo: "https://example.test/a.png" } })).status === 400);
+await ana.api("admin/settings", "PUT", { company: { name: " Harbor <b>& Sons ", logo } });
+check("the company's name and logo reach everyone", (await me(bruno)).company.name === "Harbor <b>& Sons" && (await me(bruno)).company.logo === logo);
+for (const [what, link] of [["a shared chat", talk.id], ["a shared page", page.id]]) {
+  const shown = await reads(link!);
+  check(`${what} shows both, with no code in the name`, shown.includes("Harbor &lt;b&gt;&amp; Sons") && shown.includes(`<img src="data:image/png;base64,`), shown.slice(0, 3000));
+}
+await ana.api("admin/settings", "PUT", { company: { name: "", logo: "" } });
+check("and they can be taken away", (await me(bruno)).company.logo === "" && (await reads(talk.id)).includes("<span>Maloka</span>"));
 const models = (await ana.api("admin/models")).body;
 check("the models on offer have prices", models.offered?.length > 0 && models.chosen.length > 0, models);
 check("only models that exist can be chosen", (await ana.api("admin/settings", "PUT", { models: ["no/such"] })).status === 400);

@@ -261,6 +261,22 @@ for (const [name, text] of [["People", "bruno@example.test"], ["Reviews", "Lante
   check(`administration shows ${name.toLowerCase()}`, await admin.getByText(text).first().waitFor().then(() => true));
 }
 
+await part("Home screen");
+await admin.getByLabel("Company name").fill("Harbor & Sons");
+const picking = admin.waitForEvent("filechooser");
+await button(admin, "Logo").click();
+await (await picking).setFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30"><rect width="90" height="30"/></svg>') });
+await admin.getByAltText("Logo").waitFor();
+await button(admin, "Save").click();
+const home = admin.getByRole("link", { name: "Harbor & Sons", exact: true });
+check("the company's name and logo take the product's place", await home.locator("img").waitFor().then(() => true));
+const shape = await home.locator("img").evaluate((img: HTMLImageElement) => [img.naturalWidth / img.naturalHeight, img.src.slice(0, 16)]);
+check("the logo keeps its proportions, and is a picture without code", shape[0] === 3 && shape[1] === "data:image/webp;", shape);
+await button(admin, "Remove logo").click();
+await admin.getByLabel("Company name").fill("");
+await button(admin, "Save").click();
+check("without them, the product's come back", await admin.getByRole("link", { name: "Maloka", exact: true }).waitFor().then(() => true));
+
 await part("Models");
 await admin.getByRole("button", { name: /^Rename / }).first().click();
 await admin.getByLabel("Name", { exact: true }).fill("Harbor AI");

@@ -339,9 +339,7 @@ function anyFace(): string {
 
 /** A picture cut to a square and made small, because everyone's list carries it. */
 async function small(file: File): Promise<string> {
-  const picture = await createImageBitmap(file).catch(() => {
-    throw new Error("That file is not an image this browser can open.");
-  });
+  const picture = await opened(file);
   const side = Math.min(picture.width, picture.height);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 192;
@@ -358,6 +356,35 @@ async function small(file: File): Promise<string> {
       192,
       192,
     );
+  return asText(canvas);
+}
+
+/** A logo made small, with its own proportions. */
+export async function smallLogo(file: File): Promise<string> {
+  const picture = await opened(file);
+  const scale = Math.min(384 / picture.width, 96 / picture.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(picture.width * scale));
+  canvas.height = Math.max(1, Math.round(picture.height * scale));
+  canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return asText(canvas);
+}
+
+/** Through an element, because it also opens SVG. */
+async function opened(file: File): Promise<HTMLImageElement> {
+  const picture = new Image();
+  picture.src = URL.createObjectURL(file);
+  try {
+    await picture.decode();
+  } catch {
+    throw new Error("That file is not an image this browser can open.");
+  } finally {
+    URL.revokeObjectURL(picture.src);
+  }
+  return picture;
+}
+
+function asText(canvas: HTMLCanvasElement): string {
   for (const quality of [0.85, 0.6, 0.3]) {
     const data = canvas.toDataURL("image/webp", quality);
     if (data.length < 45_000) return data;

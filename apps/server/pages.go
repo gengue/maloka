@@ -221,7 +221,7 @@ func (a *App) openPage(w http.ResponseWriter, r *http.Request, s db.SharedRow, u
 	nonce := rand.Text()
 	at := a.AppURL + "/shared/" + s.ID + "/" + a.ticket(s.ID, version, user.ID, time.Now().Add(ticketLength)) + "/"
 	viewerHeaders(w.Header(), nonce, at)
-	pageView.Execute(w, map[string]any{"Title": s.Title, "ID": s.ID, "At": at, "Nonce": nonce, "Sandbox": pageSandbox, "Can": can,
+	pageView.Execute(w, map[string]any{"Title": s.Title, "ID": s.ID, "At": at, "Nonce": nonce, "Sandbox": pageSandbox, "Can": can, "Company": a.company(r.Context()),
 		"Versions": versions, "Shown": version, "Current": s.Version})
 }
 
@@ -325,6 +325,7 @@ body{margin:0;height:100dvh;display:flex;flex-direction:column;font:14px/1.4 sys
 header{display:flex;align-items:center;gap:.75rem;padding:.5rem 1rem;border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}
 small{font-weight:400;opacity:.6}
 b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header img{height:1.25rem;max-width:8rem;object-fit:contain;border-radius:4px}@media(prefers-color-scheme:dark){header img{background:#fff;padding:2px}}
 iframe{flex:1;border:0;width:100%;background:#fff}
 details{position:relative}summary{cursor:pointer}
 nav{position:absolute;right:0;top:1.75rem;padding:.5rem;border-radius:10px;background:Canvas;box-shadow:0 4px 20px #0004;white-space:nowrap;max-height:60vh;overflow:auto}
@@ -332,7 +333,7 @@ nav a{display:block;padding:.35rem .6rem;color:inherit;text-decoration:none}nav 
 form{margin:0}
 .share{padding:.3rem .8rem;border-radius:8px;background:CanvasText;color:Canvas;text-decoration:none}
 </style>
-<header><b>{{.Title}}{{with .By}} <small>by {{.}}</small>{{end}}</b>
+<header>{{with .Company}}{{with .Picture}}<img src="{{.}}" alt="">{{end}}{{with .Name}}<small>{{.}}</small>{{end}}{{end}}<b>{{.Title}}{{with .By}} <small>by {{.}}</small>{{end}}</b>
 {{if .Waiting}}<a class="share" href="/files#shared">Needs your OK</a>{{end}}
 {{if .Can}}{{if .Versions}}{{if ne .Shown .Current}}<form method="post" action="/shared/{{.ID}}/version"><input type="hidden" name="version" value="{{.Shown}}"><button>Restore</button></form>{{end}}
 {{if gt (len .Versions) 1}}<details><summary>Version {{.Shown}}</summary><nav>{{range .Versions}}<a href="?v={{.Version}}"{{if eq .Version $.Shown}} aria-current="true"{{end}}>{{.Version}} · {{.At.Format "2 Jan 15:04"}}</a>{{end}}</nav></details>{{end}}{{end}}

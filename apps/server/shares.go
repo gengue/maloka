@@ -198,7 +198,7 @@ func (a *App) openShared(w http.ResponseWriter, r *http.Request) {
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Content-Security-Policy", "sandbox allow-popups; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
 		// goldmark leaves out raw HTML and unsafe links.
-		readingPage.Execute(w, map[string]any{"Title": s.Title, "Product": a.Product, "Body": template.HTML(text.String())})
+		readingPage.Execute(w, map[string]any{"Title": s.Title, "Product": a.Product, "Company": a.company(r.Context()), "Body": template.HTML(text.String())})
 		return
 	case kind == "application/pdf", slices.Contains([]string{"image/png", "image/jpeg", "image/gif", "image/webp"}, kind):
 		h.Set("Content-Type", kind)
@@ -241,7 +241,7 @@ var readingPage = template.Must(template.New("").Parse(`<!doctype html>
 <style>
 :root{color-scheme:light dark}
 body{font:16px/1.6 system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:2.5rem 1.25rem 5rem;overflow-wrap:break-word}
-header{opacity:.6;font-size:.8rem}
+header{display:flex;align-items:center;gap:.5rem;font-size:.8rem}header span{opacity:.6}header img{height:1.25rem;max-width:8rem;object-fit:contain;border-radius:4px}@media(prefers-color-scheme:dark){header img{background:#fff;padding:2px}}
 h1{font-size:1.6rem;line-height:1.25;text-wrap:balance}
 pre,code{font:.875em/1.5 ui-monospace,monospace;background:color-mix(in srgb,currentColor 7%,transparent);border-radius:6px}
 code{padding:.1em .3em}pre{padding:1rem;overflow:auto}pre code{padding:0;background:none}
@@ -250,5 +250,5 @@ blockquote{margin:1.5rem 0;padding:.75rem 1.25rem;border-radius:14px;background:
 blockquote>:first-child{margin-top:0}blockquote>:last-child{margin-bottom:0}
 hr{border:0;border-top:1px solid color-mix(in srgb,currentColor 15%,transparent)}img{max-width:100%}
 </style>
-<header>{{.Product}}</header><h1>{{.Title}}</h1>
+<header>{{with .Company}}{{with .Picture}}<img src="{{.}}" alt="">{{end}}{{end}}<span>{{or .Company.Name .Product}}</span></header><h1>{{.Title}}</h1>
 {{.Body}}`))

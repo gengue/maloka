@@ -90,7 +90,7 @@ const ALL: { name: string; parts: AdminPart[] }[] = [
         id: "welcome",
         content: true,
         name: "Home screen",
-        about: "What everyone sees when they start a chat: an announcement and suggested prompts.",
+        about: "Your company's logo, an announcement and suggested prompts.",
         icon: MegaphoneIcon,
         hue: 52,
       },
