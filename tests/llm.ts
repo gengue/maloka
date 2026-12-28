@@ -3,7 +3,7 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { outside } from "./outside.ts";
-// Answers that look like real ones, for screenshots.
+// Answers that look like real ones, for screenshots. In a list, the last one is the answer and the others are the tools it uses before.
 const demo = JSON.parse(readFileSync(new URL("demo.json", import.meta.url), "utf8"));
 const text = (content) => (typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n"));
 http.createServer(async (req, res) => {
@@ -28,14 +28,15 @@ http.createServer(async (req, res) => {
   const lastUser = messages.findLastIndex((m) => m.role === "user" && !/^<system/.test(text(m.content)));
   const asked = text(messages[lastUser]?.content);
   const results = messages.slice(lastUser + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
-  const calls = [...asked.matchAll(/^CALL (\S+) (\{.*\})$/gm)];
+  const scene = [demo[asked.split("# First job").at(-1).trim()] ?? []].flat(), said = scene.pop();
+  const calls = said ? scene.map(({ tool, input }) => ["", tool, JSON.stringify(input)]) : [...asked.matchAll(/^CALL (\S+) (\{.*\})$/gm)];
   const next = tools.length ? calls[results.length] : undefined;
   const name = next && (tools.find((t) => t.function.name.endsWith(next[1]))?.function.name ?? next[1]);
   if (process.env.DEBUG === "2") { console.log(JSON.stringify(tools.find((t) => t.function.name === "execute"))); }
   if (process.env.DEBUG) console.log(JSON.stringify({ asked: asked.slice(0, 200), tools: tools.map((t) => t.function.name), name, results: results.map((r) => r.slice(0, 300)) }));
   const delta = next
     ? { role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name, arguments: next[2] } }] }
-    : { role: "assistant", content: results.length ? `DONE ${results.at(-1).slice(0, 1500)}` : demo[asked.trim()] ?? `ECHO ${asked.slice(-300)}` };
+    : { role: "assistant", content: said ?? (results.length ? `DONE ${results.at(-1).slice(0, 1500)}` : `ECHO ${asked.slice(-300)}`) };
   const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: 0.01 };
   const finish_reason = next ? "tool_calls" : "stop";
   const base = { id: "x", created: 1, model: "mock" };

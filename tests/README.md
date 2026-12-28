@@ -34,6 +34,8 @@ By hand:
 - `2-life`: turning off, automations, and changing T3 Code's version and back. Needs an image of an older one:
   `docker build --build-arg T3_VERSION=0.1.17 -t workspace-env:0.1.17 apps/environment`.
 - `3-real`: a few cents with the real model, on a setup without `tests/compose.yaml`.
+- `screenshots.ts`: makes the pictures of the README again, with an invented company. Run `scripts/screenshots.sh`, which needs
+  what `scripts/dev.sh` built, and Chrome.
 - `evals/main-chat.ts`: whether a real model gives work to the right bot. Costs money too.
 - `TestIconEval` in `apps/server`: whether a real model chooses icons that make sense. A cent.
 
