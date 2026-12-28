@@ -1,4 +1,4 @@
-// The only web module that knows T3 Code's internal protocol. Checked against 0.1.18-nightly.20261225.6787.
+// The only web module that knows T3 Code's internal protocol. Checked against 0.1.19-nightly.20261228.6911.
 
 const PROJECT = "work";
 const FOLDER = "/home/node/work";
