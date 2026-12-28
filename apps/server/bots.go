@@ -441,9 +441,9 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 		}
 		if !in.Private && p.Role == "own" {
 			row.Role = "edit" // what is the company's belongs to its administrators
-			if item.Private && edits(user) {
-				row.Role = "use" // it is verified now, so its author changes it through reviews
-			}
+		}
+		if !in.Private && item.Private && edits(user) {
+			row.Role = "use" // it is verified now, so whoever changed it does so through reviews
 		}
 		rows = append(rows, row)
 	}

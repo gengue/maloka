@@ -172,9 +172,10 @@ func checkMarket(t *testing.T, a *App, ana, bruno, carla, dora *tester, person f
 	write(bruno, 204, "bot", "harbor-master", map[string]any{"private": true})
 	boat := bruno.market(t, "harbor-master")
 	bruno.must(t, 204, "PUT", fmt.Sprintf("%s/%d/people", at, boat.ID), map[string]any{"private": true, "people": []map[string]any{
-		{"email": "bruno@example.test", "role": "own"}, {"email": "dora@example.test", "role": "own"}}})
-	dora.must(t, 204, "PUT", fmt.Sprintf("%s/%d/people", at, boat.ID), map[string]any{"private": false, "people": []map[string]any{{"email": "bruno@example.test", "role": "own"}}})
+		{"email": "bruno@example.test", "role": "own"}, {"email": "dora@example.test", "role": "own"}, {"email": "carla@example.test", "role": "edit"}}})
+	dora.must(t, 204, "PUT", fmt.Sprintf("%s/%d/people", at, boat.ID), map[string]any{"private": false, "people": []map[string]any{{"email": "bruno@example.test", "role": "own"}, {"email": "carla@example.test", "role": "edit"}}})
 	write(bruno, 204, "bot", boat.Slug, map[string]any{"body": "two"})
+	write(carla, 204, "bot", boat.Slug, map[string]any{"body": "three"})
 	is(carla, boat.Slug, "one", "use", true)
 
 	// Reviewed again: what nobody verified stays in use, and nobody approves their own.
@@ -329,5 +330,24 @@ func TestPickIcon(t *testing.T) {
 	}
 	if len(asked) != 3 || asked[0] != "m/small" {
 		t.Error("asked:", asked) // what has an icon is not asked again
+	}
+}
+
+func TestScheduleOK(t *testing.T) {
+	for raw, want := range map[string]bool{
+		`{"type":"fixed_time","timeOfDay":"09:00","weekdays":[1,5]}`: true,
+		`{"type":"fixed_time","timeOfDay":"09:00"}`:                  true,
+		`{"type":"once","runAt":"2027-01-01T09:00:00.000Z"}`:         true,
+		`{"type":"interval","everyMs":3600000}`:                      true,
+		`{"type":"webhook"}`:                                         true,
+		// Any of these would break the page of whoever reviews it.
+		`{"type":"fixed_time","timeOfDay":"09:00","weekdays":"x"}`: false,
+		`{"type":"once","runAt":"soon"}`:                           false,
+		`{"type":"other"}`:                                         false,
+		``:                                                         false,
+	} {
+		if scheduleOK([]byte(raw)) != want {
+			t.Error(raw)
+		}
 	}
 }

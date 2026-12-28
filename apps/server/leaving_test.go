@@ -56,7 +56,7 @@ func (p *tester) item(t *testing.T, slug string) string {
 func written(kind, slug string, more map[string]any) map[string]any {
 	in := map[string]any{"kind": kind, "slug": slug, "title": slug, "description": slug, "body": "one", "publish": true}
 	if kind == "routine" {
-		in["schedule"] = map[string]any{"type": "daily"}
+		in["schedule"] = map[string]any{"type": "webhook"}
 	}
 	for key, value := range more {
 		in[key] = value

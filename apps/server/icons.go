@@ -189,6 +189,9 @@ func (a *App) pickIcon(ctx context.Context, user db.User, item int64, title, abo
 }
 
 func (a *App) askIcon(ctx context.Context, user db.User, item int64, title, about string) error {
+	if now, err := a.q.Item(ctx, item); err != nil || now.Icon != "" { // someone may have been here just before
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	names := make([]string, len(glyphs))

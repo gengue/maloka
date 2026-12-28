@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"platform/db"
 
@@ -65,6 +66,32 @@ func (a *App) canPublish(ctx context.Context, user db.User, group *int64) (bool,
 	}
 	groups, err := a.q.UserGroups(ctx, user.ID)
 	return slices.ContainsFunc(groups, func(g db.UserGroupsRow) bool { return g.ID == *group && g.Editor }), err
+}
+
+// scheduleOK is for the kinds of schedule that T3 Code and our pages know.
+func scheduleOK(raw json.RawMessage) bool {
+	var s struct {
+		Type      string
+		RunAt     time.Time
+		EveryMs   float64
+		TimeOfDay string
+		Weekdays  []int
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return false
+	}
+	switch s.Type {
+	case "once":
+		return !s.RunAt.IsZero()
+	case "webhook":
+		return true
+	case "interval":
+		return s.EveryMs > 0
+	case "fixed_time":
+		_, err := time.Parse("15:04", s.TimeOfDay)
+		return err == nil && !slices.ContainsFunc(s.Weekdays, func(day int) bool { return day < 0 || day > 6 })
+	}
+	return false
 }
 
 const openMarket = "open-market" // the setting: people publish for everyone without a review
@@ -239,7 +266,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	case in.Kind != "context" && (in.Description == "" || in.Body == ""), len(in.Title) > 100, len(in.Description) > 1024,
 		size > 1<<20, len(in.Files) > 200, len(in.Needs) > 20, len(in.Schedule) > 2000, len(in.Settings) > 60_000, !iconOK(in.Kind, in.Settings), len(in.Settings) > 0 && in.Settings[0] != '{':
 		return problem{http.StatusBadRequest, "Something is missing or too long."}
-	case in.Kind == "routine" && (len(in.Schedule) == 0 || in.Schedule[0] != '{'):
+	case in.Kind == "routine" && !scheduleOK(in.Schedule):
 		return problem{http.StatusBadRequest, "The routine needs a schedule."}
 	}
 	var had []string
