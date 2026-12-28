@@ -147,7 +147,13 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request, account db.Use
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		answer, err := a.ask(context.WithoutCancel(r.Context()), account, first, q)
+		ctx := context.WithoutCancel(r.Context())
+		answer, err := a.ask(ctx, account, first, q)
+		if err != nil && !errors.Is(err, t3.ErrAsked) && !errors.Is(err, t3.ErrChatGone) {
+			// It may have started again at that moment. The message has the same number, so it is not sent twice.
+			log.Println("api: once more:", err)
+			answer, err = a.ask(ctx, account, first, q)
+		}
 		done <- outcome{answer, err}
 	}()
 	select {
