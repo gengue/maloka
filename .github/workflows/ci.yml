@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches: ["**"]
-    paths-ignore: ["docs/**", "brand/**", "*.md", "tests/README.md"] # not every .md: the server has one inside
+    paths-ignore: ["docs/**", "brand/README.md", "*.md", "tests/README.md"] # not every .md: the server has one inside
   workflow_dispatch:
   workflow_call: # from t3-nightly.yml, with every suite
     inputs:
@@ -20,6 +20,18 @@ concurrency:
 env: { CGO_ENABLED: 0, GOFLAGS: -trimpath }
 
 jobs:
+  # Names, types, Go and the scripts. T3 Code's checks of our pages are in the build of the web.
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: apps/server/go.mod, cache: false } # the job below saves the cache, with more in it
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: "**/package-lock.json" }
+      - run: scripts/check.sh
+
   server:
     runs-on: ubuntu-latest
     timeout-minutes: 10

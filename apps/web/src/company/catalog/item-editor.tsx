@@ -1,0 +1,255 @@
+import { type ReactNode, useState } from "react";
+import { flushSync } from "react-dom";
+
+import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
+import { Switch } from "../../components/ui/switch";
+import { Textarea } from "../../components/ui/textarea";
+import { api, type Catalog, type Content } from "../shared/api";
+import { PickAvatar } from "../shared/avatar";
+import { me } from "../shared/me";
+import { Choice, done, failed, Labeled, Tabs } from "../shared/parts";
+import { Needs } from "./needs";
+import { SkillFiles } from "./skill-files";
+
+export const BLANK: Content = {
+  groupId: null,
+  kind: "skill",
+  slug: "",
+  title: "",
+  description: "",
+  body: "",
+  files: {},
+  needs: [],
+  schedule: null,
+  settings: {},
+};
+
+export const slugOf = (name: string) =>
+  name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 60);
+
+const PARTS = ["About", "Instructions", "Skills"] as const;
+
+/** Writes a new version of a catalog item. Who may not publish it proposes it. */
+export function ItemEditor({
+  draft,
+  catalog,
+  onClose,
+}: {
+  draft: Content & { id?: number; everyone?: boolean; canPublish?: boolean; private?: boolean };
+  catalog: Catalog;
+  onClose: (saved: boolean) => void;
+}) {
+  const [value, setValue] = useState(draft);
+  const [everyone, setEveryone] = useState(draft.everyone ?? false);
+  const [busy, setBusy] = useState(false);
+  const mayBePrivate = draft.id === undefined && (value.kind === "skill" || value.kind === "bot");
+  const [mine, setMine] = useState(mayBePrivate);
+  const set = (change: Partial<Content>) => setValue({ ...value, ...change });
+  const [part, setPart] = useState<(typeof PARTS)[number]>("About");
+  // A bot has much to fill in, so it is in parts. The rest is on one page.
+  const shows = (one: typeof part) => (value.kind === "bot" ? part === one : true);
+  // The skills it can use: those of everyone and of its team.
+  const offered = catalog.items.filter(
+    (item) =>
+      value.kind !== "skill" &&
+      item.kind === "skill" &&
+      item.revision > 0 &&
+      (item.groupId === null || item.groupId === value.groupId),
+  );
+  const isNew = draft.id === undefined;
+  const publish =
+    mine ||
+    draft.canPublish ||
+    me.content ||
+    catalog.groups.some((group) => group.id === value.groupId && group.editor);
+  const save = () => {
+    setBusy(true);
+    api("catalog", "POST", {
+      groupId: value.groupId,
+      kind: value.kind,
+      slug: value.slug || slugOf(value.title),
+      title: value.title,
+      description: value.description,
+      body: value.body,
+      files: value.files,
+      needs: value.needs,
+      schedule: value.schedule,
+      settings: value.settings,
+      private: mine,
+      everyone,
+      publish,
+    }).then(
+      () => {
+        done(mine ? "Created" : publish ? "Published" : "Sent for review");
+        onClose(true);
+      },
+      (error) => {
+        setBusy(false);
+        failed(error);
+      },
+    );
+  };
+  const heading = {
+    skill: "New skill",
+    bot: "New bot",
+    routine: "New automation",
+    context: "Company",
+  };
+  const audience = (
+    <>
+      {isNew && (mayBePrivate || catalog.groups.length > 0) ? (
+        <div className="flex flex-col gap-1.5 text-sm">
+          <span className="font-medium">Who can see it?</span>
+          <Choice
+            label="Who can see it?"
+            value={mine ? "me" : String(value.groupId ?? "")}
+            options={[
+              ...(mayBePrivate ? [["me", "Only me"] as const] : []),
+              ["", "Everyone"],
+              ...catalog.groups.map((group) => [String(group.id), group.name] as const),
+            ]}
+            onChange={(id) => {
+              setMine(id === "me");
+              set({ groupId: id === "" || id === "me" ? null : Number(id) });
+            }}
+          />
+        </div>
+      ) : null}
+      {publish && !mine && !draft.private && value.kind !== "routine" ? (
+        <label className="flex items-center gap-3 text-sm">
+          <Switch checked={everyone} onCheckedChange={setEveryone} />
+          Add it for everyone automatically
+        </label>
+      ) : null}
+    </>
+  );
+  return (
+    <Dialog open onOpenChange={(open) => open || onClose(false)}>
+      <DialogPopup className="max-w-2xl">
+        <form
+          className="contents"
+          // The browser cannot point to a field that is out of sight: its part opens first.
+          onInvalidCapture={(event) => {
+            const missing = event.currentTarget.querySelector("input:invalid, textarea:invalid");
+            const holder = missing?.closest<HTMLElement>("[data-part]");
+            if (event.target === missing && holder?.hidden)
+              flushSync(() => setPart(holder.dataset.part as typeof part));
+          }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{isNew ? heading[value.kind] : value.title || value.slug}</DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            {value.kind === "bot" ? (
+              <Tabs
+                value={part}
+                options={PARTS.filter((one) => one !== "Skills" || offered.length > 0)}
+                onChange={setPart}
+              />
+            ) : null}
+            <Part name="About" shown={shows("About")}>
+              {value.kind === "bot" ? (
+                <PickAvatar
+                  icon={value.settings.icon}
+                  name={value.slug || value.title}
+                  onChange={(icon) => set({ settings: { ...value.settings, icon } })}
+                />
+              ) : null}
+              <Labeled label="Name">
+                <Input
+                  autoFocus={isNew}
+                  required
+                  maxLength={100}
+                  value={value.title}
+                  onChange={(event) => set({ title: event.target.value })}
+                />
+              </Labeled>
+              <Labeled
+                label={
+                  value.kind === "skill" ? "When should the assistant use it?" : "What does it do?"
+                }
+              >
+                <Input
+                  required
+                  maxLength={1000}
+                  value={value.description}
+                  onChange={(event) => set({ description: event.target.value })}
+                />
+              </Labeled>
+              {value.kind === "bot" ? (
+                <Labeled label="Suggested questions, one per line">
+                  <Textarea
+                    rows={3}
+                    value={(value.settings.starters ?? []).join("\n")}
+                    onChange={(event) =>
+                      set({
+                        settings: {
+                          ...value.settings,
+                          starters: event.target.value.split("\n").slice(0, 6),
+                        },
+                      })
+                    }
+                  />
+                </Labeled>
+              ) : null}
+              {value.kind === "bot" ? audience : null}
+            </Part>
+            <Part name="Instructions" shown={shows("Instructions")}>
+              <Labeled
+                label={value.kind === "routine" ? "What should the assistant do?" : "Instructions"}
+              >
+                <Textarea
+                  required
+                  rows={10}
+                  value={value.body}
+                  onChange={(event) => set({ body: event.target.value })}
+                />
+              </Labeled>
+              {value.kind === "skill" || value.kind === "bot" ? (
+                <SkillFiles files={value.files} onChange={(files) => set({ files })} />
+              ) : null}
+            </Part>
+            <Part name="Skills" shown={offered.length > 0 && shows("Skills")}>
+              <Needs items={offered} value={value.needs} onChange={(needs) => set({ needs })} />
+            </Part>
+            {value.kind === "bot" ? null : audience}
+          </DialogPanel>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onClose(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {mine ? "Create" : draft.private ? "Save" : publish ? "Publish" : "Submit for review"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+/** What is in another part stays in the form, only out of sight. */
+const Part = ({ name, shown, children }: { name: string; shown: boolean; children: ReactNode }) => (
+  <div hidden={!shown} data-part={name} className="flex flex-col gap-4 [&[hidden]]:hidden">
+    {children}
+  </div>
+);

@@ -154,7 +154,7 @@ index a27a0ea4..99a3be09 100644
      case "preview":
        return surface.resourceId === null || typeof surface.resourceId === "string";
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index c610de97..512e128e 100644
+index c610de97..6105051e 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
 @@ -45,6 +45,9 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
@@ -162,8 +162,8 @@ index c610de97..512e128e 100644
  import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
  import ThreadSidebar from "./Sidebar";
 +import { isSimple } from "../company/shared/me";
-+import { SimpleSidebar } from "../company/chat/SimpleSidebar";
-+import { ShareDialog } from "../company/files/ShareDialog";
++import { SimpleSidebar } from "../company/chat/simple-sidebar";
++import { ShareDialog } from "../company/files/share-dialog";
  import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
  import { isAppModalPage } from "./sidebar/mainAppLocation";
  import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -189,11 +189,11 @@ index c610de97..512e128e 100644
          <SidebarControl showSidebar={showSidebar} />
          {isElectron ? <HistorySwipeNavigation /> : null}
 diff --git a/apps/web/src/components/ChatMarkdown.tsx b/apps/web/src/components/ChatMarkdown.tsx
-index b8d119e6..61b55f37 100644
+index b8d119e6..9c1dc4de 100644
 --- a/apps/web/src/components/ChatMarkdown.tsx
 +++ b/apps/web/src/components/ChatMarkdown.tsx
 @@ -1,3 +1,4 @@
-+import { PageCard, sharedId } from "../company/chat/PageCard";
++import { PageCard, sharedId } from "../company/chat/page-card";
  import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
  import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -219,16 +219,16 @@ index b8d119e6..61b55f37 100644
      if (threadLink) {
        const written = hastPlainTextDeep(node);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 4b9f3b90..b0821cba 100644
+index 4b9f3b90..8543c538 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -1,3 +1,9 @@
 +import { isSimple } from "../company/shared/me";
-+import { useStartingModel } from "../company/chat/useStartingModel";
-+import { hasScreen } from "../company/chat/ScreenTab";
++import { useStartingModel } from "../company/chat/use-starting-model";
++import { hasScreen } from "../company/chat/screen-tab";
 +import { chatTitle } from "../company/files/sharing";
-+import { isMain, MainChat } from "../company/chat/MainChat";
-+import { Starters } from "../company/chat/SimpleHeadline";
++import { isMain, MainChat } from "../company/chat/main-chat";
++import { Starters } from "../company/chat/simple-headline";
  import {
    composerRequiresModifier,
    composerShortcutEmpty,
@@ -485,14 +485,14 @@ index da26fae8..d19aa864 100644
        threadSearchItems:
          isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
 diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
-index 43c7cbd0..5254cd85 100644
+index 43c7cbd0..77779dda 100644
 --- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 +++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 @@ -8,6 +8,7 @@ import {
    providerSkillHasFile,
  } from "@t3tools/client-runtime/providerSkills";
  import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
-+import { nameFor } from "../company/chat/MainChat";
++import { nameFor } from "../company/chat/main-chat";
  import {
    Extension,
    findChildren,
@@ -701,11 +701,11 @@ index b4ca6304..08962d94 100644
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 05aca846..902e5983 100644
+index 05aca846..095cc35a 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -1,3 +1,4 @@
-+import { useSendOnceAwake } from "../../company/chat/sendOnceAwake";
++import { useSendOnceAwake } from "../../company/chat/send-once-awake";
  import { copySnapshot } from "./copySnapshot";
  import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
  import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -803,13 +803,13 @@ index 05aca846..902e5983 100644
                      isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
                      canInterrupt={canInterrupt}
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index 2b563109..f3c2f4e0 100644
+index 2b563109..4484a741 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
 @@ -1,3 +1,6 @@
-+import { HeaderFace } from "../../company/chat/ChatFace";
++import { HeaderFace } from "../../company/chat/chat-face";
 +import { isSimple } from "../../company/shared/me";
-+import { PlaceSign } from "../../company/chat/Place";
++import { PlaceSign } from "../../company/chat/place";
  import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
  import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
  import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -875,7 +875,7 @@ index b6e0bb6a..050594c2 100644
                  ? gt({ context: "heading for model options" })`Options`
                  : gt({ context: "heading for reasoning effort levels" })`Effort`)}
 diff --git a/apps/web/src/components/chat/DraftHeroHeadline.tsx b/apps/web/src/components/chat/DraftHeroHeadline.tsx
-index 2d8e2d64..89f9e187 100644
+index 2d8e2d64..e1413a9e 100644
 --- a/apps/web/src/components/chat/DraftHeroHeadline.tsx
 +++ b/apps/web/src/components/chat/DraftHeroHeadline.tsx
 @@ -56,6 +56,8 @@ import {
@@ -883,7 +883,7 @@ index 2d8e2d64..89f9e187 100644
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
  import { InlineButton } from "../ui/button";
 +import { isSimple } from "~/company/shared/me";
-+import { SimpleHeadline } from "~/company/chat/SimpleHeadline";
++import { SimpleHeadline } from "~/company/chat/simple-headline";
  import { DraftProjectName } from "./DraftProjectName";
  import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
  import { TriageDraftHero } from "./TriageDraftHero";
@@ -901,11 +901,11 @@ index 2d8e2d64..89f9e187 100644
    activeProjectRef,
    activeProjectTitle,
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index db806dc3..4a232f07 100644
+index db806dc3..b39298a1 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
 @@ -1,3 +1,5 @@
-+import { AssistantFace } from "../../company/chat/ChatFace";
++import { AssistantFace } from "../../company/chat/chat-face";
 +import { isSimple } from "../../company/shared/me";
  import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
  import { readAloudController } from "../../speech/readAloud";
@@ -1000,12 +1000,12 @@ index 75c51d6a..3c7cf0e0 100644
              variant="ghost"
              size="sm"
 diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
-index 5579c782..c9dedf57 100644
+index 5579c782..13afcd54 100644
 --- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
 +++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
 @@ -1,3 +1,5 @@
 +import { useNavigate } from "@tanstack/react-router";
-+import { hasScreen, ScreenTab } from "../../company/chat/ScreenTab";
++import { hasScreen, ScreenTab } from "../../company/chat/screen-tab";
  import { useGT } from "gt-react";
  import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
  import type { EditorId } from "@t3tools/contracts/editor";
@@ -1042,14 +1042,14 @@ index 5579c782..c9dedf57 100644
 +  );
 +}
 diff --git a/apps/web/src/components/chat/SkillInlineText.tsx b/apps/web/src/components/chat/SkillInlineText.tsx
-index 6b75b818..3660aa44 100644
+index 6b75b818..ef5dfe90 100644
 --- a/apps/web/src/components/chat/SkillInlineText.tsx
 +++ b/apps/web/src/components/chat/SkillInlineText.tsx
 @@ -6,6 +6,7 @@ import {
  import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
  import type { ScopedThreadRef } from "@t3tools/contracts/environment";
  import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
-+import { nameFor } from "../../company/chat/MainChat";
++import { nameFor } from "../../company/chat/main-chat";
  import { T, useGT } from "gt-react";
  import { Children, cloneElement, isValidElement, type ReactNode } from "react";
  import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
@@ -1063,11 +1063,11 @@ index 6b75b818..3660aa44 100644
            copyMarkdown={rawText}
            onViewInstructions={skillInstructionsOpener(props.threadRef, skill)}
 diff --git a/apps/web/src/components/chat/ThreadDetailsPanel.tsx b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
-index 9905562a..b56f1177 100644
+index 9905562a..da0fe8a1 100644
 --- a/apps/web/src/components/chat/ThreadDetailsPanel.tsx
 +++ b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
 @@ -1,3 +1,6 @@
-+import { ChatDetails, type OpenBeside } from "../../company/chat/ChatDetails";
++import { ChatDetails, type OpenBeside } from "../../company/chat/chat-details";
 +import { isSimple } from "../../company/shared/me";
 +import { detailsFor } from "../../company/chat/plain";
  import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -1156,11 +1156,11 @@ index 510a3b98..c2786e69 100644
                  <span className="text-muted-foreground">
                    {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-index d8ccfb30..2f85d820 100644
+index d8ccfb30..046fe2f2 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 +++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 @@ -1,3 +1,4 @@
-+import { LearnBot, Speaker } from "../../company/chat/ChatFace";
++import { LearnBot, Speaker } from "../../company/chat/chat-face";
  import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
  import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
  import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -1331,12 +1331,12 @@ index cabf0015..728a5f57 100644
                        environmentId={environmentId}
                        registry={registry}
 diff --git a/apps/web/src/components/settings/CodexSetupSection.tsx b/apps/web/src/components/settings/CodexSetupSection.tsx
-index 3a5762e6..8b8c8371 100644
+index 3a5762e6..bce6a889 100644
 --- a/apps/web/src/components/settings/CodexSetupSection.tsx
 +++ b/apps/web/src/components/settings/CodexSetupSection.tsx
 @@ -1,3 +1,5 @@
 +import { isSimple } from "../../company/shared/me";
-+import { LastPage } from "../../company/account/Subscriptions";
++import { LastPage } from "../../company/account/subscriptions";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  
  import { useAtomValue } from "@effect/atom-react";
@@ -1445,12 +1445,12 @@ index aed0c9f9..ce7b3ca8 100644
                          </div>
                        </SelectItem>
 diff --git a/apps/web/src/components/settings/ProviderAuthenticationSection.tsx b/apps/web/src/components/settings/ProviderAuthenticationSection.tsx
-index 95f13a27..8c1de21a 100644
+index 95f13a27..af6a7652 100644
 --- a/apps/web/src/components/settings/ProviderAuthenticationSection.tsx
 +++ b/apps/web/src/components/settings/ProviderAuthenticationSection.tsx
 @@ -1,3 +1,5 @@
 +import { isSimple } from "../../company/shared/me";
-+import { LastPage } from "../../company/account/Subscriptions";
++import { LastPage } from "../../company/account/subscriptions";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  
  import {
@@ -1718,7 +1718,7 @@ index eb14ee47..4ea0c417 100644
      (item) =>
        (!item.cloudOnly || availability.hasCloudPublicConfig) &&
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index 8999090d..829694a6 100644
+index 8999090d..d69931ae 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -25,7 +25,9 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
@@ -1726,8 +1726,8 @@ index 8999090d..829694a6 100644
  import { cn } from "../../lib/utils";
  import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 -import { T3Wordmark } from "../T3Wordmark";
-+import { CompanyMenu } from "../../company/account/CompanyMenu";
-+import { Logo } from "../../company/shared/Logo";
++import { CompanyMenu } from "../../company/account/company-menu";
++import { Logo } from "../../company/shared/logo";
 +import { me } from "../../company/shared/me";
  import {
    resolveEnvironmentIdentificationPillLabel,
@@ -1909,14 +1909,14 @@ index 17e1a8b8..249ee166 100644
      const currentRouteTarget = getCurrentRouteTarget();
      const carrySourceShell =
 diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
-index 972e781e..3db5bcca 100644
+index 972e781e..5250b1f4 100644
 --- a/apps/web/src/hooks/useThreadActionMenu.ts
 +++ b/apps/web/src/hooks/useThreadActionMenu.ts
 @@ -62,6 +62,7 @@ import {
  import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
  import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
  import { useCopyToClipboard } from "./useCopyToClipboard";
-+import { companyAction, forMode } from "../company/chat/threadMenu";
++import { companyAction, forMode } from "../company/chat/thread-menu";
  import { useNewThreadHandler } from "./useHandleNewThread";
  import { useClientSettings } from "./useSettings";
  import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
@@ -2045,14 +2045,14 @@ index 81e5477c..aef81c53 100644
      const { [threadKey]: _removed, ...rest } = byThreadKey;
      return rest;
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
-index f2caa88f..8725e7a2 100644
+index f2caa88f..782730a7 100644
 --- a/apps/web/src/routes/__root.tsx
 +++ b/apps/web/src/routes/__root.tsx
 @@ -18,6 +18,8 @@ import { CheckIcon, CopyIcon } from "lucide-react";
  import { useEffect, useEffectEvent, useRef, useState } from "react";
  
  import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
-+import { Choose } from "../company/account/Choose";
++import { Choose } from "../company/account/choose";
 +import { me } from "../company/shared/me";
  import { AppSidebarLayout } from "../components/AppSidebarLayout";
  import { CommandPalette } from "../components/CommandPaletteHost";

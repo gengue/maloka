@@ -45,7 +45,7 @@ Files without a folder are in `apps/server`.
 
 1. The browser loads the web from `routes.go`. Without a session it is sent to sign in (`auth.go`).
 2. The person writes in T3 Code's composer, which sends the message over a WebSocket at `/ws`. If the assistant is still starting, the web keeps the
-   message until it is ready (`apps/web/src/company/chat/sendOnceAwake.ts`). In a team space it adds the space to the address and the author's name to the
+   message until it is ready (`apps/web/src/company/chat/send-once-awake.ts`). In a team space it adds the space to the address and the author's name to the
    message (`apps/web/src/company/shared/me.ts`).
 3. `t3_proxy.go` finds the account from the session, never from the request, and checks the origin and the role in the team space. It takes our
    cookie out and adds the token of that environment.
