@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"net/mail"
@@ -59,6 +60,7 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 		Role     *string
 		Disabled *bool
 		Image    *string
+		Size     *string // empty for what their teams give
 		Groups   *[]struct {
 			ID     int64
 			Editor bool
@@ -71,7 +73,7 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 	if err != nil {
 		return err
 	}
-	if in.Role != nil && !slices.Contains([]string{"member", "content", "admin", "owner"}, *in.Role) || in.Image != nil && *in.Image != "" && !slices.Contains(a.Images, *in.Image) {
+	if in.Role != nil && !slices.Contains([]string{"member", "content", "admin", "owner"}, *in.Role) || in.Image != nil && *in.Image != "" && !slices.Contains(a.Images, *in.Image) || in.Size != nil && !isSize(*in.Size) {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	if person.Space && in.Role != nil {
@@ -113,6 +115,14 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 				return err
 			}
 			if err := note("version " + *in.Image); err != nil {
+				return err
+			}
+		}
+		if in.Size != nil {
+			if err := q.SetSize(ctx, sizeFor(person.ID, *in.Size)); err != nil {
+				return err
+			}
+			if err := note("size " + cmp.Or(*in.Size, "automatic")); err != nil {
 				return err
 			}
 		}
@@ -225,11 +235,12 @@ func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User
 		IDs         []int64
 		Join, Leave int64
 		Limit       *struct{ Usd *float64 } // an empty amount removes it
+		Size        *string
 	}
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	if len(in.IDs) == 0 || len(in.IDs) > maxAtOnce || in.Limit != nil && in.Limit.Usd != nil && (*in.Limit.Usd < 0 || *in.Limit.Usd > 1e6) {
+	if len(in.IDs) == 0 || len(in.IDs) > maxAtOnce || in.Limit != nil && in.Limit.Usd != nil && (*in.Limit.Usd < 0 || *in.Limit.Usd > 1e6) || in.Size != nil && !isSize(*in.Size) {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	ctx := r.Context()
@@ -247,6 +258,11 @@ func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User
 			}
 			if in.Leave != 0 {
 				if err := q.LeaveGroup(ctx, db.LeaveGroupParams{GroupID: in.Leave, UserID: id}); err != nil {
+					return err
+				}
+			}
+			if in.Size != nil {
+				if err := q.SetSize(ctx, sizeFor(id, *in.Size)); err != nil {
 					return err
 				}
 			}
@@ -283,6 +299,9 @@ func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User
 				amount = strconv.FormatFloat(*in.Limit.Usd, 'f', 2, 64)
 			}
 			what = append(what, "monthly limit "+amount)
+		}
+		if in.Size != nil {
+			what = append(what, "size "+cmp.Or(*in.Size, "automatic"))
 		}
 		for _, id := range ids {
 			person, err := q.User(ctx, id)

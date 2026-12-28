@@ -26,14 +26,12 @@ type Config struct {
 	SlackURL                             string        // the same
 	Idle                                 time.Duration // after which an environment is turned off even with memory to spare
 	FreeMemory                           int           // % of the server's memory to keep free, turning off what nobody uses
-	EnvCPUs                              int           // processors that one environment can use at once
-	HomeGB                               int           // that someone's files can take
+	Normal                               Size          // until an administrator changes it
 	Restic                               []string      // the variables of the backup program; none without backups
 	GoogleKey                            []byte        // to write the copies in Google Cloud Storage
 	BackupHour                           int           // of the day, in TimeZone
 	SMTPURL, EmailFrom                   string        // to write to people by email
 	AppsURL                              string        // where T3 Code's own apps connect, with a * for each account
-	ScreenMemory                         int           // GB of an environment with a screen
 	AppsOn                               int           // apps made by assistants that can be on at a time
 	AppsUSD                              float64       // what the AI of each of them can cost in a day
 	ConnectionsDir                       string        // definition files of the integrations this company starts with
@@ -82,12 +80,10 @@ func loadConfig() Config {
 		c.Owners = c.Admins
 	}
 	c.FreeMemory = number("MEMORY_FREE_PERCENT", "15", 0, 90)
-	c.EnvCPUs = number("ENVIRONMENT_CPUS", "2", 1, 256)
-	c.HomeGB = number("HOME_GB", "20", 1, 100_000)
+	c.Normal = Size{number("ENVIRONMENT_MEMORY_GB", "4", 2, maxMemory), number("ENVIRONMENT_CPUS", "2", 1, maxCPUs), number("HOME_GB", "20", 1, maxFiles)}
 	c.BackupHour = number("BACKUP_HOUR", "3", 0, 23)
 	c.Restic = resticVariables(os.Environ())
 	c.GoogleKey = backupKey(os.Getenv("GOOGLE_BACKUP_KEY"))
-	c.ScreenMemory = number("SCREEN_MEMORY_GB", "4", 2, 64)
 	c.AppsOn = number("APPS_AT_ONCE", "20", 2, 1000)
 	c.AppsUSD = float64(number("APPS_AI_DAILY_USD", "1", 0, 10_000))
 	// On one's own computer every name under localhost already leads here.

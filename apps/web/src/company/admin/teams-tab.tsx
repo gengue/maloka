@@ -56,6 +56,11 @@ export function TeamsTab() {
                   />
                   <p className="font-medium">People</p>
                   <Members group={group.id} data={data} act={act} />
+                  <Check
+                    label="Power assistants"
+                    on={group.power}
+                    onChange={(power) => void act(`groups/${group.id}`, "PATCH", { power })}
+                  />
                   <p className="font-medium">Models they can use</p>
                   {data.models.map((model) => (
                     <Check

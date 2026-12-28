@@ -22,7 +22,7 @@ Maloka is away for some seconds and changes its database by itself. Assistants s
 The first name in `ENVIRONMENT_IMAGES` is the default. An assistant changes to it the next time someone opens it after the update, but not while it is
 working. Apps use the default too.
 
-Before T3 Code's version changes, the assistant copies T3 Code's data to `~/.t3-copies`. That takes space from the person's `HOME_GB`.
+Before T3 Code's version changes, the assistant copies T3 Code's data to `~/.t3-copies`. That takes space from the space for the person's files.
 
 ## One person first
 

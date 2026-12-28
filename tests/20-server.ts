@@ -55,6 +55,16 @@ inside(id.bruno, "rm /home/node/work/big.bin");
 await sleep(4);
 check("and goes on after deleting some", (await b.ask("and now")).text.includes("and now"));
 
+// Another size, for one person: the assistant gets it as soon as it has nothing to do, and the chat stays.
+const sizes = (await server(ana)).sizes;
+check("a member does not change the sizes", (await bruno.api("admin/sizes", "PUT", sizes)).status === 403);
+await ana.api("admin/sizes", "PUT", { ...sizes, power: { memoryGb: 3, cpus: 1, filesGb: 2 } });
+await ana.api(`admin/people/${id.ana}`, "PATCH", { size: "power" });
+const limits = () => { const at = docker("inspect", environment(id.ana)); return at.startsWith("[") ? JSON.parse(at)[0].HostConfig : {}; };
+check("a change of size reaches the assistant", await until(async () => limits().Memory === 3 * 2 ** 30 && limits().NanoCpus === 1e9, 80, 3), limits());
+await healthy();
+check("and it goes on with its chat", (await a.ask("after the change", chat)).text.includes("after the change"));
+
 a.client.close();
 check("without memory to spare, what nobody uses goes off", await until(() => state(id.ana) === "exited", 100, 3), state(id.ana));
 check("and what someone has open stays on", state(id.bruno) === "running", state(id.bruno));

@@ -52,7 +52,7 @@ again every hour. If the files of one person fail, those of the others are still
 
 ## When the disk is full
 
-**Admin**, **Server** shows the room left, and under **Out of space** who is over `HOME_GB`. Ask them to delete files. Old images take much space too:
+**Admin**, **Server** shows the room left, and under **Out of space** whose files take more than their [size](../admin/people.md#sizes) allows. Ask them to delete files. Old images take much space too:
 `docker image ls` lists them, and `docker image rm` removes the ones that `ENVIRONMENT_IMAGES` no longer names.
 
 Do not run `docker system prune -a` or `docker volume prune -a`. They can delete the images of assistants, and the files of people.

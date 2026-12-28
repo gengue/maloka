@@ -1,6 +1,6 @@
 // The company's part of the server. Everything under /company is ours, the rest is T3 Code's.
 
-export type Group = { id: number; name: string; models: string[]; editor: boolean };
+export type Group = { id: number; name: string; models: string[]; editor: boolean; power: boolean };
 export type Me = {
   product: string;
   /** Whose this is. Each is empty until an administrator sets it. */
@@ -181,6 +181,7 @@ export type Revision = Content & { id: number; state: string; createdAt: string;
 export type Found = Pick<Content, "slug" | "title" | "description" | "body" | "files"> & {
   skipped: number;
 };
+export type Size = { memoryGb: number; cpus: number; filesGb: number };
 export type Person = {
   id: number;
   email: string;
@@ -189,6 +190,8 @@ export type Person = {
   space: boolean;
   disabled: boolean;
   image: string | null;
+  size: "" | "normal" | "power";
+  power: boolean;
   screen: boolean;
   monthUsd: number;
   groups: number[];

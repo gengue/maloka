@@ -117,8 +117,8 @@ To give a team fewer models, see [teams](people.md#teams). To limit spending, se
 
 The screen is a desktop with a browser and office programs that the assistant can use while the person watches. Most people do not need it: files, commands and connections are faster.
 
-It is off for everyone at first. To turn it on, open the person in **Admin**, **People**, and switch on **Virtual screen (optional)**. Their assistant restarts when it has nothing to do. Its environment may then use 4 GB of
-memory instead of 2, so turn it on for a few people first and watch [the server](control.md#server).
+It is off for everyone at first. To turn it on, open the person in **Admin**, **People**, and switch on **Virtual screen (optional)**. Their assistant restarts when it has nothing to do. It takes much more
+memory while it is on, so turn it on for a few people first and watch [the server](control.md#server).
 
 If you do not see the switch, the server does not have the screen's image yet: see [install](../operate/install.md). Team spaces cannot have a screen. How to use it is in
 [devices](../guide/devices.md).

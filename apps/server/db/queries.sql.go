@@ -1373,13 +1373,18 @@ func (q *Queries) Contradicts(ctx context.Context, arg ContradictsParams) error 
 }
 
 const createGroup = `-- name: CreateGroup :one
-insert into groups (name) values ($1) returning id, name, models
+insert into groups (name) values ($1) returning id, name, models, power
 `
 
 func (q *Queries) CreateGroup(ctx context.Context, name string) (Group, error) {
 	row := q.db.QueryRow(ctx, createGroup, name)
 	var i Group
-	err := row.Scan(&i.ID, &i.Name, &i.Models)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Models,
+		&i.Power,
+	)
 	return i, err
 }
 
@@ -1703,7 +1708,7 @@ func (q *Queries) EnterGroup(ctx context.Context, arg EnterGroupParams) error {
 const environment = `-- name: Environment :one
 insert into environments (user_id) values ($1)
 on conflict (user_id) do update set user_id = excluded.user_id
-returning user_id, generation, keep_on, image, told, main, apps, screen
+returning user_id, generation, keep_on, image, told, main, apps, screen, size
 `
 
 func (q *Queries) Environment(ctx context.Context, userID int64) (Environment, error) {
@@ -1718,6 +1723,7 @@ func (q *Queries) Environment(ctx context.Context, userID int64) (Environment, e
 		&i.Main,
 		&i.Apps,
 		&i.Screen,
+		&i.Size,
 	)
 	return i, err
 }
@@ -1900,7 +1906,7 @@ func (q *Queries) GroupName(ctx context.Context, id int64) (string, error) {
 }
 
 const groups = `-- name: Groups :many
-select id, name, models from groups order by name
+select id, name, models, power from groups order by name
 `
 
 func (q *Queries) Groups(ctx context.Context) ([]Group, error) {
@@ -1912,7 +1918,12 @@ func (q *Queries) Groups(ctx context.Context) ([]Group, error) {
 	items := []Group{}
 	for rows.Next() {
 		var i Group
-		if err := rows.Scan(&i.ID, &i.Name, &i.Models); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Models,
+			&i.Power,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3292,7 +3303,7 @@ func (q *Queries) PageVersions(ctx context.Context, shareID string) ([]PageVersi
 }
 
 const people = `-- name: People :many
-select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen,
+select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen, coalesce(e.size, '') as size, (u.id in (select user_id from power_users))::bool as power,
   coalesce((select sum(usd) from usage where user_id = u.id and at >= date_trunc('month', now())), 0)::float8 as month_usd,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id), '{}')::bigint[] as groups,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
@@ -3310,6 +3321,8 @@ type PeopleRow struct {
 	Disabled bool      `json:"disabled"`
 	Image    *string   `json:"image"`
 	Screen   bool      `json:"screen"`
+	Size     string    `json:"size"`
+	Power    bool      `json:"power"`
 	MonthUsd float64   `json:"monthUsd"`
 	Groups   []int64   `json:"groups"`
 	EditorOf []int64   `json:"editorOf"`
@@ -3334,6 +3347,8 @@ func (q *Queries) People(ctx context.Context) ([]PeopleRow, error) {
 			&i.Disabled,
 			&i.Image,
 			&i.Screen,
+			&i.Size,
+			&i.Power,
 			&i.MonthUsd,
 			&i.Groups,
 			&i.EditorOf,
@@ -3394,6 +3409,30 @@ func (q *Queries) PersonByEmail(ctx context.Context, email string) (User, error)
 		&i.RecordedAt,
 	)
 	return i, err
+}
+
+const powerUserIDs = `-- name: PowerUserIDs :many
+select user_id from power_users
+`
+
+func (q *Queries) PowerUserIDs(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, powerUserIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const privateNeeds = `-- name: PrivateNeeds :many
@@ -4318,6 +4357,20 @@ func (q *Queries) SetGroupModels(ctx context.Context, arg SetGroupModelsParams) 
 	return err
 }
 
+const setGroupPower = `-- name: SetGroupPower :exec
+update groups set power = $2 where id = $1
+`
+
+type SetGroupPowerParams struct {
+	ID    int64 `json:"id"`
+	Power bool  `json:"power"`
+}
+
+func (q *Queries) SetGroupPower(ctx context.Context, arg SetGroupPowerParams) error {
+	_, err := q.db.Exec(ctx, setGroupPower, arg.ID, arg.Power)
+	return err
+}
+
 const setHookSecret = `-- name: SetHookSecret :exec
 update hooks set secret = $2 where id = $1
 `
@@ -4566,6 +4619,20 @@ type SetSettingParams struct {
 
 func (q *Queries) SetSetting(ctx context.Context, arg SetSettingParams) error {
 	_, err := q.db.Exec(ctx, setSetting, arg.Key, arg.Value)
+	return err
+}
+
+const setSize = `-- name: SetSize :exec
+insert into environments (user_id, size) values ($1, $2) on conflict (user_id) do update set size = excluded.size
+`
+
+type SetSizeParams struct {
+	UserID int64   `json:"userId"`
+	Size   *string `json:"size"`
+}
+
+func (q *Queries) SetSize(ctx context.Context, arg SetSizeParams) error {
+	_, err := q.db.Exec(ctx, setSize, arg.UserID, arg.Size)
 	return err
 }
 
@@ -5616,13 +5683,14 @@ func (q *Queries) User(ctx context.Context, id int64) (User, error) {
 }
 
 const userGroups = `-- name: UserGroups :many
-select g.id, g.name, g.models, m.editor from groups g join group_members m on m.group_id = g.id where m.user_id = $1 order by g.name
+select g.id, g.name, g.models, g.power, m.editor from groups g join group_members m on m.group_id = g.id where m.user_id = $1 order by g.name
 `
 
 type UserGroupsRow struct {
 	ID     int64    `json:"id"`
 	Name   string   `json:"name"`
 	Models []string `json:"models"`
+	Power  bool     `json:"power"`
 	Editor bool     `json:"editor"`
 }
 
@@ -5639,6 +5707,7 @@ func (q *Queries) UserGroups(ctx context.Context, userID int64) ([]UserGroupsRow
 			&i.ID,
 			&i.Name,
 			&i.Models,
+			&i.Power,
 			&i.Editor,
 		); err != nil {
 			return nil, err

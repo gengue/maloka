@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,6 +71,7 @@ type environment struct {
 
 	files   atomic.Int64 // bytes that they take, when last counted
 	counted atomic.Int64 // when that was
+	allowed atomic.Int64 // bytes that they may take
 
 	use  sync.Mutex
 	open int // requests and connections in progress
@@ -211,7 +211,7 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	image, screen, err := e.imageOf(ctx, user)
+	image, _, err := e.imageOf(ctx, user)
 	if err != nil {
 		return err
 	}
@@ -230,13 +230,12 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 		return err
 	}
 	extra := cliEnv(connectors)
-	// Without programs that need a key, the tag stays as it was and nobody's environment is made again.
-	tag := strings.Join(append([]string{layoutTag, image, e.Runtime, strconv.Itoa(int(record.Generation)), models[0], strconv.Itoa(e.EnvCPUs)}, extra...), "|")
-	memory := 2
-	if screen {
-		memory = e.ScreenMemory
-		tag += "|" + strconv.Itoa(memory)
+	size, err := e.sizeOf(ctx, id)
+	if err != nil {
+		return err
 	}
+	// Without programs that need a key, the tag stays as it was and nobody's environment is made again.
+	tag := strings.Join(append([]string{layoutTag, image, e.Runtime, strconv.Itoa(int(record.Generation)), models[0], size.limits()}, extra...), "|")
 	var found struct {
 		State  struct{ Running bool }
 		Config struct{ Labels map[string]string }
@@ -262,7 +261,7 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 		err = docker.Error{Status: http.StatusNotFound}
 	}
 	if docker.Missing(err) {
-		if err := e.createContainer(ctx, id, image, tag, e.Pass(id, record.Generation), memory, extra); err != nil {
+		if err := e.createContainer(ctx, id, image, tag, e.Pass(id, record.Generation), size, extra); err != nil {
 			return err
 		}
 	}
@@ -339,7 +338,7 @@ func (e *Environments) connectTo(ctx context.Context, name, kind string, id int6
 	return err
 }
 
-func (e *Environments) createContainer(ctx context.Context, id int64, image, tag, pass string, memory int, extra []string) error {
+func (e *Environments) createContainer(ctx context.Context, id int64, image, tag, pass string, size Size, extra []string) error {
 	handoff := e.shared(id, "handoff")
 	if err := os.MkdirAll(handoff, 0o700); err != nil {
 		return err
@@ -355,7 +354,7 @@ func (e *Environments) createContainer(ctx context.Context, id int64, image, tag
 	}
 	host := map[string]any{
 		"CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Init": true,
-		"Memory": memory << 30, "NanoCpus": min(e.EnvCPUs, runtime.NumCPU()) * 1_000_000_000, "PidsLimit": 1024,
+		"Memory": size.Memory << 30, "NanoCpus": size.CPUs * 1_000_000_000, "PidsLimit": 512 * size.CPUs,
 		// When everyone wants the processors at once, the control plane and the database go first.
 		"CpuShares": 512, "ShmSize": 512 << 20,
 		"LogConfig":   map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "5m", "max-file": "2"}},
@@ -381,7 +380,7 @@ func (e *Environments) createContainer(ctx context.Context, id int64, image, tag
 	env = append(env, "T3CODE_SERVER_BROWSER_SANDBOX=0")
 	return e.docker.Do(ctx, "POST", "/containers/create?name="+e.name(id), map[string]any{
 		"Image": image, "Env": env, "Hostname": hostname(e.Product), "HostConfig": host,
-		"Labels": map[string]string{e.Prefix: "environment", e.Prefix + ".tag": tag},
+		"Labels": map[string]string{e.Prefix: "environment", e.Prefix + ".tag": tag, e.Prefix + ".size": size.limits()},
 		"NetworkingConfig": map[string]any{"EndpointsConfig": map[string]any{
 			e.name(id): map[string]any{"IPAMConfig": map[string]string{"IPv4Address": e.address(id, 3)}}}},
 	}, nil)
@@ -530,14 +529,24 @@ func (e *Environments) Running(ctx context.Context) (map[int64]bool, error) {
 
 func (e *Environments) running(ctx context.Context, kind string) (map[int64]bool, error) {
 	var list []struct{ Names []string }
-	err := e.docker.Do(ctx, "GET", `/containers/json?filters=%7B%22label%22%3A%5B%22`+e.Prefix+`%3D`+kind+`%22%5D%7D`, nil, &list)
+	err := e.docker.Do(ctx, "GET", e.listing(kind), nil, &list)
 	on := map[int64]bool{}
 	for _, c := range list {
-		if id, err := strconv.ParseInt(c.Names[0][strings.LastIndex(c.Names[0], "-")+1:], 10, 64); err == nil {
+		if id, ok := idIn(c.Names[0]); ok {
 			on[id] = true
 		}
 	}
 	return on, err
+}
+
+// listing is where Docker says which containers of a kind are on.
+func (e *Environments) listing(kind string) string {
+	return `/containers/json?filters=%7B%22label%22%3A%5B%22` + e.Prefix + `%3D` + kind + `%22%5D%7D`
+}
+
+func idIn(name string) (int64, bool) {
+	id, err := strconv.ParseInt(name[strings.LastIndex(name, "-")+1:], 10, 64)
+	return id, err == nil
 }
 
 // Watch turns off what nobody uses and turns back on what has routines.
@@ -558,6 +567,9 @@ func (e *Environments) sweep(ctx context.Context) {
 	if err != nil {
 		log.Println("watch:", err)
 		return
+	}
+	if err := e.resize(ctx); err != nil {
+		log.Println("watch:", err)
 	}
 	keep, err := e.q.KeepOnUserIDs(ctx)
 	if err != nil {
@@ -612,6 +624,9 @@ func (e *Environments) look(ctx context.Context, id int64, unused time.Duration)
 		return
 	}
 	env := e.of(id)
+	if size, err := e.sizeOf(ctx, id); err == nil {
+		env.allowed.Store(int64(size.Files) << 30)
+	}
 	if env.screens.Load() > 0 {
 		return // what is open on the screen would be lost in front of them
 	}

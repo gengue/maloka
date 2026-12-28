@@ -51,6 +51,23 @@ A team lead looks after one team, with any role. To make someone a lead, open th
 They work in **Settings**, **Teams I lead**. There they add and remove people, write the team's instructions, and see roughly what the team spent this month. The amount is in
 whole dollars, and only appears from three people on. They also publish bots and skills for the team, and find the proposals for it in **Marketplace**, under **In review**. Only an administrator removes a team lead.
 
+## Sizes
+
+An assistant is **Normal** or **Power**. Normal is enough for chats, documents and the browser. Power is for those who build and test software.
+
+| | Memory | Processors | Files |
+| --- | --- | --- | --- |
+| **Normal** | 4 GB | 2 | 20 GB |
+| **Power** | 16 GB | 8 | 50 GB |
+
+These are the most that one assistant can take, not what it always takes: an assistant that waits uses about 260 MB. Change them in **Admin**, **Server**,
+under **Sizes**. On a small server, no assistant gets more than three quarters of the memory.
+
+- Give **Power** to a team with **Power assistants**, in **Admin**, **Teams**.
+- Give it to one person or team space with **Size**, in their page in **Admin**, **People**. **Automatic** is what their teams give, and any other choice wins over it.
+
+A change reaches each assistant when it finishes what it is doing, usually within a minute.
+
 ## Reviews
 
 What members want to share with the company waits in **Admin**, **Reviews**: bots, skills, automations and changes to the instructions. The menu behind your name shows how many wait.

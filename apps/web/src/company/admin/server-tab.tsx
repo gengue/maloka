@@ -1,5 +1,8 @@
+import { useState } from "react";
+
 import { Button } from "../../components/ui/button";
-import { api } from "../shared/api";
+import { DraftInput } from "../../components/ui/draft-input";
+import { api, type Size } from "../shared/api";
 import { when } from "../shared/format";
 import { done, failed, List, Row, Section, useApi, useEvery } from "../shared/parts";
 import { usePeople } from "./people";
@@ -9,21 +12,35 @@ type Server = {
   memory: Room;
   disk: Room;
   running: number;
-  homeGb: number;
+  sizes: { normal: Size; power: Size };
   /** Whose files take more than they may. */
   full: number[];
   backup: { on: boolean; working: boolean; last: string; problem: string };
 };
 
 const gigabytes = (bytes: number) => `${Math.round(bytes / 2 ** 30)} GB`;
+const FIELDS = [
+  ["memoryGb", "Memory (GB)"],
+  ["cpus", "Processors"],
+  ["filesGb", "Files (GB)"],
+] as const;
 
 /** How much room is left on the server, and whether its copies are being made. */
 export function ServerTab() {
   const [data, reload] = useApi<Server>("admin/server");
   const [people] = usePeople();
+  const [saving, setSaving] = useState(false);
   useEvery(10, reload);
   if (!data) return null;
-  const { memory, disk, running, homeGb, full, backup } = data;
+  const { memory, disk, running, sizes, full, backup } = data;
+  const change = (kind: keyof Server["sizes"], field: keyof Size, text: string) => {
+    const value = Number(text);
+    if (!Number.isInteger(value) || value < 1 || value === sizes[kind][field]) return;
+    setSaving(true);
+    void api("admin/sizes", "PUT", { [kind]: { [field]: value } })
+      .then(reload, failed)
+      .finally(() => setSaving(false));
+  };
   return (
     <>
       <Section title="Room left">
@@ -36,10 +53,47 @@ export function ServerTab() {
           </Row>
         </List>
       </Section>
+      <Section
+        title="Sizes"
+        about="The most one assistant can take. Changes reach each assistant when it finishes what it is doing."
+      >
+        <List>
+          <li className="grid grid-cols-[3.5rem_repeat(3,minmax(0,1fr))] items-center gap-2 px-4 py-2 text-muted-foreground text-xs">
+            <span />
+            {FIELDS.map(([field, label]) => (
+              <span key={field} id={`size-${field}`}>
+                {label}
+              </span>
+            ))}
+          </li>
+          {(["normal", "power"] as const).map((kind) => (
+            <li
+              key={kind}
+              className="grid grid-cols-[3.5rem_repeat(3,minmax(0,1fr))] items-center gap-2 px-4 py-2 text-sm"
+            >
+              <span id={`size-${kind}`} className="font-medium">
+                {kind === "normal" ? "Normal" : "Power"}
+              </span>
+              {FIELDS.map(([field]) => (
+                <DraftInput
+                  key={field}
+                  type="number"
+                  min={1}
+                  size="sm"
+                  disabled={saving}
+                  aria-labelledby={`size-${kind} size-${field}`}
+                  value={String(sizes[kind][field])}
+                  onCommit={(text) => change(kind, field, text)}
+                />
+              ))}
+            </li>
+          ))}
+        </List>
+      </Section>
       {full.length > 0 ? (
         <Section
           title="Out of space"
-          about={`Their files take more than ${homeGb} GB. The assistant waits until they delete some.`}
+          about="Their files take more than they may. The assistant waits until they delete some."
         >
           <List>
             {full.map((id) => {

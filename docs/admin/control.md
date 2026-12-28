@@ -46,11 +46,11 @@ If memory is almost gone and nothing can be turned off, whoever comes next reads
 
 ### Disk
 
-Each person can have 20 GB of files. Whoever has more appears under **Out of space**, and their assistant waits until they delete some. Models used with an account of their own keep working.
+How many files each person can have depends on their [size](people.md#sizes): 20 GB, or 50 GB with Power. Whoever has more appears under **Out of space**, and their assistant waits until they delete some. Models used with an account of their own keep working.
 
 Files are counted every ten minutes, so someone can go over the limit for a while. If the disk is almost full, an assistant that is over its limit and keeps writing is turned off.
 
-The numbers here are the usual ones. Whoever runs the server can change them in the [settings](../operate/settings.md).
+The numbers here are the usual ones. Change the sizes on this same page. Whoever runs the server can change the rest in the [settings](../operate/settings.md).
 
 ### Backups
 

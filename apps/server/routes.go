@@ -164,6 +164,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("PUT /company/admin/limits", a.admin(a.setLimit))
 	m.HandleFunc("GET /company/admin/usage", a.admin(a.usage))
 	m.HandleFunc("GET /company/admin/server", a.admin(a.server))
+	m.HandleFunc("PUT /company/admin/sizes", a.admin(a.setSizes))
 	m.HandleFunc("POST /company/admin/backup", a.admin(a.backUpNow))
 	m.HandleFunc("GET /company/admin/audit", a.admin(a.auditLog))
 

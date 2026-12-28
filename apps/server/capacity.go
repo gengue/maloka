@@ -127,6 +127,9 @@ func (e *Environments) idlest(on map[int64]bool) []int64 {
 // measure counts what someone's files take.
 // ponytail: Docker gives volumes no limit, so this comes after the fact. A disk with quotas for the volumes, if that matters.
 func (e *Environments) measure(ctx context.Context, id int64) {
+	if _, err := e.sizeOf(ctx, id); err != nil { // it may be another by now
+		log.Printf("environment %d: %v", id, err)
+	}
 	out, err := e.docker.Run(ctx, e.name(id), "/", "sh", "-c", "du -skx /home/node 2>/dev/null || true") // some can go away meanwhile
 	if err != nil {
 		log.Printf("environment %d: could not count its files: %v", id, err)
@@ -141,7 +144,12 @@ func (e *Environments) measure(ctx context.Context, id int64) {
 	env.counted.Store(time.Now().Unix())
 }
 
-func (e *Environments) over(id int64) bool { return e.of(id).files.Load() > int64(e.HomeGB)<<30 }
+func (e *Environments) over(id int64) bool { return e.of(id).over() }
+
+func (env *environment) over() bool {
+	allowed := env.allowed.Load()
+	return allowed > 0 && env.files.Load() > allowed
+}
 
 // full says why someone's assistant cannot go on, if their files take more than they may. It counts again first: they may
 // have deleted some.
@@ -152,7 +160,7 @@ func (e *Environments) full(ctx context.Context, id int64) string {
 	if !e.over(id) {
 		return ""
 	}
-	return fmt.Sprintf("Your files take %.1f GB, and you can have %d GB. Delete some in Files to go on.", float64(e.of(id).files.Load())/(1<<30), e.HomeGB)
+	return fmt.Sprintf("Your files take %.1f GB, and you can have %d GB. Delete some in Files to go on.", float64(e.of(id).files.Load())/(1<<30), e.of(id).allowed.Load()>>30)
 }
 
 // watchFiles counts everyone's files from time to time, one after another so that the disk can do something else.
@@ -196,7 +204,7 @@ func (e *Environments) fullOnes() []int64 {
 	defer e.mu.Unlock()
 	list := []int64{}
 	for id, env := range e.all {
-		if env.files.Load() > int64(e.HomeGB)<<30 {
+		if env.over() {
 			list = append(list, id)
 		}
 	}

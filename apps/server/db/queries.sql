@@ -66,7 +66,7 @@ update users set disabled_at = null where id = $1;
 select count(*) from users where role = 'owner' and disabled_at is null and id <> $1;
 
 -- name: People :many
-select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen,
+select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen, coalesce(e.size, '') as size, (u.id in (select user_id from power_users))::bool as power,
   coalesce((select sum(usd) from usage where user_id = u.id and at >= date_trunc('month', now())), 0)::float8 as month_usd,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id), '{}')::bigint[] as groups,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
@@ -90,6 +90,15 @@ update environments set keep_on = $2 where user_id = $1 and keep_on <> $2;
 
 -- name: SetImage :exec
 insert into environments (user_id, image) values ($1, $2) on conflict (user_id) do update set image = excluded.image;
+
+-- name: SetSize :exec
+insert into environments (user_id, size) values ($1, $2) on conflict (user_id) do update set size = excluded.size;
+
+-- name: SetGroupPower :exec
+update groups set power = $2 where id = $1;
+
+-- name: PowerUserIDs :many
+select user_id from power_users;
 
 -- name: SetScreen :exec
 update environments set screen = $2 where user_id = $1;

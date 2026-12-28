@@ -737,7 +737,11 @@ func (a *App) server(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	if err != nil {
 		return err
 	}
-	return reply(w, map[string]any{"memory": a.envs.memory(), "disk": a.disk(), "running": len(on), "homeGb": a.HomeGB, "full": a.envs.fullOnes(),
+	sizes, err := a.envs.sizes(r.Context())
+	if err != nil {
+		return err
+	}
+	return reply(w, map[string]any{"memory": a.envs.memory(), "disk": a.disk(), "running": len(on), "sizes": sizes, "full": a.envs.fullOnes(),
 		"backup": map[string]any{"on": len(a.Restic) > 0, "working": a.backups.working.Load(), "last": state.Last, "problem": state.Problem}})
 }
 

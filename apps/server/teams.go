@@ -33,9 +33,24 @@ func (a *App) changeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 	var in struct {
 		Name   *string
 		Models *[]string
+		Power  *bool
 	}
 	if err := read(r, &in); err != nil {
 		return err
+	}
+	if in.Power != nil {
+		name, err := a.q.GroupName(r.Context(), pathID(r))
+		if err != nil {
+			return err
+		}
+		if err := a.q.SetGroupPower(r.Context(), db.SetGroupPowerParams{ID: pathID(r), Power: *in.Power}); err != nil {
+			return err
+		}
+		size := "normal"
+		if *in.Power {
+			size = "power"
+		}
+		return a.noted(w, r, actor, "group size", name+": "+size)
 	}
 	if in.Name != nil {
 		name, err := groupName(*in.Name)

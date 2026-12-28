@@ -154,6 +154,7 @@ type Environment struct {
 	Main       string          `json:"main"`
 	Apps       string          `json:"apps"`
 	Screen     bool            `json:"screen"`
+	Size       *string         `json:"size"`
 }
 
 type Feedback struct {
@@ -168,6 +169,7 @@ type Group struct {
 	ID     int64    `json:"id"`
 	Name   string   `json:"name"`
 	Models []string `json:"models"`
+	Power  bool     `json:"power"`
 }
 
 type GroupMember struct {
@@ -241,6 +243,10 @@ type Notice struct {
 	AccountID int64     `json:"accountId"`
 	UserID    int64     `json:"userId"`
 	Since     time.Time `json:"since"`
+}
+
+type PowerUser struct {
+	UserID int64 `json:"userId"`
 }
 
 type Program struct {

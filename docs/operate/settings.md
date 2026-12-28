@@ -33,9 +33,9 @@ Models, limits, connections and chat apps are set in **Admin** instead.
 | --- | --- | --- |
 | `ENVIRONMENT_IMAGES` | Required | Images of the assistants, separated by commas, the default first. See [update](update.md) |
 | `ENVIRONMENT_RUNTIME` | Docker's own | `runsc` to use [gVisor](security.md#before-real-use) |
-| `ENVIRONMENT_CPUS` | `2` | Processors that one assistant can use at once |
-| `HOME_GB` | `20` | Space for one person's files. Over it, the assistant waits until they delete some |
-| `SCREEN_MEMORY_GB` | `4` | Memory of an assistant with a screen, from 2 to 64. The others have 2 |
+| `ENVIRONMENT_MEMORY_GB` | `4` | Memory of a Normal assistant, from 2. These three only count until someone changes the sizes in [**Admin**, **Server**](../admin/people.md#sizes) |
+| `ENVIRONMENT_CPUS` | `2` | Processors that a Normal assistant can use at once |
+| `HOME_GB` | `20` | Space for the files of a Normal assistant. Over it, the assistant waits until some are deleted |
 | `MEMORY_FREE_PERCENT` | `15` | Memory of the server to keep free, up to 90. With less, the assistants unused the longest are turned off. `0` turns this off |
 | `IDLE_MINUTES` | `600` | An unused assistant is turned off after this, even with memory to spare |
 

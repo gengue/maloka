@@ -276,6 +276,22 @@ function Together({
           <Button size="sm" variant="outline" onClick={() => setLimiting(true)}>
             Monthly limit
           </Button>
+          <div className="w-44">
+            <Choice
+              label="Size"
+              value={
+                people.every((one) => one.size === people[0]?.size)
+                  ? (people[0]?.size ?? "")
+                  : "mixed"
+              }
+              options={[
+                ["", "Automatic"],
+                ["normal", "Normal"],
+                ["power", "Power"],
+              ]}
+              onChange={(size) => change({ size })}
+            />
+          </div>
         </>
       )}
       <Button size="sm" variant="ghost" onClick={onClear}>
@@ -415,6 +431,7 @@ function PersonRow({
             </span>
           </span>
           {person.role !== "member" ? <Badge variant="secondary">{roleOf(person)[0]}</Badge> : null}
+          {person.power ? <Badge variant="secondary">Power</Badge> : null}
           {person.disabled ? (
             <Badge variant="outline">No access</Badge>
           ) : !person.space && !signedIn(person) ? (
@@ -448,6 +465,7 @@ function PersonForm({
   const join = (id: number, member: boolean, editor: boolean) =>
     change({ groups: teamsWith(person, id, member, editor) });
   const others = data.groups.filter((group) => !person.groups.includes(group.id));
+  const power = data.groups.some((group) => group.power && person.groups.includes(group.id));
   return (
     <div className="flex flex-col gap-3 pb-4">
       {person.space ? null : (
@@ -502,6 +520,21 @@ function PersonForm({
           void act("limits", "PUT", { kind: "user", refId: person.id, period: "month", usd })
         }
       />
+      <div className="flex items-center justify-between gap-3">
+        Size
+        <div className="w-64 max-w-full">
+          <Choice
+            label="Size"
+            value={person.size}
+            options={[
+              ["", `Automatic (${power ? "Power" : "Normal"})`],
+              ["normal", "Normal"],
+              ["power", "Power"],
+            ]}
+            onChange={(size) => change({ size })}
+          />
+        </div>
+      </div>
       {data.images.length > 1 ? (
         <div className="flex items-center justify-between gap-3">
           Assistant version
