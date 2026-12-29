@@ -94,6 +94,9 @@ insert into environments (user_id) values ($1)
 on conflict (user_id) do update set user_id = excluded.user_id
 returning *;
 
+-- name: EnvironmentNow :one
+select * from environments where user_id = $1;
+
 -- name: Holder :one
 select sqlc.embed(u), e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null;
 

@@ -2195,6 +2195,28 @@ func (q *Queries) Environment(ctx context.Context, userID int64) (Environment, e
 	return i, err
 }
 
+const environmentNow = `-- name: EnvironmentNow :one
+select user_id, generation, keep_on, image, told, main, apps, screen, size, server_id from environments where user_id = $1
+`
+
+func (q *Queries) EnvironmentNow(ctx context.Context, userID int64) (Environment, error) {
+	row := q.db.QueryRow(ctx, environmentNow, userID)
+	var i Environment
+	err := row.Scan(
+		&i.UserID,
+		&i.Generation,
+		&i.KeepOn,
+		&i.Image,
+		&i.Told,
+		&i.Main,
+		&i.Apps,
+		&i.Screen,
+		&i.Size,
+		&i.ServerID,
+	)
+	return i, err
+}
+
 const extendSession = `-- name: ExtendSession :execrows
 update sessions set expires_at = $2 where token_hash = $1 and expires_at > now()
 `
