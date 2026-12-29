@@ -14,6 +14,8 @@ You can own up to 5 team spaces.
 
 The top of the sidebar shows where you are. Select it to go to another space, or to **Personal**, your own assistant. With many spaces there is a search, and those you used last come first.
 
+![The menu at the top of the sidebar, open in a team space, beside a chat between two members](../images/teams.webp)
+
 Every member sees every chat in the space, also those from before they joined. Each message shows who wrote it.
 
 ## What members can do

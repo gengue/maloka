@@ -38,6 +38,8 @@ delete them. Content editors do the same in **Settings**, **Memory**, **Company*
 
 If a note says **Contradicts another note**, choose **Keep this** on the right one. How notes work, and how to get one back, is in [memory](../guide/memory.md).
 
+![Admin, Memory: two chat groups that are read, and the company's notes](../images/memory.webp)
+
 ### Learn from chats
 
 The company's memory can also learn from groups in Google Chat and Slack. It is off until you turn on a group.

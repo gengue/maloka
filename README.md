@@ -20,7 +20,7 @@ OpenCode, Codex and Claude Code inside. It is not an official T3 Code product.
 - **[Bots and skills](docs/guide/bots-and-skills.md).** A skill teaches a task, and a bot has one job. Add them from the Marketplace, describe
   the bot you need, or make a skill from a chat that went well.
 - **[Connections](docs/guide/connections.md).** Google Workspace, Microsoft 365, Slack, Notion, Atlassian, GitHub, Salesforce and
-  [about 30 more](docs/admin/tools.md#add-one), and any MCP server or API. With your own sign-in, the assistant can do there what you can, and it never sees the key.
+  [about 40 more](docs/admin/tools.md#add-one), and any MCP server or API. With your own sign-in, the assistant can do there what you can, and it never sees the key.
 - **[Automations](docs/guide/automations.md).** Tasks at set times, or when another app calls. Share one, and others get a copy of their own.
 - **[Pages and apps](docs/guide/files-and-sharing.md#pages).** Ask for a report or a small [app](docs/guide/apps.md), and share it with a link.
   The Library has all of them, with who made each.

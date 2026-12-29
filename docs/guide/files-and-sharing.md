@@ -2,6 +2,8 @@
 
 **Library**, at the foot of the sidebar, has what the assistant made and what you added: apps, pages and files, the newest first. Other people do not see yours. Each [team space](teams.md) has its own, which every member sees.
 
+![The Pages of the Library, each with its picture and who made it](../images/library.webp)
+
 - **Apps** and **Pages** show a picture of each. An app's picture is taken without its data, so it never shows what people entered.
 - **Files** has the folder your assistant works in, with its folders. Hidden files and `node_modules` are left out.
 - **Shared** has what you shared and what others shared with you.

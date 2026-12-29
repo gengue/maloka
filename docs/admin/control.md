@@ -4,6 +4,8 @@
 
 **Admin**, **Usage and limits** shows what was spent on models in the last 30 days, by person and team space, by team, and by model. Someone in two teams counts in both. You see amounts, never conversations.
 
+![The spending of the last 30 days, by day, person and team](../images/usage.webp)
+
 Set the most that can be spent in a month under **Monthly limits**:
 
 | Limit | What it covers |

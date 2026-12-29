@@ -37,6 +37,7 @@ check("a member sees no administration", await page.getByRole("menuitem", { name
 await page.keyboard.press("Escape");
 await send(page, "hello from the web");
 check("the chat answers", await page.getByText("ECHO hello from the web").waitFor().then(() => true));
+check("and the window's title has the product's plain name, without T3 Code's channel", /Maloka$/.test(await page.title()), await page.title());
 
 // What matters stays in sight: where it works, how much it thinks, what it has open and who helps.
 check("it shows where this chat works", await button(page, "Works in: Cloud").isVisible());
