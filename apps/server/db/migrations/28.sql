@@ -7,4 +7,4 @@ alter table users add deleted boolean not null default false;
 update users u set deleted = true where u.space and exists (select 1 from audit a where a.at >= u.disabled_at
   and (a.action = 'delete data' and a.target = u.email
     or a.action = 'delete team space' and a.target = u.name and a.at < u.disabled_at + interval '1 hour'
-      and not exists (select 1 from users o where o.space and o.name = u.name and o.id <> u.id and o.disabled_at is not null)));
+      and not exists (select 1 from users o where o.space and o.name = u.name and o.id <> u.id)));

@@ -350,9 +350,25 @@ func TestAnAppKeepsItsData(t *testing.T) {
 	if err := publish("votes"); err != errHalfway {
 		t.Error("a new version runs with a part of its data:", err)
 	}
-	if err := a.programs.restore(ctx, 1, ana.ID, "before-restore"); err != nil || e.volumes[volume] != "the last" {
+	if err := a.programs.restore(ctx, 1, ana.ID, unfinished); err != nil || e.volumes[volume] != "the last" {
 		t.Errorf("what there was before it stopped halfway: %v %q", err, e.volumes)
 	}
+	// Also when the copy to go back to is the one from before the last restore.
+	if err := a.programs.restore(ctx, 1, ana.ID, "before-update"); err != nil {
+		t.Fatal(err)
+	}
+	e.volumes[volume], e.refuses = "damaged", true
+	if err := a.programs.restore(ctx, 1, ana.ID, "before-restore"); err == nil {
+		t.Fatal("it went back")
+	}
+	e.refuses = false
+	if err := a.programs.restore(ctx, 1, ana.ID, "before-restore"); err != nil || e.volumes[volume] != "the last" {
+		t.Errorf("the only good copy, after it stopped halfway: %v %q", err, e.volumes)
+	}
+	if err := a.programs.restore(ctx, 1, ana.ID, "before-restore"); err != nil || e.volumes[volume] != "damaged" {
+		t.Errorf("undone after that: %v %q", err, e.volumes)
+	}
+	e.volumes[volume] = "the last"
 	// Nothing is deleted if its container goes away while the copy is made.
 	e.containers, e.loses = map[string]bool{}, true
 	if err := a.programs.restore(ctx, 1, ana.ID, "before-update"); err == nil || e.volumes[volume] != "the last" {
@@ -435,6 +451,43 @@ func TestAnAppKeepsItsData(t *testing.T) {
 	}
 	if always != 2 || told != 2 {
 		t.Error("after its owner came back:", always, told)
+	}
+
+	// Shut out while they are being let in again, and their place is taken meanwhile.
+	turns, err := a.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer turns.Rollback(ctx)
+	if err := a.q.WithTx(turns).LockAlwaysOn(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r = httptest.NewRequest("PATCH", "/", strings.NewReader(`{"disabled": false}`))
+	r.SetPathValue("id", itoa(ana.ID))
+	let := make(chan error)
+	go func() { let <- a.changePerson(httptest.NewRecorder(), r, db.User{ID: bruno.ID, Role: "owner"}) }()
+	for waits := false; !waits; time.Sleep(10 * time.Millisecond) {
+		if err := a.pool.QueryRow(ctx, "select exists (select 1 from pg_locks where locktype = 'advisory' and not granted)").Scan(&waits); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("update users set disabled_at = now() where id = $1", ana.ID)
+	exec("insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ('c', $1, $1, 'app', 'c', 'c', '', 'private', '{}', 1, 1)", bruno.ID)
+	exec("insert into programs (id, share_id, manifest, allowed) select 5, 'c', manifest, allowed from programs where id = 4")
+	if err := errors.Join(turns.Commit(ctx), <-let); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err = a.q.Programs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	always = 0
+	for _, r := range rows {
+		if staysOn(r) {
+			always++
+		}
+	}
+	if always != 2 {
+		t.Error("let in after their place was taken:", always)
 	}
 }
 
