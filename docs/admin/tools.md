@@ -165,14 +165,14 @@ Under **Provider**, **Change** says who answers. There is one at a time, and Mal
 | Provider | What to know |
 | --- | --- |
 | **OpenRouter** | Models of nearly every maker with one key. The only one here with models for images and rerank |
-| **OpenAI**, **Anthropic**, **Gemini** | Your key of that maker. Maloka counts the cost of each call with the prices of [models.dev](https://models.dev), and offers only models that have one |
+| **OpenAI**, **Anthropic**, **Gemini** | Your key of that maker (with Anthropic, one of a single workspace). Maloka counts the cost of each call with the prices of [models.dev](https://models.dev), and offers only models that have one |
 | **Another address** | Any that speaks as OpenAI does (`/chat/completions` and `/models`), such as a gateway like LiteLLM, or a model on your own servers with vLLM or Ollama. Write what each model costs, or 0: limits count with it. Without https, only on a private network |
 | **Nobody** | Each person signs in to [their own account](../guide/connections.md#your-own-claude-or-chatgpt-subscription) |
 
 With **Nobody**, what works in the company's name is off: chat apps, webhooks, emails that start a task, [API](../develop/api.md) keys, AI in apps, drafts of bots and skills, and learning from
 chats. Chats, automations at set times and the memory that people write go on, and memory is then found by its words only.
 
-When you change it, assistants start again as soon as they finish what they are doing. Chats go on with the first model of the new list, and so do automations that used one of the company's. The
+When you change it, assistants finish what they are doing with the earlier provider, for an hour at most, and start again. With only another key of the same provider, the earlier key is not used any more. Chats go on with the first model of the new list, and so do automations that used one of the company's. The
 lists of [teams](people.md#teams) name models of one provider: a team with a list has none of the new ones until you choose them. Each provider's list is kept for when you go back.
 
 ### The list

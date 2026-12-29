@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -49,6 +50,7 @@ func TestCleanRequests(t *testing.T) {
 		{gemini, contents, `{"contents":[{"parts":[{"functionResponse":{"parts":[{"fileData":{}}]}}]}]}`, false},
 		{gemini, contents, `{"system_instruction":{"parts":[{"fileData":{}}]}}`, false},
 		{gemini, contents, `{"tools":[{"functionDeclarations":[],"googleSearch":{}}]}`, false},
+		{gemini, common, `{"messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{}}]}]}`, false},
 	} {
 		var body map[string]json.RawMessage
 		json.Unmarshal([]byte(one.body), &body)
@@ -58,14 +60,22 @@ func TestCleanRequests(t *testing.T) {
 	}
 	body := map[string]json.RawMessage{"model": json.RawMessage(`"m"`), "input": json.RawMessage(`"x"`), "service_tier": json.RawMessage(`"priority"`),
 		"previous_response_id": json.RawMessage(`"r"`), "store": json.RawMessage("true"), "reasoning": json.RawMessage("{}")}
-	if err := (Provider{Kind: openAI}).clean(responses, []byte("{}"), body); err != nil || len(body) != 4 || string(body["store"]) != "false" {
+	if err := (Provider{Kind: openAI}).clean(responses, []byte("{}"), body); err != nil || len(body) != 5 || string(body["store"]) != "false" || string(body["service_tier"]) != `"default"` {
 		t.Error("left:", body, err)
+	}
+	// What was left at the provider belongs to whoever has the key, so to everyone.
+	body = map[string]json.RawMessage{"model": json.RawMessage(`"m"`), "messages": json.RawMessage(`[]`), "thread": json.RawMessage(`{"id":"t"}`), "extra_body": json.RawMessage(`{"google":{"cached_content":"c"}}`)}
+	for _, kind := range []string{anthropic, gemini, custom} {
+		left := maps.Clone(body)
+		if err := (Provider{Kind: kind}).clean(common, []byte("{}"), left); err != nil || len(left) != 2 {
+			t.Error(kind, "left:", left, err)
+		}
 	}
 }
 
 // Each part of a call is paid once, at its own price.
 func TestCostOfDirectProviders(t *testing.T) {
-	prices := []rates{{Input: 10, Output: 100, Read: 1, Write: 12.5}, {From: 1000, Input: 20, Output: 200, Read: 2, Write: 25}}
+	prices := []rates{{Input: 10, Output: 100, Read: 1, Write: 12.5, Audio: 5}, {From: 1000, Input: 20, Output: 200, Read: 2, Write: 25}}
 	for name, one := range map[string]struct {
 		speaks dialect
 		stream bool
@@ -75,6 +85,8 @@ func TestCostOfDirectProviders(t *testing.T) {
 	}{
 		"anthropic, in two parts": {messages, true, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3,\"cache_read_input_tokens\":100,\"cache_creation_input_tokens\":10,\"cache_creation\":{\"ephemeral_1h_input_tokens\":4},\"output_tokens\":1}}}\n\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":7}}\n\n",
 			30 + 100 + 6*12.5 + 4*20 + 700, true},
+		"gemini, with sound": {contents, false, `{"usageMetadata":{"promptTokenCount":100,"promptTokensDetails":[{"modality":"TEXT","tokenCount":60},{"modality":"AUDIO","tokenCount":40}],"candidatesTokenCount":1}}`,
+			100*10 + 40*5 + 100, true},
 		"anthropic, cut short": {messages, true, "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n", 0, false},
 		"openai": {responses, true, "data: {\"type\":\"response.created\",\"response\":{\"usage\":null}}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":100,\"input_tokens_details\":{\"cached_tokens\":60,\"cache_write_tokens\":30,\"cache_write_tokens_details\":{\"ttl_12h_tokens\":10}},\"output_tokens\":2}}}\n\n",
 			10*10 + 60 + 20*12.5 + 10*25 + 200, true},
@@ -163,6 +175,7 @@ func TestChangeProvider(t *testing.T) {
 		}
 	}))
 	defer provider.Close()
+	a.envs.Models = []string{"one"}
 	a.AnthropicURL, a.ModelsDevURL, a.OpenRouterURL = provider.URL, provider.URL, provider.URL
 	change := func(body string) (int, string) {
 		w := httptest.NewRecorder()
@@ -182,6 +195,11 @@ func TestChangeProvider(t *testing.T) {
 		w := httptest.NewRecorder()
 		proxy.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(body)))
 		return w.Code, w.Body.String()
+	}
+	asked := func(what string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Contains(strings.Join(got, ""), what)
 	}
 	spent := func() (usd float64) {
 		a.pool.QueryRow(ctx, "select coalesce(sum(usd), 0)::float8 from usage").Scan(&usd)
@@ -212,6 +230,20 @@ func TestChangeProvider(t *testing.T) {
 	}
 	if code, said := call("/api/v1/messages?beta=true", `{"model":"one","speed":"fast","messages":[{"role":"user","content":"x"}]}`); code != http.StatusOK || !strings.Contains(said, "message_delta") {
 		t.Error("anthropic:", code, said)
+	}
+	// An assistant that was in the middle of something goes on with the provider it knows. Another key of the same one ends that.
+	a.pool.Exec(ctx, "truncate usage")
+	a.envs.of(admin.ID).stale.Store(true)
+	if code, said := call("/api/v1/chat/completions", `{"model":"one","messages":[]}`); code != http.StatusOK || !asked("/api/v1/chat/completions Bearer test") {
+		t.Error("in the middle:", code, said)
+	}
+	a.envs.of(admin.ID).stale.Store(false)
+	if call("/api/v1/chat/completions", `{"model":"one","messages":[]}`); !asked("/v1/chat/completions Bearer good") {
+		t.Error("after it: still the earlier one")
+	}
+	a.pool.Exec(ctx, "truncate usage")
+	if code, said := call("/api/v1/messages", `{"model":"one","messages":[{"role":"user","content":"x"}]}`); code != http.StatusOK {
+		t.Error("anthropic again:", code, said)
 	}
 	if last := got[len(got)-1]; !strings.Contains(last, "POST /v1/messages good") || strings.Contains(last, "speed") {
 		t.Error("it got", got)

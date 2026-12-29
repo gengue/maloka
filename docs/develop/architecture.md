@@ -124,5 +124,6 @@ answered, so a backup can contain one that was waiting.
 - **Questions of MCP servers (elicitation) are refused at once with OpenCode.** T3 Code does not show them, and the agent would wait for hours.
 - **A search in shared memory joins two orders**, by words (BM25) and by meaning, with a model of the provider (`meaningModels`). Without one, or without its answer, it goes by words.
 - **Assistants speak to OpenAI, Anthropic and Gemini in their own languages,** not in the form that all share. There, some lose the cache of what was said before, which costs several
-  times more, or cannot think while they use tools. Tools that run at the provider are refused: they have prices of their own that Maloka does not count.
+  times more, or cannot think while they use tools. Only the fields in `passedOn` go on, because everyone's calls have the same key: what one person left at the provider, such as a file or
+  a thread, would be within reach of all. Tools that run there are refused: they have prices of their own that Maloka does not count.
 - **OpenCode's own free models are off.** They are not among those the company allows, and may learn from what they read.

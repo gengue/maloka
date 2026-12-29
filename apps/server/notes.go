@@ -601,6 +601,9 @@ type spentKey struct{}
 // askProvider makes a short call for the platform itself, on the account's limits.
 func (a *App) askProvider(ctx context.Context, p Provider, account db.User, path, model string, body map[string]any, into any) error {
 	body["model"] = model
+	if p.Kind == openAI && path == "chat/completions" {
+		body["service_tier"] = "default" // see clean
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err

@@ -171,8 +171,8 @@ These routes call a model of the company's [provider](../admin/tools.md#model-pr
 | Another address | Chat | Its own |
 | Nobody | None | |
 
-Maloka reads `model` and passes on the rest, except fields that name other models. With a provider other than OpenRouter it also takes out those that change the price or use
-something stored there, and refuses files stored there and tools that run there.
+Maloka reads `model` and passes on the rest, except fields that name other models. With OpenAI, Anthropic and Gemini only the usual fields
+go on: not those that change the price or use something stored there. Files stored there and tools that run there are refused, and so is sound in a chat with Gemini.
 
 - The account's models are those in **Admin**, **Models**, less those that its teams may not use. Models for pictures, embeddings and
   reranking are there only if an administrator added them.

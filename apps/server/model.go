@@ -139,7 +139,13 @@ func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusForbidden, "This app is not allowed to use AI")
 		return
 	}
-	provider, err := p.modelProvider(r.Context(), p.q) // from here on this one, even if another one is chosen meanwhile
+	var provider Provider // from here on this one, even if another one is chosen meanwhile
+	var err error
+	if p.alone || app != nil {
+		provider, err = p.modelProvider(r.Context(), p.q)
+	} else {
+		provider, err = p.providerFor(r.Context(), user.ID)
+	}
 	if err != nil {
 		log.Println("models:", err)
 		refuse(w, http.StatusInternalServerError, "Try again")
@@ -236,7 +242,7 @@ func (p *ModelProxy) models(w http.ResponseWriter, r *http.Request, provider Pro
 
 // offeredBy only makes people wait the first time. Later, the old list is in use until there is a new one, for what calls cost too.
 func (a *App) offeredBy(ctx context.Context, p Provider) ([]model, error) {
-	c := &a.catalogue
+	c := a.catalogueOf(p)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.turnTo(p)
@@ -250,20 +256,28 @@ func (a *App) offeredBy(ctx context.Context, p Provider) ([]model, error) {
 		}
 		return list, err
 	}
-	a.refresh(ctx)
+	a.refresh(ctx, c)
 	return c.models, nil
 }
 
 // knownModels is the list as it is now, maybe empty, for who cannot wait for the provider.
 func (a *App) knownModels(ctx context.Context, p Provider) []model {
-	c := &a.catalogue
+	c := a.catalogueOf(p)
 	if !c.mu.TryLock() {
 		return nil
 	}
 	defer c.mu.Unlock()
 	c.turnTo(p)
-	a.refresh(ctx)
+	a.refresh(ctx, c)
 	return c.models
+}
+
+// catalogueOf keeps apart the list of the provider that was changed, or both would take each other's place while it is still in use.
+func (a *App) catalogueOf(p Provider) *catalogue {
+	if old := a.before.Load(); old != nil && old.Provider == p {
+		return &old.offers
+	}
+	return &a.catalogue
 }
 
 // turnTo forgets the list of another provider. Whoever calls it has the lock.
@@ -274,8 +288,8 @@ func (c *catalogue) turnTo(p Provider) {
 }
 
 // refresh asks for a new list in the background if this one is old. Whoever calls it has the lock.
-func (a *App) refresh(ctx context.Context) {
-	if c := &a.catalogue; time.Now().After(c.next) && !c.asking {
+func (a *App) refresh(ctx context.Context, c *catalogue) {
+	if time.Now().After(c.next) && !c.asking {
 		c.asking = true
 		go a.renew(context.WithoutCancel(ctx), c.of)
 	}
@@ -283,7 +297,7 @@ func (a *App) refresh(ctx context.Context) {
 
 func (a *App) renew(ctx context.Context, p Provider) {
 	list, err := a.readOffers(ctx, p)
-	c := &a.catalogue
+	c := a.catalogueOf(p)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.of != p { // it is another one's turn now

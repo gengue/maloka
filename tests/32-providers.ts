@@ -66,6 +66,15 @@ await change({ kind: "openai", key: "good-key", models: ["wave-large", "gpt-6.1-
 const offers = async () => (await call(ana, "server.getConfig")).exit.value.providers.find((one) => one.instanceId === "opencode");
 const sol = async () => (await offers().catch(() => null))?.models.find((one) => one.slug === "company/gpt-6.1-sol");
 check("of a model that OpenCode knows, one can choose how much it thinks", await until(async () => JSON.stringify(await sol())?.includes('"high"'), 30), await sol());
+const team = (await ana.api("admin/people")).body.groups.length ? null : await ana.api("admin/groups", "POST", { name: "Reef" });
+if (team) {
+  const reef = async () => (await ana.api("admin/people")).body.groups.find((one) => one.name === "Reef");
+  const id = (await reef()).id;
+  await sql(`update groups set models = '{openai/earlier}' where id = ${id}`);
+  const chosen = await ana.api(`admin/groups/${id}`, "PATCH", { models: ["wave-large"] });
+  check("a team gets models of the new provider, and keeps the earlier ones for later", chosen.status < 300 && String((await reef()).models) === "wave-large,openai/earlier", [chosen, await reef()]);
+  check("but no others", (await ana.api(`admin/groups/${id}`, "PATCH", { models: ["wave-large", "openai/x"] })).status === 400);
+}
 // Memory by meaning, with a provider that has it.
 await bruno.api("notes", "POST", { text: "The ferry leaves at nine" });
 check("notes are found by their meaning with its own model", await until(() => sql("select count(*) from notes where meaning is not null and meaning_by = 'text-embedding-3-small'") !== "0", 15), sql("select text, meaning_by, meaning is null from notes"));

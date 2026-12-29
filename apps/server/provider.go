@@ -53,6 +53,22 @@ type savedProvider struct {
 
 const aboutProvider = "provider"
 
+// before is the provider until a moment ago. An assistant that was working goes on with it until it can start again: it only knows
+// that one's models and language. The key goes when the hour does.
+type before struct {
+	Provider
+	until  time.Time
+	offers catalogue
+}
+
+// providerFor is the provider for a call of someone's assistant.
+func (a *App) providerFor(ctx context.Context, id int64) (Provider, error) {
+	if old := a.before.Load(); old != nil && time.Now().Before(old.until) && a.envs.of(id).stale.Load() {
+		return old.Provider, nil
+	}
+	return a.modelProvider(ctx, a.q)
+}
+
 func (c Config) modelProvider(ctx context.Context, q *db.Queries) (Provider, error) {
 	saved, err := setting[savedProvider](ctx, q, "provider")
 	if err != nil {
@@ -234,8 +250,9 @@ type rates struct {
 	From   int64   `json:"from,omitempty"` // tokens of input above which these count
 	Input  float64 `json:"input"`
 	Output float64 `json:"output"`
-	Read   float64 `json:"read"`  // of the cache
-	Write  float64 `json:"write"` // to the cache
+	Read   float64 `json:"read"`            // of the cache
+	Write  float64 `json:"write"`           // to the cache
+	Audio  float64 `json:"audio,omitempty"` // what sound costs more than text
 }
 
 // customModel is what administrators say of a model of an address of their own: USD for a million tokens.
@@ -347,6 +364,7 @@ type listCost struct {
 	Input, Output float64
 	Read          *float64 `json:"cache_read"`
 	Write         *float64 `json:"cache_write"`
+	Audio         *float64 `json:"input_audio"`
 	Tiers         []struct {
 		listCost
 		Tier struct {
@@ -358,12 +376,15 @@ type listCost struct {
 
 func (c listCost) rates() []rates {
 	one := func(c listCost, from int64) rates {
-		r := rates{from, c.Input / 1e6, c.Output / 1e6, c.Input / 1e6, c.Input / 1e6}
+		r := rates{from, c.Input / 1e6, c.Output / 1e6, c.Input / 1e6, c.Input / 1e6, 0}
 		if c.Read != nil {
 			r.Read = *c.Read / 1e6
 		}
 		if c.Write != nil {
 			r.Write = *c.Write / 1e6
+		}
+		if c.Audio != nil {
+			r.Audio = max(0, *c.Audio-c.Input) / 1e6
 		}
 		return r
 	}
@@ -553,7 +574,7 @@ func (a *App) check(ctx context.Context, p Provider) ([]model, error) {
 	switch {
 	case err == nil:
 		return list, nil
-	case errors.As(err, &refused) && (refused.status == http.StatusUnauthorized || refused.status == http.StatusForbidden || p.Kind == gemini && refused.status == http.StatusBadRequest):
+	case errors.As(err, &refused) && (refused.status == http.StatusUnauthorized || refused.status == http.StatusForbidden || refused.status == http.StatusBadRequest):
 		return nil, problem{http.StatusBadRequest, "The provider does not accept this key."}
 	case errors.Is(err, errNotNear):
 		return nil, problem{http.StatusBadRequest, "An address on the internet needs https."}
@@ -602,6 +623,10 @@ func (a *App) changeProvider(w http.ResponseWriter, r *http.Request, user db.Use
 			return err
 		}
 	}
+	was, err := a.modelProvider(ctx, a.q)
+	if err != nil {
+		return err
+	}
 	save := savedProvider{Kind: in.Kind, URL: in.URL}
 	if in.Key != "" && !(p.Kind == openRouter && in.Key == a.OpenRouterKey) { // that one stays where it is, and can be changed there
 		save.Key = a.seal(in.Key, aboutProvider)
@@ -629,6 +654,11 @@ func (a *App) changeProvider(w http.ResponseWriter, r *http.Request, user db.Use
 		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "change provider", Target: strings.TrimSpace(in.Kind + " " + in.URL)})
 	}); err != nil {
 		return err
+	}
+	if was.Kind != p.Kind { // with another key of the same one, the old key may be known to someone
+		a.before.Store(&before{Provider: was, until: time.Now().Add(time.Hour)})
+	} else {
+		a.before.Store(nil)
 	}
 	if err := a.modelsChanged(ctx); err != nil {
 		return err

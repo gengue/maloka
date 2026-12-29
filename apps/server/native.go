@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -72,9 +73,23 @@ func passIn(r *http.Request) string {
 
 // ---- What may be asked ----
 
-// These cost more than the list says, name other models, or bring in what others left at the provider with the same key.
+// passedOn are the fields of a request that go on to a direct provider. New ones wait until someone has looked at them: they may cost
+// more than the list says, or bring in what others left at the provider with the same key, as threads and files do.
+var passedOn = map[dialect]string{
+	common: `model messages tools tool_choice functions function_call parallel_tool_calls stream stream_options reasoning_effort thinking verbosity
+		max_tokens max_completion_tokens temperature top_p top_k frequency_penalty presence_penalty logit_bias logprobs top_logprobs seed stop n response_format
+		prompt_cache_key prompt_cache_retention prompt_cache_options metadata safety_identifier user input dimensions encoding_format`,
+	responses: `model input instructions tools tool_choice parallel_tool_calls max_tool_calls stream stream_options reasoning text include truncation
+		max_output_tokens temperature top_p frequency_penalty presence_penalty top_logprobs prompt_cache_key prompt_cache_retention prompt_cache_options
+		metadata safety_identifier user`,
+	messages: `model messages system tools tool_choice stream max_tokens thinking output_config output_format cache_control temperature top_k top_p
+		stop_sequences metadata`,
+	contents: `contents tools toolConfig tool_config systemInstruction system_instruction generationConfig generation_config safetySettings safety_settings`,
+}
+
+// takenOut are those that do not go on to an address of the company's own, where every other one does. They are of gateways.
 var takenOut = []string{"service_tier", "serviceTier", "speed", "inference_geo", "previous_response_id", "conversation", "background", "cachedContent", "cached_content",
-	"container", "mcp_servers", "prompt", "models", "preset", "fallbacks", "web_search_options", "store",
+	"container", "mcp_servers", "prompt", "models", "preset", "fallbacks", "web_search_options", "store", "thread", "extra_body",
 	// of gateways such as LiteLLM
 	"api_base", "base_url", "api_key", "user_config", "model_list", "context_window_fallbacks"}
 
@@ -91,14 +106,17 @@ func (p Provider) clean(speaks dialect, raw []byte, body map[string]json.RawMess
 	if !jsontext.Value(raw).IsValid() {
 		return errRequest
 	}
-	for _, name := range takenOut {
-		delete(body, name)
-	}
 	if p.Kind == custom { // the company's own
+		for _, name := range takenOut {
+			delete(body, name)
+		}
 		return nil
 	}
+	known := strings.Fields(passedOn[speaks])
+	maps.DeleteFunc(body, func(name string, _ json.RawMessage) bool { return !slices.Contains(known, name) })
 	if p.Kind == openAI && (speaks == responses || body["messages"] != nil) {
 		body["store"] = json.RawMessage("false")
+		body["service_tier"] = json.RawMessage(`"default"`) // without it, the project at OpenAI may have a dearer one
 	}
 	switch speaks {
 	case messages:
@@ -132,8 +150,12 @@ func (p Provider) clean(speaks dialect, raw []byte, body map[string]json.RawMess
 		}
 		return blocks(m["content"], func(kind string, block object) error {
 			switch kind {
-			case "text", "image_url", "input_audio", "refusal", "thinking", "redacted_thinking":
+			case "text", "image_url", "refusal", "thinking", "redacted_thinking":
 				return nil
+			case "input_audio":
+				if p.Kind == openAI { // Gemini does not say here how much of it was sound, which costs more
+					return nil
+				}
 			case "file":
 				return noFile(block["file"])
 			}
@@ -317,9 +339,13 @@ type tokens struct {
 		Hour int64 `json:"ephemeral_1h_input_tokens"`
 	} `json:"cache_creation"`
 
-	Asked    int64 `json:"promptTokenCount"`
-	Tools    int64 `json:"toolUsePromptTokenCount"`
-	Cached   int64 `json:"cachedContentTokenCount"`
+	Asked   int64 `json:"promptTokenCount"`
+	Tools   int64 `json:"toolUsePromptTokenCount"`
+	Cached  int64 `json:"cachedContentTokenCount"`
+	AskedOf []struct {
+		Modality string
+		Count    int64 `json:"tokenCount"`
+	} `json:"promptTokensDetails"`
 	Said     int64 `json:"candidatesTokenCount"`
 	Thoughts int64 `json:"thoughtsTokenCount"`
 
@@ -328,6 +354,7 @@ type tokens struct {
 
 type split struct {
 	Cached  int64 `json:"cached_tokens"`
+	Audio   int64 `json:"audio_tokens"`
 	Wrote   int64 `json:"cache_write_tokens"`
 	WroteOf struct {
 		Long int64 `json:"ttl_12h_tokens"`
@@ -338,14 +365,21 @@ type split struct {
 type taken struct {
 	fresh, read, wrote, wroteLong, output int64
 	long                                  float64 // what the long part costs, times the price of the input
+	audio                                 int64   // of what went in: it is also in one of the others
 }
 
 func (t tokens) taken(speaks dialect) taken {
 	switch speaks {
 	case messages: // what it counts as input has nothing of the cache
-		return taken{t.Input, t.Read, t.Wrote - min(t.Made.Hour, t.Wrote), min(t.Made.Hour, t.Wrote), t.Output, 2}
+		return taken{t.Input, t.Read, t.Wrote - min(t.Made.Hour, t.Wrote), min(t.Made.Hour, t.Wrote), t.Output, 2, 0}
 	case contents:
-		return taken{fresh: max(0, t.Asked+t.Tools-t.Cached), read: t.Cached, output: t.Said + t.Thoughts}
+		audio := int64(0)
+		for _, part := range t.AskedOf {
+			if part.Modality == "AUDIO" {
+				audio += part.Count
+			}
+		}
+		return taken{fresh: max(0, t.Asked+t.Tools-t.Cached), read: t.Cached, output: t.Said + t.Thoughts, audio: audio}
 	}
 	all, out, of := t.Prompt, t.Completion, t.PromptOf
 	if speaks == responses {
@@ -355,7 +389,7 @@ func (t tokens) taken(speaks dialect) taken {
 		all = max(0, t.Total-out)
 	}
 	long := min(of.WroteOf.Long, of.Wrote)
-	return taken{max(0, all-of.Cached-of.Wrote), of.Cached, of.Wrote - long, long, out, 2.5}
+	return taken{max(0, all-of.Cached-of.Wrote), of.Cached, of.Wrote - long, long, out, 2.5, of.Audio}
 }
 
 func (t taken) input() int64 { return t.fresh + t.read + t.wrote + t.wroteLong }
@@ -368,7 +402,7 @@ func (t taken) cost(all []rates) float64 {
 			at = r
 		}
 	}
-	return float64(t.fresh)*at.Input + float64(t.read)*at.Read + float64(t.wrote)*at.Write + float64(t.wroteLong)*at.Input*t.long + float64(t.output)*at.Output
+	return float64(t.fresh)*at.Input + float64(t.read)*at.Read + float64(t.wrote)*at.Write + float64(t.wroteLong)*at.Input*t.long + float64(t.output)*at.Output + float64(t.audio)*at.Audio
 }
 
 // meter reads an answer while it goes by, for what it took. A stream says it in parts: Anthropic what went in at the start and what
