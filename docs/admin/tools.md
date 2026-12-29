@@ -43,11 +43,16 @@ About some of them:
 - **Canva** can create and edit designs, and some of that uses the person's Canva credits. It does not ask to upload pictures, write comments or change folders, so tools for that may fail.
   On plans other than Enterprise, try it with a second person before you announce it.
 - **Dropbox** is a beta and only asks to read. When 50 people have connected to your app there, Dropbox has to approve it within two weeks, or no more can connect.
-- **Amplitude**, **Calendly**, **Klaviyo**, **Mailchimp**, **PagerDuty**, **PostHog** and **Typeform** are set to ask only for reading. Some tools of PostHog use its own AI, which PostHog may charge for.
+- **Amplitude**, **Calendly**, **PagerDuty**, **PostHog** and **Typeform** are asked only for reading. Some tools of PostHog use its own AI, which PostHog may charge for.
+- **Klaviyo** only reads because its address ends in `?read-only=true`. Do not take that out under **Details**: without it, assistants can also change your data there and send campaigns.
+- **Mailchimp** is asked only for reading, but each person sees the permissions **Write** and **Send** when they sign in, and can turn them on. Tell people to leave both off, and to check it at every sign-in,
+  because Mailchimp does not remember the choice. We have not tried if what we ask for prevents it.
 - **Front** does what you allow in the app that you make there. If you choose send, assistants can send messages to your customers.
-- **Gong** is asked only for reading, but it can also run your company's Gong agents, and those can change data in Gong or in your CRM. Questions, summaries and agents use your company's Gong credits.
+- **Gong** is asked only for reading. It also has a tool that runs your company's Gong agents, which can change data in Gong or in your CRM. We do not know if it works with only that permission.
+  What Gong analyzes with AI [uses your company's credits](https://help.gong.io/docs/how-mcp-server-tools-and-apis-consume-credits): questions about accounts, deals and conversations, briefs, and agents.
+  Searching calls and reading transcripts does not.
 - **Smartsheet** can also change and delete, because each person's token can do all that the person can do there. Its administrators can set how long a token lasts.
-- **Fireflies** can also rename and move meetings, change who can see them, and share them with any email address.
+- **Fireflies** can also rename and move meetings, and share them with any email address, if the person owns the meeting or administers the Fireflies team.
 - **Mixpanel** can also change data, such as the descriptions of events. We ask only for the permissions that Mixpanel calls mandatory.
 - **Todoist** can also add and change tasks. Each person can choose **Read-only** when they sign in.
 - **Klaviyo**, **PostHog**, **Todoist** and **Typeform** read who we are from this server when people sign in. That fails if it is only inside your network.
@@ -92,6 +97,8 @@ steps:
 ```
 
 If people sign in at an address with your company's tenant in it, write `{tenant}` in its place, in the addresses under `oauth`. The form then asks for it.
+
+An MCP server says what it calls itself, and that has to be its address. If it leaves something out, such as settings after a `?`, write what it says as `resource` under `oauth`. It has to be on the same site.
 
 The files of the ready connections are in [apps/server/connectors](../../apps/server/connectors) and show the other fields. To offer your own files to every administrator
 under **Chosen for your company**, set `CONNECTIONS_DIR` in the [settings](../operate/settings.md).

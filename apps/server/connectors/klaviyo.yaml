@@ -5,7 +5,11 @@ kind: mcp
 address: https://mcp.klaviyo.com/mcp?read-only=true
 sign-in: account
 help: https://developers.klaviyo.com/en/docs/connect_to_the_klaviyo_mcp_server
+oauth:
+  # What its server calls itself, without the setting.
+  resource: https://mcp.klaviyo.com/mcp
 steps:
+  - Leave ?read-only=true at the end of the address. Without it, assistants can also change your data in Klaviyo and send campaigns.
   - If your company has not used Klaviyo's MCP server before, an admin of your Klaviyo account has to approve it first, in Integrations.
   - "People need one of these roles there: Owner, Admin, Manager, or a custom one with Integrations permissions."
   - Klaviyo reads who we are from this server, so it has to be reachable from the internet.
