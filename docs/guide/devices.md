@@ -20,6 +20,8 @@ If there is no **Connect** button, your company has not turned this on. It is on
 
 Before a new chat starts, the button above the box says where it works. Select it to choose:
 
+![The menu of places, with the cloud, this computer and two other computers](../images/places.webp)
+
 - **Cloud**: a private computer in your company's cloud. It keeps working after you close the page.
 - **This computer**: with the files and programs of the computer in front of you. It stops when the app closes or the computer sleeps.
 - **Another computer of yours**, by its name: with the files and programs of that one. It has to be on, with the app open. If it is not, the menu says since when.

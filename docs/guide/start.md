@@ -25,6 +25,8 @@ to **Ask every time**.
 
 ## Find your way
 
+![The simple view: the sidebar with Assistant, bots and chats, and a chat with a chart](../images/chat.webp)
+
 The sidebar has, from top to bottom:
 
 - Where you are: **Personal**, or one of your [team spaces](teams.md#switch). Select it to go to another. Until you have a team space, it shows your company's name or logo.

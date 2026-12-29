@@ -21,12 +21,13 @@ for (const line of readFileSync(join(docs, "README.md"), "utf8").split("\n")) {
 }
 if (!pages.size) throw new Error("docs/README.md lists no pages");
 
-/** Pages of the site link to each other, everything else to GitHub. */
-function link(from: string, target: string): string {
+/** Pages of the site link to each other, everything else to GitHub. The site takes a picture from where it is. */
+function link(from: string, target: string, to: string): string {
   if (/^([a-z]+:|#)/.test(target)) return target;
   const [path, anchor] = target.split("#");
   const file = resolve(dirname(from), path!);
   if (!existsSync(file)) throw new Error(`${relative(root, from)} links to ${target}, which does not exist`);
+  if (file.endsWith(".webp")) return relative(dirname(to), file);
   const hash = anchor ? `#${anchor}` : "";
   if (file === join(docs, "README.md")) return `/docs/${hash}`;
   if (pages.has(file)) return `/${relative(root, file).slice(0, -3)}/${hash}`;
@@ -38,7 +39,7 @@ function write(file: string, to: string, description: string) {
   const title = text.match(/^# (.+)\n/);
   if (!title) throw new Error(`${relative(root, file)} does not start with a title`);
   const head = { title: title[1], description, editUrl: github + relative(root, file) };
-  const body = text.slice(title[0].length).replace(/\]\(([^)\s]+)\)/g, (_, target) => `](${link(file, target)})`);
+  const body = text.slice(title[0].length).replace(/\]\(([^)\s]+)\)/g, (_, target) => `](${link(file, target, to)})`);
   mkdirSync(dirname(to), { recursive: true });
   const matter = Object.entries(head).map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
   writeFileSync(to, `---\n${matter.join("\n")}\n---\n${body}`);

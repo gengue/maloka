@@ -16,6 +16,8 @@ Set a role in **Admin**, **People**: open the person and choose it under **Role*
 
 No role shows you other people's conversations. What the person who runs the server can reach is in [security](../operate/security.md).
 
+![A person's page in Admin, People, with the role, the teams, the limit and the size](../images/people.webp)
+
 There is always at least one owner. The people in `OWNER_EMAILS` and `ADMIN_EMAILS` get their role back each time they sign in, so change those in the
 [settings of the server](../operate/settings.md), not here.
 

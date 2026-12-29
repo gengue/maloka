@@ -4,6 +4,8 @@ An automation is a task that your assistant does on its own, at set times or whe
 
 Open **Automations** at the foot of the sidebar.
 
+![Three automations with their times and switches, and two that others share](../images/automations.webp)
+
 ## On a schedule
 
 1. Select **New** and start from an example or write your own. Or select **Add** under **Shared with you**.

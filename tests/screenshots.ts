@@ -1,8 +1,8 @@
-// The pictures of the README, of an invented company, in light mode. Run by scripts/screenshots.sh.
+// The pictures of the README and the documentation, of an invented company, in light mode. Run by scripts/screenshots.sh.
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium, type Page } from "playwright-core";
-import { APP, docker, environment, login, pageFor, sql, t3For, until, type Person } from "./client.ts";
+import { APP, call, docker, environment, login, pageFor, sql, t3For, until, type Person } from "./client.ts";
 
 const out = new URL("../docs/images/", import.meta.url);
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((name) => login(`${name}@example.test`))) as [Person, Person, Person];
@@ -37,14 +37,14 @@ await company();
 // Without the flag, Chrome draws half of a chart in a chat when the picture has two dots for each pixel.
 const browser = await chromium.launch({ channel: "chrome", args: ["--disable-features=IsolateSandboxedIframes"] });
 mkdirSync(out, { recursive: true });
-const shot = async (name: string, who: Person, path: string, ready: (page: Page) => Promise<unknown>) => {
+const shot = async (name: string, who: Person, path: string, ready: (page: Page) => Promise<unknown>, clip?: { x: number; y: number; width: number; height: number }) => {
   if (only.length > 0 && !only.includes(name)) return;
-  const page = await pageFor(browser, who, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: "light", reducedMotion: "reduce" });
+  const page = await pageFor(browser, who, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: "light", timezoneId: "UTC", reducedMotion: "reduce" });
   page.setDefaultTimeout(60_000);
   await page.goto(`${APP}${path}`);
   await ready(page);
   await page.waitForTimeout(2500); // fonts, faces and what slides in
-  writeFileSync(new URL(`${name}.webp`, out), await webp(await page.context().newPage(), await page.screenshot()));
+  writeFileSync(new URL(`${name}.webp`, out), await webp(await page.context().newPage(), await page.screenshot({ clip })));
   await page.context().close();
   console.log(name);
 };
@@ -55,8 +55,51 @@ await shot("library", bruno, "/library#pages", says("Before the boat leaves"));
 await shot("marketplace", bruno, "/skills", says("Invoice check"));
 await shot("usage", ana, "/admin#usage", says("Monthly limits"));
 await shot("developers", carla, "/", async (page) => { await page.getByText(/10% off/).first().click(); await says("Both tests pass")(page); await page.getByRole("button", { name: /^Changes/ }).first().click(); for (const file of ["src/price.ts", "test/price.test.ts"]) await page.getByRole("button", { name: `Expand ${file}` }).click(); });
+// What only the documentation shows, made here so that the pictures above stay calm.
+const space = await together();
+await shot("automations", bruno, "/automations", says("Harbor news"), { x: 320, y: 0, width: 960, height: 700 });
+await shot("places", bruno, "/", async (page) => {
+  // Two computers, without starting them.
+  const list = [["Office computer", true, 0], ["Laptop", false, 3]].map(([name, online, hours], id) => ({ id: id + 1, name, online, this: false, ready: true, remote: true, environment: `computer-${id}`, address: "", createdAt: new Date(), usedAt: new Date(Date.now() - Number(hours) * 3_600_000) }));
+  await page.route("**/company/computers", (route) => route.fulfill({ json: { offered: true, list } }));
+  await page.reload();
+  await page.getByRole("button", { name: /^Works in/ }).click();
+  await says("Add a computer")(page);
+}, { x: 400, y: 60, width: 800, height: 500 });
+await shot("people", ana, "/admin#people", async (page) => { await page.getByPlaceholder("Search by name or email").fill("elif"); await page.getByText("Elif Aydin").click(); await says("Monthly limit")(page); }, { x: 320, y: 0, width: 960, height: 580 });
+await shot("memory", ana, "/admin#memory", async (page) => {
+  // Two groups of a chat app, without signing in to one.
+  const groups = [["Harbor desk", 214, 9], ["Trips", 131, 6]].map(([name, messages, notes], id) => ({ id, place: `spaces/${id}`, name, messages, notes, active: true, readAt: new Date(), trouble: "", usd: 0.04 }));
+  await page.route("**/company/admin/listening", (route) => route.fulfill({ json: { working: false, groups } }));
+  await page.route("**/company/admin/listening/open", (route) => route.fulfill({ json: [{ title: "Google Chat", places: "spaces/", connector: 1, connected: true, trouble: "", groups: [...groups, { place: "spaces/9", name: "Announcements" }].map(({ place, name }) => ({ place, name, everyone: true })) }, { title: "Slack", places: "slack:", connector: 0, connected: false, trouble: "", groups: [] }] }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.reload();
+  await says("Harbor desk")(page);
+}, { x: 320, y: 0, width: 960, height: 900 });
+await shot("teams", bruno, `/?space=${space}`, async (page) => { await page.setViewportSize({ width: 960, height: 800 }); await page.getByRole("link", { name: /60 kids/ }).first().click(); await says("The email is ready")(page); await page.getByRole("button", { name: /^Team:/ }).click(); await says("Team settings")(page); }, { x: 0, y: 0, width: 960, height: 520 });
 await browser.close();
 process.exit();
+
+async function together() {
+  const daily = { type: "fixed_time", timeOfDay: "08:00", weekdays: [1, 2, 3, 4, 5] }, monday = { ...daily, timeOfDay: "09:00", weekdays: [1] };
+  for (const [title, prompt, schedule, enabled] of [["Bookings of the day", "List the groups that arrive today.", daily, true], ["Week in numbers", "Compare the bookings of last week with the week before.", monday, true], ["Unpaid invoices", "Find the invoices that are more than 30 days old.", { ...monday, weekdays: [5] }, false]])
+    await call(bruno, "scheduledTasks.upsert", { id: title, title, prompt, enabled, projectId: "work", schedule, workspaceStrategy: { type: "root" }, runtimeMode: "full-access", interactionMode: "default", modelSelection: { instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash" } });
+  for (const [title, description, schedule] of [["Harbor news", "What changed at the harbor since yesterday", daily], ["Birthdays", "Who has a birthday this week", monday]] as const)
+    await ana.api("catalog", "POST", { groupId: null, kind: "routine", slug: slug(title), title, description, body: description, schedule, publish: true });
+  for (const [text, days] of [["Groups of 20 or more pay 10% less.", 1], ["The ferry company is Harbor Line. Hana Mori has the contract.", 2], ["Invoices go out on Fridays.", 5], ["From 1 March the office opens at 08:30.", 6]])
+    sql(`insert into notes (text, author_id, by_assistant, said_at) select '${text}', id, true, now() - ${days} * interval '1 day' from users where email = '${Number(days) % 2 ? "elif" : "hana"}@example.test'`);
+  await ana.api("spaces", "POST", { name: "Winter season" }).then(({ body }) => ana.api(`spaces/${body.id}/members`, "PUT", { email: "bruno@example.test", role: "editor" }));
+  const id = String((await ana.api("spaces", "POST", { name: "School trips" })).body.id);
+  await ana.api(`spaces/${id}/members`, "PUT", { email: "bruno@example.test", role: "editor" });
+  const [hers, his] = [t3For(ana.cookie, id), t3For(bruno.cookie, id)];
+  await Promise.all([hers.online, his.online]);
+  const first = await hers.ask("Ana Duarte: Is one guide enough for 60 kids?");
+  answered(first);
+  answered(await his.ask("Bruno Keller: Good. Write to the school that we leave at 09:15", first.id));
+  hers.client.close();
+  his.client.close();
+  return id;
+}
 
 async function company() {
   sql("update users set name = initcap(split_part(email, '@', 1)) || case split_part(email, '@', 1) when 'ana' then ' Duarte' when 'bruno' then ' Keller' else ' Lindqvist' end where email like '%@example.test'");

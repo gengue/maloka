@@ -6,6 +6,8 @@ Both are in **Marketplace**, at the foot of the sidebar, together with [connecti
 
 ## Add and use
 
+![The Marketplace, with bots above and skills below](../images/marketplace.webp)
+
 **All** shows some of each kind, and **See all** the rest. **Added** shows what you already have.
 
 - **Skill**: select **Add**. The assistant uses it when a task needs it.
@@ -25,6 +27,8 @@ shows only what is for everyone, for your teams or for specific people.
 
 Open **Assistant** in the sidebar and write what you need. It passes each part to the bot whose job it is, up to six at once, and brings the answers back
 to that chat. Longer jobs arrive later as a message.
+
+![Three bots at work for one message: one is done, and two are still working](../images/assistant.webp)
 
 A bot starts from what Assistant passes to it, not from the whole chat. It works with the same files and connections as your assistant. It remembers its earlier jobs from that chat until someone changes the bot.
 You can follow its work under **Asked by Assistant**.
