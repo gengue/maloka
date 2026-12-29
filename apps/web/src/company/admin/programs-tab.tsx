@@ -29,6 +29,7 @@ import {
   done,
   Empty,
   failed,
+  FormDialog,
   Labeled,
   List,
   NotConnected,
@@ -324,7 +325,6 @@ function NewProgram({
     entry: found.entry,
     groupId: null as number | null,
   });
-  const [busy, setBusy] = useState(false);
   const set = (part: Partial<typeof value>) => setValue({ ...value, ...part });
   /** Only its program.yaml can say where people sign in. */
   const accesses = (Object.entries(ACCESS) as [Access, string][]).filter(
@@ -333,140 +333,123 @@ function NewProgram({
   const steps = found.steps ?? [];
   const environments = found.environments ?? [];
   return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogPopup>
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setBusy(true);
-            const hosts = value.hosts.split(/\s+/).filter(Boolean);
-            api("admin/tools", "POST", packed(from, { ...value, hosts })).then(onClose, (error) => {
-              setBusy(false);
-              failed(error);
-            });
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>New program</DialogTitle>
-            <DialogDescription>
-              The assistant runs it as <code>{value.command}</code>
-              {environments.map((one) => (
-                <span key={one.command}>
-                  , or <code>{one.command}</code> for {one.title}
-                </span>
-              ))}
-              .
-            </DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            <Labeled label="Name">
-              <Input
-                autoFocus
-                required
-                maxLength={40}
-                value={value.title}
-                onChange={(event) => set({ title: event.target.value })}
-              />
-            </Labeled>
-            <Labeled label="Description">
-              <Input
-                maxLength={300}
-                value={value.about}
-                onChange={(event) => set({ about: event.target.value })}
-              />
-            </Labeled>
-            {found.defined ? null : (
-              <>
-                <Question
-                  label="How do people connect?"
-                  value={value.access}
-                  options={accesses}
-                  onChange={(access) => set({ access: access as Access })}
-                />
-                {value.access === "open" ? null : (
-                  <>
-                    <Labeled label="Variable it reads its key from">
-                      <Input
-                        required
-                        placeholder="TOOL_TOKEN"
-                        value={value.env}
-                        onChange={(event) => set({ env: event.target.value })}
-                      />
-                    </Labeled>
-                    <Labeled label="Addresses that get the key, one per line">
-                      <Textarea
-                        required
-                        rows={2}
-                        placeholder="https://api.example.com"
-                        value={value.hosts}
-                        onChange={(event) => set({ hosts: event.target.value })}
-                      />
-                    </Labeled>
-                  </>
-                )}
-              </>
-            )}
-            {value.access === "company" ? (
-              <Labeled label="Key">
+    <FormDialog
+      title="New program"
+      about={
+        <>
+          The assistant runs it as <code>{value.command}</code>
+          {environments.map((one) => (
+            <span key={one.command}>
+              , or <code>{one.command}</code> for {one.title}
+            </span>
+          ))}
+          .
+        </>
+      }
+      submit="Add"
+      working="Adding…"
+      onSubmit={() => {
+        const hosts = value.hosts.split(/\s+/).filter(Boolean);
+        return api("admin/tools", "POST", packed(from, { ...value, hosts })).then(onClose);
+      }}
+      onClose={onClose}
+    >
+      <Labeled label="Name">
+        <Input
+          autoFocus
+          required
+          maxLength={40}
+          value={value.title}
+          onChange={(event) => set({ title: event.target.value })}
+        />
+      </Labeled>
+      <Labeled label="Description">
+        <Input
+          maxLength={300}
+          value={value.about}
+          onChange={(event) => set({ about: event.target.value })}
+        />
+      </Labeled>
+      {found.defined ? null : (
+        <>
+          <Question
+            label="How do people connect?"
+            value={value.access}
+            options={accesses}
+            onChange={(access) => set({ access: access as Access })}
+          />
+          {value.access === "open" ? null : (
+            <>
+              <Labeled label="Variable it reads its key from">
                 <Input
                   required
-                  type="password"
-                  autoComplete="off"
-                  value={value.key}
-                  onChange={(event) => set({ key: event.target.value })}
+                  placeholder="TOOL_TOKEN"
+                  value={value.env}
+                  onChange={(event) => set({ env: event.target.value })}
                 />
               </Labeled>
-            ) : null}
-            {signsIn(value.access) ? (
-              <>
-                {steps.length > 0 ? (
-                  <Steps steps={steps} />
-                ) : (
-                  <>
-                    <p className="text-sm">
-                      Create an app where people sign in, with this redirect address.
-                    </p>
-                    <Callback />
-                  </>
-                )}
-                <SignInApp entry={value.entry} onChange={(entry) => set({ entry })} />
-              </>
-            ) : null}
-            {groups.length > 0 ? (
-              <Question
-                label="Who gets it?"
-                value={String(value.groupId ?? "")}
-                options={[
-                  ["", "Everyone"],
-                  ...groups.map((group) => [String(group.id), group.name] as const),
-                ]}
-                onChange={(id) => set({ groupId: id === "" ? null : Number(id) })}
-              />
-            ) : null}
-            {found.defined && value.access !== "open" ? (
-              <details className="text-muted-foreground text-xs">
-                <summary className="cursor-pointer">Where people's keys go</summary>
-                <ul className="mt-1.5 space-y-0.5 break-all">
-                  {[found, ...environments]
-                    .flatMap((one) => one.hosts ?? [])
-                    .map((host) => (
-                      <li key={host}>{host}</li>
-                    ))}
-                </ul>
-              </details>
-            ) : null}
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? "Adding…" : "Add"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+              <Labeled label="Addresses that get the key, one per line">
+                <Textarea
+                  required
+                  rows={2}
+                  placeholder="https://api.example.com"
+                  value={value.hosts}
+                  onChange={(event) => set({ hosts: event.target.value })}
+                />
+              </Labeled>
+            </>
+          )}
+        </>
+      )}
+      {value.access === "company" ? (
+        <Labeled label="Key">
+          <Input
+            required
+            type="password"
+            autoComplete="off"
+            value={value.key}
+            onChange={(event) => set({ key: event.target.value })}
+          />
+        </Labeled>
+      ) : null}
+      {signsIn(value.access) ? (
+        <>
+          {steps.length > 0 ? (
+            <Steps steps={steps} />
+          ) : (
+            <>
+              <p className="text-sm">
+                Create an app where people sign in, with this redirect address.
+              </p>
+              <Callback />
+            </>
+          )}
+          <SignInApp entry={value.entry} onChange={(entry) => set({ entry })} />
+        </>
+      ) : null}
+      {groups.length > 0 ? (
+        <Question
+          label="Who gets it?"
+          value={String(value.groupId ?? "")}
+          options={[
+            ["", "Everyone"],
+            ...groups.map((group) => [String(group.id), group.name] as const),
+          ]}
+          onChange={(id) => set({ groupId: id === "" ? null : Number(id) })}
+        />
+      ) : null}
+      {found.defined && value.access !== "open" ? (
+        <details className="text-muted-foreground text-xs">
+          <summary className="cursor-pointer">Where people's keys go</summary>
+          <ul className="mt-1.5 space-y-0.5 break-all">
+            {[found, ...environments]
+              .flatMap((one) => one.hosts ?? [])
+              .map((host) => (
+                <li key={host}>{host}</li>
+              ))}
+          </ul>
+        </details>
+      ) : null}
+    </FormDialog>
   );
 }

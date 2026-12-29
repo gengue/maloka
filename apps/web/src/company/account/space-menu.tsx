@@ -9,22 +9,12 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "../../components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { SidebarMenuButton, SidebarMenuItem } from "../../components/ui/sidebar";
 import { api, enter } from "../shared/api";
 import { me } from "../shared/me";
-import { failed, Labeled } from "../shared/parts";
+import { FormDialog, Labeled } from "../shared/parts";
 
 /** One's own chats and those of each team, for a menu. */
 export function SpaceItems({ onCreate }: { onCreate: () => void }) {
@@ -75,51 +65,28 @@ export function SpaceMenu() {
 
 export function NewSpace({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
   return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogPopup>
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setBusy(true);
-            api<{ id: number }>("spaces", "POST", { name }).then(
-              ({ id }) => enter(id, "/team"),
-              (error) => {
-                setBusy(false);
-                failed(error);
-              },
-            );
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>New team space</DialogTitle>
-            <DialogDescription>
-              One assistant for your team, with shared chats, files and automations.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            <Labeled label="Name">
-              <Input
-                autoFocus
-                required
-                maxLength={80}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </Labeled>
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy}>
-              Create
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+    <FormDialog
+      title="New team space"
+      about="One assistant for your team, with shared chats, files and automations."
+      submit="Create"
+      onSubmit={async () => {
+        const { id } = await api<{ id: number }>("spaces", "POST", { name });
+        enter(id, "/team");
+        // Until the page has moved on, or a second click makes a second space.
+        await new Promise(() => {});
+      }}
+      onClose={onClose}
+    >
+      <Labeled label="Name">
+        <Input
+          autoFocus
+          required
+          maxLength={80}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </Labeled>
+    </FormDialog>
   );
 }

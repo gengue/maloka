@@ -2,14 +2,6 @@ import { MessagesSquareIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";
 import { api, type Catalog, type Channel } from "../shared/api";
@@ -20,6 +12,7 @@ import {
   copy,
   Empty,
   failed,
+  FormDialog,
   Labeled,
   List,
   Note,
@@ -119,186 +112,161 @@ function NewChatApp({ onClose }: { onClose: () => void }) {
   const [ours, setOurs] = useState(true); // a Google mailbox, whose servers are known
   const email = value.kind === "email";
   const [file, setFile] = useState("");
-  const [busy, setBusy] = useState(false);
   const set = (part: Partial<typeof value>) => setValue({ ...value, ...part });
   const setMail = (part: Partial<typeof MAIL>) => set({ mail: { ...value.mail, ...part } });
   const bots = catalog?.items.filter((item) => item.kind === "bot" && item.revision > 0) ?? [];
   const local = location.protocol !== "https:";
   return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogPopup>
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setBusy(true);
-            api("admin/channels", "POST", value).then(onClose, (error) => {
-              setBusy(false);
-              failed(error);
-            });
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Connect an app</DialogTitle>
-          </DialogHeader>
-          <DialogPanel>
-            {spaces.length === 0 && !email ? (
-              <Note>Create a team space first. Its assistant answers.</Note>
-            ) : null}
-            <Choice
-              label="App"
-              value={value.kind}
-              options={Object.entries(SERVICES)}
-              onChange={(kind) => {
-                setFile("");
-                setOurs(true);
-                set({ kind: kind as Channel["kind"], key: "", workspace: "", mail: MAIL });
-              }}
+    <FormDialog
+      title="Connect an app"
+      submit="Connect"
+      disabled={!email && (spaces.length === 0 || value.key === "")}
+      onSubmit={() => api("admin/channels", "POST", value).then(onClose)}
+      onClose={onClose}
+    >
+      {spaces.length === 0 && !email ? (
+        <Note>Create a team space first. Its assistant answers.</Note>
+      ) : null}
+      <Choice
+        label="App"
+        value={value.kind}
+        options={Object.entries(SERVICES)}
+        onChange={(kind) => {
+          setFile("");
+          setOurs(true);
+          set({ kind: kind as Channel["kind"], key: "", workspace: "", mail: MAIL });
+        }}
+      />
+      <Labeled label="Name">
+        <Input
+          autoFocus
+          required
+          maxLength={80}
+          value={value.title}
+          onChange={(event) => set({ title: event.target.value })}
+        />
+      </Labeled>
+      {value.kind === "google" ? (
+        <div className="flex items-center gap-3 text-sm">
+          <span className="flex-1 truncate font-medium">{file || "Service account key"}</span>
+          <PickFiles
+            label="Choose file"
+            accept=".json"
+            onPick={([picked]) =>
+              void picked?.text().then((key) => {
+                setFile(picked.name);
+                setValue((now) => ({ ...now, key }));
+              }, failed)
+            }
+          />
+        </div>
+      ) : email ? (
+        <>
+          <Labeled label="Email address of the assistant">
+            <Input
+              required
+              type="email"
+              autoComplete="off"
+              value={value.mail.address}
+              onChange={(event) => setMail({ address: event.target.value })}
             />
-            <Labeled label="Name">
-              <Input
-                autoFocus
-                required
-                maxLength={80}
-                value={value.title}
-                onChange={(event) => set({ title: event.target.value })}
-              />
-            </Labeled>
-            {value.kind === "google" ? (
-              <div className="flex items-center gap-3 text-sm">
-                <span className="flex-1 truncate font-medium">{file || "Service account key"}</span>
-                <PickFiles
-                  label="Choose file"
-                  accept=".json"
-                  onPick={([picked]) =>
-                    void picked?.text().then((key) => {
-                      setFile(picked.name);
-                      setValue((now) => ({ ...now, key }));
-                    }, failed)
-                  }
-                />
-              </div>
-            ) : email ? (
-              <>
-                <Labeled label="Email address of the assistant">
+          </Labeled>
+          <Labeled label={ours ? "App password" : "Password"}>
+            <Input
+              required
+              type="password"
+              autoComplete="new-password"
+              value={value.mail.password}
+              onChange={(event) => setMail({ password: event.target.value })}
+            />
+          </Labeled>
+          <Choice
+            label="Mail provider"
+            value={ours ? "google" : "other"}
+            options={[
+              ["google", "Google"],
+              ["other", "Another provider"],
+            ]}
+            onChange={(which) => {
+              setOurs(which === "google");
+              setMail({ imap: "", smtp: "", checker: "" });
+            }}
+          />
+          {ours
+            ? null
+            : (
+                [
+                  ["imap", "Incoming server (IMAP)", "imap.example.com"],
+                  ["smtp", "Outgoing server (SMTP)", "smtp.example.com"],
+                  [
+                    "checker",
+                    "First word of Authentication-Results in a received email",
+                    "mx.example.com",
+                  ],
+                ] as const
+              ).map(([field, label, example]) => (
+                <Labeled key={field} label={label}>
                   <Input
                     required
-                    type="email"
-                    autoComplete="off"
-                    value={value.mail.address}
-                    onChange={(event) => setMail({ address: event.target.value })}
+                    placeholder={example}
+                    value={value.mail[field]}
+                    onChange={(event) => setMail({ [field]: event.target.value })}
                   />
                 </Labeled>
-                <Labeled label={ours ? "App password" : "Password"}>
-                  <Input
-                    required
-                    type="password"
-                    autoComplete="new-password"
-                    value={value.mail.password}
-                    onChange={(event) => setMail({ password: event.target.value })}
-                  />
-                </Labeled>
-                <Choice
-                  label="Mail provider"
-                  value={ours ? "google" : "other"}
-                  options={[
-                    ["google", "Google"],
-                    ["other", "Another provider"],
-                  ]}
-                  onChange={(which) => {
-                    setOurs(which === "google");
-                    setMail({ imap: "", smtp: "", checker: "" });
-                  }}
-                />
-                {ours
-                  ? null
-                  : (
-                      [
-                        ["imap", "Incoming server (IMAP)", "imap.example.com"],
-                        ["smtp", "Outgoing server (SMTP)", "smtp.example.com"],
-                        [
-                          "checker",
-                          "First word of Authentication-Results in a received email",
-                          "mx.example.com",
-                        ],
-                      ] as const
-                    ).map(([field, label, example]) => (
-                      <Labeled key={field} label={label}>
-                        <Input
-                          required
-                          placeholder={example}
-                          value={value.mail[field]}
-                          onChange={(event) => setMail({ [field]: event.target.value })}
-                        />
-                      </Labeled>
-                    ))}
-                <p className="text-muted-foreground text-xs">
-                  Everyone who writes there gets an answer from their own assistant.
-                </p>
-              </>
-            ) : (
-              <>
-                <Labeled label="API token of the ClickUp user that answers">
-                  <Input
-                    required
-                    type="password"
-                    autoComplete="off"
-                    value={value.key}
-                    onChange={(event) => set({ key: event.target.value })}
-                  />
-                </Labeled>
-                <Labeled label="Workspace, if there are several">
-                  <Input
-                    value={value.workspace}
-                    onChange={(event) => set({ workspace: event.target.value })}
-                  />
-                </Labeled>
-              </>
-            )}
-            {spaces.length > 0 && !email ? (
-              <Question
-                label="Which team space answers?"
-                value={String(value.spaceId)}
-                options={spaces.map((space) => [String(space.id), space.name] as const)}
-                onChange={(id) => set({ spaceId: Number(id) })}
-              />
-            ) : null}
-            {bots.length > 0 ? (
-              <Question
-                label="Bot"
-                value={String(value.itemId ?? "")}
-                options={[["", "None"], ...bots.map((bot) => [String(bot.id), bot.title] as const)]}
-                onChange={(id) => set({ itemId: id === "" ? null : Number(id) })}
-              />
-            ) : null}
-            {email ? null : (
-              <label className="flex items-center gap-3 text-sm">
-                <span className="flex-1 font-medium">Only members of the team space can ask</span>
-                <Switch
-                  checked={value.membersOnly}
-                  onCheckedChange={(membersOnly) => set({ membersOnly })}
-                />
-              </label>
-            )}
-            {local && !email ? (
-              <p className="text-muted-foreground text-xs">
-                These services can only reach a public https address, and this one is not.
-              </p>
-            ) : null}
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={busy || (!email && (spaces.length === 0 || value.key === ""))}
-            >
-              Connect
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+              ))}
+          <p className="text-muted-foreground text-xs">
+            Everyone who writes there gets an answer from their own assistant.
+          </p>
+        </>
+      ) : (
+        <>
+          <Labeled label="API token of the ClickUp user that answers">
+            <Input
+              required
+              type="password"
+              autoComplete="off"
+              value={value.key}
+              onChange={(event) => set({ key: event.target.value })}
+            />
+          </Labeled>
+          <Labeled label="Workspace, if there are several">
+            <Input
+              value={value.workspace}
+              onChange={(event) => set({ workspace: event.target.value })}
+            />
+          </Labeled>
+        </>
+      )}
+      {spaces.length > 0 && !email ? (
+        <Question
+          label="Which team space answers?"
+          value={String(value.spaceId)}
+          options={spaces.map((space) => [String(space.id), space.name] as const)}
+          onChange={(id) => set({ spaceId: Number(id) })}
+        />
+      ) : null}
+      {bots.length > 0 ? (
+        <Question
+          label="Bot"
+          value={String(value.itemId ?? "")}
+          options={[["", "None"], ...bots.map((bot) => [String(bot.id), bot.title] as const)]}
+          onChange={(id) => set({ itemId: id === "" ? null : Number(id) })}
+        />
+      ) : null}
+      {email ? null : (
+        <label className="flex items-center gap-3 text-sm">
+          <span className="flex-1 font-medium">Only members of the team space can ask</span>
+          <Switch
+            checked={value.membersOnly}
+            onCheckedChange={(membersOnly) => set({ membersOnly })}
+          />
+        </label>
+      )}
+      {local && !email ? (
+        <p className="text-muted-foreground text-xs">
+          These services can only reach a public https address, and this one is not.
+        </p>
+      ) : null}
+    </FormDialog>
   );
 }
