@@ -63,7 +63,7 @@ check("the key is nowhere to be read", !JSON.stringify(thinks.body).includes("go
 check("nor does it go to another address", (await ana.api("admin/provider", "POST", { kind: "custom", url: "http://llm:8090/direct/openai/v1" })).status === 400);
 
 await change({ kind: "openai", key: "good-key", models: ["wave-large", "gpt-6.1-sol"] });
-const offers = async () => (await call(ana, "server.getConfig")).exit.value.providers.find((one) => one.instanceId === "opencode");
+const offers = async () => (await call(ana, "server.getConfig").catch(() => null))?.exit?.value?.providers.find((one) => one.instanceId === "opencode");
 const sol = async () => (await offers().catch(() => null))?.models.find((one) => one.slug === "company/gpt-6.1-sol");
 check("of a model that OpenCode knows, one can choose how much it thinks", await until(async () => JSON.stringify(await sol())?.includes('"high"'), 30), await sol());
 const team = (await ana.api("admin/people")).body.groups.length ? null : await ana.api("admin/groups", "POST", { name: "Reef" });
