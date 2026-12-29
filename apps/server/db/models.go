@@ -112,6 +112,15 @@ type ChannelPerson struct {
 	Place     string `json:"place"`
 }
 
+type ChatWork struct {
+	AccountID int64           `json:"accountId"`
+	Chat      string          `json:"chat"`
+	Parent    string          `json:"parent"`
+	Bot       string          `json:"bot"`
+	ReadTo    time.Time       `json:"readTo"`
+	Runs      json.RawMessage `json:"runs"`
+}
+
 type CompanyFile struct {
 	Path      string    `json:"path"`
 	Content   []byte    `json:"content"`
@@ -403,6 +412,13 @@ type ToolBuild struct {
 	Arch        string `json:"arch"`
 	Hash        string `json:"hash"`
 	Content     []byte `json:"content"`
+}
+
+type Upload struct {
+	AccountID int64     `json:"accountId"`
+	Path      string    `json:"path"`
+	ByID      int64     `json:"byId"`
+	At        time.Time `json:"at"`
 }
 
 type Usage struct {

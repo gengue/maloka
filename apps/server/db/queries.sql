@@ -538,10 +538,13 @@ returning id;
 select s.*, (u.disabled_at is not null)::bool as gone, u.name as owner from shares s join users u on u.id = s.account_id where s.id = $1;
 
 -- name: SharesOf :many
-select id, kind, source, title, access, people from shares where account_id = $1 and (kind <> 'app' or version > 0) order by updated_at desc;
+select s.id, s.kind, s.source, s.title, s.access, s.people, s.version, l.pictured, coalesce(l.at, s.updated_at)::timestamptz as updated_at
+from shares s, lateral (select min(f.at) as at, coalesce(bool_or(f.path = '.look.webp'), false)::bool as pictured from share_files f where f.share_id = s.id and f.version = s.version) l
+where s.account_id = $1 and (s.kind <> 'app' or s.version > 0) order by updated_at desc;
 
 -- name: SharedWith :many
-select s.id, s.kind, s.title, s.updated_at, u.name as author from shares s join users u on u.id = s.author_id join users o on o.id = s.account_id
+select s.id, s.kind, s.title, s.updated_at, s.version, u.name as author,
+  exists (select 1 from share_files f where f.share_id = s.id and f.version = s.version and f.path = '.look.webp') as pictured from shares s join users u on u.id = s.author_id join users o on o.id = s.account_id
 where o.disabled_at is null and (s.kind <> 'app' or s.version > 0) and s.account_id <> sqlc.arg(account_id) and s.author_id <> sqlc.arg(user_id)
   and (s.access in ('company', 'anyone') or s.access = 'people' and (sqlc.arg(email)::text = any(s.people)
     or exists (select 1 from group_members m where m.user_id = sqlc.arg(user_id) and 'team:' || m.group_id = any(s.people))))
@@ -570,6 +573,32 @@ insert into share_files (share_id, version, path, content) values ($1, $2, $3, $
 
 -- name: PageFile :one
 select content, at from share_files where share_id = $1 and version = $2 and path = $3;
+
+-- name: PageFiles :many
+select path, content from share_files where share_id = $1 and version = $2;
+
+-- name: AddLook :exec
+-- The picture of a version. No file of a page has a name like that.
+insert into share_files (share_id, version, path, content) select id, sqlc.arg(version)::int, '.look.webp', sqlc.arg(content)::bytea from shares where id = $1 on conflict do nothing;
+
+-- name: AddUpload :exec
+insert into uploads (account_id, path, by_id, at) values ($1, $2, $3, $4) on conflict (account_id, path) do update set by_id = excluded.by_id, at = excluded.at;
+
+-- name: Uploads :many
+select p.path, p.at, u.name, u.email from uploads p join users u on u.id = p.by_id where p.account_id = $1;
+
+-- name: ForgetUploads :exec
+delete from uploads where account_id = $1 and path = any(sqlc.arg(paths)::text[]);
+
+-- name: ChatWork :many
+select chat, parent, bot, read_to, runs from chat_work where account_id = $1;
+
+-- name: SetChatWork :exec
+insert into chat_work (account_id, chat, parent, bot, read_to, runs) values ($1, $2, $3, $4, $5, $6)
+on conflict (account_id, chat) do update set parent = excluded.parent, bot = excluded.bot, read_to = excluded.read_to, runs = excluded.runs;
+
+-- name: ForgetWork :exec
+with gone as (delete from uploads p where p.account_id = $1) delete from chat_work w where w.account_id = $1;
 
 -- name: PageVersions :many
 select version, min(at)::timestamptz as at from share_files where share_id = $1 group by version order by version desc;

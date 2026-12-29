@@ -361,6 +361,22 @@ func (q *Queries) AddKey(ctx context.Context, arg AddKeyParams) error {
 	return err
 }
 
+const addLook = `-- name: AddLook :exec
+insert into share_files (share_id, version, path, content) select id, $2::int, '.look.webp', $3::bytea from shares where id = $1 on conflict do nothing
+`
+
+type AddLookParams struct {
+	ID      string `json:"id"`
+	Version int32  `json:"version"`
+	Content []byte `json:"content"`
+}
+
+// The picture of a version. No file of a page has a name like that.
+func (q *Queries) AddLook(ctx context.Context, arg AddLookParams) error {
+	_, err := q.db.Exec(ctx, addLook, arg.ID, arg.Version, arg.Content)
+	return err
+}
+
 const addNote = `-- name: AddNote :one
 insert into notes (group_id, text, author_id, by_assistant) values ($1, $2, $3, $4) returning id
 `
@@ -485,6 +501,27 @@ func (q *Queries) AddToolBuild(ctx context.Context, arg AddToolBuildParams) erro
 		arg.Arch,
 		arg.Hash,
 		arg.Content,
+	)
+	return err
+}
+
+const addUpload = `-- name: AddUpload :exec
+insert into uploads (account_id, path, by_id, at) values ($1, $2, $3, $4) on conflict (account_id, path) do update set by_id = excluded.by_id, at = excluded.at
+`
+
+type AddUploadParams struct {
+	AccountID int64     `json:"accountId"`
+	Path      string    `json:"path"`
+	ByID      int64     `json:"byId"`
+	At        time.Time `json:"at"`
+}
+
+func (q *Queries) AddUpload(ctx context.Context, arg AddUploadParams) error {
+	_, err := q.db.Exec(ctx, addUpload,
+		arg.AccountID,
+		arg.Path,
+		arg.ByID,
+		arg.At,
 	)
 	return err
 }
@@ -978,6 +1015,44 @@ func (q *Queries) ChannelsOf(ctx context.Context, spaceID *int64) ([]Channel, er
 			&i.Address,
 			&i.Secret,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const chatWork = `-- name: ChatWork :many
+select chat, parent, bot, read_to, runs from chat_work where account_id = $1
+`
+
+type ChatWorkRow struct {
+	Chat   string          `json:"chat"`
+	Parent string          `json:"parent"`
+	Bot    string          `json:"bot"`
+	ReadTo time.Time       `json:"readTo"`
+	Runs   json.RawMessage `json:"runs"`
+}
+
+func (q *Queries) ChatWork(ctx context.Context, accountID int64) ([]ChatWorkRow, error) {
+	rows, err := q.db.Query(ctx, chatWork, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChatWorkRow{}
+	for rows.Next() {
+		var i ChatWorkRow
+		if err := rows.Scan(
+			&i.Chat,
+			&i.Parent,
+			&i.Bot,
+			&i.ReadTo,
+			&i.Runs,
 		); err != nil {
 			return nil, err
 		}
@@ -2354,6 +2429,29 @@ update moves set moved_at = 'epoch' where user_id = $1 and moved_at is not null 
 
 func (q *Queries) ForgetOldFiles(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, forgetOldFiles, userID)
+	return err
+}
+
+const forgetUploads = `-- name: ForgetUploads :exec
+delete from uploads where account_id = $1 and path = any($2::text[])
+`
+
+type ForgetUploadsParams struct {
+	AccountID int64    `json:"accountId"`
+	Paths     []string `json:"paths"`
+}
+
+func (q *Queries) ForgetUploads(ctx context.Context, arg ForgetUploadsParams) error {
+	_, err := q.db.Exec(ctx, forgetUploads, arg.AccountID, arg.Paths)
+	return err
+}
+
+const forgetWork = `-- name: ForgetWork :exec
+with gone as (delete from uploads p where p.account_id = $1) delete from chat_work w where w.account_id = $1
+`
+
+func (q *Queries) ForgetWork(ctx context.Context, accountID int64) error {
+	_, err := q.db.Exec(ctx, forgetWork, accountID)
 	return err
 }
 
@@ -3896,6 +3994,40 @@ func (q *Queries) PageFile(ctx context.Context, arg PageFileParams) (PageFileRow
 	return i, err
 }
 
+const pageFiles = `-- name: PageFiles :many
+select path, content from share_files where share_id = $1 and version = $2
+`
+
+type PageFilesParams struct {
+	ShareID string `json:"shareId"`
+	Version int32  `json:"version"`
+}
+
+type PageFilesRow struct {
+	Path    string `json:"path"`
+	Content []byte `json:"content"`
+}
+
+func (q *Queries) PageFiles(ctx context.Context, arg PageFilesParams) ([]PageFilesRow, error) {
+	rows, err := q.db.Query(ctx, pageFiles, arg.ShareID, arg.Version)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PageFilesRow{}
+	for rows.Next() {
+		var i PageFilesRow
+		if err := rows.Scan(&i.Path, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pageVersions = `-- name: PageVersions :many
 select version, min(at)::timestamptz as at from share_files where share_id = $1 group by version order by version desc
 `
@@ -5090,6 +5222,32 @@ func (q *Queries) SetChannelSecret(ctx context.Context, arg SetChannelSecretPara
 	return err
 }
 
+const setChatWork = `-- name: SetChatWork :exec
+insert into chat_work (account_id, chat, parent, bot, read_to, runs) values ($1, $2, $3, $4, $5, $6)
+on conflict (account_id, chat) do update set parent = excluded.parent, bot = excluded.bot, read_to = excluded.read_to, runs = excluded.runs
+`
+
+type SetChatWorkParams struct {
+	AccountID int64           `json:"accountId"`
+	Chat      string          `json:"chat"`
+	Parent    string          `json:"parent"`
+	Bot       string          `json:"bot"`
+	ReadTo    time.Time       `json:"readTo"`
+	Runs      json.RawMessage `json:"runs"`
+}
+
+func (q *Queries) SetChatWork(ctx context.Context, arg SetChatWorkParams) error {
+	_, err := q.db.Exec(ctx, setChatWork,
+		arg.AccountID,
+		arg.Chat,
+		arg.Parent,
+		arg.Bot,
+		arg.ReadTo,
+		arg.Runs,
+	)
+	return err
+}
+
 const setComputerEnvironment = `-- name: SetComputerEnvironment :exec
 update computers set environment = $2 where id = $1
 `
@@ -5724,7 +5882,8 @@ func (q *Queries) SharedSize(ctx context.Context, accountID int64) (int64, error
 }
 
 const sharedWith = `-- name: SharedWith :many
-select s.id, s.kind, s.title, s.updated_at, u.name as author from shares s join users u on u.id = s.author_id join users o on o.id = s.account_id
+select s.id, s.kind, s.title, s.updated_at, s.version, u.name as author,
+  exists (select 1 from share_files f where f.share_id = s.id and f.version = s.version and f.path = '.look.webp') as pictured from shares s join users u on u.id = s.author_id join users o on o.id = s.account_id
 where o.disabled_at is null and (s.kind <> 'app' or s.version > 0) and s.account_id <> $1 and s.author_id <> $2
   and (s.access in ('company', 'anyone') or s.access = 'people' and ($3::text = any(s.people)
     or exists (select 1 from group_members m where m.user_id = $2 and 'team:' || m.group_id = any(s.people))))
@@ -5742,7 +5901,9 @@ type SharedWithRow struct {
 	Kind      string    `json:"kind"`
 	Title     string    `json:"title"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	Version   int32     `json:"version"`
 	Author    string    `json:"author"`
+	Pictured  bool      `json:"pictured"`
 }
 
 func (q *Queries) SharedWith(ctx context.Context, arg SharedWithParams) ([]SharedWithRow, error) {
@@ -5759,7 +5920,9 @@ func (q *Queries) SharedWith(ctx context.Context, arg SharedWithParams) ([]Share
 			&i.Kind,
 			&i.Title,
 			&i.UpdatedAt,
+			&i.Version,
 			&i.Author,
+			&i.Pictured,
 		); err != nil {
 			return nil, err
 		}
@@ -5772,16 +5935,21 @@ func (q *Queries) SharedWith(ctx context.Context, arg SharedWithParams) ([]Share
 }
 
 const sharesOf = `-- name: SharesOf :many
-select id, kind, source, title, access, people from shares where account_id = $1 and (kind <> 'app' or version > 0) order by updated_at desc
+select s.id, s.kind, s.source, s.title, s.access, s.people, s.version, l.pictured, coalesce(l.at, s.updated_at)::timestamptz as updated_at
+from shares s, lateral (select min(f.at) as at, coalesce(bool_or(f.path = '.look.webp'), false)::bool as pictured from share_files f where f.share_id = s.id and f.version = s.version) l
+where s.account_id = $1 and (s.kind <> 'app' or s.version > 0) order by updated_at desc
 `
 
 type SharesOfRow struct {
-	ID     string   `json:"id"`
-	Kind   string   `json:"kind"`
-	Source string   `json:"source"`
-	Title  string   `json:"title"`
-	Access string   `json:"access"`
-	People []string `json:"people"`
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	Source    string    `json:"source"`
+	Title     string    `json:"title"`
+	Access    string    `json:"access"`
+	People    []string  `json:"people"`
+	Version   int32     `json:"version"`
+	Pictured  bool      `json:"pictured"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 func (q *Queries) SharesOf(ctx context.Context, accountID int64) ([]SharesOfRow, error) {
@@ -5800,6 +5968,9 @@ func (q *Queries) SharesOf(ctx context.Context, accountID int64) ([]SharesOfRow,
 			&i.Title,
 			&i.Access,
 			&i.People,
+			&i.Version,
+			&i.Pictured,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -6356,6 +6527,42 @@ func (q *Queries) Unshare(ctx context.Context, arg UnshareParams) (int64, error)
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const uploads = `-- name: Uploads :many
+select p.path, p.at, u.name, u.email from uploads p join users u on u.id = p.by_id where p.account_id = $1
+`
+
+type UploadsRow struct {
+	Path  string    `json:"path"`
+	At    time.Time `json:"at"`
+	Name  string    `json:"name"`
+	Email string    `json:"email"`
+}
+
+func (q *Queries) Uploads(ctx context.Context, accountID int64) ([]UploadsRow, error) {
+	rows, err := q.db.Query(ctx, uploads, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UploadsRow{}
+	for rows.Next() {
+		var i UploadsRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.At,
+			&i.Name,
+			&i.Email,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const usageByDay = `-- name: UsageByDay :many

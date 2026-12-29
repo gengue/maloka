@@ -36,6 +36,17 @@ if [ -n "$last" ] && [ "$last" != "$T3_VERSION" ]; then
   fi
 fi
 echo "$T3_VERSION" > .t3-version
+# The browser is in the image, so nobody has to download one.
+tools=.t3/tools/chrome-headless-shell
+for one in /opt/browser/*/*; do
+  at="$tools/${one#/opt/browser/}"
+  if [ ! -L "$at" ]; then
+    mkdir -p "${at%/*}"
+    rm -rf "$at"
+    ln -s "$one" "$at"
+  fi
+done
+find "$tools" -type l ! -exec test -e {} \; -delete # those of an earlier image
 # T3 Code looks for GitLab sign-ins in glab's settings. The token here is a stand-in, never a key.
 for site in ${GITLAB_SITES:-}; do
   host=${site%%/*}

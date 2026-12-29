@@ -37,7 +37,7 @@ At the limit, the company's AI models stop until the next month or until an admi
 
 ## Space
 
-Your files, chats and what the assistant installs can take 20 GB together, unless your administrator set another amount. Over that, the company's models stop until you delete something in **Files**. Maloka counts about every ten minutes, so it can take a moment to notice.
+Your files, chats and what the assistant installs can take 20 GB together, unless your administrator set another amount. Over that, the company's models stop until you delete something in **Library**. Maloka counts about every ten minutes, so it can take a moment to notice.
 
 ## When your assistant turns off
 
@@ -45,7 +45,7 @@ It turns off after some hours without use, or earlier when the server needs the 
 
 ## Take your data with you
 
-**Files**, **Download all** gives you all your files at once. It does not include chats. [Share a copy](files-and-sharing.md#share-a-file-or-a-chat) of a chat to read it outside the app, or ask the assistant to save what you need as a file.
+**Library**, **Files**, **Download all** gives you all your files at once. It does not include chats. [Share a copy](files-and-sharing.md#share-a-file-or-a-chat) of a chat to read it outside the app, or ask the assistant to save what you need as a file.
 
 ## When you leave
 

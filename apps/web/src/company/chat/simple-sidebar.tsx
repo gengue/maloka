@@ -14,7 +14,6 @@ import {
   EllipsisIcon,
   PlusIcon,
   SearchIcon,
-  StoreIcon,
 } from "lucide-react";
 import { useMessages } from "gt-react";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -48,6 +47,7 @@ import { api, type Item } from "../shared/api";
 import { myAdmin } from "../admin/admin";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useBotOf, useFace } from "./chat-face";
+import { DOCK } from "../shared/pages";
 import { CompanyLogo, Logo } from "../shared/logo";
 import { askedByMain, atWork, isMain, useChats, useMyBots, WORKING } from "./main-chat";
 import { usePlace } from "./place";
@@ -56,7 +56,7 @@ import { me } from "../shared/me";
 import { chatTitle } from "../files/sharing";
 import { AccountMenu } from "../account/account-menu";
 import { Waiting } from "../account/company-menu";
-import { failed, Hint, Tile, useNow } from "../shared/parts";
+import { Ago, failed, Hint, Tile, useNow } from "../shared/parts";
 
 const MOST_BOTS = 8;
 const SOME_DONE = 20;
@@ -74,11 +74,15 @@ export function SimpleSidebar() {
   const all = useChats().toSorted((a, b) => lastUse(b) - lastUse(a));
   const botOf = useBotOf();
   const mine = all.filter((thread) => !ofMain(thread) && isListedThreadLineage(thread.lineage));
-  const bots = useMyBots()
+  const [allBots, setAllBots] = useState(false);
+  const everyBot = useMyBots()
     .map((bot) => ({ bot, thread: mine.find((thread) => botOf(thread) === bot.slug) }))
-    .toSorted((a, b) => (b.thread ? lastUse(b.thread) : 0) - (a.thread ? lastUse(a.thread) : 0))
-    .slice(0, MOST_BOTS);
-  const threads = mine.filter((thread) => !bots.some((one) => one.thread === thread));
+    .toSorted((a, b) => (b.thread ? lastUse(b.thread) : 0) - (a.thread ? lastUse(a.thread) : 0));
+  const bots = allBots ? everyBot : everyBot.slice(0, MOST_BOTS);
+  // Those of the bots that are not in sight stay in the list below, wherever "All bots" is.
+  const threads = mine.filter(
+    (thread) => !everyBot.slice(0, MOST_BOTS).some((one) => one.thread === thread),
+  );
   const asked = all.filter(askedByMain).slice(0, 6);
   const now = useNow();
   const today = new Date(now).setHours(0, 0, 0, 0);
@@ -156,6 +160,22 @@ export function SimpleSidebar() {
                   <Bot key={one.bot.id} {...one} pathname={pathname} />
                 ))}
               </SidebarMenu>
+              <div className="flex h-8 items-center gap-1 pr-1.5 pl-2">
+                {everyBot.length > MOST_BOTS ? (
+                  <button
+                    type="button"
+                    aria-expanded={allBots}
+                    onClick={() => setAllBots(!allBots)}
+                    className="company-quiet"
+                  >
+                    {allBots ? "Fewer bots" : "All bots"}
+                  </button>
+                ) : null}
+                <Link to="/skills" hash="bots" data-goes className="company-quiet ml-auto">
+                  <PlusIcon className="size-3.5" />
+                  Add bot
+                </Link>
+              </div>
             </SidebarGroup>
             {["Needs you", "Working", "Pinned", ...BY_DATE, "Later"].map((group) => {
               const own = threads.filter((thread) => groupOf(thread) === group);
@@ -199,17 +219,20 @@ export function SimpleSidebar() {
       ) : null}
       <UpdateButton />
       <div className="flex shrink-0 flex-col gap-0.5 border-(--company-line) border-t p-2">
-        <Link
-          to="/skills"
-          data-goes
-          aria-current={pathname === "/skills" ? "page" : undefined}
-          className="company-foot"
-        >
-          <span className="flex size-8 items-center justify-center text-sidebar-muted-foreground">
-            <StoreIcon className="size-4.5" />
-          </span>
-          Marketplace
-        </Link>
+        <nav className="grid grid-cols-3">
+          {DOCK.map(({ to, name, icon: Icon }) => (
+            <Link
+              key={to}
+              to={to}
+              data-goes
+              aria-current={pathname === to ? "page" : undefined}
+              className="company-dock"
+            >
+              <Icon className="size-4.5" />
+              {name}
+            </Link>
+          ))}
+        </nav>
         <AccountMenu />
       </div>
     </div>
@@ -622,16 +645,6 @@ const lastUse = (thread: EnvironmentThreadShell) =>
   Date.parse(thread.latestUserMessageAt ?? thread.createdAt);
 
 /** How long ago, in as little as possible: 5m, 3h, Mon, 2 Dec. */
-function Ago({ at }: { at: number }): string {
-  const minutes = Math.floor((useNow() - at) / 60_000);
-  if (minutes < 1) return "now";
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;
-  const how: Intl.DateTimeFormatOptions =
-    minutes < 6 * 24 * 60 ? { weekday: "short" } : { day: "numeric", month: "short" };
-  return new Date(at).toLocaleDateString("en", how);
-}
-
 /** Opens an empty chat, with some text already written if given. */
 export function useNewChat(): (prompt?: string) => Promise<void> {
   const projects = useProjects();

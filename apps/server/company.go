@@ -353,13 +353,17 @@ func (a *App) upload(replaces bool) func(http.ResponseWriter, *http.Request, db.
 		if _, _, err := a.startForAPI(r.Context(), user.ID); err != nil {
 			return err
 		}
+		at := time.Now().Truncate(time.Second) // more does not fit in a tar
 		if replaces {
-			err = a.put(r.Context(), user.ID, name, r.ContentLength, r.Body)
+			err = a.put(r.Context(), user.ID, name, at, r.ContentLength, r.Body)
 		} else {
-			name, err = a.add(r.Context(), user.ID, name, r.ContentLength, r.Body)
+			name, err = a.add(r.Context(), user.ID, name, at, r.ContentLength, r.Body)
 		}
 		if err != nil {
 			return err
+		}
+		if err := a.q.AddUpload(r.Context(), db.AddUploadParams{AccountID: user.ID, Path: path.Clean(name), ByID: person(r, user).ID, At: at}); err != nil {
+			log.Println("upload:", err) // the file is there
 		}
 		return reply(w, name)
 	}
@@ -377,12 +381,12 @@ rm -- "$1"
 printf %s "$to"`
 
 // add writes a file in the work folder of an environment that is on, never over another one, and says the name it got.
-func (a *App) add(ctx context.Context, account int64, name string, size int64, content io.Reader) (string, error) {
+func (a *App) add(ctx context.Context, account int64, name string, at time.Time, size int64, content io.Reader) (string, error) {
 	run := func(ctx context.Context, command ...string) ([]byte, error) {
 		return a.envs.on(account).docker.Run(ctx, a.envs.name(account), workFolder, command...)
 	}
 	sent, ending := ".upload-"+rand.Text(), path.Ext(name)
-	err := a.put(ctx, account, sent, size, content)
+	err := a.put(ctx, account, sent, at, size, content)
 	var got []byte
 	if err == nil {
 		got, err = run(ctx, "sh", "-c", freeName, "sh", sent, strings.TrimSuffix(name, ending), ending)
@@ -397,21 +401,21 @@ func (a *App) add(ctx context.Context, account int64, name string, size int64, c
 	return string(got), nil
 }
 
-// put writes a file in the work folder of an environment that is on.
-func (a *App) put(ctx context.Context, account int64, name string, size int64, content io.Reader) error {
+// put writes a file in the work folder of an environment that is on, and "at" is when it says it changed.
+func (a *App) put(ctx context.Context, account int64, name string, at time.Time, size int64, content io.Reader) error {
 	from, to := io.Pipe()
 	defer from.Close()
 	go func() {
 		t := tar.NewWriter(to)
 		var err error
 		// Folders are named too, or Docker makes the missing ones as root and the assistant cannot change them.
-		for at, letter := range name {
+		for i, letter := range name {
 			if letter == '/' && err == nil {
-				err = t.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: name[:at+1], Mode: 0o755, Uid: envUser, Gid: envUser, ModTime: time.Now()})
+				err = t.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: name[:i+1], Mode: 0o755, Uid: envUser, Gid: envUser, ModTime: at})
 			}
 		}
 		if err == nil {
-			err = t.WriteHeader(&tar.Header{Name: name, Size: size, Mode: 0o644, Uid: envUser, Gid: envUser, ModTime: time.Now()})
+			err = t.WriteHeader(&tar.Header{Name: name, Size: size, Mode: 0o644, Uid: envUser, Gid: envUser, ModTime: at})
 		}
 		if err == nil {
 			_, err = io.Copy(t, content)
