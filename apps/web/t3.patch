@@ -75,6 +75,36 @@ index fbf05f4c..90e52630 100644
            <div id="boot-shell-progress" hidden>
              <p id="boot-shell-progress-title">Finishing update</p>
              <div id="boot-shell-progress-track" aria-hidden="true">
+diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
+index 979f2ec5..fc603162 100644
+--- a/apps/web/src/appInit.tsx
++++ b/apps/web/src/appInit.tsx
+@@ -30,8 +30,8 @@ import { startThreadNotifications } from "./components/ThreadNotificationCoordin
+ import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
+ import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
+ import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
+-import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
+-import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
++import { APP_DISPLAY_NAME } from "./branding";
++import { resolveWindowTitle } from "./branding.logic";
+ import { isElectron } from "./env";
+ import { navigateHistory, skipEmbeddedPages } from "./navigationHistory";
+ import { registerMenuAction } from "./shortcuts/dispatcher";
+@@ -185,13 +185,7 @@ function startDocumentTitle(router: AppRouter): void {
+             ),
+           );
+     const title = resolveWindowTitle({
+-      appDisplayName: resolveServerBackedAppDisplayName({
+-        baseName: APP_BASE_NAME,
+-        fallbackDisplayName: APP_DISPLAY_NAME,
+-        fallbackStageLabel: APP_STAGE_LABEL,
+-        primaryServerVersion:
+-          appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
+-      }),
++      appDisplayName: APP_DISPLAY_NAME,
+       projectTitle: project ? (scratchProjectDefaultLabel(project, m) ?? project.title) : null,
+       threadTitle: thread?.title ?? null,
+       ...(getClientSettings().screenReaderWindowTitle && {
 diff --git a/apps/web/src/bootstrap.ts b/apps/web/src/bootstrap.ts
 index bb68a57a..8ceab232 100644
 --- a/apps/web/src/bootstrap.ts
@@ -687,6 +717,38 @@ index b4ca6304..08962d94 100644
        ),
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
+diff --git a/apps/web/src/components/SidebarStageBackdrop.tsx b/apps/web/src/components/SidebarStageBackdrop.tsx
+index 1e34bc2e..55b53064 100644
+--- a/apps/web/src/components/SidebarStageBackdrop.tsx
++++ b/apps/web/src/components/SidebarStageBackdrop.tsx
+@@ -1,10 +1,7 @@
+-import { useAtomValue } from "@effect/atom-react";
+ import type { EnvironmentIdentificationMode } from "@t3tools/contracts/settings";
+ import { useId } from "react";
+ 
+ import { APP_STAGE_LABEL } from "../branding";
+-import { resolveServerBackedAppStageLabel } from "../branding.logic";
+-import { primaryServerConfigAtom } from "../state/server";
+ 
+ export type SidebarStageBackdropVariant = "nightly" | "dev";
+ export type EnvironmentIdentificationPillLabel = "Dev" | "Nightly";
+@@ -36,15 +33,7 @@ export function resolveEnvironmentIdentificationPillLabel(
+ }
+ 
+ export function useEnvironmentStageLabel(): string {
+-  const primaryServerVersion = useAtomValue(
+-    primaryServerConfigAtom,
+-    (config) => config?.environment.serverVersion ?? null,
+-  );
+-
+-  return resolveServerBackedAppStageLabel({
+-    primaryServerVersion,
+-    fallbackStageLabel: APP_STAGE_LABEL,
+-  });
++  return APP_STAGE_LABEL;
+ }
+ 
+ export function useSidebarStageBackdropVariant(
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
 index 05aca846..ef1a9695 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
