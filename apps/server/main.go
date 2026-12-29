@@ -79,6 +79,19 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	})
 }
 
+// connect opens the database without its JIT: compiling the sums of what was used costs more than it saves.
+// It is not in DATABASE_URL because pg_dump and psql refuse it there.
+func connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	config, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	if _, set := config.ConnConfig.RuntimeParams["jit"]; !set {
+		config.ConnConfig.RuntimeParams["jit"] = "off"
+	}
+	return pgxpool.NewWithConfig(ctx, config)
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -89,7 +102,7 @@ func main() {
 		return
 	}
 	config := loadConfig()
-	pool, err := pgxpool.New(ctx, config.DatabaseURL)
+	pool, err := connect(ctx, config.DatabaseURL)
 	if err != nil {
 		log.Fatal(err)
 	}

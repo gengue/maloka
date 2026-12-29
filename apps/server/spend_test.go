@@ -139,3 +139,13 @@ func TestSpending(t *testing.T) {
 		t.Error("the platform's own calls went over:", fmt.Sprintf("%d for $%.2f", calls, usd))
 	}
 }
+
+func TestDatabaseWithoutJIT(t *testing.T) {
+	if sim == "" {
+		t.Skip("needs INTEG_DB and INTEG_SIM")
+	}
+	var jit string
+	if err := newApp(t.Context(), t.TempDir()).pool.QueryRow(t.Context(), "show jit").Scan(&jit); err != nil || jit != "off" {
+		t.Errorf("jit is %q: %v", jit, err)
+	}
+}
