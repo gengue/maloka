@@ -15,18 +15,15 @@ import (
 
 type marketItem struct {
 	ID, Revision                      int64
-	Slug, Role, Body, Icon            string
+	Slug, Role, Kind, Body, Icon      string
 	Private, Everyone, Mine, Verified bool
 	CanPublish                        bool
+	GroupID                           *int64
 }
 
 func (p *tester) market(t *testing.T, slug string) (found marketItem) {
 	t.Helper()
-	var l struct{ Items []marketItem }
-	if status, out := p.do(t, "GET", "/company/catalog", nil); status != 200 || json.Unmarshal(out, &l) != nil {
-		t.Fatal(status, string(out))
-	}
-	for _, i := range l.Items {
+	for _, i := range p.catalog(t).Items {
 		if i.Slug == slug || i.Private && strings.HasPrefix(i.Slug, slug+"-") {
 			return i
 		}
