@@ -1,8 +1,8 @@
 diff --git a/apps/web/index.html b/apps/web/index.html
-index fbf05f4c..faf38fc7 100644
+index fbf05f4c..90e52630 100644
 --- a/apps/web/index.html
 +++ b/apps/web/index.html
-@@ -8,8 +8,31 @@
+@@ -8,8 +8,19 @@
      />
      <meta name="theme-color" content="#000000" />
      <link rel="icon" href="/favicon.ico" sizes="48x48" />
@@ -17,24 +17,12 @@ index fbf05f4c..faf38fc7 100644
 +          if (localStorage.getItem("t3code:theme-appearance-mode") === null)
 +            localStorage.setItem("t3code:theme-appearance-mode", "system");
 +        }
-+        // Whoever had one that is gone gets it too, unless they made their own with that name.
-+        const own = ["t3code:themes:v1", "t3code:environment-themes:v1"].map((key) =>
-+          localStorage.getItem(key),
-+        );
-+        for (const gone of ['"passion-fruit"', '"guava"', '"river"']) {
-+          if (own.join().includes(gone)) continue;
-+          if (JSON.stringify(localStorage.getItem("t3code:theme")) === gone)
-+            localStorage.setItem("t3code:theme", "maloka");
-+          const halves = localStorage.getItem("t3code:theme-halves:v1");
-+          if (halves?.includes(gone))
-+            localStorage.setItem("t3code:theme-halves:v1", halves.replaceAll(gone, '"maloka"'));
-+        }
 +      } catch {}
 +    </script>
      <script>
        (() => {
          const LIGHT_BACKGROUND = "#ffffff";
-@@ -52,6 +75,34 @@
+@@ -52,6 +63,34 @@
          // Keep this small boot-time copy in sync with the built-in palettes so
          // the selected theme is visible before the app has mounted.
          const BUILT_IN_THEME_PALETTES = {
@@ -69,7 +57,7 @@ index fbf05f4c..faf38fc7 100644
            "t3-chat": {
              light: {
                background: "oklch(0.982446 0.010114 325.653)",
-@@ -133,6 +184,8 @@
+@@ -133,6 +172,8 @@
            "system",
            "light",
            "dark",
@@ -78,7 +66,7 @@ index fbf05f4c..faf38fc7 100644
            "t3-chat",
            "grove",
            "ocean",
-@@ -741,7 +794,7 @@
+@@ -741,7 +782,7 @@
      <div id="root">
        <div id="boot-shell">
          <div id="boot-shell-card" aria-label="T3 Code splash screen">
@@ -191,7 +179,7 @@ index c610de97..326e99a3 100644
          <SidebarControl showSidebar={showSidebar} />
          {isElectron ? <HistorySwipeNavigation /> : null}
 diff --git a/apps/web/src/components/ChatMarkdown.tsx b/apps/web/src/components/ChatMarkdown.tsx
-index b8d119e6..9c1dc4de 100644
+index b8d119e6..7ff716ce 100644
 --- a/apps/web/src/components/ChatMarkdown.tsx
 +++ b/apps/web/src/components/ChatMarkdown.tsx
 @@ -1,3 +1,4 @@
@@ -199,19 +187,7 @@ index b8d119e6..9c1dc4de 100644
  import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
  import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-@@ -468,7 +469,10 @@ type MarkdownComponents = {
- };
- 
- const parseChatThreadLinkHref = (href: string, environmentId: EnvironmentId | null) =>
--  parseThreadLinkHref(href, threadLinkOrigins(environmentId));
-+  // What people share here is a page, not a chat.
-+  href.startsWith(`${location.origin}/shared/`)
-+    ? null
-+    : parseThreadLinkHref(href, threadLinkOrigins(environmentId));
- 
- const NO_MARKDOWN_EDITORS: ReadonlyArray<EditorId> = [];
- 
-@@ -1665,6 +1669,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
+@@ -1665,6 +1666,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
          <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
        );
      }
@@ -221,7 +197,7 @@ index b8d119e6..9c1dc4de 100644
      if (threadLink) {
        const written = hastPlainTextDeep(node);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 4b9f3b90..ebfd84d9 100644
+index 4b9f3b90..68cf0f3c 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -1,3 +1,10 @@
@@ -352,14 +328,16 @@ index 4b9f3b90..ebfd84d9 100644
                          <ComposerSurface.Host
                            inert={queuedRunEdit.isSaving}
                            aria-busy={queuedRunEdit.isSaving}
-@@ -4730,6 +4777,16 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4730,6 +4777,18 @@ export default function ChatView(props: ChatViewProps) {
                              data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                              className="relative z-0"
                            >
 +                            {isSimple() && isDraftHeroState ? <Starters /> : null}
-+                            {isSimple() && isMain(activeThread.id) ? (
++                            {isSimple() &&
++                            isMain(activeThread.id) &&
++                            timelineMessages.length === 0 &&
++                            !threadDetailLoading ? (
 +                              <MainChat
-+                                empty={timelineMessages.length === 0 && !threadDetailLoading}
 +                                write={(text) => {
 +                                  setComposerDraftPrompt(composerDraftTarget, text);
 +                                  scheduleComposerFocusStable();
@@ -369,7 +347,7 @@ index 4b9f3b90..ebfd84d9 100644
                              {showComposerContextStrip && (
                                <div className="pointer-events-auto">
                                  <BranchToolbar
-@@ -4828,7 +4885,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4828,7 +4887,7 @@ export default function ChatView(props: ChatViewProps) {
                />
              ) : null}
  
@@ -378,7 +356,7 @@ index 4b9f3b90..ebfd84d9 100644
                <>
                  <BranchRestoreConfirmHost
                    threadKey={activeThreadKey}
-@@ -4908,6 +4965,21 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4908,6 +4967,21 @@ export default function ChatView(props: ChatViewProps) {
                      contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
                    }}
                    taskList={detailsTaskList}
@@ -400,7 +378,7 @@ index 4b9f3b90..ebfd84d9 100644
                  />
  
                  <PullRequestThreadDialogHost
-@@ -5008,6 +5080,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -5008,6 +5082,7 @@ export default function ChatView(props: ChatViewProps) {
            onAddPullRequests={addPullRequestsSurfaceStable}
            onAddDevice={addDeviceSurfaceStable}
            onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
@@ -528,16 +506,17 @@ index 43c7cbd0..77779dda 100644
    return (
      <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
 diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
-index 0933370c..139fa13e 100644
+index 0933370c..33016a44 100644
 --- a/apps/web/src/components/RightPanelTabs.tsx
 +++ b/apps/web/src/components/RightPanelTabs.tsx
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
 +import { isSimple } from "../company/shared/me";
 +import { panelFor } from "../company/chat/plain";
++import { screenAction } from "../company/chat/screen-tab";
  import { useAtomValue } from "@effect/atom-react";
  import { mSource, msg, T, useGT, useMessages } from "gt-react";
  import { contextMenuSourceOf } from "../contextMenuSource";
-@@ -55,6 +57,7 @@ import {
+@@ -55,6 +58,7 @@ import {
    Volume2Icon,
    VolumeOffIcon,
    WorkflowIcon,
@@ -545,7 +524,7 @@ index 0933370c..139fa13e 100644
  } from "lucide-react";
  import {
    type KeyboardEvent as ReactKeyboardEvent,
-@@ -181,6 +184,7 @@ export interface RightPanelTabsProps {
+@@ -181,6 +185,7 @@ export interface RightPanelTabsProps {
    onAddDevice: () => void;
    /** Absent where subagents are not offered (e.g. non-thread pages). */
    onAddSubagents?: (() => void) | undefined;
@@ -553,7 +532,7 @@ index 0933370c..139fa13e 100644
    /** Absent where side chats are not offered. */
    onAddSideChat?: (() => void) | undefined;
    browserAvailable: boolean;
-@@ -376,6 +380,7 @@ function RightPanelEmptyState(props: {
+@@ -376,6 +381,7 @@ function RightPanelEmptyState(props: {
    onAddDevice: () => void;
    /** Absent where subagents are not offered. */
    onAddSubagents?: (() => void) | undefined;
@@ -561,7 +540,7 @@ index 0933370c..139fa13e 100644
    /** Absent where side chats are not offered. */
    onAddSideChat?: (() => void) | undefined;
    browserAvailable: boolean;
-@@ -393,7 +398,7 @@ function RightPanelEmptyState(props: {
+@@ -393,7 +399,7 @@ function RightPanelEmptyState(props: {
    const messages = useMessages();
    const [highlight, setHighlight] = useState(-1);
  
@@ -570,26 +549,15 @@ index 0933370c..139fa13e 100644
      {
        label: msg("Browser"),
        icon: Globe2,
-@@ -453,6 +458,18 @@ function RightPanelEmptyState(props: {
+@@ -453,6 +459,7 @@ function RightPanelEmptyState(props: {
        disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
        onClick: props.onAddDevice,
      },
-+    ...(props.onAddScreen
-+      ? [
-+          {
-+            label: "Screen",
-+            icon: MonitorIcon,
-+            shortcut: "C",
-+            available: true,
-+            disabledReason: "",
-+            onClick: props.onAddScreen,
-+          },
-+        ]
-+      : []),
++    ...screenAction(props.onAddScreen),
      ...(props.onAddSubagents
        ? [
            {
-@@ -480,7 +497,7 @@ function RightPanelEmptyState(props: {
+@@ -480,7 +487,7 @@ function RightPanelEmptyState(props: {
            },
          ]
        : []),
@@ -598,7 +566,7 @@ index 0933370c..139fa13e 100644
  
    type SurfaceAction = (typeof actions)[number];
  
-@@ -563,7 +580,7 @@ function RightPanelEmptyState(props: {
+@@ -563,7 +570,7 @@ function RightPanelEmptyState(props: {
      >
        <div className="w-full max-w-xs py-6">
          <h3 className="mb-3 text-center font-medium text-foreground text-sm">
@@ -607,7 +575,7 @@ index 0933370c..139fa13e 100644
          </h3>
          <div className="flex flex-col gap-0.5">
            {actions.map((action) =>
-@@ -598,7 +615,7 @@ function RightPanelEmptyState(props: {
+@@ -598,7 +605,7 @@ function RightPanelEmptyState(props: {
                    >
                      {messages(action.label)}
                    </span>
@@ -616,7 +584,7 @@ index 0933370c..139fa13e 100644
                  </button>
                  {action.label === "Browser" && props.browserProfiles.length > 1 ? (
                    <Menu>
-@@ -642,7 +659,7 @@ function RightPanelEmptyState(props: {
+@@ -642,7 +649,7 @@ function RightPanelEmptyState(props: {
                    >
                      {actionIcon(action, "size-4")}
                      <span className="min-w-0 flex-1 truncate">{messages(action.label)}</span>
@@ -625,7 +593,7 @@ index 0933370c..139fa13e 100644
                    </div>
                  }
                />
-@@ -678,8 +695,10 @@ function surfaceTitle(
+@@ -678,8 +685,10 @@ function surfaceTitle(
        return `#${surface.number}`;
      case "pull-requests":
        return resolve(msg("Linked items"));
@@ -637,7 +605,7 @@ index 0933370c..139fa13e 100644
      case "issue":
        // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
        return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
-@@ -782,6 +801,8 @@ function SurfaceIcon({
+@@ -782,6 +791,8 @@ function SurfaceIcon({
        );
      case "pull-requests":
        return <PullRequestGlyph.link className="size-3 shrink-0" />;
@@ -646,7 +614,7 @@ index 0933370c..139fa13e 100644
      case "subagents":
        return (
          <>
-@@ -1367,7 +1388,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+@@ -1367,7 +1378,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
      });
    };
  
@@ -655,26 +623,15 @@ index 0933370c..139fa13e 100644
      {
        label: msg("Browser"),
        icon: Globe2,
-@@ -1426,6 +1447,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+@@ -1426,6 +1437,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
        disabledReason: messages(SURFACE_DISABLED_REASONS.device),
        onClick: props.onAddDevice,
      },
-+    ...(props.onAddScreen
-+      ? [
-+          {
-+            label: "Screen",
-+            icon: MonitorIcon,
-+            shortcut: "C",
-+            available: true,
-+            disabledReason: "",
-+            onClick: props.onAddScreen,
-+          },
-+        ]
-+      : []),
++    ...screenAction(props.onAddScreen),
      ...(props.onAddSubagents
        ? [
            {
-@@ -1451,7 +1484,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+@@ -1451,7 +1463,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
            },
          ]
        : []),
@@ -683,7 +640,7 @@ index 0933370c..139fa13e 100644
    const canAddSurface = addSurfaceActions.some((action) => action.available);
  
    if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
-@@ -1997,6 +2030,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+@@ -1997,6 +2009,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
              onAddPullRequests={props.onAddPullRequests}
              onAddDevice={props.onAddDevice}
              onAddSubagents={props.onAddSubagents}
@@ -714,7 +671,7 @@ index b4ca6304..08962d94 100644
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 05aca846..095cc35a 100644
+index 05aca846..e8500548 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -1,3 +1,4 @@
@@ -735,7 +692,7 @@ index 05aca846..095cc35a 100644
      !messageHasPreparingImages &&
      !isEditingQueuedMessage;
 +  // A message may wait for the connection, and for what it tells about models and permissions
-+  // (company/chat/sendOnceAwake). An answer may not.
++  // (company/chat/send-once-awake). An answer may not.
 +  const isForbidden = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
 +  const asleep =
 +    environmentUnavailable !== null ||
@@ -1013,47 +970,24 @@ index 75c51d6a..3c7cf0e0 100644
              variant="ghost"
              size="sm"
 diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
-index 5579c782..13afcd54 100644
+index 5579c782..7a7f2139 100644
 --- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
 +++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
-@@ -1,3 +1,5 @@
-+import { useNavigate } from "@tanstack/react-router";
-+import { hasScreen, ScreenTab } from "../../company/chat/screen-tab";
+@@ -1,3 +1,4 @@
++import { ScreenTab } from "../../company/chat/screen-tab";
  import { useGT } from "gt-react";
  import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
  import type { EditorId } from "@t3tools/contracts/editor";
-@@ -407,6 +409,9 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
+@@ -407,6 +408,9 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
            <ThreadPullRequestsPanel threadRef={threadRef} />
          </Suspense>
        );
 +    case "screen":
 +      // Not only hidden: the viewer lets go of the screen when it leaves.
-+      return visible ? <ScreenSurface threadRef={threadRef} /> : null;
++      return visible ? <ScreenTab chat={threadRef} /> : null;
      case "subagents":
        return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
      case "thread":
-@@ -459,3 +464,21 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
-       return null;
-   }
- }
-+
-+function ScreenSurface({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-+  const navigate = useNavigate();
-+  if (!hasScreen()) return null;
-+  return (
-+    <div className="flex h-full min-h-0 flex-col">
-+      <ScreenTab
-+        chat={threadRef}
-+        onOpenChat={(threadId) =>
-+          void navigate({
-+            to: "/$environmentId/$threadId",
-+            params: { environmentId: threadRef.environmentId, threadId },
-+          })
-+        }
-+      />
-+    </div>
-+  );
-+}
 diff --git a/apps/web/src/components/chat/SkillInlineText.tsx b/apps/web/src/components/chat/SkillInlineText.tsx
 index 6b75b818..ef5dfe90 100644
 --- a/apps/web/src/components/chat/SkillInlineText.tsx
@@ -1666,17 +1600,17 @@ index dfad78a7..e5f2cccc 100644
        mode,
        colors: STANDARD_THEME_PREVIEW_COLORS[mode],
 diff --git a/apps/web/src/components/settings/ThemeSettings.tsx b/apps/web/src/components/settings/ThemeSettings.tsx
-index 192817c0..97981150 100644
+index 192817c0..b651f1f0 100644
 --- a/apps/web/src/components/settings/ThemeSettings.tsx
 +++ b/apps/web/src/components/settings/ThemeSettings.tsx
-@@ -27,6 +27,7 @@ import {
-   EMBER_THEME,
-   GROVE_THEME,
+@@ -29,6 +29,7 @@ import {
    IRIS_THEME,
-+  MALOKA_THEMES,
    OCEAN_THEME,
  } from "../../themePalette";
++import { MALOKA_THEMES } from "@t3tools/shared/themePalettes";
  import {
+   AlertDialog,
+   AlertDialogClose,
 @@ -57,6 +58,7 @@ import { ThemeWireframe } from "./ThemeWireframe";
  import { T, useGT, plural, part } from "gt-react";
  
@@ -1931,7 +1865,7 @@ index cd4e6a1c..08d4b0b1 100644
  export const THREAD_MAIN_CONTENT_MIN_WIDTH = 40 * 16;
  
 diff --git a/apps/web/src/components/ui/standalone-page.tsx b/apps/web/src/components/ui/standalone-page.tsx
-index 987c4c09..6a8ce300 100644
+index 987c4c09..bb3179b7 100644
 --- a/apps/web/src/components/ui/standalone-page.tsx
 +++ b/apps/web/src/components/ui/standalone-page.tsx
 @@ -1,7 +1,6 @@
@@ -1952,7 +1886,7 @@ index 987c4c09..6a8ce300 100644
 -          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
 -          <span className="text-lg font-medium tracking-tight">Code</span>
 -        </span>
-+        <span className="font-medium text-foreground">{me?.product}</span>
++        <span className="font-medium text-foreground">{me.product}</span>
          {context ? <span className="text-sm">{context}</span> : null}
        </div>
        <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
@@ -2089,7 +2023,7 @@ index 17e1a8b8..249ee166 100644
      const currentRouteTarget = getCurrentRouteTarget();
      const carrySourceShell =
 diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
-index 972e781e..ea0db390 100644
+index 972e781e..b6aee1cb 100644
 --- a/apps/web/src/hooks/useThreadActionMenu.ts
 +++ b/apps/web/src/hooks/useThreadActionMenu.ts
 @@ -62,6 +62,7 @@ import {
@@ -2100,79 +2034,25 @@ index 972e781e..ea0db390 100644
  import { useNewThreadHandler } from "./useHandleNewThread";
  import { useClientSettings } from "./useSettings";
  import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
-@@ -148,37 +149,41 @@ export function useThreadActionMenu(input: {
-     const groups = joinableGroups([thread]);
-     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
-     const wasPoppedOut = isThreadPoppedOut(threadRef);
--    const items = buildThreadActionMenuItems(
--      {
--        canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
--        canTriage: threadTriagePermitted(threadRef.environmentId),
--        canFind: onFind !== undefined,
--        // With Labs off, an open window still offers its way back.
--        canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
--        isPoppedOut: wasPoppedOut,
--        canRename: onStartRename !== undefined,
--        ...(groups ? { grouped: !!thread.group, groups } : {}),
--        branch: thread.branch ?? null,
--        isPinned: thread.pinnedAt != null,
--        isSettled: supports.settlement && thread.settledOverride === "settled",
--        autoSettleEnabled: thread.autoSettleDisabledAt == null,
--        isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
--        canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
--        isRegeneratingTitle,
--        isRunning: !threadRuntimeCanArchive(thread.runtime),
--        hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
--        supports,
--        snoozePresets,
--        canShareWithGuest,
--        canMoveWorkspace: canMoveThreadWorkspace(thread),
--        canContinueElsewhere:
--          threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
--        canTurnIntoProject: canTurnThreadIntoProject(threadRef),
--        ...(shortcutLabel ? { shortcutLabel } : {}),
--      },
--      m,
-+    const items = forMode(
-+      buildThreadActionMenuItems(
-+        {
-+          canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
-+          canTriage: threadTriagePermitted(threadRef.environmentId),
-+          canFind: onFind !== undefined,
-+          // With Labs off, an open window still offers its way back.
-+          canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
-+          isPoppedOut: wasPoppedOut,
-+          canRename: onStartRename !== undefined,
-+          ...(groups ? { grouped: !!thread.group, groups } : {}),
-+          branch: thread.branch ?? null,
-+          isPinned: thread.pinnedAt != null,
-+          isSettled: supports.settlement && thread.settledOverride === "settled",
-+          autoSettleEnabled: thread.autoSettleDisabledAt == null,
-+          isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
-+          canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
-+          isRegeneratingTitle,
-+          isRunning: !threadRuntimeCanArchive(thread.runtime),
-+          hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
-+          supports,
-+          snoozePresets,
-+          canShareWithGuest,
-+          canMoveWorkspace: canMoveThreadWorkspace(thread),
-+          canContinueElsewhere:
-+            threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
-+          canTurnIntoProject: canTurnThreadIntoProject(threadRef),
-+          ...(shortcutLabel ? { shortcutLabel } : {}),
-+        },
-+        m,
-+      ),
-+      thread,
+@@ -179,6 +180,7 @@ export function useThreadActionMenu(input: {
+       m,
      );
      const run = async (action: ThreadActionMenuId) => {
 +      if (companyAction(action, thread)) return;
        const api = readLocalApi();
        if (!api) return;
        if (
+@@ -445,7 +447,7 @@ export function useThreadActionMenu(input: {
+           return;
+       }
+     };
+-    return { items, run };
++    return { items: forMode(items, thread), run };
+   };
+ 
+   const openMenu = (position: { x: number; y: number }, source?: ContextMenuSource) => {
 diff --git a/apps/web/src/localApi.ts b/apps/web/src/localApi.ts
-index e0849180..617f4783 100644
+index e0849180..bb6c59c4 100644
 --- a/apps/web/src/localApi.ts
 +++ b/apps/web/src/localApi.ts
 @@ -1,3 +1,4 @@
@@ -2337,63 +2217,6 @@ index 35fbfb12..204babed 100644
      const dispatch = threadEnvironment.startTurn.run(registry, target);
      const { environmentId, input } = target;
      if (input.bootstrap) return dispatch;
-diff --git a/apps/web/src/themeBoot.test.ts b/apps/web/src/themeBoot.test.ts
-index 1873825b..88f90070 100644
---- a/apps/web/src/themeBoot.test.ts
-+++ b/apps/web/src/themeBoot.test.ts
-@@ -11,6 +11,7 @@ import {
-   EMBER_THEME,
-   GROVE_THEME,
-   IRIS_THEME,
-+  MALOKA_THEMES,
-   OCEAN_THEME,
-   THEME_APPEARANCE_MODE_STORAGE_KEY,
-   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
-@@ -200,7 +201,14 @@ describe("index.html boot script", () => {
-   });
- 
-   it("keeps every built-in boot splash in sync with the real palettes", () => {
--    for (const theme of [T3_CHAT_THEME, GROVE_THEME, OCEAN_THEME, EMBER_THEME, IRIS_THEME]) {
-+    for (const theme of [
-+      ...MALOKA_THEMES,
-+      T3_CHAT_THEME,
-+      GROVE_THEME,
-+      OCEAN_THEME,
-+      EMBER_THEME,
-+      IRIS_THEME,
-+    ]) {
-       expect(theme.appearance).toBe("light");
-       for (const mode of ["light", "dark"] as const) {
-         const colors = getThemeColorsForMode(theme, mode);
-diff --git a/apps/web/src/themePalette.ts b/apps/web/src/themePalette.ts
-index 92977d0a..f2661513 100644
---- a/apps/web/src/themePalette.ts
-+++ b/apps/web/src/themePalette.ts
-@@ -46,6 +46,7 @@ import {
-   EMBER_THEME,
-   GROVE_THEME,
-   IRIS_THEME,
-+  MALOKA_THEMES,
-   OCEAN_THEME,
-   T3_CHAT_THEME,
-   RESERVED_THEME_IDS,
-@@ -74,7 +75,15 @@ import { applyThemeBackground } from "./themeBackground";
- import { applyThemeCss } from "./themeCss";
- import { themeServerEnvironmentThemesAtom } from "./state/server";
- 
--export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
-+export {
-+  EMBER_THEME,
-+  GROVE_THEME,
-+  IRIS_THEME,
-+  MALOKA_THEMES,
-+  OCEAN_THEME,
-+  T3_CHAT_THEME,
-+  THEME_COLOR_ROLES,
-+};
- export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
- export {
-   createVividThemeColors,
 diff --git a/packages/client-runtime/src/state/assetUrlMinter.ts b/packages/client-runtime/src/state/assetUrlMinter.ts
 index b96f7465..9696cb92 100644
 --- a/packages/client-runtime/src/state/assetUrlMinter.ts

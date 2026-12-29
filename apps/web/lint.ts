@@ -15,7 +15,7 @@ export default {
           // About the look of T3 Code. Ours is another, and it changes its buttons where they are used.
           "t3code/no-sparkles-icon": "off",
           "shadcn/no-restyle": "off",
-          // For code that uses Effect, which ours does not.
+          // For programs written with Effect. Ours only calls T3 Code's functions that are.
           "effecttsgo/extends-native-error": "off",
           "effecttsgo/crypto-random-uuid": "off",
           // What our own style sheets have.

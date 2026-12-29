@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { ASSISTANT, Avatar } from "../shared/avatar";
-import { faceIn, nameFor, useMyBots } from "./main-chat";
+import { isMain, nameFor, useMyBots } from "./main-chat";
 import { isSimple } from "../shared/me";
 
 const KEPT = "company:chat-bots";
@@ -38,11 +38,11 @@ export function LearnBot({ chat, first }: { chat: string; first: string | undefi
 export function useFace(chat: string, title: string) {
   const bots = useMyBots();
   const slug = useChatBots((known) => known[chat]) ?? botIn(title);
-  if (chat.startsWith("main-")) return { icon: ASSISTANT, name: "", title: "Assistant" };
+  if (isMain(chat)) return { icon: ASSISTANT, name: "", title: "Assistant" };
   const subthread = chat.startsWith("thread:delegated-task:");
-  if (chat.startsWith("bot-") || (subthread && bots.some((one) => one.title === title))) {
-    return { ...faceIn(bots, title), title };
-  }
+  // Chats of bots are called like them.
+  const named = subthread && bots.find((one) => one.title === title);
+  if (named) return { icon: named.settings.icon, name: named.slug, title };
   if (!slug) return { icon: undefined, name: "", title: undefined };
   const bot = bots.find((one) => one.slug === slug);
   return { icon: bot?.settings.icon, name: slug, title: bot?.title ?? nameFor(`bot-${slug}`) };
@@ -59,7 +59,7 @@ export function Speaker({ chat }: { chat: string | undefined }) {
   const face = useFace(chat ?? "", "");
   if (!isSimple()) return null;
   return (
-    <div className="company-speaker flex items-center gap-2 pt-5 font-medium text-sm">
+    <div className="flex items-center gap-2 pt-5 font-medium text-sm">
       <Avatar icon={face.title ? face.icon : ASSISTANT} name={face.name} className="size-7" />
       {face.title ?? "Assistant"}
     </div>

@@ -28,12 +28,10 @@ const NOBODY: State = { control: null, chat: null };
 export function ScreenView({
   chat,
   onOpenChat,
-  onState,
 }: {
   /** The chat beside it, if there is one. */
   chat: string | null;
   onOpenChat: (chat: string) => void;
-  onState?: (state: State) => void;
 }) {
   const place = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer>(null);
@@ -90,9 +88,6 @@ export function ScreenView({
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each attempt connects again
   }, [attempt]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the panel around it what the connection says
-  useEffect(() => onState?.(state), [onState, state]);
 
   const mine = state.control === "me";
   const control = (yes: boolean) => socket.current?.send(JSON.stringify({ control: yes }));
