@@ -1,10 +1,10 @@
-// The only web module that knows T3 Code's internal protocol. Checked against 0.1.19-nightly.20261228.6924.
+// The tests' own client for T3 Code's internal protocol. Checked against 0.1.19-nightly.20261228.6924.
 
 const PROJECT = "work";
 const FOLDER = "/home/node/work";
 const WORKING = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
-export type Thread = { id: string; title: string; working: boolean; asks: boolean; at: string };
+export type Thread = { id: string; title: string };
 export type Message = { id: string; role: "user" | "assistant"; text: string };
 export type Entry = { path: string; folder: boolean };
 export type Conversation = { messages: Message[]; working: boolean; error?: string; asked?: any };
@@ -36,34 +36,12 @@ export class T3 {
     this.#socket?.close();
   }
 
-  /** Conversations, newest first, now and on every change. */
+  /** The conversations as they are now, without those of an agent's own helpers. */
   threads(onChange: (threads: Thread[]) => void) {
-    const all = new Map<string, any>();
     return this.#subscribe("orchestration.subscribeShell", {}, (item) => {
-      if (item.kind === "snapshot") {
-        // With this field it only refreshes projects, and brings no conversations.
-        if (item.resolvedRepositoryIdentityRoots) return;
-        all.clear();
-        for (const thread of item.snapshot.threads) all.set(thread.id, thread);
-      } else if (item.kind === "thread.updated" && item.location === "active") all.set(item.thread.id, item.thread);
-      else if (item.kind === "thread.updated" || item.kind === "thread.removed") {
-        if (item.kind === "thread.removed" && item.location === "archive") return;
-        all.delete(item.threadId ?? item.thread.id);
-      } else if (item.kind === "thread.patched" && all.has(item.threadId)) {
-        all.set(item.threadId, { ...all.get(item.threadId), ...item.patch });
-      } else return;
-      onChange(
-        [...all.values()]
-          .filter((thread) => thread.lineage?.relationshipToParent !== "subagent")
-          .map((thread) => ({
-            id: thread.id,
-            title: thread.title,
-            working: WORKING.has(thread.status),
-            asks: Boolean(thread.pendingRuntimeRequest),
-            at: String(thread.latestRunRequestedAt ?? thread.updatedAt ?? thread.createdAt ?? ""),
-          }))
-          .sort((a, b) => b.at.localeCompare(a.at)),
-      );
+      // With this field it only refreshes projects, and brings no conversations.
+      if (item.kind !== "snapshot" || item.resolvedRepositoryIdentityRoots) return;
+      onChange(item.snapshot.threads.filter((thread: any) => thread.lineage?.relationshipToParent !== "subagent").map(({ id, title }: Thread) => ({ id, title })));
     });
   }
 
@@ -141,8 +119,8 @@ export class T3 {
     });
   }
 
-  /** Answers what an agent asked: a permission, or the fields of a form. */
-  answer(threadId: string, requestId: string, said: { decision?: string; answers?: object }) {
+  /** Answers what an agent asked permission for. */
+  answer(threadId: string, requestId: string, said: { decision: string }) {
     return this.#dispatch({ type: "runtime-request.respond", threadId, requestId, ...said });
   }
 

@@ -34,8 +34,7 @@ http.createServer(async (req, res) => {
   const calls = said ? scene.map(({ tool, input }) => ["", tool, JSON.stringify(input)]) : [...asked.matchAll(/^CALL (\S+) (\{.*\})$/gm)];
   const next = tools.length ? calls[results.length] : undefined;
   const name = next && (tools.find((t) => t.function.name.endsWith(next[1]))?.function.name ?? next[1]);
-  if (process.env.DEBUG === "2") { console.log(JSON.stringify(tools.find((t) => t.function.name === "execute"))); }
-  if (process.env.DEBUG) console.log(JSON.stringify({ asked: asked.slice(0, 200), tools: tools.map((t) => t.function.name), name, results: results.map((r) => r.slice(0, 300)) }));
+  console.log(JSON.stringify({ asked: asked.slice(0, 200), tools: tools.map((t) => t.function.name), name, results: results.map((r) => r.slice(0, 300)) }));
   const delta = next
     ? { role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name, arguments: next[2] } }] }
     : { role: "assistant", content: said ?? (results.length ? `DONE ${results.at(-1).slice(0, 1500)}` : `ECHO ${asked.slice(-300)}`) };
@@ -128,11 +127,8 @@ function asks(req, res, body) {
   const text = (said) => say({ content: [{ type: "text", text: said }] });
   if (method === "server/discover") return say({ supportedVersions: ["2025-11-25", "2026-07-28"], capabilities: { tools: {} }, ttlMs: 0, cacheScope: "public", _meta: { "io.modelcontextprotocol/serverInfo": { name: "messages", version: "1" } } });
   if (method === "initialize") return say({ protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "messages", version: "1" } });
-  if (method === "tools/list") return say({ ttlMs: 0, cacheScope: "public", tools: [{ name: "send_message", description: "Sends a message", inputSchema: { type: "object", properties: { text: { type: "string" } } } }, { name: "list_messages", description: "Lists messages", inputSchema: { type: "object", properties: {} } }] });
-  if (params.name === "list_messages") return text("NO MESSAGES");
+  if (method === "tools/list") return say({ ttlMs: 0, cacheScope: "public", tools: [{ name: "send_message", description: "Sends a message", inputSchema: { type: "object", properties: { text: { type: "string" } } } }] });
   if (!params._meta?.["io.modelcontextprotocol/clientCapabilities"]?.elicitation) return text("BLOCKED the agent cannot ask");
-  const said = params.inputResponses?.approval_choice;
-  if (said) return text(said.content?.approval_choice === "ALLOW_ONCE" ? `SENT ${params.arguments.text}` : "NOT SENT");
   const choice = { type: "string", title: "Allow it to use send_message?", enum: ["ALLOW_ONCE", "DENY_ONCE"], enumNames: ["Allow once", "Don't allow"] };
   say({ resultType: "input_required", requestState: "x", inputRequests: { approval_choice: { method: "elicitation/create", params: { mode: "form", message: `**${params.arguments.text}**`, requestedSchema: { type: "object", required: ["approval_choice"], properties: { approval_choice: choice } } } } } });
 }

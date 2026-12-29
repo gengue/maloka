@@ -21,7 +21,7 @@ git("-C", "/tmp/first", "add", ".");
 git("-C", "/tmp/first", "-c", "user.name=Carla", "-c", "user.email=carla@example.test", "commit", "-qm", "First tables");
 git("-C", "/tmp/first", "push", "-q", "origin", "HEAD:main");
 
-const keys = new Map(), requests: any[] = [], asked: any[] = [];
+const keys = new Map(), requests: any[] = [];
 const project = {
   id: 7, name: "tables", path: "tables", path_with_namespace: "tides/tables", default_branch: "main", web_url: `${site}/tides/tables`, visibility: "private",
   http_url_to_repo: `${site}/tides/tables.git`, ssh_url_to_repo: "git@git.example.test:tides/tables.git", namespace: { id: 3, path: "tides", full_path: "tides", kind: "group" },
@@ -47,7 +47,6 @@ https.createServer({ key: readFileSync("/tmp/keys/key.pem"), cert: readFileSync(
   }
 
   let body = ""; for await (const part of req) body += part;
-  if (path === "/asked") return send(asked); // for the tests
   if (path === "/oauth/authorize") {
     const q = url.searchParams;
     if (q.get("client_id") !== "app-id" || q.get("scope") !== "api write_repository" || !q.get("code_challenge")) return send({ error: "wrong application" }, 400);
@@ -62,7 +61,6 @@ https.createServer({ key: readFileSync("/tmp/keys/key.pem"), cert: readFileSync(
   }
   if (path === "/oauth/revoke") return keys.clear(), send({});
   if (!path.startsWith("/api/v4/")) return send({ error: "404 Not Found" }, 404);
-  asked.push(`${who ?? "nobody"} ${req.method} ${req.url}`);
   if (!who) return send({ message: "401 Unauthorized" }, 401);
   const user = { id: 1, username: who, name: "Bruno", state: "active", web_url: `${site}/${who}`, avatar_url: null };
   const way = `${req.method} ${path.slice("/api/v4/".length)}`.replace(/projects\/(tides%2Ftables|7)(?=\/|$)/i, "project");

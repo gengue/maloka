@@ -8,7 +8,7 @@ const account = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const base = "http://llm:8090/google";
 const part = (value) => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
 const said: any[] = [], groups = {}, channels = {}, webhooks = new Map();
-export const CLICKUP = { token: "pk_test", bot: 7001, secret: "whsec" };
+const CLICKUP = { token: "pk_test", bot: 7001, secret: "whsec" };
 
 export function outside(req, res, body) {
   const url = new URL(req.url, base);
