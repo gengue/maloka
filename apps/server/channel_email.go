@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -45,6 +46,7 @@ const (
 	maxMail  = 25 << 20
 	mailTime = 60 * time.Second
 	mailWait = 15 * time.Second // between looks at a mailbox
+	mailRest = 5 * time.Minute  // after its password was refused, because asking again and again can lock the account
 )
 
 func (b *mailbox) open(ctx context.Context) error {
@@ -105,6 +107,8 @@ func (b *mailbox) dial(ctx context.Context, address string, open bool) (net.Conn
 	return conn, err
 }
 
+var errPassword = errors.New("the mailbox refused the password")
+
 // in signs in to the mailbox and opens its inbox.
 func (b *mailbox) in(ctx context.Context) (*imapclient.Client, error) {
 	address, open := server(b.key.IMAP, "imap", "993")
@@ -115,6 +119,8 @@ func (b *mailbox) in(ctx context.Context) (*imapclient.Client, error) {
 	c := imapclient.New(conn, nil)
 	if err = c.Login(b.key.Address, b.key.Password).Wait(); err == nil {
 		_, err = c.Select("INBOX", nil).Wait()
+	} else if no, ok := errors.AsType[*imap.Error](err); ok && no.Type == imap.StatusResponseTypeNo && no.Code != imap.ResponseCodeUnavailable {
+		err = fmt.Errorf("%w: %w", errPassword, err)
 	}
 	if err != nil {
 		c.Close()
@@ -164,31 +170,44 @@ func (u unencrypted) Start(s *smtp.ServerInfo) (string, []byte, error) {
 
 // ---- Reading ----
 
-var mailTrouble sync.Map // by channel, why its mailbox could not be read the last time
+var (
+	mailTrouble sync.Map // by channel, why its mailbox could not be read the last time
+	mailRefused sync.Map // by channel, when its password was refused; a new password comes with a new channel
+)
 
 // mailboxes looks for new mail in each one, for as long as the server runs.
 func (a *App) mailboxes(ctx context.Context) {
 	for ; ctx.Err() == nil; time.Sleep(mailWait) {
-		channels, err := a.q.Mailboxes(ctx)
-		if err != nil {
-			log.Println("email:", err)
+		a.lookAtAll(ctx)
+	}
+}
+
+func (a *App) lookAtAll(ctx context.Context) {
+	channels, err := a.q.Mailboxes(ctx)
+	if err != nil {
+		log.Println("email:", err)
+		return
+	}
+	var all sync.WaitGroup
+	for _, c := range channels {
+		if at, ok := mailRefused.Load(c.ID); ok && time.Since(at.(time.Time)) < mailRest {
 			continue
 		}
-		var all sync.WaitGroup
-		for _, c := range channels {
-			all.Go(func() {
-				ctx, cancel := context.WithTimeout(ctx, mailTime)
-				defer cancel()
-				if err := a.lookAt(ctx, c); err != nil {
-					log.Printf("channel %d: %v", c.ID, err)
-					mailTrouble.Store(c.ID, "The mailbox could not be read.")
-				} else {
-					mailTrouble.Delete(c.ID)
+		all.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, mailTime)
+			defer cancel()
+			if err := a.lookAt(ctx, c); err != nil {
+				log.Printf("channel %d: %v", c.ID, err)
+				mailTrouble.Store(c.ID, "The mailbox could not be read.")
+				if errors.Is(err, errPassword) {
+					mailRefused.Store(c.ID, time.Now())
 				}
-			})
-		}
-		all.Wait()
+			} else {
+				mailTrouble.Delete(c.ID)
+			}
+		})
 	}
+	all.Wait()
 }
 
 func (a *App) lookAt(ctx context.Context, c db.Channel) error {
