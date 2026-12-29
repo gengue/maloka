@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +20,8 @@ import (
 
 	"platform/db"
 	"platform/internal/t3"
+
+	"golang.org/x/oauth2"
 )
 
 func testCert(t *testing.T, name string) (tls.Certificate, *x509.Certificate) {
@@ -121,10 +124,117 @@ func TestDefinitions(t *testing.T) {
 		}
 	}
 	for _, wrong := range []string{"name: X", "name: X\nkind: mcp\naddress: https://x.test\nsign-in: key\nsecret: abc", "name: X\nkind: cli\naddress: https://x.test\nsign-in: key",
-		"name: X\nkind: api\naddress: https://x.test\nsign-in: account"} {
+		"name: X\nkind: api\naddress: https://x.test\nsign-in: account",
+		"name: X\nkind: mcp\naddress: https://{tenant}.x.test\nsign-in: account", "name: X\nkind: mcp\naddress: https://x.test\nsign-in: account\noauth: {issuer: \"https://x.test/{tenantid}\"}",
+		"name: X\nkind: mcp\naddress: https://x.test\nsign-in: account\noauth: {authorize: https://x.test/a, token: https://x.test/%7Btenant%7D/t}",
+		"name: X\nkind: mcp\naddress: https://x.test/%7btenant%7d\nsign-in: account"} {
 		if _, err := readDefinition([]byte(wrong)); err == nil {
 			t.Error("accepted:", wrong)
 		}
+	}
+}
+
+// What a system says about itself can be as unfinished as what a person writes. Then nothing is kept, and we do not register.
+func TestUnfinishedDiscovery(t *testing.T) {
+	for _, wrong := range []string{"authorization_endpoint", "token_endpoint", "revocation_endpoint", "registration_endpoint", ""} {
+		for _, place := range []string{"{tenant}", "%7Btenant%7D"} {
+			registered := false
+			m := http.NewServeMux()
+			server := httptest.NewServer(m)
+			m.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
+				said := map[string]any{"issuer": server.URL, "code_challenge_methods_supported": []string{"S256"}}
+				for _, name := range []string{"authorization_endpoint", "token_endpoint", "revocation_endpoint", "registration_endpoint"} {
+					said[name] = server.URL + "/" + name
+				}
+				if wrong != "" {
+					said[wrong] = server.URL + "/" + place + "/x"
+				}
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(said)
+			})
+			m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				registered = registered || r.URL.Path != "/mcp" && r.Method == "POST"
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				fmt.Fprint(w, `{"client_id":"given"}`)
+			})
+			for _, id := range []string{"us", ""} {
+				d, err := findDoor(t.Context(), http.DefaultClient, server.URL+"/mcp", "https://app.test", "Workspace", Entry{Issuer: server.URL, ClientID: id})
+				if (err == nil) != (wrong == "") || wrong != "" && registered {
+					t.Errorf("%s %s %q: %+v %v, registered: %t", wrong, place, id, d, err, registered)
+				}
+			}
+			server.Close()
+		}
+	}
+}
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (t transport) RoundTrip(r *http.Request) (*http.Response, error) { return t(r) }
+
+// Microsoft's sign-in is at an address with the company's tenant, which the administrator writes.
+func TestTenant(t *testing.T) {
+	raw, _ := known.ReadFile("connectors/microsoft-365.yaml")
+	d, err := readDefinition(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, site := &App{Config: Config{AppURL: "https://app.test"}}, &url.URL{Scheme: "https", Host: "x.test"}
+	ask := func(entry Entry, tenant string) (Door, error) {
+		entry.Tenant, entry.ClientID, entry.ClientSecret = tenant, "us", "secret"
+		door, err := a.secretOf(t.Context(), http.DefaultClient, "x", "account", "", d.Address, entry.at(site))
+		if err != nil {
+			return Door{}, err
+		}
+		return door.(Door), nil
+	}
+	own := Entry{AuthURL: "/{tenant}/a", TokenURL: "/{tenant}/t"}
+	for _, wrong := range []string{"", "common", " Organizations ", "consumers", "9188040d-6c67-4c5b-b112-36a304b66dad", "{tenant}", "a/b", "..", "a?b", "a#b", "a%2fb", "a b", "a@b", "ü.test"} {
+		for _, entry := range []Entry{d.OAuth, own, {Issuer: "https://x.test/{tenant}"}} {
+			var said problem
+			if door, err := ask(entry, wrong); !errors.As(err, &said) || said.status != http.StatusBadRequest {
+				t.Errorf("%q: %+v %v", wrong, door, err)
+			}
+		}
+	}
+	for _, sent := range []string{"https://x.test/%7Btenant%7D/t", "https://x.test/%7btenant%7d/t", "https://x.test/t?for=%7Btenant%7D", "/%7Btenant%7D/t"} {
+		var said problem
+		if door, err := ask(Entry{AuthURL: "https://x.test/a", TokenURL: sent}, "example.test"); !errors.As(err, &said) || said.status != http.StatusBadRequest {
+			t.Errorf("%s: %+v %v", sent, door, err)
+		}
+	}
+	if door, err := ask(own, "example.test"); err != nil || door.AuthURL != "https://x.test/example.test/a" || door.TokenURL != "https://x.test/example.test/t" {
+		t.Error(door, err)
+	}
+	if door, err := ask(Entry{AuthURL: "/a?for={tenant}&b=c%20d", TokenURL: "/t"}, "example.test"); err != nil || door.AuthURL != "https://x.test/a?for=example.test&b=c%20d" {
+		t.Error(door, err)
+	}
+	if _, err := readProgramFile([]byte("sign-in: account\nenv: X_TOKEN\nhosts: [https://x.test]\noauth: {authorize: \"https://x.test/{tenant}/a\", token: https://x.test/t}")); err == nil || !strings.Contains(err.Error(), "braces") {
+		t.Error("a program with a tenant:", err)
+	}
+
+	door, err := ask(d.OAuth, " 31537af4-6d77-4bb9-a681-d2394888ea26 ")
+	const base = "https://login.microsoftonline.com/31537af4-6d77-4bb9-a681-d2394888ea26/oauth2/v2.0/"
+	if err != nil || door.AuthURL != base+"authorize" || door.TokenURL != base+"token" {
+		t.Fatal(door, err)
+	}
+	// Microsoft refuses a "resource" together with scopes, and only gives a renewal key for offline_access.
+	to, _ := url.Parse(door.config(a.AppURL).AuthCodeURL("s", door.extra()...))
+	if to.Query().Has("resource") || to.Query().Get("scope") != "offline_access api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask" {
+		t.Error(to)
+	}
+	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		r.ParseForm()
+		id, secret, _ := r.BasicAuth()
+		if r.URL.String() != base+"token" || r.Form.Has("resource") || r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("refresh_token") != "old" || id != "us" || secret != "secret" {
+			t.Error(r.URL, r.Form, id)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Request: r,
+			Body: io.NopCloser(strings.NewReader(`{"access_token":"key","refresh_token":"new","token_type":"Bearer","expires_in":3600}`))}, nil
+	})})
+	if next, err := door.renew(ctx, &oauth2.Token{RefreshToken: "old"}); err != nil || next.AccessToken != "key" || next.RefreshToken != "new" {
+		t.Error(next, err)
 	}
 }
 

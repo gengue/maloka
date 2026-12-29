@@ -28,7 +28,7 @@ type Definition struct {
 	Env     string `yaml:"env" json:"env,omitempty"`       // cli: the variable that the program reads
 	OpenAPI string `yaml:"openapi" json:"spec,omitempty"`  // api: where its description is
 	Help    string `yaml:"help" json:"help,omitempty"`     // where to get the key, or to make the application
-	OAuth   Entry  `yaml:"oauth" json:"entry"`             // only if the system does not say it by itself
+	OAuth   Entry  `yaml:"oauth" json:"entry"`             // only if the system does not say it by itself. The form asks for a {tenant} in its addresses
 
 	OwnAddress bool     `yaml:"own-address" json:"ownAddress,omitempty"` // every company has its own; the one here is an example
 	SelfHosted bool     `yaml:"self-hosted" json:"selfHosted,omitempty"` // a company may have its own; the address is the usual one
@@ -81,13 +81,17 @@ func readDefinition(raw []byte) (d Definition, err error) {
 		return d, err
 	}
 	at, err := url.Parse(d.Address)
+	filled := d.OAuth
+	filled.Tenant = "example"
 	switch {
 	case d.Command != "" || len(d.Hosts) > 0 || len(d.Settings) > 0 || len(d.Environments) > 0:
 		return d, errors.New("command, hosts, settings and environments are for a program.yaml")
 	case d.Name == "", !slices.Contains([]string{"mcp", "api", "cli"}, d.Kind), !slices.Contains(signIns, d.SignIn):
 		return d, errors.New("name, kind or sign-in is missing or wrong")
-	case err != nil || at.Host == "" || at.Scheme != "https" && at.Scheme != "http" || at.User != nil:
+	case err != nil || at.Host == "" || inBraces(d.Address) || at.Scheme != "https" && at.Scheme != "http" || at.User != nil:
 		return d, errors.New("address is wrong")
+	case filled.at(at).inBraces():
+		return d, errors.New("only {tenant} can be in braces, in the addresses of authorize, token, revoke and issuer")
 	case (d.Kind == "cli") != (d.Env != ""):
 		return d, errors.New("env is for programs (cli), and they need it")
 	case d.Kind != "mcp" && whichSignsIn(d.SignIn) && d.OAuth.Issuer == "" && d.OAuth.AuthURL == "":
@@ -96,7 +100,7 @@ func readDefinition(raw []byte) (d Definition, err error) {
 		return d, errors.New("parts are for mcp with sign-in: account, and oauth has to say authorize and token")
 	}
 	for _, p := range d.Parts {
-		if at, err := url.Parse(p.Address); p.Name == "" || !p.validKind() || err != nil || at.Host == "" || len(p.Scopes) == 0 {
+		if at, err := url.Parse(p.Address); p.Name == "" || !p.validKind() || err != nil || at.Host == "" || inBraces(p.Address) || len(p.Scopes) == 0 {
 			return d, errors.New("a part needs a name, an address and scopes, and its kind is mcp or api")
 		}
 	}
@@ -117,6 +121,8 @@ func readProgramFile(raw []byte) (d Definition, err error) {
 		return d, errors.New("it has something that is not for programs")
 	case whichSignsIn(d.SignIn) && (d.OAuth.AuthURL == "" || d.OAuth.TokenURL == ""):
 		return d, errors.New("oauth has to say authorize and token")
+	case d.OAuth.inBraces(): // a new version has to lead to the same place, and nobody is asked then
+		return d, errors.New("oauth cannot have braces in its addresses: write your company's own")
 	case d.Command != "" && !commandFormat.MatchString(d.Command):
 		return d, errors.New("command can only have lowercase letters, numbers and hyphens")
 	case len(d.Environments) > 5 || len(d.Environments) > 0 && (!whichSignsIn(d.SignIn) || d.OAuth.Exchange == nil):

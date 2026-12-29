@@ -1,0 +1,18 @@
+name: Microsoft 365
+about: Ask about mail, meetings, files and chats. Each person signs in once, and the assistant sees only what they can see
+kind: mcp
+address: https://workiq.svc.cloud.microsoft/mcp
+sign-in: account
+help: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview
+oauth:
+  # What Microsoft says about itself is for any company's accounts, and an app for one company cannot sign in there.
+  authorize: https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize
+  token: https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token
+  # Without offline_access, people would have to sign in again every hour or so.
+  scopes: [offline_access, "api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask"]
+steps:
+  - "Turn on Work IQ for your company, as a Global Administrator: https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/enable-work-iq"
+  - "Microsoft charges for each use. Set up billing with Copilot Credits, and a spending policy with Work IQ API for the people who will use it: https://learn.microsoft.com/en-us/copilot/implement/usage-based-billing-copilot-credits-setup"
+  - "In Entra, under App registrations, register an app: https://entra.microsoft.com Choose Single tenant and the platform Web, with this redirect address: {callback}"
+  - Under API permissions, APIs my organization uses, look for fdcc1f02-fc51-4226-8753-f668596af7f7, which is Work IQ. Add the delegated permission WorkIQAgent.Ask and grant admin consent.
+  - Under Certificates & secrets, create a client secret. Paste here its Value, not its Secret ID, and from Overview the Directory (tenant) ID and the Application (client) ID.

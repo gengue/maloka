@@ -244,6 +244,7 @@ export function NewConnector({
     icon: _icon,
     ...rest
   }: Partial<Known> = known ?? {};
+  const { access = "account", env = "", entry = {} } = rest;
   // Only the site is asked, and what comes after it is always the same.
   const path = selfHosted && rest.url ? new URL(rest.url).pathname.replace(/\/$/, "") : "";
   const siteOf = (url: string) => {
@@ -271,6 +272,10 @@ export function NewConnector({
     possible,
   );
   const set = (part: Partial<typeof value>) => setValue({ ...value, ...part });
+  const { issuer, authorize, token, revoke } = value.entry;
+  /** Its addresses have a place for the company's tenant. */
+  const needsTenant =
+    !more && [issuer, authorize, token, revoke].some((one) => one?.includes("{tenant}"));
   const address = (
     <Labeled label={value.kind === "cli" && !selfHosted ? "Site it connects to" : "Address"}>
       <Input
@@ -300,6 +305,8 @@ export function NewConnector({
             access: kind === "mcp" ? "account" : kind === "api" ? "company" : "key",
             env: "",
             entry: {},
+            // Back at its own type, what is known about it counts again.
+            ...(kind === rest.kind ? { access, env, entry } : {}),
           })
         }
       />
@@ -409,6 +416,15 @@ export function NewConnector({
       ) : (
         technical
       )}
+      {needsTenant && (value.access === "account" || value.access === "shared") ? (
+        <Labeled label="Tenant (ID or domain)">
+          <Input
+            required
+            value={value.entry.tenant ?? ""}
+            onChange={(event) => set({ entry: { ...value.entry, tenant: event.target.value } })}
+          />
+        </Labeled>
+      ) : null}
       {application && (value.access === "account" || value.access === "shared") ? (
         <>
           {steps.some((step) => step.includes("{callback}")) ? null : (

@@ -41,6 +41,7 @@ const ALSO = {
   bigquery: "googlebigquery",
   gmail: "googlegmail",
   googleworkspace: "google",
+  microsoft365: "microsoft",
   teams: "microsoftteams",
   postgres: "postgresql",
 };
