@@ -56,7 +56,8 @@ has to take them again.
 
 One package, with files named after their subject: `connector_*.go` for connections (`connector_uploads.go` for uploaded programs), `program_*.go` for apps
 that keep running, `channel_*.go` for Google Chat, ClickUp and email, `catalog*.go` for skills, bots and automations. `routes.go` has every address and is the
-best place to start. `internal/` has what does not depend on the rest: `t3` (T3 Code's protocol), `docker` and `richtext`.
+best place to start. `internal/` has what does not depend on the rest: `t3` (T3 Code's protocol), `docker`, `richtext` and `tunnel` (the
+connection to other servers).
 
 After changing `db/queries.sql` or adding a file to `db/migrations`, run `sqlc generate` in `apps/server`. A migration that has been released
 is never changed.

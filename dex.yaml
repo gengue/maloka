@@ -1,4 +1,4 @@
-# Test identity provider with two invented people. Not for production.
+# Test identity provider with invented people. Not for production.
 issuer: http://dex.localhost:{{ getenv "DEX_PORT" }}
 storage: { type: memory }
 web: { http: 0.0.0.0:{{ getenv "DEX_PORT" }} }

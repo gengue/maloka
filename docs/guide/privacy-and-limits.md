@@ -31,9 +31,9 @@ They do not see what you write in a chat, unless they are a member of the team s
 
 ## Spending limit
 
-Your company can set a limit per day, week or month for you, your team or the whole company. **Settings**, **Usage** shows your last 30 days and how much of each limit is used. The sidebar warns you from 80 %.
+Your company can set a monthly limit for you, your team or the whole company. **Settings**, **Usage** shows your last 30 days and how much of each limit is used. The sidebar warns you from 80 %.
 
-At the limit, the company's AI models stop until the day, week or month is over or an administrator raises it. Your own Claude or ChatGPT subscription keeps working.
+At the limit, the company's AI models stop until the next month or until an administrator raises it. Your own Claude or ChatGPT subscription keeps working.
 
 ## Space
 
