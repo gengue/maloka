@@ -1,5 +1,6 @@
 name: Mixpanel
 about: Ask about events, funnels, retention and flows, and edit how events are described
+category: Data and analytics
 kind: mcp
 address: https://mcp.mixpanel.com/mcp
 self-hosted: true # Europe and India have their own

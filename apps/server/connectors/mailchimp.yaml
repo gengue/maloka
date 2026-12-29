@@ -1,5 +1,6 @@
 name: Mailchimp
 about: Look up campaigns, audiences, contacts, reports and store sales
+category: Sales and marketing
 kind: mcp
 address: https://mcp.mailchimp.com/mcp
 sign-in: account

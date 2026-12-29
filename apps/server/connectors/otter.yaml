@@ -1,5 +1,6 @@
 name: Otter
 about: Find meetings, read their transcripts and summarize them
+category: Meetings
 kind: mcp
 address: https://mcp.otter.ai/mcp
 sign-in: account

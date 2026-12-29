@@ -1,5 +1,6 @@
 name: Canva
 about: Find, read, create and edit designs
+category: Design
 kind: mcp
 address: https://api.canva.com/connect/v1/mcp
 sign-in: account

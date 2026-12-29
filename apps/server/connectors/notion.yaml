@@ -1,5 +1,6 @@
 name: Notion
 about: Search, read and write pages and databases
+category: Documents and files
 kind: mcp
 address: https://mcp.notion.com/mcp
 sign-in: account

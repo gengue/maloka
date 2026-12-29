@@ -1,5 +1,6 @@
 name: monday.com
 about: Find, create and update boards and items
+category: Projects and tasks
 kind: mcp
 address: https://mcp.monday.com/mcp
 sign-in: account

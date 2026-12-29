@@ -1,5 +1,6 @@
 name: PagerDuty
 about: Look up incidents, services, schedules and who is on call
+category: Development
 kind: mcp
 address: https://mcp.pagerduty.com/mcp
 self-hosted: true # Europe has its own

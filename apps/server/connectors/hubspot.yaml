@@ -1,5 +1,6 @@
 name: HubSpot
 about: Find and update contacts, companies and deals
+category: Sales and marketing
 kind: mcp
 address: https://mcp.hubspot.com
 sign-in: account

@@ -1,6 +1,6 @@
 // Writes the logos of known services, one small file for each. prepare.sh downloads the two packages that they come from.
 // Usage: node logos.ts <@iconify-json/logos> <simple-icons> <where to put them>
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 type Icon = { body: string; width?: number; height?: number; left?: number; top?: number };
 type Mark = { title: string; slug?: string; hex: string; license?: { type: string } };
@@ -58,6 +58,13 @@ for (const [name, logo] of logos) {
   if (!name || /<script|<foreignObject|\son\w+=|href="(?!#)/i.test(logo)) continue;
   writeFileSync(`${to}/${name}.svg`, logo);
   written.push(name);
+}
+// Those that the two do not have, or where they have another company of the same name, are here.
+const ours = new URL("./logos/", import.meta.url);
+cpSync(ours, to, { recursive: true });
+for (const file of readdirSync(ours)) {
+  const name = file.replace(".svg", "");
+  if (!written.includes(name)) written.push(name);
 }
 // To search among them.
 writeFileSync(`${to}/names.json`, JSON.stringify(written.sort()));

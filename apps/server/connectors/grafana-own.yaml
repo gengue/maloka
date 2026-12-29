@@ -1,5 +1,6 @@
 name: Grafana
 about: Look at dashboards, metrics, logs and alerts of a Grafana on your own servers
+category: Development
 kind: mcp
 address: https://grafana-mcp.example.com/mcp
 own-address: true

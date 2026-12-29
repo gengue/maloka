@@ -1,5 +1,6 @@
 name: Vercel
 about: Look into projects, deployments and logs, and change what the person may change there
+category: Development
 kind: mcp
 # With the slash at the end. Without it, it is not the address that Vercel says of itself.
 address: https://mcp.vercel.com/

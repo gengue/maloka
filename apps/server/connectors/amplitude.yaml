@@ -1,5 +1,6 @@
 name: Amplitude
 about: Look into charts, dashboards, cohorts, experiments and events
+category: Data and analytics
 kind: mcp
 address: https://mcp.amplitude.com/mcp
 self-hosted: true # Europe has its own

@@ -1,5 +1,6 @@
 name: Dropbox
 about: Find and read files and folders
+category: Documents and files
 kind: mcp
 address: https://mcp.dropbox.com/mcp
 sign-in: account

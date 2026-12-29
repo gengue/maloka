@@ -1,5 +1,6 @@
 name: Zoom
 about: Find meetings and recordings, and read their summaries, transcripts and notes
+category: Meetings
 kind: mcp
 address: https://mcp.zoom.us/mcp/zoom/streamable
 sign-in: account

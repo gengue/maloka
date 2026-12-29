@@ -1,5 +1,6 @@
 name: Asana
 about: Find, create and update tasks and projects
+category: Projects and tasks
 kind: mcp
 address: https://mcp.asana.com/v2/mcp
 sign-in: account

@@ -120,8 +120,8 @@ func TestDefinitions(t *testing.T) {
 	files, _ := known.ReadDir("connectors")
 	for _, f := range files {
 		raw, _ := known.ReadFile("connectors/" + f.Name())
-		if d, err := readDefinition(raw); err != nil || len(d.About) > 300 {
-			t.Error(f.Name(), err)
+		if d, err := readDefinition(raw); err != nil || len(d.About) > 300 || d.Category == "" {
+			t.Error(f.Name(), d.Category, err)
 		}
 	}
 	for _, wrong := range []string{"name: X", "name: X\nkind: mcp\naddress: https://x.test\nsign-in: key\nsecret: abc", "name: X\nkind: cli\naddress: https://x.test\nsign-in: key",
@@ -131,6 +131,35 @@ func TestDefinitions(t *testing.T) {
 		"name: X\nkind: mcp\naddress: https://x.test/%7btenant%7d\nsign-in: account"} {
 		if _, err := readDefinition([]byte(wrong)); err == nil {
 			t.Error("accepted:", wrong)
+		}
+	}
+}
+
+func TestCategories(t *testing.T) {
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "oops.yaml"), 0o700) // cannot be read, and hides nothing
+	for name, text := range map[string]string{
+		"gmail": "name: Gmail\ncategory: Ours\nkind: mcp\naddress: https://mail.test/mcp\nsign-in: open",
+		"one":   "name: One\ncategory: First\nkind: mcp\naddress: https://both.test/one\nsign-in: open",
+		"two":   "name: Two\ncategory: Second\nkind: mcp\naddress: https://both.test/two\nsign-in: open",
+	} {
+		os.WriteFile(filepath.Join(dir, name+".yaml"), []byte(text), 0o600)
+	}
+	all, err := (&App{Config: Config{ConnectionsDir: dir}}).definitions()
+	if err != nil || len(all) < 40 {
+		t.Fatal(len(all), err)
+	}
+	for _, one := range []struct{ address, family, name, want string }{
+		{"https://elsewhere.test/mcp", "", "Notion", "Documents and files"},
+		{"https://mcp.linear.app/sse", "", "Our issues", "Projects and tasks"},
+		{"https://gmailmcp.googleapis.com/mcp/v1self", "Google Workspace", "Gmail", "Documents and files"}, // the family counts first
+		{"https://both.test/two", "", "Renamed", "Second"},
+		{"https://both.test/three", "", "Renamed", ""},
+		{"https://elsewhere.test/mcp", "", "Our own", ""},
+		{"", "", "", ""},
+	} {
+		if got := categoryOf(all, one.address, one.family, one.name); got != one.want {
+			t.Errorf("%s %s: %q instead of %q", one.address, one.name, got, one.want)
 		}
 	}
 }

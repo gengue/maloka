@@ -16,6 +16,7 @@ import {
 } from "../shared/api";
 import { Look } from "../shared/look";
 import {
+  Categories,
   Choice,
   copy,
   count,
@@ -60,7 +61,7 @@ export function ConnectorsTab() {
   const words = text.trim().toLowerCase();
   const fits = (...said: string[]) => said.join(" ").toLowerCase().includes(words);
   const there = families(connectors).filter(([name, parts]) =>
-    fits(name, ...parts.map((one) => one.title)),
+    fits(name, ...parts.flatMap((one) => [one.title, one.category ?? ""])),
   );
   const isThere = (one: Known) =>
     connectors.some((other) =>
@@ -76,7 +77,16 @@ export function ConnectorsTab() {
     const about = `Add ${parts.map((part) => part.title).join(", ")}`;
     return parts.length > 0 ? [{ ...one, about, parts, steps: [], more: true }] : [];
   };
-  const offers = (known ?? []).flatMap(left).filter((one) => fits(one.title, one.about));
+  const offers = (known ?? [])
+    .flatMap(left)
+    .filter((one) =>
+      fits(
+        one.title,
+        one.about,
+        one.category ?? "",
+        ...(one.parts ?? []).map((part) => part.title),
+      ),
+    );
   const chosen = offers.filter((one) => one.chosen);
   const others = offers.filter((one) => !one.chosen);
   const readFile = async ([file]: File[]) => {
@@ -93,80 +103,89 @@ export function ConnectorsTab() {
       <Search label="Search connections" value={text} onChange={setText} />
       {there.length > 0 ? (
         <Section title="In use">
-          <List>
-            {there.map(([name, parts]) => (
-              <Fragment key={name}>
-                {parts.map((one) => (
-                  <Row key={one.id}>
-                    <Look icon={one.icon} name={name} fallback={PlugIcon} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{one.title}</p>
-                      <p className="truncate text-muted-foreground text-xs">
-                        {[
-                          KINDS[one.kind],
-                          one.family && `One sign-in for all of ${one.family}`,
-                          one.family ? "" : ACCESS[one.access],
-                          one.groupId === null
-                            ? ""
-                            : `Only ${people?.groups.find((group) => group.id === one.groupId)?.name ?? "one team"}`,
-                          one.access === "account" || one.access === "key"
-                            ? one.people === 0
-                              ? "Nobody connected yet"
-                              : `${count(one.people)} connected`
-                            : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    </div>
-                    {one.access === "shared" && one.people === 0 ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        render={<a href={`/company/connectors/${one.id}/sign-in`} />}
-                      >
-                        Connect
-                      </Button>
-                    ) : null}
-                    {one.access === "shared" && one.people > 0 ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          confirm(
-                            `Disconnect ${one.family || one.title}? Nobody can use it until an administrator connects it again.`,
-                          ) && void api(`connectors/${one.id}/key`, "DELETE").then(reload, failed)
-                        }
-                      >
-                        Disconnect
-                      </Button>
-                    ) : null}
-                    <Button
-                      size="sm"
-                      variant="ghost-destructive"
-                      aria-label={`Remove: ${one.title}`}
-                      onClick={() =>
-                        confirm(`Remove ${one.title} for everyone?`) &&
-                        void api(`admin/connectors/${one.id}`, "DELETE").then(reload, failed)
-                      }
-                    >
-                      Remove
-                    </Button>
-                  </Row>
+          <Categories all={there} of={([, [one]]) => one.category}>
+            {(some) => (
+              <List>
+                {some.map(([name, parts]) => (
+                  <Fragment key={name}>
+                    {parts.map((one) => (
+                      <Row key={one.id}>
+                        <Look icon={one.icon} name={name} fallback={PlugIcon} />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium">{one.title}</p>
+                          <p className="truncate text-muted-foreground text-xs">
+                            {[
+                              KINDS[one.kind],
+                              one.family && `One sign-in for all of ${one.family}`,
+                              one.family ? "" : ACCESS[one.access],
+                              one.groupId === null
+                                ? ""
+                                : `Only ${people?.groups.find((group) => group.id === one.groupId)?.name ?? "one team"}`,
+                              one.access === "account" || one.access === "key"
+                                ? one.people === 0
+                                  ? "Nobody connected yet"
+                                  : `${count(one.people)} connected`
+                                : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </div>
+                        {one.access === "shared" && one.people === 0 ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            render={<a href={`/company/connectors/${one.id}/sign-in`} />}
+                          >
+                            Connect
+                          </Button>
+                        ) : null}
+                        {one.access === "shared" && one.people > 0 ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              confirm(
+                                `Disconnect ${one.family || one.title}? Nobody can use it until an administrator connects it again.`,
+                              ) &&
+                              void api(`connectors/${one.id}/key`, "DELETE").then(reload, failed)
+                            }
+                          >
+                            Disconnect
+                          </Button>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="ghost-destructive"
+                          aria-label={`Remove: ${one.title}`}
+                          onClick={() =>
+                            confirm(`Remove ${one.title} for everyone?`) &&
+                            void api(`admin/connectors/${one.id}`, "DELETE").then(reload, failed)
+                          }
+                        >
+                          Remove
+                        </Button>
+                      </Row>
+                    ))}
+                  </Fragment>
                 ))}
-              </Fragment>
-            ))}
-          </List>
+              </List>
+            )}
+          </Categories>
         </Section>
       ) : null}
       {chosen.length > 0 ? (
         <Section title="Chosen for your company" about="Ready to set up.">
-          <Offers list={chosen} onPick={setAdding} />
+          <Categories all={chosen} of={(one) => one.category}>
+            {(some) => <Offers list={some} onPick={setAdding} />}
+          </Categories>
         </Section>
       ) : null}
       {others.length > 0 ? (
         <Section title={chosen.length > 0 || there.length > 0 ? "More" : "Ready to set up"}>
-          <Offers list={others} onPick={setAdding} />
+          <Categories all={others} of={(one) => one.category}>
+            {(some) => <Offers list={some} onPick={setAdding} />}
+          </Categories>
         </Section>
       ) : null}
       {words && there.length + offers.length === 0 ? <Note>Nothing found.</Note> : null}
@@ -241,6 +260,7 @@ export function NewConnector({
     selfHosted,
     more = false,
     chosen: _,
+    category: _category,
     icon: _icon,
     ...rest
   }: Partial<Known> = known ?? {};

@@ -1,5 +1,6 @@
 name: Microsoft 365
 about: Ask about mail, meetings, files and chats. Each person signs in once, and the assistant sees only what they can see
+category: Documents and files
 kind: mcp
 address: https://workiq.svc.cloud.microsoft/mcp
 sign-in: account
