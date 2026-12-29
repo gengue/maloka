@@ -6,9 +6,11 @@ Both are in **Marketplace**, at the foot of the sidebar, together with [connecti
 
 ## Add and use
 
+**All** shows some of each kind, and **See all** the rest. **Added** shows what you already have.
+
 - **Skill**: select **Add**. The assistant uses it when a task needs it.
-- **Bot**: select **Chat**. This adds the bot and starts a chat with it. Your bots are also in the sidebar, where a click continues your last chat with
-  the bot and **+** starts a new one.
+- **Bot**: select **Chat**. This adds the bot and starts a chat with it. The eight bots you used last are also in the sidebar, and **All bots**
+  shows the others. A click continues your last chat with the bot, and **+** starts a new one.
 
 To take one out, open it and select **Remove**. Those that say **For everyone** came from your company, and those that say **For the team** from your team: you cannot remove them.
 
@@ -33,12 +35,13 @@ You can follow its work under **Asked by Assistant**.
 2. For a bot, say what it should do and Maloka writes a first version. **Fill it in myself** skips this.
 3. Check the name, the description and the instructions. In the description, say what it does and when to use it: colleagues read it, and the assistant decides from it.
 4. If it needs examples or reference texts, add them as files. Only text files work, up to 1 MB in all.
-5. Under **Who can see it?**, choose **Only me**, **Everyone** or one of your teams.
-6. A skill gets an icon by itself: the logo of the service it works with, or a drawing. A bot has a face. To choose another, select it, next to the name.
-7. Select **Create**, **Publish** or **Submit for review**. Which one you see depends on your choice and your role.
+5. For a bot, choose the skills it needs, and write the questions that its new chats suggest, one on each line.
+6. Under **Who can see it?**, choose **Only me**, **Everyone** or one of your teams.
+7. A skill gets an icon by itself: the logo of the service it works with, or a drawing. A bot has a face. To choose another, select it, next to the name.
+8. Select **Create**, **Publish** or **Submit for review**. Which one you see depends on your choice and your role.
 
 A chat that went well can become a skill too: open its **…** menu and choose **Make a skill**. The company's AI writes it from the chat, also if you had
-that chat with your own subscription, and you check it before you save it. Until you share it, only you have it.
+that chat with your own subscription (then it is called **Make a skill with company AI**), and you check it before you save it. Until you share it, only you have it.
 
 **Import a skill** brings one from a zip file, GitHub or GitLab. You see it before you save it.
 

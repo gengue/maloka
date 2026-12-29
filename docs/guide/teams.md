@@ -4,7 +4,7 @@ A team space is an assistant that several people share, with its own chats, file
 
 ## Create a team space
 
-1. Select **Personal** at the top of the sidebar and choose **New team**.
+1. Select the name at the top of the sidebar and choose **New team**.
 2. Give it a name and choose **Create**.
 3. Add people by name or email. They have to have signed in to Maloka once, or have been added by an administrator.
 
@@ -25,7 +25,7 @@ Every member sees every chat in the space, also those from before they joined. E
 | Change the name, instructions, connections and API keys | No | Yes | Yes |
 | Add and remove members, change roles, delete the space | No | No | Yes |
 
-New members start with **Can chat and edit**. An owner changes that under **Team settings**, in the same menu.
+New members start with **Can chat and edit**. An owner changes that under **Team settings**, in the same menu. **Copy link for members** there copies a link that opens the space. It lets nobody in who is not a member.
 
 In the same place, **Instructions for the assistant** says what the assistant should know in every chat of this space.
 

@@ -30,7 +30,7 @@ http.createServer(async (req, res) => {
   const lastUser = messages.findLastIndex((m) => m.role === "user" && !/^<system/.test(text(m.content)));
   const asked = text(messages[lastUser]?.content);
   const results = messages.slice(lastUser + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
-  const scene = [demo[asked.split("# First job").at(-1).trim()] ?? []].flat(), said = scene.pop();
+  const scene = [demo[asked.split(/# First job|\$bot-\S+ /).at(-1).trim()] ?? []].flat(), said = scene.pop();
   const calls = said ? scene.map(({ tool, input }) => ["", tool, JSON.stringify(input)]) : [...asked.matchAll(/^CALL (\S+) (\{.*\})$/gm)];
   const next = tools.length ? calls[results.length] : undefined;
   const name = next && (tools.find((t) => t.function.name.endsWith(next[1]))?.function.name ?? next[1]);

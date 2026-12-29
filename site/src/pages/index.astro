@@ -1,0 +1,153 @@
+---
+import "@fontsource-variable/dm-sans";
+import { Image, getImage } from "astro:assets";
+
+import logo from "../../../brand/logo/logo-on-light.svg?url";
+import mark from "../../../brand/logo/mark.svg?raw";
+import assistant from "../../../docs/images/assistant.webp";
+import chat from "../../../docs/images/chat.webp";
+import developers from "../../../docs/images/developers.webp";
+import library from "../../../docs/images/library.webp";
+import marketplace from "../../../docs/images/marketplace.webp";
+import usage from "../../../docs/images/usage.webp";
+import Face from "../face.astro";
+
+const github = "https://github.com/gengue/maloka";
+const description = "An AI assistant for everyone in the company, on your own servers. Open source.";
+const preview = await getImage({ src: chat, width: 1200, format: "png" });
+const parts = [
+  { title: "One message, several bots", text: "Assistant gives each its part and brings the answers back.", image: assistant, alt: "Assistant gave the parts of a team day to three bots: one is done and two are working", href: "/docs/guide/bots-and-skills/" },
+  { title: "Ask for a page, send a link", text: "Reports, invitations and small apps, ready to share.", image: library, alt: "The Library with pages that the assistant and its bots made", href: "/docs/guide/files-and-sharing/#pages" },
+  { title: "Good work gets shared", text: "Someone makes a bot or a skill. Everyone can use it.", image: marketplace, alt: "The Marketplace with a company's bots and skills", href: "/docs/guide/bots-and-skills/#share" },
+  { title: "Developers get T3 Code", text: "Projects, Git, terminal and diffs, with OpenCode, Codex or Claude Code.", image: developers, alt: "A chat about a code change, with its diff beside it", href: "/docs/guide/start/" },
+  { title: "You decide what it costs", text: "Limits for each person, each team and the whole company.", image: usage, alt: "Spending of each day, person and team", href: "/docs/admin/control/" },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Maloka: an AI assistant for everyone in the company</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={Astro.site} />
+    <link rel="icon" href="/favicon.svg" />
+    <meta property="og:title" content="Maloka" />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={new URL(preview.src, Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <header>
+      <a href="/"><img src={logo} alt="Maloka" width="545" height="102" /></a>
+      <nav><a href="/docs/">Docs</a><a href={github}>GitHub</a></nav>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>An assistant for everyone in the company</h1>
+        <p>Open source, on your own servers.</p>
+        <div class="actions">
+          <a class="button" href="#try">Try it</a>
+          <a class="button quiet" href="/docs/operate/install/">Install</a>
+        </div>
+        <div class="stage">
+          <div class="crew">
+            <Face shape="bloom" hue={285} eyes="calm" />
+            <Face shape="pebble" hue={72} />
+            <Face shape="house" hue={160} />
+            <Face shape="star" hue={232} />
+            <Face shape="cat" hue={30} eyes="calm" />
+          </div>
+          <Image src={chat} alt="A chat in which the assistant answers with the season's numbers and a chart" widths={[640, 1200, 2240]} sizes="(max-width: 800px) 190vw, (max-width: 1160px) 94vw, 1120px" loading="eager" fetchpriority="high" />
+        </div>
+      </section>
+
+      <div class="parts">
+        {parts.map((part) => (
+          <section>
+            <div>
+              <h2>{part.title}</h2>
+              <p>{part.text}</p>
+              <a href={part.href} aria-label={`Read more: ${part.title}`}>Read more</a>
+            </div>
+            <Image src={part.image} alt={part.alt} widths={[640, 1280]} sizes="(max-width: 800px) 190vw, 700px" />
+          </section>
+        ))}
+      </div>
+
+      <section class="night" id="try">
+        <div class="fire" aria-hidden="true" set:html={mark} />
+        <h2>Try it on your computer</h2>
+        <pre tabindex="0"><code>git clone {github}
+cd maloka
+OPENROUTER_API_KEY=... scripts/setup.sh
+scripts/images.sh
+docker compose up -d --build</code></pre>
+        <p>Needs Docker and an <a href="https://openrouter.ai">OpenRouter</a> key. <a href={`${github}#try-it`}>Details</a></p>
+        <footer>
+          <p>Built around <a href="https://github.com/pingdotgg/t3code">T3 Code</a>. Not an official T3 Code product.</p>
+          <p><a href={`${github}/releases/latest`}>Desktop app</a> <a href="/docs/">Docs</a> <a href={`${github}/blob/main/LICENSE`}>MIT license</a></p>
+        </footer>
+      </section>
+    </main>
+  </body>
+</html>
+
+<style>
+  :global(*) { box-sizing: border-box; margin: 0; }
+  :global(html) { scroll-behavior: smooth; }
+  body { font-family: "DM Sans Variable", system-ui, sans-serif; color: #10291d; background: #fff; font-size: 1.125rem; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-underline-offset: 0.2em; }
+  a:focus-visible, pre:focus-visible { outline: 3px solid #ee6c3f; outline-offset: 3px; border-radius: 6px; }
+  h1, h2 { font-weight: 650; letter-spacing: -0.035em; line-height: 1.04; text-wrap: balance; }
+  img { display: block; max-width: 100%; height: auto; }
+
+  header { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; max-width: 1160px; margin: auto; padding: 24px 20px; }
+  header img { width: 148px; }
+  nav { display: flex; gap: 28px; font-weight: 550; }
+  nav a { text-decoration: none; padding: 8px 0; }
+  nav a:hover { text-decoration: underline; }
+
+  .hero { background: linear-gradient(#dcebc6 0 78%, #fff 78%); padding: 148px 20px 0; text-align: center; }
+  h1 { font-size: clamp(2.6rem, 6.6vw, 5rem); max-width: 13ch; margin: auto; }
+  .hero > p { font-size: 1.35rem; margin-top: 20px; color: #2b4537; }
+  .actions { display: flex; justify-content: center; gap: 12px; margin-top: 28px; }
+  .button { background: #14523a; color: #f3ffd9; text-decoration: none; font-weight: 600; padding: 13px 26px; border-radius: 99px; transition: background 0.15s; }
+  .button:hover { background: #0d3d2a; }
+  .quiet { background: #bfd99b; color: #10291d; }
+  .quiet:hover { background: #aecb87; }
+  .stage { max-width: 1120px; margin: 52px auto 0; }
+  .stage > :global(img) { width: 100%; border-radius: 18px; box-shadow: 0 0 0 1px #14523a22, 0 30px 60px -30px #14523a66; position: relative; }
+  .crew { display: flex; justify-content: center; gap: clamp(4px, 1.5vw, 18px); margin-bottom: clamp(-22px, -1.6vw, -12px); }
+  .crew :global(svg) { width: clamp(58px, 9vw, 104px); }
+  .crew :global(svg:nth-child(3)) { width: clamp(78px, 12vw, 140px); margin-top: calc(-1 * clamp(20px, 3vw, 36px)); }
+  .crew { align-items: flex-end; }
+
+  .parts { max-width: 1160px; margin: auto; padding: 130px 20px; display: grid; gap: 120px; }
+  .parts section { display: grid; grid-template-columns: 4fr 7fr; gap: 56px; align-items: center; }
+  .parts h2 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); }
+  .parts p { margin: 14px 0; color: #51665a; max-width: 32ch; }
+  .parts a { font-weight: 600; color: #14523a; }
+  .parts :global(img) { border-radius: 14px; box-shadow: 0 0 0 1px #14523a22; }
+
+  .night { background: #0f1f17; color: #f4f3e6; padding: 110px 20px 36px; text-align: center; }
+  .night h2 { font-size: clamp(2.1rem, 4.6vw, 3.4rem); }
+  .fire { width: 150px; margin: 0 auto 30px; color: #1f4a34; background: linear-gradient(#ffb264, #ee6c3f) no-repeat 50% 78% / 52% 32%; filter: drop-shadow(0 8px 34px #ff9f4559); }
+  .fire :global(svg) { display: block; }
+  pre { text-align: left; width: fit-content; max-width: 100%; margin: 34px auto 20px; padding: 24px 28px; background: #08130d; border-radius: 16px; overflow-x: auto; font: 0.95rem/1.8 ui-monospace, "SF Mono", Menlo, monospace; }
+  .night p { color: #a3b5a5; }
+  .night a { color: #ffb264; }
+  footer { max-width: 1120px; margin: 110px auto 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 0.95rem; }
+  footer a + a { margin-left: 20px; }
+
+  @media (max-width: 800px) {
+    .parts { padding: 80px 20px; gap: 80px; }
+    .parts section { grid-template-columns: 1fr; gap: 24px; }
+    .hero { padding-top: 120px; }
+    /* The part with the chat, large enough to read. */
+    .stage > :global(img), .parts :global(img) { width: 100%; aspect-ratio: 5 / 4; object-fit: cover; object-position: 100% 0; }
+    footer { flex-direction: column; align-items: center; }
+  }
+  @media (prefers-reduced-motion: reduce) { :global(html) { scroll-behavior: auto; } }
+</style>

@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches: ["**"]
-    paths-ignore: ["docs/**", "brand/README.md", "*.md", "tests/README.md"] # not every .md: the server has one inside
+    paths-ignore: ["docs/**", "site/**", "brand/README.md", "*.md", "tests/README.md"] # not every .md: the server has one inside
   workflow_dispatch:
   workflow_call: # from t3-nightly.yml, with every suite
     inputs:

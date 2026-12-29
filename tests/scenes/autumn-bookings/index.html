@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Autumn bookings</title>
+<style>
+  body { margin: 0; padding: 48px; font: 18px system-ui; background: #f6f3ea; color: #143d30 }
+  h1 { font-size: 52px; margin: 0 0 28px; letter-spacing: -.03em }
+  main { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px }
+  section { background: #fff; border-radius: 22px; padding: 24px }
+  b { display: block; font-size: 46px; letter-spacing: -.03em }
+  .wide { grid-column: span 3; display: flex; align-items: end; gap: 14px; height: 260px }
+  .wide div { flex: 1; border-radius: 10px 10px 4px 4px; background: linear-gradient(#f08a24, #f6b26b) }
+</style>
+<h1>Autumn bookings</h1>
+<main><section>Bookings<b>1,810</b></section><section>Income<b>€135,750</b></section><section>Canceled<b>3.1%</b></section><section class="wide"></section></main>
+<script>
+  for (const n of [121, 118, 133, 133, 139, 165, 209, 218, 165, 146, 135, 128]) document.querySelector(".wide").innerHTML += `<div style="height:${n / 2.2}%"></div>`;
+</script>

@@ -27,12 +27,12 @@ to **Ask every time**.
 
 The sidebar has, from top to bottom:
 
-- Where you are: **Personal**, or one of your [team spaces](teams.md#switch). Select it to go to another.
+- Where you are: **Personal**, or one of your [team spaces](teams.md#switch). Select it to go to another. Until you have a team space, it shows your company's name or logo.
 - **Search**, for chats and pages.
 - **Assistant**, one chat that can give work to your bots. See [bots and skills](bots-and-skills.md#give-work-to-several-bots).
 - Your bots.
 - Your chats. Those under **Needs you** wait for your answer.
-- **Library**, with your [apps, pages and files](files-and-sharing.md), **[Automations](automations.md)**, and **Marketplace**, with [bots, skills and connections](bots-and-skills.md).
+- **Library**, with your [apps, pages and files](files-and-sharing.md), **[Automations](automations.md)**, and **Marketplace**, with [bots, skills, connections](bots-and-skills.md) and automations that people share.
 - Your name. Behind it are **Settings**, **Admin** if you have that role, **Send feedback**, **Advanced view** and **Sign out**. Administrators read the
   feedback, with your name and the page you were on. You can paste screenshots into it.
 
@@ -41,7 +41,7 @@ The sidebar has, from top to bottom:
 **Settings** has everything in one list: what is about you, how the assistant works, and how the app looks. **Find a setting** searches all of it. **More**,
 at the end of a page, shows what few people need.
 
-- **New chats**: the model, and how much the assistant may do before it asks you.
+- **New chats**: the model, how much the assistant may do before it asks you, and the times that **Remind me later** offers.
 - **Appearance**: light or dark, the theme and the text size. **Hide private details** covers addresses and keys when you share your screen.
 - **Usage**: what you spent, and how much space your files take.
 

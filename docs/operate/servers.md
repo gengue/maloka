@@ -25,7 +25,7 @@ A new person goes to a server the first time they use their assistant: the one o
 
 To move someone, open them in **Admin**, **People** and choose another **Server**. Maloka waits until their assistant has nothing to do and no copy is
 being made, turns it off, copies their files and chats, and checks that both copies are the same. Only then does it use the new one. They cannot use
-the assistant meanwhile, which takes a few minutes. If something fails, they stay where they were. The old files are deleted after 7 days.
+the assistant meanwhile, which takes a few minutes. If something fails, or you stop it with **✕** in their page, they stay where they were. The old files are deleted after 7 days.
 
 **New assistants** turns off that new people go to a server. **Move everyone** empties it. An empty server can be removed.
 

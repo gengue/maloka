@@ -29,7 +29,7 @@ Anyone with an address of an allowed domain can sign in without being added. Add
 
 No invitation is sent. Tell them the address of the product.
 
-To change several people at once, select them in the list: you can add them to a team, remove them from one, or set their **Monthly limit**. With nobody selected,
+To change several people at once, select them in the list: you can add them to a team, remove them from one, or set their **Monthly limit** or [**Size**](#sizes). With nobody selected,
 **Export** downloads the list as a file for a spreadsheet, with what each spent this month.
 
 ## Teams
@@ -111,7 +111,7 @@ model, the words in the name and the description decide.
 ### Feedback
 
 Administrators also find **Feedback** here, sent from the menu behind people's names, with up to 4 screenshots. Each message says who wrote it, on which page and with which model, browser and
-version, never what is in the chat. **Done** takes a message off the list. It is deleted 90 days later.
+version. What is in the chat is not added, but a screenshot can show it. **Done** takes a message off the list. It is deleted 90 days later.
 
 To make an issue of each message in ClickUp, GitHub, Linear or any other tool, use a small app:
 
@@ -142,6 +142,8 @@ their entries in the activity log stay.
 - **Virtual screen (optional)** is described in [tools](tools.md#the-assistants-screen).
 
 ## People's own computers
+
+To sign out one computer of a person, open them in **Admin**, **People** and choose **Sign out** under **Computers**.
 
 People can use their own computers [from their other devices](../guide/devices.md#your-other-computers). Each allows it on the computer itself. To turn it off for the
 whole company, open **Admin**, **People** and switch off **Use computers from other devices**, below the list. You do not see the switch if the server has no address for it: `APPS_URL` in the [settings](../operate/settings.md).
