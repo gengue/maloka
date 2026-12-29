@@ -15,12 +15,12 @@ import { fileURLToPath } from "node:url";
 import type { RawData, WebSocket } from "ws";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
-const DIR = process.env.SCREEN_DIR ?? "/tmp/screen";
-const TOKEN = process.env.SCREEN_TOKEN_FILE ?? "/handoff/screen";
-const PORT = Number(process.env.SCREEN_PORT ?? 6080);
+const DIR = "/tmp/screen";
+const TOKEN = "/handoff/screen";
+const PORT = 6080;
 const TURN = Number(process.env.SCREEN_TURN_MS ?? 60_000); // a chat that does nothing for this long loses its turn
-const WORK = process.env.SCREEN_WORK ?? "/home/node/work";
-const NUMBER = process.env.SCREEN_NUMBER ?? "101";
+const WORK = "/home/node/work";
+const NUMBER = "101";
 const ENV = { ...process.env, DISPLAY: `:${NUMBER}`, LANG: "C.UTF-8", NO_AT_BRIDGE: "1", XDG_CURRENT_DESKTOP: "GTK" };
 
 // ---- The display ----
@@ -80,11 +80,9 @@ async function start() {
   for (let tries = 0; tries < 20 && !(await run("xdotool", ["search", "--onlyvisible", "--class", "tint2"]).catch(() => "")).length; tries++) await sleep(100);
 }
 
-type How = { signal?: AbortSignal; timeout?: number };
-
-function run(command: string, args: string[], { signal, timeout = 30_000 }: How = {}) {
+function run(command: string, args: string[], { signal }: { signal?: AbortSignal } = {}) {
   return new Promise<Buffer>((resolve, reject) =>
-    execFile(command, args, { env: ENV, encoding: "buffer", maxBuffer: 64 << 20, signal, timeout }, (error, out, wrong) => {
+    execFile(command, args, { env: ENV, encoding: "buffer", maxBuffer: 64 << 20, signal, timeout: 30_000 }, (error, out, wrong) => {
       if (error) reject(new Error(wrong.toString().trim().slice(0, 300) || `${command} failed`));
       else if (wrong.includes("No such key name")) reject(new Error(wrong.toString().trim().slice(0, 300)));
       else resolve(out);
@@ -202,7 +200,6 @@ async function type(text: string, { signal }: { signal: AbortSignal }) {
       await run("xdotool", ["type", "--delay", "12", "--", piece]);
     }
   };
-  // eslint-disable-next-line no-control-regex
   if (/^[\x00-\x7f]*$/.test(text)) return send(text);
   const spare = [...(await run("xmodmap", ["-pke"])).toString().matchAll(/^keycode +(\d+) =\s*$/gm)].map(([, code]) => code!);
   const put = (names: string[]) => run("xmodmap", spare.slice(0, names.length).flatMap((code, i) => ["-e", `keycode ${code} = ${names[i]}`]));

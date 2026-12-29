@@ -1,4 +1,4 @@
-// Runs inside the image: docker run --rm -v "$PWD/apps/environment/screen/screen.test.ts:/opt/screen/screen.test.ts:ro" -e SCREEN_TURN_MS=3000 <image>-screen node --test /opt/screen/screen.test.ts
+// Runs inside the image, see scripts/images.sh screen.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
