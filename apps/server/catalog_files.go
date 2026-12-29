@@ -272,13 +272,17 @@ func (e *Environments) policy(model string, start Start) map[string]any {
 	}
 }
 
-// spread rewrites everyone's catalog, also when one fails. Environments that are off get theirs when they start.
-func (a *App) spread(ctx context.Context) error {
+// spread rewrites the catalogs of these people, also when one fails. Without ids, everyone's.
+// Environments that are off get theirs when they start.
+func (a *App) spread(ctx context.Context, only ...int64) error {
 	on, err := a.envs.Running(ctx)
 	if err != nil {
 		return err
 	}
 	for id := range on {
+		if len(only) > 0 && !slices.Contains(only, id) {
+			continue
+		}
 		if failed := a.envs.WriteCatalog(ctx, id); failed != nil {
 			err = errors.Join(err, fmt.Errorf("environment %d: %w", id, failed))
 		}

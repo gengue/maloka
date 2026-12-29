@@ -259,7 +259,7 @@ func (a *App) setTeamMember(w http.ResponseWriter, r *http.Request, user db.User
 	if err != nil {
 		return err
 	}
-	if err := a.spread(ctx); err != nil {
+	if err := a.spread(ctx, who.ID); err != nil {
 		return err
 	}
 	return a.noted(w, r, user, "change person", who.Email+": "+what)
