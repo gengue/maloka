@@ -29,7 +29,7 @@ const own = (...names: string[]) => path.join(app.getPath("userData"), "computer
  *  this computer may be used from the person's others. */
 type Setup = { pass: string; files: Record<string, string>; settings: Record<string, unknown>; remote?: boolean };
 /** `ready` becomes what the page needs to reach it, and an access of the app's own. */
-let server: { child: ChildProcess; pass: string; ready: ReturnType<typeof opened> } | undefined;
+let server: { child: ChildProcess; pass: string; said: string; ready: ReturnType<typeof opened> } | undefined;
 
 /** What starts and ends T3 Code, one after the other: two of them cannot use the same chats at once. */
 let turn: Promise<unknown> = Promise.resolve();
@@ -64,7 +64,11 @@ async function start({ pass, files, settings }: Setup) {
     fs.writeFileSync(to, text.replaceAll("{catalog}", plain(catalog)).replaceAll("{work}", plain(work)));
   }
   fs.closeSync(fs.openSync(path.join(work, ".memory.md"), "a"));
-  if (server?.pass === pass && runs(server.child)) return server;
+  const said = JSON.stringify(settings);
+  const on = server?.pass === pass && runs(server.child) ? server : undefined;
+  // T3 Code reads them again by itself. What the person changed there meanwhile stays, unless the company says something new.
+  if (on && on.said !== said) keep(own("t3/userdata/settings.json"), settings);
+  if (on) return Object.assign(on, { said });
   await stop();
   keep(own("t3/userdata/settings.json"), settings);
 
@@ -95,7 +99,7 @@ async function start({ pass, files, settings }: Setup) {
   );
   // Known from now on, so that it goes off with the app also if it never gets ready.
   const ready = opened(child, port, token);
-  server = { child, pass, ready };
+  server = { child, pass, said, ready };
   ready.catch(() => child.kill());
   return server;
 }

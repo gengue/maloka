@@ -3,6 +3,7 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { outside } from "./outside.ts";
+import { providers } from "./providers.ts";
 // Answers that look like real ones, for screenshots. In a list, the last one is the answer and the others are the tools it uses before.
 const demo = JSON.parse(readFileSync(new URL("demo.json", import.meta.url), "utf8"));
 const text = (content) => (typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n"));
@@ -15,7 +16,7 @@ http.createServer(async (req, res) => {
   if (req.url === "/issues") return res.end(JSON.stringify(issues));
   if (req.url === "/mcp") return mcp(req, res, body);
   if (req.url === "/mcp/asks") return asks(req, res, body);
-  if (outside(req, res, body)) return;
+  if (providers(req, res, body) || outside(req, res, body)) return;
   if (req.method !== "POST") return res.setHeader("content-type", "application/json").end(readFileSync(new URL("models.json", import.meta.url)));
   if (req.url!.endsWith("/rerank")) return sorted(res, JSON.parse(body));
   if (req.url!.endsWith("/images")) return picture(res);

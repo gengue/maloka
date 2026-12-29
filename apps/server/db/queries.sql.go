@@ -747,24 +747,24 @@ func (q *Queries) AutomationCopies(ctx context.Context, userID int64) ([]Automat
 
 const catalogFor = `-- name: CatalogFor :many
 with every as (
-  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $1))
-    or i.id in (select p.item_id from item_people p where p.user_id = $1 or p.group_id in (select m.group_id from group_members m where m.user_id = $1)))::bool as theirs
+  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $2))
+    or i.id in (select p.item_id from item_people p where p.user_id = $2 or p.group_id in (select m.group_id from group_members m where m.user_id = $2)))::bool as theirs
   from catalog_items i
 ), seen as (
-  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, theirs from every where theirs or $2::bool and not private
+  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, theirs from every where theirs or $3::bool and not private
 ), chosen as (
-  select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = $1)
-    or s.id in (select c.item_id from automation_copies c where c.user_id = $1)
-    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))
+  select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = $2)
+    or s.id in (select c.item_id from automation_copies c where c.user_id = $2)
+    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $2 where p.given))
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
 select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
-  coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
+  coalesce(r.description, '')::text as description, (case when $1::bool then '' else coalesce(r.body, '') end)::text as body, (case when $1::bool then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
-  (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))::bool as given,
+  (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $2 where p.given))::bool as given,
   ((select count(*) from installs n where n.item_id = i.id) + (select count(distinct c.user_id) from automation_copies c where c.item_id = i.id))::bigint as people,
   (i.id in (select c.id from chosen c) or (i.theirs and i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine
 from seen i left join catalog_revisions r on r.id = i.current_revision
@@ -772,6 +772,7 @@ order by i.theirs desc, i.group_id nulls first, i.kind, i.slug
 `
 
 type CatalogForParams struct {
+	Brief      bool  `json:"brief"`
 	UserID     int64 `json:"userId"`
 	Everything bool  `json:"everything"`
 }
@@ -803,8 +804,9 @@ type CatalogForRow struct {
 
 // What the person sees. "mine": given to everyone, added by the person, or needed by something of theirs.
 // With "everything", also what is not for them ("theirs") and is not private, at the end.
+// With "brief", without the texts and files.
 func (q *Queries) CatalogFor(ctx context.Context, arg CatalogForParams) ([]CatalogForRow, error) {
-	rows, err := q.db.Query(ctx, catalogFor, arg.UserID, arg.Everything)
+	rows, err := q.db.Query(ctx, catalogFor, arg.Brief, arg.UserID, arg.Everything)
 	if err != nil {
 		return nil, err
 	}
@@ -4030,7 +4032,7 @@ func (q *Queries) NoPlaceAlwaysOn(ctx context.Context, arg NoPlaceAlwaysOnParams
 }
 
 const noteFor = `-- name: NoteFor :one
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by, n.listened_id, n.source, n.until, n.found_at, n.against, n.said_at, n.kept_at, n.by_assistant from notes n
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by, n.listened_id, n.source, n.until, n.found_at, n.against, n.said_at, n.kept_at, n.by_assistant, n.meaning_by from notes n
 where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $2))
 `
 
@@ -4060,12 +4062,13 @@ func (q *Queries) NoteFor(ctx context.Context, arg NoteForParams) (Note, error) 
 		&i.SaidAt,
 		&i.KeptAt,
 		&i.ByAssistant,
+		&i.MeaningBy,
 	)
 	return i, err
 }
 
 const notesFor = `-- name: NotesFor :many
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
+select n.id, n.group_id, n.text, n.meaning, n.meaning_by, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
   coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
 from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
 where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
@@ -4077,6 +4080,7 @@ type NotesForRow struct {
 	GroupID    *int64     `json:"groupId"`
 	Text       string     `json:"text"`
 	Meaning    []byte     `json:"meaning"`
+	MeaningBy  string     `json:"meaningBy"`
 	AuthorID   int64      `json:"authorId"`
 	SaidAt     time.Time  `json:"saidAt"`
 	KeptAt     *time.Time `json:"keptAt"`
@@ -4103,6 +4107,7 @@ func (q *Queries) NotesFor(ctx context.Context, userID int64) ([]NotesForRow, er
 			&i.GroupID,
 			&i.Text,
 			&i.Meaning,
+			&i.MeaningBy,
 			&i.AuthorID,
 			&i.SaidAt,
 			&i.KeptAt,
@@ -5811,16 +5816,17 @@ func (q *Queries) SetManifest(ctx context.Context, arg SetManifestParams) error 
 }
 
 const setMeaning = `-- name: SetMeaning :exec
-update notes set meaning = $2 where id = $1
+update notes set meaning = $2, meaning_by = $3 where id = $1
 `
 
 type SetMeaningParams struct {
-	ID      int64  `json:"id"`
-	Meaning []byte `json:"meaning"`
+	ID        int64  `json:"id"`
+	Meaning   []byte `json:"meaning"`
+	MeaningBy string `json:"meaningBy"`
 }
 
 func (q *Queries) SetMeaning(ctx context.Context, arg SetMeaningParams) error {
-	_, err := q.db.Exec(ctx, setMeaning, arg.ID, arg.Meaning)
+	_, err := q.db.Exec(ctx, setMeaning, arg.ID, arg.Meaning, arg.MeaningBy)
 	return err
 }
 

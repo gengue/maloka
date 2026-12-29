@@ -7,6 +7,8 @@ import { Notes } from "../account/notes";
 import { api } from "../shared/api";
 import { day, money } from "../shared/format";
 import { Look } from "../shared/look";
+import { me } from "../shared/me";
+import { NoModel } from "./provider";
 import { failed, List, Row, Section, useApi, useEvery, useSome } from "../shared/parts";
 
 /** A group that is read, or was. The numbers are of the last 30 days. */
@@ -64,6 +66,7 @@ export function MemoryTab() {
   return (
     <>
       <Section title="Learn from chats" about="Open groups that you are in. Read every night.">
+        {me.ai ? null : <NoModel />}
         {sources.map((source) => (
           <List key={source.title}>
             <SourceRow source={source} />

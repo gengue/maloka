@@ -11,8 +11,8 @@ Models, limits, connections and chat apps are set in **Admin** instead.
 | --- | --- | --- |
 | `APP_URL` | `http://localhost:48180` in `compose.yaml` | Maloka's address, exactly as in the browser |
 | `APP_SECRET` | Required | At least 32 characters. Encrypts the keys of connections. If it changes, those keys are lost |
-| `OPENROUTER_API_KEY` | Required | The key that pays for the models |
-| `MODELS` | Required | Models of a new installation, separated by commas, the default first. The list saved in **Admin**, **Models** replaces it |
+| `OPENROUTER_API_KEY` | None | Starts a new installation with OpenRouter. The [provider](../admin/tools.md#model-provider) chosen in **Admin**, **Models** replaces it |
+| `MODELS` | None | OpenRouter's models of a new installation, separated by commas, the default first. The list saved in **Admin**, **Models** replaces it |
 | `PRODUCT_NAME` | `Maloka` | The product's name. The company's own name and logo are set in [Admin](../admin/knowledge.md#home-screen) |
 | `TIME_ZONE` | `UTC` | Of automations, backups and the versions of a shared page, like `Europe/Berlin` |
 
@@ -94,4 +94,4 @@ Variables that begin with `RESTIC_`, `AWS_`, `B2_` or `AZURE_`, and `GOOGLE_PROJ
 `PREFIX` and `SUBNET` [cannot change later](install.md#1-prepare-the-server).
 
 `compose.yaml` sets `DATABASE_URL` and `SHARED_VOLUME` itself. `WEB_DIR` (`/web`) and `SHARED_DIR` (`/shared`) are folders of the image.
-`OPENROUTER_URL`, `GOOGLE_URL`, `GOOGLE_CHAT_URL`, `GMAIL_URL`, `CLICKUP_URL` and `SLACK_URL` point to those services and are changed only by the tests.
+`OPENROUTER_URL`, `OPENAI_URL`, `ANTHROPIC_URL`, `GEMINI_URL`, `MODELS_DEV_URL`, `GOOGLE_URL`, `GOOGLE_CHAT_URL`, `GMAIL_URL`, `CLICKUP_URL` and `SLACK_URL` point to those services and are changed only by the tests.

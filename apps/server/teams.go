@@ -74,11 +74,23 @@ func (a *App) changeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 	if err != nil {
 		return err
 	}
+	groups, err := a.q.Groups(r.Context())
+	if err != nil {
+		return err
+	}
+	if at := slices.IndexFunc(groups, func(g db.Group) bool { return g.ID == pathID(r) }); at >= 0 && len(*in.Models) > 0 {
+		// Those of another provider are not shown. They stay for when the company goes back to it.
+		for _, m := range groups[at].Models {
+			if !slices.Contains(allowed, m) && !slices.Contains(more, m) && !slices.Contains(*in.Models, m) {
+				*in.Models = append(*in.Models, m)
+			}
+		}
+	}
 	if len(*in.Models) > 0 && !slices.ContainsFunc(*in.Models, func(m string) bool { return slices.Contains(allowed, m) }) {
 		return problem{http.StatusBadRequest, "Their assistants need a model too."}
 	}
 	for _, m := range *in.Models {
-		if !slices.Contains(allowed, m) && !slices.Contains(more, m) {
+		if !slices.Contains(allowed, m) && !slices.Contains(more, m) && !slices.ContainsFunc(groups, func(g db.Group) bool { return g.ID == pathID(r) && slices.Contains(g.Models, m) }) {
 			return problem{http.StatusBadRequest, "That model is not on the company's list."}
 		}
 	}

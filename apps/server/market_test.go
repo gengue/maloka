@@ -200,9 +200,58 @@ func checkMarket(t *testing.T, a *App, ana, bruno, carla, dora *tester, person f
 	write(carla, 204, "skill", "star-map", map[string]any{"body": "two"})
 	is(bruno, "star-map", "two", "use", false)
 
+	checkBrief(t, bruno, carla)
+
 	var asked int
 	if a.pool.QueryRow(ctx, "select count(*) from audit where action in ('verify', 'unverify', 'add for everyone')").Scan(&asked); asked < 5 {
 		t.Error("not in the audit:", asked)
+	}
+}
+
+// checkBrief: what the chat asks for has the names and faces of the whole answer, without its texts and files.
+func checkBrief(t *testing.T, bruno, carla *tester) {
+	const at = "/company/catalog"
+	type row struct {
+		ID         int64
+		Slug       string
+		Mine       bool
+		Title      string
+		Settings   json.RawMessage
+		Body       string
+		Files      map[string]string
+		CanPublish bool
+	}
+	get := func(who *tester, path string) []row {
+		t.Helper()
+		var out struct{ Items []row }
+		if status, text := who.do(t, "GET", path, nil); status != 200 || json.Unmarshal([]byte(text), &out) != nil {
+			t.Fatal(path, status, text)
+		}
+		return out.Items
+	}
+	bruno.must(t, 204, "POST", at, written("bot", "lookout", map[string]any{"private": true, "settings": map[string]any{"icon": "data:image/png;base64,AAAA"}, "files": map[string]string{"notes.md": "Look."}}))
+	lookout := bruno.market(t, "lookout")
+	bruno.must(t, 204, "PUT", fmt.Sprintf("%s/%d/people", at, lookout.ID), map[string]any{"private": true, "people": []map[string]any{
+		{"email": "bruno@example.test", "role": "own"}, {"email": "carla@example.test", "role": "use"}}})
+	carla.must(t, 204, "PUT", fmt.Sprintf("%s/%d/mine", at, lookout.ID), nil)
+	for who, can := range map[*tester]bool{bruno: true, carla: false} {
+		full, brief := get(who, at), get(who, at+"?brief")
+		if len(full) != len(brief) {
+			t.Fatalf("%s sees %d items and %d in brief", who.name, len(full), len(brief))
+		}
+		found := false
+		for n, i := range full {
+			b := brief[n]
+			if b.ID != i.ID || b.Mine != i.Mine || b.Title != i.Title || string(b.Settings) != string(i.Settings) || b.Body != "" || len(b.Files) > 0 {
+				t.Errorf("%s sees %v, and in brief %v", who.name, i, b)
+			}
+			if i.ID == lookout.ID {
+				found = i.Mine && i.Body == "one" && i.Files["notes.md"] == "Look." && i.CanPublish == can && b.CanPublish == can
+			}
+		}
+		if !found {
+			t.Errorf("%s does not see the private bot as it is", who.name)
+		}
 	}
 }
 

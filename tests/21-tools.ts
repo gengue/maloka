@@ -138,7 +138,10 @@ check("and comes with joining it", inside("harbor") === "harbor", inside("harbor
 await ana.api(`admin/people/${id.bruno}`, "PATCH", { groups: [] });
 check("and goes with leaving it", inside("harbor").startsWith("exit 127"));
 
+let everyone = 0; // the list of all people is slow to make, and only the team's name is needed
+page.on("request", (one) => { if (one.url().endsWith("/admin/people")) everyone++; });
 await page.reload();
+check("the page tells which team has it, without asking for everyone", await page.getByText("Only Tide team").first().waitFor().then(() => everyone === 0), everyone);
 await page.getByRole("button", { name: "Remove: Tide tables" }).click();
 await page.getByText("Tide tables").first().waitFor({ state: "detached" });
 check("removing it takes it away", inside("tide high").startsWith("exit 127") && inside("ls /catalog/skills").includes("program-") === false, inside("tide high; ls /catalog/skills /catalog/programs"));

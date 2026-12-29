@@ -24,7 +24,7 @@ They do not see what you write in a chat, unless they are a member of the team s
 ## Who else can reach your data
 
 - **Whoever runs the server or holds its backups** can read everything stored there: chats, files, memory and the data of apps.
-- **AI providers** receive what you write and what the assistant reads to answer you. With your [own subscription](connections.md#your-own-claude-or-chatgpt-subscription), that is Claude or ChatGPT, under your account.
+- **AI providers** receive what you write and what the assistant reads to answer you: the one your company chose, under its account. With your [own subscription](connections.md#your-own-claude-or-chatgpt-subscription), that is Claude or ChatGPT, under your account.
 - **Connected tools and websites** receive what the assistant sends them while it works for you.
 - **Members of a [team space](teams.md)** see everything in it, including questions asked there from Google Chat or ClickUp.
 - **Everyone in the company** can find your name and email address, for example when sharing.
