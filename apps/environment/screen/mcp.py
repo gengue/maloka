@@ -6,7 +6,7 @@ import socket
 import sys
 import threading
 
-SERVICE = os.environ.get("SCREEN_DIR", "/tmp/screen") + "/tools"
+SERVICE = "/tmp/screen/tools"
 writing = threading.Lock()
 going = {}
 
