@@ -114,7 +114,7 @@ version, never what is in the chat. **Done** takes a message off the list. It is
 
 To make an issue of each message in ClickUp, GitHub, Linear or any other tool, use a small app:
 
-1. Connect the tool for the whole company in [**Tools**](tools.md).
+1. Connect the tool for the company in [**Tools**](tools.md). If each person signs in to it themselves, connect your own account too, and do not share the app: then it uses your sign-in.
 2. Ask your own assistant, for example: "Make an app that makes a ClickUp task in the list Feedback from each feedback". Then choose **Allow** in the chat. Whoever owns the app has to be an
    administrator.
 3. In **Admin**, **Reviews**, **Feedback**, choose the app in **Send to**. The choice appears once you have an app.
