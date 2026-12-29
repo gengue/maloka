@@ -13,7 +13,7 @@ import {
 import { Input } from "../../components/ui/input";
 import { api, type Audience, type Shares, type Team } from "../shared/api";
 import { me } from "../shared/me";
-import { Choice, copy, failed, PickPeople, useApi } from "../shared/parts";
+import { copy, failed, PickPeople, Question, useApi } from "../shared/parts";
 import { AUDIENCE, share, shareLink, type ToShare, useSharing } from "./sharing";
 
 /** Puts a copy of a file or a chat behind a link. */
@@ -123,18 +123,15 @@ export function Audiences({
   const [teams] = useApi<Team[]>("teams");
   return (
     <>
-      <div className="flex flex-col gap-1.5 text-sm">
-        <span className="font-medium">Who can open it?</span>
-        <Choice
-          label="Who can open it?"
-          value={access}
-          options={offered.map((one) => [
-            one,
-            one === "private" && me.space ? "Only this team space" : AUDIENCE[one],
-          ])}
-          onChange={(next) => onAccess(next as Audience)}
-        />
-      </div>
+      <Question
+        label="Who can open it?"
+        value={access}
+        options={offered.map((one) => [
+          one,
+          one === "private" && me.space ? "Only this team space" : AUDIENCE[one],
+        ])}
+        onChange={(next) => onAccess(next as Audience)}
+      />
       {access === "people" ? (
         <PickPeople value={people} teams={teams ?? []} onChange={onPeople} />
       ) : null}

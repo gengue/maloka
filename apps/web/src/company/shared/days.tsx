@@ -12,7 +12,7 @@ export function Days({ days }: { days: { day: string; usd: number }[] }) {
   const name = (day: string) =>
     new Date(day).toLocaleDateString("en", { day: "numeric", month: "short", timeZone: "UTC" });
   return (
-    <div className="company-card rounded-2xl border bg-card p-5">
+    <div className="rounded-2xl border bg-card p-5">
       <p className="font-semibold text-3xl tabular-nums tracking-tight">
         {money(days.reduce((sum, day) => sum + day.usd, 0))}
       </p>

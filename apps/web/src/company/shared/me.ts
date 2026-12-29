@@ -13,7 +13,8 @@ export let withoutAssistant = false;
 /** Whether the person chose the interface for people who do not program. */
 export const isSimple = () => me.mode !== "advanced";
 
-const FOLDER = "/home/node/work";
+/** The same in every environment. */
+export const WORK_FOLDER = "/home/node/work";
 const SETTINGS = "t3code:client-settings:v1";
 
 /** Runs before T3 Code's own code: finds out who this is and waits for their environment. */
@@ -141,7 +142,7 @@ async function prepareFolder() {
       commandId: crypto.randomUUID(),
       projectId: "work",
       title: "Work",
-      workspaceRoot: FOLDER,
+      workspaceRoot: WORK_FOLDER,
       createWorkspaceRootIfMissing: true,
     }),
   });

@@ -1,4 +1,4 @@
-/* The simple view. Every color comes from the theme chosen in the settings: this only lays it out. */
+/* Our own parts, in both views. */
 /* The assistant has the color of the theme, which can be dark. */
 .company-face.theme .eyes .line {
   stroke: var(--primary-foreground);
@@ -19,10 +19,6 @@
   fill: #17181c;
   transform-box: fill-box;
   transform-origin: center;
-}
-.company-emoji {
-  container-type: size;
-  line-height: 1;
 }
 /* A part of the product has a hue, a bot has the color of its face. */
 .company-tile {
@@ -133,9 +129,8 @@ html[data-mode="simple"]
   }
 }
 
+/* The simple view. Every color comes from the theme chosen in the settings: this only lays it out. */
 html[data-mode="simple"] {
-  --company-page: var(--sidebar);
-
   /* The light of the theme behind a new chat. */
   & [data-slot="sidebar-inset"]:has([data-company-home]) {
     background:
@@ -162,7 +157,7 @@ html[data-mode="simple"] {
   }
   & body,
   & [data-slot="sidebar-wrapper"] {
-    background: var(--company-page);
+    background: var(--sidebar);
   }
   /* One's own messages have the color of the button that sends them. */
   & [data-user-message-bubble].bg-message {
@@ -235,8 +230,7 @@ html[data-mode="simple"] {
   transform-origin: top;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .maloka-logo:hover .lids,
-  .maloka-logo.busy .lids {
+  .maloka-logo:hover .lids {
     animation: maloka-blink 2.4s infinite;
   }
 }

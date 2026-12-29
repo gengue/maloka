@@ -75,8 +75,8 @@ export function ItemView({
         <DialogHeader>
           <div className="flex gap-4">
             {item.kind === "bot" ? (
-              <Avatar icon={item.settings.icon} name={item.slug} className="size-14 text-5xl" />
-            ) : item.kind === "context" ? null : (
+              <Avatar icon={item.settings.icon} name={item.slug} className="size-14" />
+            ) : (
               <Look icon={item.icon} name={item.slug} className="size-14" />
             )}
             <div className="flex min-w-0 flex-1 flex-col gap-1.5 pr-6">
@@ -237,7 +237,7 @@ function Long({ text }: { text: string }) {
 function Marks({ item, onChanged }: { item: Item; onChanged: () => void }) {
   const company = item.groupId === null;
   const looksAfter = item.groupId === null ? me.content : runs(item.groupId);
-  if (!looksAfter || item.private || item.revision === 0 || item.kind === "context") return null;
+  if (!looksAfter || item.private || item.revision === 0) return null;
   const mark = (change: { verified?: boolean; everyone?: boolean }) =>
     void api(`catalog/${item.id}`, "PATCH", { ...change, revision: item.revision }).then(
       onChanged,

@@ -4,12 +4,12 @@ import { me } from "./me";
 const DOOR = "V65A11 11 0 0 0";
 
 /** Maloka's mark: one roof with two doors, which also read as an m and as eyes. Takes the color of the text. */
-export function Logo({ className, busy = false }: { className?: string; busy?: boolean }) {
+export function Logo({ className }: { className?: string }) {
   return (
     <svg
       aria-hidden
       viewBox="0 0 100 100"
-      className={cn("maloka-logo size-6 shrink-0", busy && "busy", className)}
+      className={cn("maloka-logo size-6 shrink-0", className)}
       fill="currentColor"
     >
       <path

@@ -4,7 +4,7 @@ import { ArrowLeftRightIcon, Building2Icon } from "lucide-react";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../../components/ui/sidebar";
 import { CompanyLogo } from "../shared/logo";
-import { chooseMode, isSimple, me } from "../shared/me";
+import { chooseMode, me } from "../shared/me";
 import { myPages } from "../shared/pages";
 import { failed, Hint } from "../shared/parts";
 import { SpaceMenu } from "./space-menu";
@@ -37,13 +37,12 @@ export function CompanyMenu() {
 }
 
 /** Always in sight, so that nobody is stuck in the view they tried. */
-export function ViewSwitch() {
-  const other = isSimple() ? "advanced" : "simple";
+function ViewSwitch() {
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton onClick={() => void chooseMode(other).catch(failed)}>
+      <SidebarMenuButton onClick={() => void chooseMode("simple").catch(failed)}>
         <ArrowLeftRightIcon />
-        <span>Switch to {other} view</span>
+        <span>Switch to simple view</span>
       </SidebarMenuButton>
     </SidebarMenuItem>
   );

@@ -3,7 +3,7 @@ import { create } from "zustand";
 
 import { readPreparedConnection } from "../../state/session";
 import type { Audience } from "../shared/api";
-import { WORK_FOLDER } from "./files";
+import { WORK_FOLDER } from "../shared/me";
 
 export type ToShare = {
   kind: "file" | "chat";

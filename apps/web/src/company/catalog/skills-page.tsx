@@ -76,9 +76,7 @@ export function SkillsPage() {
   return catalog ? (
     <Marketplace catalog={catalog} reload={reload} />
   ) : (
-    <Page title="Marketplace" icon={StoreIcon}>
-      {null}
-    </Page>
+    <Page title="Marketplace" icon={StoreIcon} />
   );
 }
 
@@ -213,7 +211,6 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
       ))}
       {part === "Connections" || ((part === "All" || part === "Added") && whose === "" && !only) ? (
         <Connections
-          title="Connections"
           words={words}
           only={part === "Added" ? "ready" : "all"}
           adds={part === "Connections"}
@@ -367,7 +364,7 @@ function Card({
             : "Shared with you";
   return (
     <li
-      className={`company-card company-lift relative flex flex-col overflow-hidden rounded-3xl border bg-card ${item.revision === 0 ? "opacity-60" : ""}`}
+      className={`company-lift relative flex flex-col overflow-hidden rounded-3xl border bg-card ${item.revision === 0 ? "opacity-60" : ""}`}
     >
       {item.revision > 0 && has(item) ? (
         <Badge variant="secondary" className="absolute top-3 right-3">
@@ -380,7 +377,7 @@ function Card({
           className="company-tint flex justify-center pt-6 pb-4"
           style={{ "--tint": colorOf(item.settings.icon, item.slug) } as CSSProperties}
         >
-          <Avatar icon={item.settings.icon} name={item.slug} className="size-22 text-7xl" />
+          <Avatar icon={item.settings.icon} name={item.slug} className="size-22" />
         </div>
       ) : (
         <Look icon={item.icon} name={item.slug} className="mt-5 ml-5 size-11" />

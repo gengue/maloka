@@ -57,7 +57,7 @@ function Totals({ name, rows }: { name: string; rows: [string, number][] }) {
   const [some, more] = useSome(rows, "", 10);
   return rows.length === 0 ? null : (
     <Section title={name}>
-      <ul className="company-card flex flex-col gap-3 rounded-2xl border bg-card p-4 text-sm">
+      <ul className="flex flex-col gap-3 rounded-2xl border bg-card p-4 text-sm">
         {some.map(([label, usd]) => (
           <li key={label}>
             <span className="flex justify-between gap-3">

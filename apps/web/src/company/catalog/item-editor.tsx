@@ -17,7 +17,7 @@ import { api, type Catalog, type Content } from "../shared/api";
 import { PickAvatar } from "../shared/avatar";
 import { PickLook } from "../shared/look";
 import { me } from "../shared/me";
-import { Choice, done, failed, Labeled, Tabs } from "../shared/parts";
+import { done, failed, Labeled, Question, Tabs } from "../shared/parts";
 import { Needs } from "./needs";
 import { SkillFiles } from "./skill-files";
 
@@ -87,7 +87,6 @@ export function ItemEditor({
   // Without reviews, something new for the whole company needs nobody's yes.
   const openly =
     catalog.open &&
-    value.kind !== "context" &&
     value.groupId === null &&
     !catalog.items.some(
       (item) => item.kind === value.kind && item.slug === slug && item.revision > 0,
@@ -145,22 +144,19 @@ export function ItemEditor({
   const audience = (
     <>
       {isNew && (mayBePrivate || catalog.groups.length > 0) ? (
-        <div className="flex flex-col gap-1.5 text-sm">
-          <span className="font-medium">Who can see it?</span>
-          <Choice
-            label="Who can see it?"
-            value={mine ? "me" : String(value.groupId ?? "")}
-            options={[
-              ...(mayBePrivate ? [["me", "Only me"] as const] : []),
-              ["", "Everyone"],
-              ...catalog.groups.map((group) => [String(group.id), group.name] as const),
-            ]}
-            onChange={(id) => {
-              setMine(id === "me");
-              set({ groupId: id === "" || id === "me" ? null : Number(id) });
-            }}
-          />
-        </div>
+        <Question
+          label="Who can see it?"
+          value={mine ? "me" : String(value.groupId ?? "")}
+          options={[
+            ...(mayBePrivate ? [["me", "Only me"] as const] : []),
+            ["", "Everyone"],
+            ...catalog.groups.map((group) => [String(group.id), group.name] as const),
+          ]}
+          onChange={(id) => {
+            setMine(id === "me");
+            set({ groupId: id === "" || id === "me" ? null : Number(id) });
+          }}
+        />
       ) : null}
       {leads && !mine && !draft.private && value.kind !== "routine" ? (
         <label className="flex items-center gap-3 text-sm">
@@ -207,8 +203,6 @@ export function ItemEditor({
                 >
                   {name}
                 </PickAvatar>
-              ) : value.kind === "context" ? (
-                name
               ) : (
                 <PickLook
                   icon={value.settings.icon}

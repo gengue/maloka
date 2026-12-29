@@ -20,7 +20,7 @@ import {
 
 import { me } from "../shared/me";
 
-export type AdminPart = {
+type AdminPart = {
   id: string;
   name: string;
   about: string;

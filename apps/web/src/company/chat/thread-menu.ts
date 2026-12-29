@@ -50,7 +50,7 @@ export function forMode<T extends string>(
 
 const used = ({ modelSelection, providerInstanceHistory }: EnvironmentThreadShell) => [
   modelSelection.instanceId,
-  ...(providerInstanceHistory ?? []),
+  ...providerInstanceHistory,
 ];
 
 /** Does what our items say. T3 Code does the rest. */

@@ -38,12 +38,12 @@ export function Page({
   children,
 }: {
   title: string;
-  icon?: LucideIcon;
+  icon: LucideIcon;
   hue?: number;
   /** What the page is for, in one sentence. */
   about?: string | undefined;
   actions?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden" role="main">
@@ -54,14 +54,11 @@ export function Page({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <WorkspacePageContainer width="wide" className="pt-2">
           <div className="flex items-center gap-4 pb-2">
-            {icon ? (
-              <Tile
-                icon={icon}
-                name={title}
-                {...(hue === undefined ? {} : { hue })}
-                className="size-12 rounded-2xl"
-              />
-            ) : null}
+            <Tile
+              icon={icon}
+              {...(hue === undefined ? {} : { hue })}
+              className="size-12 rounded-2xl"
+            />
             <div className="min-w-0 flex-1">
               <h1 className="truncate font-semibold text-2xl tracking-tight">{title}</h1>
               {about ? <p className="text-balance text-muted-foreground text-sm">{about}</p> : null}
@@ -74,24 +71,13 @@ export function Page({
   );
 }
 
-const HUES: Record<string, number> = {
-  Marketplace: 285,
-  Automations: 52,
-  Files: 232,
-  Admin: 165,
-  Settings: 352,
-  "My account": 352,
-};
-
 /** An icon on its own color. The color says which part of the product it is. */
 export const Tile = ({
   icon: Icon,
-  name,
-  hue = HUES[name] ?? 285,
+  hue = 285,
   className,
 }: {
   icon: LucideIcon;
-  name: string;
   hue?: number;
   className?: string;
 }) => (
@@ -134,7 +120,7 @@ export function Section({
 }
 
 export const List = ({ children }: { children: ReactNode }) => (
-  <ul className="company-card divide-y rounded-2xl border bg-card">{children}</ul>
+  <ul className="divide-y rounded-2xl border bg-card">{children}</ul>
 );
 
 export const Row = ({ children }: { children: ReactNode }) => (
@@ -158,7 +144,7 @@ export const Empty = ({
   actions?: ReactNode;
 }) => (
   <div className="company-empty flex flex-col items-center gap-2 rounded-2xl px-6 py-12 text-center">
-    <Tile icon={Icon} name={title} className="mb-1 size-12 rounded-2xl" />
+    <Tile icon={Icon} className="mb-1 size-12 rounded-2xl" />
     <p className="font-semibold">{title}</p>
     <p className="max-w-sm text-balance text-muted-foreground text-sm">{children}</p>
     {actions ? <div className="mt-2 flex flex-wrap justify-center gap-2">{actions}</div> : null}
@@ -248,6 +234,14 @@ export function Choice({
     </Select>
   );
 }
+
+/** A choice with its label above it. */
+export const Question = (props: Parameters<typeof Choice>[0]) => (
+  <div className="flex flex-col gap-1.5 text-sm">
+    <span className="font-medium">{props.label}</span>
+    <Choice {...props} />
+  </div>
+);
 
 export const Search = ({
   label,

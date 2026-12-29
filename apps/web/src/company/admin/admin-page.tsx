@@ -37,7 +37,12 @@ export function AdminPage() {
   const Show = SHOW[id];
   if (!part || !Show) {
     return (
-      <Page title="Admin" icon={ShieldIcon} about={`How ${me.product} works for your company.`}>
+      <Page
+        title="Admin"
+        icon={ShieldIcon}
+        hue={165}
+        about={`How ${me.product} works for your company.`}
+      >
         <Overview />
       </Page>
     );
@@ -92,7 +97,7 @@ function Numbers() {
           <Link
             to="/admin"
             hash={to}
-            className="company-card company-lift flex flex-col rounded-2xl border bg-card px-4 py-3.5 focus-visible:outline-2 focus-visible:outline-ring"
+            className="company-lift flex flex-col rounded-2xl border bg-card px-4 py-3.5 focus-visible:outline-2 focus-visible:outline-ring"
           >
             <span className="font-semibold text-2xl tabular-nums tracking-tight">
               {data ? number : "…"}
@@ -118,9 +123,9 @@ function Overview() {
                   to="/admin"
                   hash={part.id}
                   aria-label={part.name}
-                  className="company-card company-lift flex h-full items-start gap-3.5 rounded-2xl border bg-card p-4 focus-visible:outline-2 focus-visible:outline-ring"
+                  className="company-lift flex h-full items-start gap-3.5 rounded-2xl border bg-card p-4 focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  <Tile icon={part.icon} name={part.name} hue={part.hue} className="size-10" />
+                  <Tile icon={part.icon} hue={part.hue} className="size-10" />
                   <span className="min-w-0">
                     <span className="block font-semibold text-sm">{part.name}</span>
                     <span className="block text-muted-foreground text-sm">{part.about}</span>

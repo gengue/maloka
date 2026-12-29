@@ -58,7 +58,7 @@ export function SharedList() {
           <List>
             {mine.map((one) => (
               <Row key={one.id}>
-                <Tile icon={KINDS[one.kind][0]} name={one.title} hue={KINDS[one.kind][1]} />
+                <Tile icon={KINDS[one.kind][0]} hue={KINDS[one.kind][1]} />
                 <Title id={one.id} title={one.title}>
                   {one.access === "people"
                     ? one.people.map((who) => nameOf(who, teams ?? [])).join(", ")
@@ -89,7 +89,7 @@ export function SharedList() {
           <List>
             {others.map((one) => (
               <Row key={one.id}>
-                <Tile icon={KINDS[one.kind][0]} name={one.title} hue={KINDS[one.kind][1]} />
+                <Tile icon={KINDS[one.kind][0]} hue={KINDS[one.kind][1]} />
                 <Title id={one.id} title={one.title}>
                   {one.author}, {when(one.updatedAt)}
                 </Title>

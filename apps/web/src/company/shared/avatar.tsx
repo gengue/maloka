@@ -119,13 +119,13 @@ const EYES: Record<string, (y: number) => ReactNode> = {
     </>
   ),
 };
-const names = (of: object) => Object.keys(of).filter((name) => name !== "none");
+const names = (of: object) => Object.keys(of).filter((name) => name !== "house");
 
 /** Everyone sees the same face for a bot nobody chose one for. */
 function faceOf(name: string): string {
   const sum = numberOf(name);
   const pick = (of: object, from: number) => {
-    const all = names(of).filter((one) => one !== "house");
+    const all = names(of);
     return all[from % all.length];
   };
   return `face:${pick(SHAPES, sum)}:${pick(COLORS, sum >>> 5)}:${pick(EYES, sum >>> 9)}`;
@@ -169,7 +169,7 @@ export const Initial = ({ name, className }: { name: string; className?: string 
   </span>
 );
 
-/** The face of a bot: one of our characters, a picture, or an emoji. */
+/** The face of a bot: one of our characters, or a picture. */
 export function Avatar({
   icon,
   name,
@@ -186,13 +186,6 @@ export function Avatar({
   const box = cn("size-8 shrink-0", className);
   if (icon?.startsWith("data:")) {
     return <img src={icon} alt="" className={cn(box, "rounded-[28%] object-cover")} />;
-  }
-  if (icon && !icon.startsWith("face:")) {
-    return (
-      <span aria-hidden className={cn(box, "company-emoji flex items-center justify-center")}>
-        {icon}
-      </span>
-    );
   }
   const [, shape = "", color = "", eyes = ""] = (icon ?? faceOf(name)).split(":");
   const { body, eyes: height = 50 } = SHAPES[shape] ?? SHAPES.pebble!;
@@ -251,7 +244,7 @@ export function PickAvatar({
     <div className="flex flex-col gap-3">
       <div className="flex items-end gap-3">
         <ChangeLook label="Change look" open={open} onClick={() => setOpen(!open)}>
-          <Avatar icon={icon} name={name} className="size-14 text-5xl" />
+          <Avatar icon={icon} name={name} className="size-14" />
         </ChangeLook>
         {children}
       </div>
@@ -272,17 +265,15 @@ export function PickAvatar({
             />
           </div>
           <div className="grid grid-cols-6 gap-1">
-            {names(SHAPES)
-              .filter((one) => one !== "house")
-              .map((one) => {
-                const value = `face:${one}:${color}:${eyes}`;
-                return option(
-                  value,
-                  one,
-                  <Avatar icon={value} name="" className="size-9" />,
-                  chosen && one === shape,
-                );
-              })}
+            {names(SHAPES).map((one) => {
+              const value = `face:${one}:${color}:${eyes}`;
+              return option(
+                value,
+                one,
+                <Avatar icon={value} name="" className="size-9" />,
+                chosen && one === shape,
+              );
+            })}
           </div>
           <div className="flex flex-wrap gap-1">
             {names(COLORS).map((one) =>
@@ -291,12 +282,7 @@ export function PickAvatar({
                 one,
                 <span
                   className="size-5 rounded-full"
-                  style={{
-                    background:
-                      COLORS[one] == null
-                        ? "oklch(0.68 0.02 260)"
-                        : `oklch(0.77 0.14 ${COLORS[one]})`,
-                  }}
+                  style={{ background: paint(one, 0.77, 0.14) }}
                 />,
                 chosen && one === color,
               ),
@@ -348,7 +334,7 @@ export const ChangeLook = ({
 const anyOf = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)]!;
 
 function anyFace(): string {
-  const shape = anyOf(names(SHAPES).filter((one) => one !== "house"));
+  const shape = anyOf(names(SHAPES));
   return `face:${shape}:${anyOf(names(COLORS))}:${anyOf(names(EYES))}`;
 }
 
