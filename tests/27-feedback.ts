@@ -64,7 +64,7 @@ check("screenshots are pasted, and taken out again", await until(async () => (aw
 await shot(page, "dialog");
 await dialog.getByRole("button", { name: "With your name, page and device" }).click();
 const details = await dialog.locator("dl").innerText();
-check("what goes with it is in sight", ["Administrators, Issues", "bruno", "Files, Personal", "Chrome", `T3 Code ${version}`].every((one) => details.includes(one)), details);
+check("what goes with it is in sight", ["Administrators, Issues", "bruno", "Library, Personal", "Chrome", `T3 Code ${version}`].every((one) => details.includes(one)), details);
 await shot(page, "details");
 await dialog.getByRole("button", { name: "Send" }).click();
 await page.getByText("Sent. Thank you!").first().waitFor();
