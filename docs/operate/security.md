@@ -57,4 +57,4 @@ database and `.env`. Files, chats and notes are not encrypted on the server's di
 - Calls to models already in progress can go a little over a spending limit.
 - An installation has 4,095 account numbers, for people and team spaces. Deleted ones are not used again. Accounts created after the last number cannot start an
   assistant. Installations from before December 28, 2026 used up one with each sign-in, and do not get those back.
-- Maloka runs on one server. There is no second one to take over.
+- Maloka itself, its database and the apps run on the first server. No other server takes over if it is lost.
