@@ -67,7 +67,7 @@ jobs:
       # Each system gets only its own secrets.
       - name: Make the installer
         env:
-          VERSION: ${{ inputs.version || '0.0.1' }}
+          VERSION: ${{ inputs.version }}
           MALOKA_URL: ${{ inputs.url }}
           MALOKA_UPDATES: ${{ inputs.updates }}
           CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE || '' }}

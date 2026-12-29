@@ -1,5 +1,5 @@
 // Gets what goes in the app beside our window: T3 Code's own server release and OpenCode, both as they are published and in the
-// versions that the cloud uses, and T3 Code's way to reach other devices, made from its source. Usage: parts.ts [--x64 | --arm64]
+// versions that the cloud uses, and T3 Code's way to reach other devices, made from its source.
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -11,7 +11,7 @@ const read = (file: string) => fs.readFileSync(path.join(here, "../..", file), "
 const t3 = /T3_VERSION: *([^ }]+)/.exec(read("compose.yaml"))![1]!;
 const opencode = /OPENCODE_VERSION=(\S+)/.exec(read("apps/environment/Dockerfile"))![1]!;
 
-const arch = process.argv.find((one) => /^--(x64|arm64)$/.test(one))?.slice(2) ?? process.arch;
+const arch = process.arch;
 const system = process.platform;
 const windows = system === "win32";
 if (system === "darwin" && arch === "x64") throw new Error("T3 Code publishes no server for Macs with Intel");
@@ -54,8 +54,7 @@ async function getSsh() {
   const run = promisify(execFile);
   await run("git", ["-c", "core.longpaths=true", "clone", "-q", "--depth", "1", "--branch", `v${t3}`, "https://github.com/pingdotgg/t3code", from]);
   // A name with an ending on Windows, which only its shell finds. There is nothing in it to escape.
-  await run("corepack pnpm install --frozen-lockfile --ignore-scripts --filter @t3tools/ssh...", { cwd: from, shell: true, maxBuffer: 1e8,
-    env: { ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" } });
+  await run("corepack pnpm install --frozen-lockfile --ignore-scripts --filter @t3tools/ssh...", { cwd: from, shell: true, maxBuffer: 1e8 });
   const entry = path.join(from, "packages/ssh/src/maloka.ts");
   fs.writeFileSync(entry, source);
   const { build } = await import("esbuild");

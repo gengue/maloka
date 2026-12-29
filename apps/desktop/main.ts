@@ -12,7 +12,8 @@ import { promisify } from "node:util";
 
 // The company's address: from an app that was made for one company, or what the person wrote the first time.
 const chosen = path.join(app.getPath("userData"), "company.json");
-const fixed = [process.env.MALOKA_CONFIG, path.join(process.resourcesPath, "maloka.json")].find((file) => file && fs.existsSync(file));
+const packed = path.join(process.resourcesPath, "maloka.json");
+const fixed = fs.existsSync(packed) ? packed : undefined;
 let company = fs.existsSync(fixed ?? chosen) ? new URL(JSON.parse(fs.readFileSync(fixed ?? chosen, "utf8")).url).origin : undefined;
 
 const work = path.join(os.homedir(), "Maloka");
@@ -139,8 +140,7 @@ async function makeFolder(address: string, token: string) {
 
 /** Puts settings with names like "a.b" in T3 Code's file, and leaves the others as they are. */
 function keep(file: string, settings: Setup["settings"]) {
-  const all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { onboardingCompletedAt: null };
-  delete all.onboardingCompletedAt;
+  const all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
   for (const [name, value] of Object.entries(settings)) {
     const steps = name.split(".");
     const last = steps.pop()!;
@@ -327,7 +327,6 @@ app.whenReady().then(() => {
   void (company ? openCompany() : askAddress());
   void keepUpdated();
 });
-app.on("window-all-closed", () => app.quit());
 app.on("will-quit", (event) => {
   server?.child.kill();
   leaveDevices();
