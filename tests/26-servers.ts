@@ -134,7 +134,8 @@ const saved = t3For(bruno.cookie);
 await saved.online;
 check("with their files from the last copy", there(id.bruno, sums, THIRD) === summed);
 check("and their chats", (await saved.ask("rescued", chat)).text.includes("rescued"));
-check("whose server knows no other's copies", !farOn(THIRD)("ps", "-a", "--format", "{{.Names}} {{.Image}} {{.Labels}}").includes(`${PREFIX}=backup`) && !docker("volume", "ls", "-q").includes(`${PREFIX}-move-`));
+check("whose server knows no other's copies", !farOn(THIRD)("volume", "ls", "-q").includes(`${PREFIX}-backup-cache`));
+check("and nothing of them stays on ours", !docker("volume", "ls", "-q").includes(`${PREFIX}-move-`));
 saved.client.close();
 
 // If it comes back, it has nobody.
