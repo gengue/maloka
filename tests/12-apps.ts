@@ -1,6 +1,5 @@
 // T3 Code's own desktop and phone apps: their address, their code, and turning them off.
-import { APP, login, sql } from "./client.ts";
-const check = (name: string, ok) => (console.log(ok ? "ok" : "FAILED", name), ok || (process.exitCode = 1));
+import { APP, check, login, sql } from "./client.ts";
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((name) => login(`${name}@example.test`)));
 
 check("off until someone asks", (await bruno.api("apps")).body.on === false);
@@ -33,8 +32,7 @@ check("the app is signed in", (await (await fetch(`${base}/api/auth/session`, { 
 
 const ticket = async () => (await (await fetch(`${base}/api/auth/websocket-ticket/rpc`, { method: "POST", headers: bearer })).json()).ticket;
 const socket = new WebSocket(`${base.replace("http", "ws")}/ws?orchestrationProtocol=2&wsTicket=${await ticket()}`);
-await new Promise<any>((good, bad) => ((socket.onopen = good), (socket.onerror = bad)));
-check("its connection opens", true);
+check("its connection opens", await new Promise((r) => { socket.onopen = () => r(true); socket.onerror = () => r(false); }));
 
 const closed = new Promise<any>((good) => (socket.onclose = good));
 check("turned off", (await ana.api("apps", "DELETE")).status === 204);

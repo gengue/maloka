@@ -1,7 +1,7 @@
 // Administration with a hundred invented people, the catalogue of integrations, and what the company tells the assistant. Needs tests/compose.yaml.
-// Only for a setup that is thrown away afterwards: it leaves the people there.
+// Only for a setup that is thrown away afterwards: it leaves the people there. With OUT, screenshots go to that folder.
 import { chromium } from "playwright-core";
-import { APP, check, login, sql, type Person } from "./client.ts";
+import { APP, check, login, pageFor, shot, sql, type Person } from "./client.ts";
 
 const FIRST = ["Adela", "Bram", "Chiara", "Dimas", "Edda", "Farid", "Greta", "Hugo", "Ines", "Jonas"], LAST = ["Alder", "Birch", "Cedar", "Dogwood", "Elm", "Fir", "Ginkgo", "Hazel", "Juniper", "Larch"];
 const TEAMS = ["Sales", "Support", "Finance", "Operations", "Product", "Marketing", "People", "Legal", "Warehouse", "Design"];
@@ -24,16 +24,12 @@ await ana.api("admin/limits", "PUT", { kind: "person", refId: 0, period: "month"
 const browser = await chromium.launch({ channel: "chrome" });
 const troubles: string[] = [];
 const open = async (who: Person, path: string) => {
-  const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, permissions: ["clipboard-read", "clipboard-write"] });
-  await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage();
-  page.setDefaultTimeout(45_000);
+  const page = await pageFor(browser, who, { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, permissions: ["clipboard-read", "clipboard-write"] });
   page.on("pageerror", (e) => troubles.push(String(e)));
   page.on("dialog", (d) => d.accept());
   await page.goto(`${APP}${path}`);
   return page;
 };
-const shot = (page, name: string) => process.env.SHOTS && page.waitForTimeout(400).then(() => page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }));
 const seen = (what) => what.first().waitFor().then(() => true, () => false);
 const pick = async (page, label: string, option) => { await page.getByRole("combobox", { name: label, exact: true }).first().click(); await page.getByRole("option", { name: option, exact: true }).click(); };
 const button = (page, name: string) => page.getByRole("button", { name, exact: true });
@@ -97,7 +93,7 @@ check("what comes late from another search is not mixed in", few > 0 && (await l
 await page.unroute(older);
 
 await page.goto(`${APP}/admin#usage`);
-await seen(page.getByText("People and team spaces"));
+check("who spent what opens", await seen(page.getByText("People and team spaces")));
 await shot(page, "usage");
 await page.goto(`${APP}/admin#teams`);
 await page.getByPlaceholder("Search teams").fill("ware");
@@ -106,7 +102,7 @@ check("teams are searched", await seen(page.getByText("Warehouse")) && (await pa
 for (const one of (await ana.api("admin/connectors")).body) await ana.api(`admin/connectors/${one.id}`, "DELETE");
 await page.goto(`${APP}/admin#integrations`);
 await page.reload();
-await seen(page.getByText("Google Workspace"));
+check("the integrations on offer open", await seen(page.getByText("Google Workspace")));
 await shot(page, "integrations");
 await page.getByRole("button", { name: /^Outline/ }).click();
 check("an integration with its own address asks for it", await seen(page.getByRole("dialog").getByLabel("Address")) && (await page.getByRole("dialog").getByLabel("Name").isVisible()) === false);
@@ -135,7 +131,7 @@ await button(page, "+ What we do").first().click().catch(() => {});
 await page.getByLabel("Instructions").first().fill(`## What we do\nWe rent boats. Visit ${Date.now()}.\n\n## How we write\nShort, warm, no jargon.`);
 await shot(page, "instructions");
 await button(page, "Save").click();
-await seen(page.getByText("Saved. New chats start with it."));
+check("the instructions are saved", await seen(page.getByText("Saved. New chats start with it.")));
 const member = await open(bruno, "/you");
 await member.getByText("For everyone", { exact: true }).click();
 await button(member, "Suggest a change").first().click();

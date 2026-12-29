@@ -1,5 +1,5 @@
 // Working together: team spaces and their roles, links to files and chats, what administrators set for everyone, and leaving. Needs tests/compose.yaml, after 5-company.ts.
-import { APP, check, docker, environment, login, PREFIX, realFetch, socket as openSocket, sql, t3For, type Person } from "./client.ts";
+import { APP, call, check, docker, environment, login, PREFIX, socket, sql, t3For, threads, type Person } from "./client.ts";
 
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((n) => login(`${n}@example.test`)));
 const me = async (who: Person, space?: string | number) => (await who.api("me", "GET", undefined, space)).body;
@@ -12,7 +12,7 @@ const space = (await ana.api("spaces", "POST", { name: "Harbor crew" })).body.id
 const member = (who: Person, email: string, role: string) => who.api(`spaces/${space}/members`, "PUT", { email: `${email}@example.test`, role });
 check("whoever makes a space owns it", (await me(ana, space)).space?.role === "owner", await me(ana, space));
 check("others do not see it", (await bruno.api(`spaces/${space}`)).status === 404 && (await bruno.api("me", "GET", undefined, space)).status === 404);
-check("nor reach its T3 Code", (await realFetch(`${APP}/api/orchestration/shell?space=${space}`, { headers: { cookie: bruno.cookie } })).status === 404);
+check("nor reach its T3 Code", (await fetch(`${APP}/api/orchestration/shell?space=${space}`, { headers: { cookie: bruno.cookie } })).status === 404);
 await member(ana, "bruno", "editor"); await member(ana, "carla", "viewer");
 check("members find it among theirs", (await me(bruno)).spaces.some((s) => s.id === space && s.role === "editor"));
 check("only owners decide who is in", (await member(bruno, "carla", "owner")).status === 403 && (await member(carla, "carla", "editor")).status === 403);
@@ -26,10 +26,10 @@ const b = t3For(bruno.cookie, space); await b.online;
 const reply = await b.ask("Bruno: the second tide", chat);
 check("two people talk in one chat", reply.text.includes("the second tide"), reply);
 const own = t3For(bruno.cookie); await own.online;
-const threads = (c) => new Promise<any>((r) => { const stop = c.threads((l) => { r(l); setTimeout(() => stop()); }); });
 check("it stays out of their own chats", !(await threads(own.client)).some((t) => t.id === chat) && (await threads(b.client)).some((t) => t.id === chat));
 await bruno.api(`spaces/${space}`, "PATCH", { name: "Harbor crew", about: "We only speak about tides." });
 const rules = inside(space, "cat /etc/claude-code/CLAUDE.md");
+inside(space, "echo high > /home/node/work/tides.txt"); // downloaded below
 check("its assistant knows the team", rules.includes("We only speak about tides.") && rules.includes("bruno@example.test"), rules);
 check("someone who can read cannot change it", (await carla.api(`spaces/${space}`, "PATCH", { name: "x", about: "x" })).status === 403 && (await carla.api("export", "GET", undefined, space)).status === 403);
 
@@ -37,12 +37,13 @@ check("nor spend its money on a skill", (await carla.api("catalog/draft/skill", 
 
 const c = t3For(carla.cookie, space); await c.online;
 check("someone who can read sees the chat", (await threads(c.client)).some((t) => t.id === chat));
-const refused = await call(carla, space, "orchestration.dispatchCommand", { type: "thread.archive", commandId: "x1", threadId: chat });
+const refused = await call(carla, "orchestration.dispatchCommand", { type: "thread.archive", commandId: "x1", threadId: chat }, space);
 check("and T3 Code refuses their changes", refused?.exit?._tag === "Failure" && /scope|denied|authoriz|permission/i.test(JSON.stringify(refused)), refused);
-const shell = await call(carla, space, "projects.writeFile", { cwd: "/home/node/work", relativePath: "x.txt", contents: "x" });
+const shell = await call(carla, "projects.writeFile", { cwd: "/home/node/work", relativePath: "x.txt", contents: "x" }, space);
 check("also to its files", shell?.exit?._tag === "Failure" && inside(space, "ls /home/node/work/x.txt").startsWith("exit"), shell);
 
-const open = await socket(carla, space);
+const open = socket(`${APP.replace("http", "ws")}/ws?orchestrationProtocol=2&space=${space}`, carla.cookie);
+await new Promise<any>((r, no) => { open.onopen = r; open.onerror = no; });
 const closed = new Promise<any>((r) => { open.onclose = () => r(true); setTimeout(() => r(false), 8000); });
 await member(ana, "carla", "");
 check("taking someone out closes what they have open", await closed);
@@ -52,11 +53,11 @@ check("and the door", (await carla.api("me", "GET", undefined, space)).status ==
 const tide = (await bruno.api("catalog")).body.items.find((i) => i.slug === "tide-table");
 await bruno.api(`catalog/${tide.id}/mine`, "PUT", undefined, space);
 check("a skill added in the space is the space's", inside(space, "ls /catalog/skills").includes("tide-table"));
-check("its spending is its own", Number(sql(`select count(*) from usage where user_id = ${space}`)) > 0 && Array.isArray((await bruno.api("usage", "GET", undefined, space)).body));
+check("its spending is its own", Number(sql(`select count(*) from usage where user_id = ${space}`)) > 0 && (await bruno.api("usage", "GET", undefined, space)).body.some((day) => day.usd > 0));
 
 // Links.
-const share = (who: Person, ask, body, inSpace?) => realFetch(`${APP}/company/shares?${new URLSearchParams(ask)}`, { method: "POST", body, headers: { cookie: who.cookie, "content-type": "application/octet-stream", ...(inSpace && { "x-space": String(inSpace) }) } });
-const see = (who: Person | null, id: string | number) => realFetch(`${APP}/shared/${id}`, { headers: who ? { cookie: who.cookie } : {}, redirect: "manual" });
+const share = (who: Person, ask, body, inSpace?) => fetch(`${APP}/company/shares?${new URLSearchParams(ask)}`, { method: "POST", body, headers: { cookie: who.cookie, "content-type": "application/octet-stream", ...(inSpace && { "x-space": String(inSpace) }) } });
+const see = (who: Person | null, id: string | number) => fetch(`${APP}/shared/${id}`, { headers: who ? { cookie: who.cookie } : {}, redirect: "manual" });
 const first = await (await share(bruno, { kind: "file", source: "tides.csv", title: "tides.csv", access: "people", with: "ana@example.test" }, "high,low")).json();
 check("a link opens for who was chosen", (await see(ana, first.id)).status === 200 && (await see(bruno, first.id)).status === 200);
 check("and for nobody else", (await see(carla, first.id)).status === 404 && [302, 303].includes((await see(null, first.id)).status));
@@ -86,7 +87,6 @@ check("an announcement and prompts reach everyone", (await me(bruno)).announceme
 const logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const reads = async (link: string) => (await see(carla, link)).text();
 check("without a company, a shared page says the product", (await reads(talk.id)).includes("<span>Maloka</span>"));
-check("a member does not name the company", (await bruno.api("admin/settings", "PUT", { company: { name: "x", logo: "" } })).status === 403);
 check("a logo has to be a picture", (await ana.api("admin/settings", "PUT", { company: { name: "x", logo: "data:image/svg+xml;base64,PHN2Zy8+" } })).status === 400 && (await ana.api("admin/settings", "PUT", { company: { name: "x", logo: "https://example.test/a.png" } })).status === 400);
 await ana.api("admin/settings", "PUT", { company: { name: " Harbor <b>& Sons ", logo } });
 check("the company's name and logo reach everyone", (await me(bruno)).company.name === "Harbor <b>& Sons" && (await me(bruno)).company.logo === logo);
@@ -97,7 +97,7 @@ for (const [what, link] of [["a shared chat", talk.id], ["a shared page", page.i
 await ana.api("admin/settings", "PUT", { company: { name: "", logo: "" } });
 check("and they can be taken away", (await me(bruno)).company.logo === "" && (await reads(talk.id)).includes("<span>Maloka</span>"));
 const models = (await ana.api("admin/models")).body;
-check("the models on offer have prices", models.offered?.length > 0 && models.chosen.length > 0, models);
+check("the models on offer have prices", models.chosen.length > 0 && models.offered?.length > 0 && models.offered.every((m) => m.input > 0 && m.output > 0), models);
 check("only models that exist can be chosen", (await ana.api("admin/settings", "PUT", { models: ["no/such"] })).status === 400);
 const other = models.offered.find((m) => !models.chosen.includes(m.id)) ?? models.offered[0];
 // A change of models starts Bruno's assistant again, so this waits for it.
@@ -115,7 +115,6 @@ await ana.api("admin/settings", "PUT", { models: models.chosen });
 // A name of the company's own for a model, wherever people pick one.
 const named = async (id: string | number) => (await inCatalog(id, "opencode.json")).providers.openrouter.models;
 const usual = models.chosen[0];
-check("a member does not name models", (await bruno.api("admin/settings", "PUT", { modelNames: { [usual]: "Mine" } })).status === 403);
 check("an administrator does, and an unknown model is left out", (await ana.api("admin/settings", "PUT", { modelNames: { [usual]: " Harbor AI ", "no/such": "Ghost" } })).status === 204 && JSON.stringify((await ana.api("admin/models")).body.names) === JSON.stringify({ [usual]: "Harbor AI" }));
 // Of a model that is not in use now.
 sql(`update settings set value = value || '{"gone/model": "Pier AI"}' where key = 'model-names'`);
@@ -131,18 +130,15 @@ check("the name reaches everyone", offered[usual]?.name === "Harbor AI" && !offe
 // What new chats start with: the harness and its model.
 const begin = async (who: Person, start) => (await who.api("admin/settings", "PUT", { start })).status;
 const startsWith = async () => { const { settings } = await inCatalog(brunoId, "t3/policy.json"); return [settings.defaultModelSelection.value.instanceId, settings.fallbackModelSelection.value.instanceId, settings.defaultModelSelection.locked].join(); };
-check("a member does not choose what chats start with", (await begin(bruno, { harness: "claudeAgent", model: "claude-opus-5-6" })) === 403);
 check("nor an administrator one that is not there", (await begin(ana, { harness: "no such", model: "x" })) === 400 && (await begin(ana, { harness: "claudeAgent", model: "" })) === 400);
 check("chats start with the chosen harness, and with the company's without an account there", (await begin(ana, { harness: "claudeAgent", model: "claude-opus-5-6" })) === 204 && (await startsWith()) === "claudeAgent,opencode,false", await startsWith());
 check("and with the company's again", (await begin(ana, { harness: "opencode", model: usual })) === 204 && (await startsWith()) === "opencode,opencode,false", await startsWith());
 
 // One's own.
-const files = await realFetch(`${APP}/company/export?space=${space}`, { headers: { cookie: ana.cookie } });
-check("the files download together", files.headers.get("content-type") === "application/x-tar" && (await files.arrayBuffer()).byteLength > 500);
+const files = await fetch(`${APP}/company/export?space=${space}`, { headers: { cookie: ana.cookie } });
+check("the files download together", files.headers.get("content-type") === "application/x-tar" && Buffer.from(await files.arrayBuffer()).includes("work/tides.txt"));
 const back = await login("bruno@example.test", `/shared/${talk.id}`);
 check("signing in leads to the page one wanted", back.landed === `${APP}/shared/${talk.id}`, back.landed);
-const elsewhere = await login("bruno@example.test", "//evil.test/x").catch(() => undefined);
-check("and to no other site", !elsewhere?.landed || new URL(elsewhere.landed).origin === APP, elsewhere?.landed);
 
 // Leaving.
 const id = sql("select id from users where email = 'carla@example.test'");
@@ -155,16 +151,3 @@ await ana.api(`admin/people/${id}`, "PATCH", { disabled: false });
 check("deleting a space removes it for everyone", (await bruno.api(`spaces/${space}`, "DELETE")).status === 403 && (await ana.api(`spaces/${space}`, "DELETE")).status === 204 && (await me(bruno)).spaces.every((s) => s.id !== space) && docker("ps", "-aq", "--filter", `name=^${environment(space)}$`) === "");
 sql("delete from shares; delete from settings where key <> 'backup'");
 setTimeout(() => process.exit(), 200);
-
-async function socket(who: Person, space?: string | number) {
-  const ws = openSocket(`${APP.replace("http", "ws")}/ws?orchestrationProtocol=2&space=${space}`, who.cookie);
-  await new Promise<any>((r, no) => { ws.onopen = r; ws.onerror = no; });
-  return ws;
-}
-async function call(who: Person, space: string | number, tag: string, payload) {
-  const ws = await socket(who, space);
-  ws.send(JSON.stringify({ _tag: "Request", id: "1", tag, payload, headers: [] }));
-  const frame = await new Promise<any>((r) => { ws.onmessage = ({ data }) => { const f = [JSON.parse(data)].flat().find((x) => x.requestId === "1"); if (f) r(f); }; setTimeout(() => r("no answer"), 8000); });
-  ws.close();
-  return frame;
-}

@@ -1,14 +1,12 @@
 // One server for everyone: what each environment may take, what goes off when memory is short, and bringing everything back on another server.
 // Needs tests/compose.yaml. The other server is a third setup, which is removed at the end. Takes about six minutes.
 import { spawnSync } from "node:child_process";
-import { APP, PREFIX, check, docker, environment, login, realFetch, t3For, type Person } from "./client.ts";
+import { APP, PREFIX, check, docker, environment, login, sleep, t3For, until, type Person } from "./client.ts";
 
 if (PREFIX === "workspace") throw new Error("not on the setup in use: it leaves little memory and space to everyone in it");
 const files = ["compose.yaml", "tests/compose.yaml", "tests/compose.dev.yaml"].flatMap((one) => ["-f", one]);
 const compose = (env, ...args) => spawnSync("docker", ["compose", ...files, ...args], { cwd: new URL("..", import.meta.url), encoding: "utf8", env: { ...process.env, ...env } });
-const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
-const until = async (what, tries = 60, every = 2) => { for (let i = 0; i < tries; i++) { if (await what()) return true; await sleep(every); } return false; };
-const healthy = () => until(() => realFetch(`${APP}/healthz`).then((r) => r.ok, () => false), 60, 1);
+const healthy = () => until(() => fetch(`${APP}/healthz`).then((r) => r.ok, () => false), 60, 1);
 const state = (id: string | number) => docker("inspect", "-f", "{{.State.Status}}", environment(id));
 const inside = (id: string | number, cmd: string) => docker("exec", "-u", "node", environment(id), "sh", "-c", cmd);
 const server = async (who: Person) => (await who.api("admin/server")).body;
@@ -60,9 +58,8 @@ const sizes = (await server(ana)).sizes;
 check("a member does not change the sizes", (await bruno.api("admin/sizes", "PUT", sizes)).status === 403);
 await ana.api("admin/sizes", "PUT", { ...sizes, power: { memoryGb: 3, cpus: 1, filesGb: 2 } });
 await ana.api(`admin/people/${id.ana}`, "PATCH", { size: "power" });
-const limits = () => { const at = docker("inspect", environment(id.ana)); return at.startsWith("[") ? JSON.parse(at)[0].HostConfig : {}; };
-check("a change of size reaches the assistant", await until(async () => limits()?.Memory === 3 * 2 ** 30 && limits()?.NanoCpus === 1e9, 80, 3), limits());
-await healthy();
+const limits = () => { try { return JSON.parse(docker("inspect", environment(id.ana)))[0].HostConfig; } catch { return {}; } }; // it is made again, so for a moment there is none
+check("a change of size reaches the assistant", await until(async () => limits().Memory === 3 * 2 ** 30 && limits().NanoCpus === 1e9, 80, 3), limits());
 check("and it goes on with its chat", (await a.ask("after the change", chat)).text.includes("after the change"));
 
 a.client.close();

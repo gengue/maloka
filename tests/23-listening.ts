@@ -1,17 +1,15 @@
 // What the company learns from groups in Google Chat and Slack: only open ones, only those chosen, and nothing twice. Needs tests/compose.yaml. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { APP, check, docker, login, PREFIX, realFetch, sql, type Person } from "./client.ts";
+import { APP, check, docker, login, pageFor, PREFIX, shot, sql, type Person } from "./client.ts";
 
-const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
 const clean = () => sql("delete from notes; delete from listened; delete from settings where key in ('memory-tidied', 'company-audiences'); delete from connectors where slug in ('harbor-chat', 'harbor-slack')");
 clean();
 sql("update users set role = 'member' where email = 'bruno@example.test'");
 const boss = sql("select id from users where email = 'ana@example.test'");
 
-const outside = (path: string) => (some) => realFetch(`http://localhost:${process.env.OUTSIDE_PORT ?? 48184}/${path}`, { method: "POST", body: JSON.stringify(some) });
+const outside = (path: string) => (some) => fetch(`http://localhost:${process.env.OUTSIDE_PORT ?? 48184}/${path}`, { method: "POST", body: JSON.stringify(some) });
 const groups = outside("groups"), channels = outside("channels");
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 const write = (group, id: string, hours: number, text: string, more = {}) => ({ name: `spaces/${group}/messages/${id}`, text, createTime: ago(hours), sender: { type: "HUMAN" }, thread: { name: `spaces/${group}/threads/${id.split(".")[0]}` }, ...more });
@@ -164,38 +162,35 @@ connectSlack("slack-token"); await readAgain();
 // The page.
 await ana.api("me", "PATCH", { mode: "simple" });
 const browser = await chromium.launch({ channel: "chrome" });
-const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 900 } });
-await context.addCookies([{ name: "ws_session", value: ana.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-const page = await context.newPage(); page.setDefaultTimeout(45_000);
-const shot = async (name: string) => { if (out) { await page.waitForTimeout(400); await page.screenshot({ path: `${out}/${name}.png`, fullPage: true }); } };
+const page = await pageFor(browser, ana, { viewport: { width: 1280, height: 900 } });
 const troubles: string[] = []; page.on("pageerror", (e) => troubles.push(e.message));
 await page.goto(`${APP}/admin#memory`);
 const sport = page.getByRole("switch", { name: "Sport" });
 await sport.waitFor({ timeout: 90_000 }); // her assistant may have to start first
-await page.getByText("Ropes are in shed four").first().waitFor(); await shot("memory");
+await page.getByText("Ropes are in shed four").first().waitFor(); await shot(page, "memory", { fullPage: true });
 check("what is on and what is not", await page.getByRole("switch", { name: "Harbor news" }).isChecked() && !(await sport.isChecked()));
-await page.getByRole("button", { name: "Keep this" }).first().waitFor(); await shot("contradiction");
+await page.getByRole("button", { name: "Keep this" }).first().waitFor(); await shot(page, "contradiction", { fullPage: true });
 const kept = await page.getByRole("listitem").filter({ hasText: "per booking" }).getByRole("button", { name: "Keep this" }).click().then(() => until(() => !live().some((t) => t.endsWith("per traveler"))));
 check("one click keeps one", kept && live().some((t) => t.endsWith("per booking")) && await until(async () => (await named("per booking")).against === null));
 check("each app has its own list", await page.getByRole("list").filter({ hasText: "Slack" }).getByRole("switch").count() === 2 && await page.getByRole("list").filter({ hasText: "Google Chat" }).getByRole("switch", { name: "#deck" }).count() === 0);
 await page.getByRole("button", { name: "Edit: Ropes are in shed four" }).click();
 const editing = page.getByRole("textbox", { name: "Note", exact: true }); await editing.fill("Ropes are in shed five");
-await sport.click(); await page.getByText("Football is on Friday").waitFor(); await shot("two");
+await sport.click(); await page.getByText("Football is on Friday").waitFor(); await shot(page, "two", { fullPage: true });
 check("what one is writing stays when others come", await editing.inputValue().catch(() => "") === "Ropes are in shed five");
 await page.getByRole("button", { name: "Cancel" }).click();
 check("its notes appear by themselves", live().includes("Football is on Friday"));
 await sport.click(); await page.getByRole("button", { name: "Remove its note" }).click();
 check("a group's notes go in one click", await until(() => !live().includes("Football is on Friday")));
-await page.getByText("Football is on Friday").waitFor(); await shot("removed");
+await page.getByText("Football is on Friday").waitFor(); await shot(page, "removed", { fullPage: true });
 await page.getByRole("button", { name: "Restore" }).first().click();
 check("and come back", await until(() => live().includes("Football is on Friday")));
-await page.setViewportSize({ width: 390, height: 800 }); await shot("phone");
+await page.setViewportSize({ width: 390, height: 800 }); await shot(page, "phone", { fullPage: true });
 check("it fits a phone", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 check("the page has no errors", troubles.length === 0, troubles);
 
 sql("delete from connectors where slug = 'harbor-slack'"); await page.reload();
-await page.getByRole("link", { name: "Set up Slack" }).or(page.getByRole("button", { name: "Set up Slack" })).click();
-await page.getByRole("button", { name: /^Slack/ }).click(); await page.getByLabel("Client ID").waitFor(); await page.setViewportSize({ width: 1280, height: 900 }); await shot("set-up");
+await page.getByRole("link", { name: "Set up Slack" }).click();
+await page.getByRole("button", { name: /^Slack/ }).click(); await page.getByLabel("Client ID").waitFor(); await page.setViewportSize({ width: 1280, height: 900 }); await shot(page, "set-up", { fullPage: true });
 const manifest = JSON.parse(new URL(await page.getByRole("link", { name: "Open" }).first().getAttribute("href") ?? "").searchParams.get("manifest_json")!);
 check("an app without a connection leads to setting it up, with the app ready to create", manifest.oauth_config.redirect_urls.join() === `${APP}/connected` && manifest.oauth_config.scopes.user.includes("channels:history"), manifest);
 

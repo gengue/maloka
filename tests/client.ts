@@ -1,7 +1,8 @@
-// Signs people in through the real pages, the way a browser would, and gives them the web's own T3 module.
+// Signs people in through the real pages, the way a browser would, and gives them a T3 Code client.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { T3, type Net } from "./t3.ts";
+import type { Browser, BrowserContextOptions, Page, PageScreenshotOptions } from "playwright-core";
+import { T3, type Net, type Thread } from "./t3.ts";
 
 // The same variables compose.yaml takes, to test a second setup.
 export const PREFIX = process.env.PREFIX ?? "workspace", SUBNET = process.env.SUBNET ?? "213";
@@ -22,7 +23,7 @@ export async function login(email: string, page = "/") {
   const go = async (url: string, init: RequestInit & { headers?: Record<string, string> } = {}): Promise<{ reply: Response; url: string; body: string }> => {
     const { host } = new URL(url);
     const cookie = Object.entries((jar[host] ??= {})).map(([k, v]) => `${k}=${v}`).join("; ");
-    const reply = await realFetch(url, { ...init, redirect: "manual", headers: { ...init.headers, cookie } });
+    const reply = await fetch(url, { ...init, redirect: "manual", headers: { ...init.headers, cookie } });
     for (const line of reply.headers.getSetCookie()) {
       const [, name, value] = line.match(/^([^=]+)=([^;]*)/)!;
       jar[host]![name!] = value;
@@ -42,16 +43,12 @@ export async function login(email: string, page = "/") {
   return {
     status: step.reply.status, cookie, landed,
     api: async (path: string, method = "GET", body?: unknown, space?: string | number): Promise<Reply> => {
-      const r = await realFetch(`${APP}/company/${path}`, { method, headers: { cookie, "content-type": "application/json", ...(space && { "x-space": String(space) }) } as Record<string, string>, body: body ? JSON.stringify(body) : undefined });
+      const r = await fetch(`${APP}/company/${path}`, { method, headers: { cookie, "content-type": "application/json", ...(space && { "x-space": String(space) }) } as Record<string, string>, body: body ? JSON.stringify(body) : undefined });
       const text = await r.text();
       return { status: r.status, body: text.startsWith("{") || text.startsWith("[") || text === "null" ? JSON.parse(text) : text };
     },
   };
 }
-
-// Under a second name for the suites that have a "fetch" of their own.
-export const realFetch = globalThis.fetch;
-export const RealSocket = globalThis.WebSocket;
 
 /** T3 Code as one person sees it, in their own environment or in a team space. Several can be open at once. */
 export function t3For(cookie: string, space?: string) {
@@ -71,13 +68,13 @@ export function t3For(cookie: string, space?: string) {
 }
 
 /** Node's WebSocket takes headers, which a browser's does not. */
-export const socket = (address: string | URL, cookie: string) => new RealSocket(address, { headers: { cookie } } as never);
+export const socket = (address: string | URL, cookie: string) => new WebSocket(address, { headers: { cookie } } as never);
 
 /** One call to a person's T3 Code, and its first answer, for what the module has no words for. */
-export async function call(who: { cookie: string }, tag: string, payload: object = {}): Promise<any> {
-  const ws = socket(`${APP.replace("http", "ws")}/ws?orchestrationProtocol=2`, who.cookie);
+export async function call(who: { cookie: string }, tag: string, payload: object = {}, space?: string | number): Promise<any> {
+  const ws = socket(`${APP.replace("http", "ws")}/ws?orchestrationProtocol=2${space ? `&space=${space}` : ""}`, who.cookie);
   await new Promise<any>((r, no) => { ws.onopen = r; ws.onerror = no; });
-  const answer = new Promise<any>((r) => (ws.onmessage = ({ data }) => { const f = [JSON.parse(data)].flat().find((x) => x.requestId === "1"); if (f) r(f); }));
+  const answer = new Promise<any>((r) => { ws.onmessage = ({ data }) => { const f = [JSON.parse(data)].flat().find((x) => x.requestId === "1"); if (f) r(f); }; setTimeout(() => r("no answer"), 15_000); });
   ws.send(JSON.stringify({ _tag: "Request", id: "1", tag, payload, headers: [] }));
   return answer.finally(() => ws.close());
 }
@@ -108,8 +105,32 @@ export function docker(...args: string[]): string {
   }
 }
 export const sql = (query: string) => docker("exec", `${PREFIX}-postgres-1`, "psql", "-U", "postgres", "-Atc", query);
-let failed = 0;
 export function check(name: string, ok: unknown, detail?: unknown): void {
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : `: ${JSON.stringify(detail)?.slice(0, 600)}`}`);
-  if (!ok) { failed++; process.exitCode = 1; }
+  if (!ok) process.exitCode = 1;
+}
+
+export const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
+export const until = async (what, tries = 60, every = 1) => { for (let i = 0; i < tries; i++) { if (await what()) return true; await sleep(every); } return false; };
+export const wait = async (find, seconds = 60) => { for (let i = 0; i < seconds * 2; i++) { const found = await find(); if (found) return found; await sleep(0.5); } };
+/** The conversations as they are now. */
+export const threads = (client: T3) => new Promise<Thread[]>((r) => { const stop = client.threads((all) => { r(all); setTimeout(() => stop()); }); });
+
+/** The stand-ins for other services, and what was written to them. */
+export const outside = async (path: string, body?) => (await fetch(`http://localhost:${process.env.OUTSIDE_PORT ?? 48184}/${path}`, body && { method: "POST", body: JSON.stringify(body) })).json();
+export const said = (test, seconds?: number) => wait(async () => (await outside("said")).said.find(test), seconds);
+
+/** A page where this person is signed in. */
+export async function pageFor(browser: Browser, who: { cookie: string }, options: BrowserContextOptions = {}) {
+  const context = await browser.newContext({ locale: "en-US", ...options });
+  await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1]!, domain: "localhost", path: "/", httpOnly: true }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(45_000);
+  return page;
+}
+/** Saves a picture in the folder OUT, if there is one. */
+export async function shot(page: Page, name: string, options: PageScreenshotOptions = {}) {
+  if (!process.env.OUT) return;
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${process.env.OUT}/${name}.png`, ...options });
 }

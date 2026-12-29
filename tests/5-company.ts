@@ -1,6 +1,6 @@
 // The company's part: choosing an interface, what every chat knows, the shared folder, and skills, bots and routines that people add. Needs tests/compose.yaml.
-import { deflateRawSync } from "node:zlib";
-import { APP, check, docker, environment, login, realFetch, t3For, type Person } from "./client.ts";
+import { crc32, deflateRawSync } from "node:zlib";
+import { APP, check, docker, environment, login, t3For, type Person } from "./client.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
@@ -28,7 +28,7 @@ check("what a person says of themself reaches only their chats", rules("bruno").
 check("the company's records reach their chats", rules("bruno").includes("Keeper of the lighthouse") && (await bruno.api("me")).body.profile.includes("Keeper"), rules("bruno"));
 
 // The folder.
-const file = (who: Person, name: string, method: string, body?) => realFetch(`${APP}/company/files/${name}`, { method, headers: { cookie: who.cookie, "content-type": "application/octet-stream" }, body });
+const file = (who: Person, name: string, method: string, body?) => fetch(`${APP}/company/files/${name}`, { method, headers: { cookie: who.cookie, "content-type": "application/octet-stream" }, body });
 check("an administrator adds a file", (await file(ana, "guides/style.md", "PUT", "Write short.")).status === 204);
 check("every environment reads it", inside("bruno", "cat /company/guides/style.md") === "Write short." && rules("bruno").includes("/company"));
 check("nobody writes it from inside", inside("bruno", "echo x > /company/x").startsWith("exit"));
@@ -139,7 +139,7 @@ check("removing a connector takes it away", !ask("bruno", "tides").includes("noo
 
 // From elsewhere.
 const zipped = zip({ "repo/skills/knots/SKILL.md": "---\nname: knots\ndescription: Ties knots\n---\n\nTie it.", "repo/skills/knots/list.txt": "bowline", "../../evil/SKILL.md": "---\nname: evil\n---\nx" });
-const found = await realFetch(`${APP}/company/catalog/found`, { method: "POST", headers: { cookie: ana.cookie, "content-type": "application/octet-stream" }, body: zipped });
+const found = await fetch(`${APP}/company/catalog/found`, { method: "POST", headers: { cookie: ana.cookie, "content-type": "application/octet-stream" }, body: zipped });
 const skills = await found.json();
 check("a zip shows the skills it has", found.status === 200 && skills.find((s) => s.slug === "knots")?.files["list.txt"] === "bowline", skills);
 check("only GitHub addresses are fetched", (await ana.api("catalog/found?from=" + encodeURIComponent("http://postgres:5432/a/b"), "POST")).status === 400);
@@ -154,7 +154,7 @@ function zip(files: Record<string, string>) {
   for (const [name, text] of Object.entries(files)) {
     const data = Buffer.from(text), packed = deflateRawSync(data), title = Buffer.from(name);
     const common = Buffer.alloc(26);
-    common.writeUInt16LE(20, 0); common.writeUInt16LE(8, 4); common.writeUInt32LE(crc(data), 10);
+    common.writeUInt16LE(20, 0); common.writeUInt16LE(8, 4); common.writeUInt32LE(crc32(data), 10);
     common.writeUInt32LE(packed.length, 14); common.writeUInt32LE(data.length, 18); common.writeUInt16LE(title.length, 22);
     const local = Buffer.concat([Buffer.from("PK\x03\x04"), common, title, packed]);
     const tail = Buffer.alloc(14); tail.writeUInt32LE(at, 10);
@@ -164,9 +164,4 @@ function zip(files: Record<string, string>) {
   const list = Buffer.concat(index), end = Buffer.alloc(18);
   end.writeUInt16LE(index.length, 4); end.writeUInt16LE(index.length, 6); end.writeUInt32LE(list.length, 8); end.writeUInt32LE(at, 12);
   return Buffer.concat([...parts, list, Buffer.from("PK\x05\x06"), end]);
-}
-function crc(data) {
-  let c = ~0;
-  for (const byte of data) { c ^= byte; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0); }
-  return ~c >>> 0;
 }

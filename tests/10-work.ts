@@ -1,11 +1,11 @@
 // Files, pages, webhooks and the assistant's own browser.
 import { createHmac } from "node:crypto";
-import { APP, check, docker, environment, login, realFetch, sql, type Person } from "./client.ts";
+import { APP, check, docker, environment, login, sql, type Person } from "./client.ts";
 
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
 const id = sql("select id from users where email = 'bruno@example.test'");
 const inside = (command: string) => { try { return docker("exec", environment(id), "sh", "-c", command); } catch (e) { return `${e.stdout}${e.stderr}`; } };
-const put = (path: string, body, who = bruno) => realFetch(`${APP}/company/work/${path}`, { method: "PUT", headers: { cookie: who.cookie, origin: APP }, body });
+const put = (path: string, body, who = bruno) => fetch(`${APP}/company/work/${path}`, { method: "PUT", headers: { cookie: who.cookie, origin: APP }, body });
 
 // Files.
 check("a file arrives in the work folder", (await put("in/a%20b.txt", "tide")).status === 200 && inside("cat '/home/node/work/in/a b.txt'") === "tide");
@@ -20,7 +20,7 @@ check("what is not there cannot", (await bruno.api("work/in", "DELETE")).status 
 inside("mkdir -p /home/node/work/report && cd /home/node/work/report && echo '<script src=app.js></script>' > index.html && echo 'document.title=1' > app.js");
 const made = JSON.parse(inside('sh /catalog/publish /home/node/work/report "Tide report"'));
 check("the assistant puts a page behind a link, only for its person", made.version === 1 && made.access === "private", made);
-const see = (who: Person | null, url = made.link) => realFetch(url, { redirect: "manual", headers: who ? { cookie: who.cookie } : {} });
+const see = (who: Person | null, url = made.link) => fetch(url, { redirect: "manual", headers: who ? { cookie: who.cookie } : {} });
 check("nobody else opens it, not even an administrator", (await see(ana)).status === 404 && [302, 303].includes((await see(null)).status));
 const at = (await (await see(bruno)).text()).match(/<iframe src="([^"]+)"/)![1];
 const file = await see(null, `${at}app.js`);
@@ -36,7 +36,7 @@ check("deleted, it is gone, also for a frame that is open", (await see(bruno)).s
 // Webhooks.
 const hook = (await bruno.api("hooks", "POST", { title: "New order", text: "Say what arrived" })).body;
 check("the list does not repeat the secret", !JSON.stringify((await bruno.api("hooks")).body).includes(hook.secret));
-const call = (body, secret = hook.secret) => realFetch(hook.address, { method: "POST", body, headers: { "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}` } });
+const call = (body, secret = hook.secret) => fetch(hook.address, { method: "POST", body, headers: { "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}` } });
 check("a call that is not signed right does nothing", (await call('{"n":1}', "another secret")).status === 401);
 check("a signed one is taken", (await call('{"order":"lantern-7"}')).status === 202);
 let state = "";

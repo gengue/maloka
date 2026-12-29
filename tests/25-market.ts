@@ -1,22 +1,18 @@
 // The marketplace in a real browser (Chrome has to be installed): icons, what is verified, who publishes, and what everyone has.
 // With OUT, screenshots go there.
 import { chromium, type Page } from "playwright-core";
-import { mkdirSync } from "node:fs";
-import { APP, check, login, sql } from "./client.ts";
+import { APP, check, login, pageFor, shot, sql } from "./client.ts";
 
-const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
+const out = process.env.OUT;
 const browser = await chromium.launch({ channel: "chrome" });
 const wrong: string[] = [];
 const open = async (name: string, colorScheme: "light" | "dark" = "light") => {
   const who = await login(`${name}@example.test`);
   await who.api("me", "PATCH", { mode: "simple" });
-  const context = await browser.newContext({ locale: "en-US", colorScheme, viewport: { width: 1280, height: 900 }, deviceScaleFactor: out ? 2 : 1 });
-  await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1]!, domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage(); page.setDefaultTimeout(30_000);
+  const page = await pageFor(browser, who, { colorScheme, viewport: { width: 1280, height: 900 }, deviceScaleFactor: out ? 2 : 1 }); page.setDefaultTimeout(30_000);
   page.on("pageerror", (error) => wrong.push(error.message));
   return { who, page };
 };
-const shot = async (page: Page, name: string) => { if (out) { await page.waitForTimeout(600); await page.screenshot({ path: `${out}/${name}.png` }); } };
 
 sql("delete from catalog_items where kind <> 'context'; delete from settings where key = 'open-market'");
 const [ana, bruno] = [await open("ana"), await open("bruno")];
@@ -39,7 +35,8 @@ check("icons without a model, and the author's own", chosen.github === "logo:git
 // Reviewed: nothing says verified, because all is.
 await bruno.page.goto(`${APP}/skills`);
 await bruno.page.getByRole("button", { name: "Invoice check" }).waitFor();
-check("the logo of a service is there", await bruno.page.locator('img[src="/assets/logos/github.svg"]').first().evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth > 0)));
+const drawn = (image: HTMLImageElement) => image.decode().then(() => image.naturalWidth > 0);
+check("the logo of a service is there", await bruno.page.locator('img[src="/assets/logos/github.svg"]').first().evaluate(drawn));
 check("while everything is reviewed, nothing says so", (await bruno.page.getByLabel("Verified").count()) === 0 && (await bruno.page.getByRole("button", { name: "Only verified" }).count()) === 0);
 await shot(bruno.page, "1-marketplace");
 await bruno.page.getByRole("button", { name: "Meeting minutes" }).click();
@@ -137,8 +134,7 @@ check("and no longer", !(await item(carla, "Pull request notes")).mine);
 // Connections show whose they are.
 await ana.who.api("admin/connectors", "POST", { kind: "mcp", title: "GitLab", url: "https://gitlab.example.test/api/mcp", access: "open" });
 await ana.page.goto(`${APP}/admin#integrations`);
-await ana.page.locator('img[src="/assets/logos/gitlab.svg"]').first().waitFor();
-check("a connection has its logo", true);
+check("a connection has its logo", await card(ana.page, "Remove: GitLab").locator('img[src="/assets/logos/gitlab.svg"]').evaluate(drawn));
 await shot(ana.page, "9-connections");
 if (out) {
   const night = await open("bruno", "dark");

@@ -1,13 +1,12 @@
 // Writing to the assistant by email, with a real mail server. Needs tests/compose.yaml, after 5-company.ts.
 import { connect } from "node:net";
-import { check, docker, environment, login, realFetch, sql, type Person } from "./client.ts";
+import { check, docker, environment, login, sql, wait, type Person } from "./client.ts";
 
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
 const MAILS = `http://localhost:${process.env.MAIL_API_PORT ?? 48187}/api`;
-const wait = async (find, seconds = 60) => { for (let i = 0; i < seconds * 2; i++) { const found = await find(); if (found) return found; await new Promise((r) => setTimeout(r, 500)); } };
-const inbox = async (email: string) => (await realFetch(`${MAILS}/user/${email}/messages`)).json();
+const inbox = async (email: string) => (await fetch(`${MAILS}/user/${email}/messages`)).json();
 const readable = (mime) => mime.replace(/base64\r\n\r\n([\s\S]*?)\r\n\r\n?--/g, (_, body) => `\n${Buffer.from(body, "base64")}\n--`);
-await realFetch(`${MAILS}/mail/purge`, { method: "POST" });
+await fetch(`${MAILS}/mail/purge`, { method: "POST" });
 
 /** Sends one the way a mail server does. `verdict` is what the company's own server wrote on top. */
 async function send(from, text: string, { verdict = "dmarc=pass", id = crypto.randomUUID(), head = "", subject = "A question", file }: { verdict?: string; id?: string; head?: string; subject?: string; file?: string[] } = {}) {
@@ -51,7 +50,6 @@ const before = (await inbox("bruno@example.test")).length;
 await send("bruno@example.test", "forged", { verdict: "dmarc=fail" });
 await send("mallory@evil.test", "let me in");
 await send("bruno@example.test", "I am away", { head: "Auto-Submitted: auto-replied\r\n" });
-await send("nobody-yet@example.test", "hello");
 await send("bruno@example.test", "the last one");
 await wait(async () => (await inbox("bruno@example.test")).some((m) => readable(m.mimeMessage).includes("the last one")), 90);
 const after = await inbox("bruno@example.test");

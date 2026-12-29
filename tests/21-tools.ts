@@ -1,9 +1,7 @@
 // Programs that an administrator uploads, in Chrome and in people's environments. Needs tests/compose.yaml. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
-import { mkdirSync } from "node:fs";
-import { APP, check, docker, environment, login, realFetch, sql, t3For, type Person } from "./client.ts";
+import { APP, check, docker, environment, login, pageFor, shot, sql, t3For, type Person } from "./client.ts";
 
-const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
 const id = Object.fromEntries((await ana.api("admin/people")).body.people.map((p) => [p.email.split("@")[0], p.id]));
 const chat = t3For(bruno.cookie); await chat.online; await chat.ask("Hello"); // turns it on
@@ -20,14 +18,11 @@ const tide = (version: string) => file("tide-linux", `#!/bin/sh\necho "tide ${ve
 
 const browser = await chromium.launch({ channel: "chrome" });
 const open = async (who: Person, path: string) => {
-  const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 860 } });
-  await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage(); page.setDefaultTimeout(45_000);
+  const page = await pageFor(browser, who, { viewport: { width: 1280, height: 860 } });
   page.on("dialog", (d) => d.accept());
   await page.goto(`${APP}/${path}`);
   return page;
 };
-const shot = async (page, name: string) => { if (out) { await page.waitForTimeout(400); await page.screenshot({ path: `${out}/${name}.png` }); } };
 const pick = async (page, button, files) => { const asked = page.waitForEvent("filechooser"); await page.getByRole("button", { name: button }).first().click(); await (await asked).setFiles(files); };
 for (const who of [ana, bruno]) await who.api("me", "PATCH", { mode: "simple" });
 
@@ -65,14 +60,14 @@ await hers.getByRole("button", { name: "Save" }).click();
 await hers.getByText("Connected").first().waitFor();
 check("then it runs, with a stand-in for the key", inside("tide high") === "tide one high held-for-tide-by-the-workspace", inside("tide high"));
 check("also in a shell that starts anew", inside("tide low", "bash", "-lc").startsWith("tide one low"), inside("tide low", "bash", "-lc"));
-check("the key is nowhere in there", inside("grep -rl secret-of-bruno /catalog /home/node 2>/dev/null; env | grep -c secret-of-bruno").startsWith("exit") || !inside("env; cat /catalog/bin/*").includes("secret-of-bruno"));
+check("the key is nowhere in there", inside("grep -rl secret-of-bruno /catalog /home/node 2>/dev/null; env | grep secret-of-bruno; true") === "");
 check("the three harnesses have its skill", ["/etc/opencode/skills", "/etc/codex/skills", "/etc/claude-code/.claude/skills"].every((at) => inside(`cat ${at}/program-tide-tables/SKILL.md`).includes("Run `tide`")), inside("ls /etc/*/skills /etc/claude-code/.claude/skills"));
 check("nobody changes it from inside", inside("echo x > /catalog/programs/tide").startsWith("exit") && inside("echo x > /catalog/bin/tide").startsWith("exit"));
 const told = await chat.ask('CALL shell {"command":"tide chat","description":"x"}');
 check("the assistant runs it", told.text.includes("tide one chat"), told);
 
 // A new version.
-const send = (method: string, path: string, files, form?) => { const body = new FormData(); if (form) body.append("form", JSON.stringify(form)); for (const f of files) body.append("file", new Blob([f.buffer]), f.name); return realFetch(`${APP}/company/${path}`, { method, headers: { cookie: ana.cookie }, body }); };
+const send = (method: string, path: string, files, form?) => { const body = new FormData(); if (form) body.append("form", JSON.stringify(form)); for (const f of files) body.append("file", new Blob([f.buffer]), f.name); return fetch(`${APP}/company/${path}`, { method, headers: { cookie: ana.cookie }, body }); };
 await page.goto(`${APP}/admin#programs`);
 await page.getByText("Tide tables").first().waitFor();
 await pick(page, "New version", [tide("two"), skill]);

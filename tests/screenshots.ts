@@ -1,7 +1,7 @@
 // The pictures of the README, of an invented company, in light and dark. Run by scripts/screenshots.sh.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium, type Page } from "playwright-core";
-import { APP, docker, environment, login, sql, t3For, type Person } from "./client.ts";
+import { APP, docker, environment, login, pageFor, sql, t3For, type Person } from "./client.ts";
 
 const out = new URL("../docs/images/", import.meta.url);
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((name) => login(`${name}@example.test`))) as [Person, Person, Person];
@@ -28,21 +28,18 @@ mkdirSync(out, { recursive: true });
 for (const scheme of ["light", "dark"] as const) {
   const shot = async (name: string, who: Person, path: string, ready: (page: Page) => Promise<unknown>) => {
     if (only.length > 0 && !only.includes(name)) return;
-    const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: scheme, reducedMotion: "reduce" });
-    await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1]!, domain: "localhost", path: "/", httpOnly: true }]);
-    const page = await context.newPage();
+    const page = await pageFor(browser, who, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: scheme, reducedMotion: "reduce" });
     page.setDefaultTimeout(60_000);
     await page.goto(`${APP}${path}`);
     await ready(page);
     await page.waitForTimeout(2500); // fonts, faces and what slides in
-    writeFileSync(new URL(`${name}-${scheme}.webp`, out), await webp(await context.newPage(), await page.screenshot()));
-    await context.close();
+    writeFileSync(new URL(`${name}-${scheme}.webp`, out), await webp(await page.context().newPage(), await page.screenshot()));
+    await page.context().close();
     console.log(`${name}-${scheme}`);
   };
   const says = (text: string) => (page: Page) => page.getByText(text).last().waitFor();
-  await bruno.api("me", "PATCH", { mode: "simple" });
   await shot("chat", bruno, "/", async (page) => { await page.getByRole("link", { name: /ferry offers/ }).first().click(); await says("I recommend Harbor Line")(page); });
-  await shot("assistant", bruno, "/", async (page) => { await page.getByRole("link", { name: "Assistant" }).or(page.getByRole("button", { name: "Assistant" })).first().click(); await says("Shall I send the invitation?")(page); });
+  await shot("assistant", bruno, "/", async (page) => { await page.getByRole("button", { name: "Assistant" }).first().click(); await says("Shall I send the invitation?")(page); });
   await shot("marketplace", bruno, "/skills", says("Invoice check"));
   await shot("usage", ana, "/admin#usage", says("Monthly limits"));
   await shot("developers", carla, "/", async (page) => { await page.getByText(/10% off/).first().click(); await says("Both tests pass")(page); });
