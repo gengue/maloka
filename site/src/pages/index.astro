@@ -14,6 +14,8 @@ import Face from "../face.astro";
 
 const github = "https://github.com/gengue/maloka";
 const description = "An AI assistant for everyone in the company, on your own servers. Open source.";
+// The steps stay in the README, so this does not get old.
+const prompt = `Set up Maloka on this computer so I can try it. Clone ${github} and follow "Try it" in its README. Ask me for what you need. When it runs, tell me its address and how to sign in.`;
 const preview = await getImage({ src: chat, width: 1200, format: "png" });
 const parts = [
   { title: "One message, several bots", text: "Assistant gives each its part and brings the answers back.", image: assistant, alt: "Assistant gave the parts of a team day to three bots: one is done and two are working", href: "/docs/guide/bots-and-skills/" },
@@ -79,18 +81,30 @@ const parts = [
       <section class="night" id="try">
         <div class="fire" aria-hidden="true" set:html={mark} />
         <h2>Try it on your computer</h2>
-        <pre tabindex="0"><code>git clone {github}
-cd maloka
-OPENROUTER_API_KEY=... scripts/setup.sh
-scripts/images.sh
-docker compose up -d --build</code></pre>
-        <p>Needs Docker and an <a href="https://openrouter.ai">OpenRouter</a> key. <a href={`${github}#try-it`}>Details</a></p>
+        <div class="prompt">
+          <p id="prompt">{prompt}</p>
+          <button type="button">Copy</button>
+        </div>
+        <p>Paste it into Claude Code, Codex or OpenCode. <a href={`${github}#try-it`}>Do it yourself</a></p>
         <footer>
           <p>Built around <a href="https://github.com/pingdotgg/t3code">T3 Code</a>. Not an official T3 Code product.</p>
           <p><a href={`${github}/releases/latest`}>Desktop app</a> <a href="/docs/">Docs</a> <a href={`${github}/blob/main/LICENSE`}>MIT license</a></p>
         </footer>
       </section>
     </main>
+    <script>
+      const button = document.querySelector<HTMLButtonElement>(".prompt button")!;
+      const prompt = document.querySelector<HTMLElement>("#prompt")!;
+      button.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(prompt.textContent!);
+          button.textContent = "Copied";
+          setTimeout(() => (button.textContent = "Copy"), 2000);
+        } catch {
+          getSelection()!.selectAllChildren(prompt); // without permission to copy, it is ready for the keyboard
+        }
+      });
+    </script>
   </body>
 </html>
 
@@ -99,7 +113,7 @@ docker compose up -d --build</code></pre>
   :global(html) { scroll-behavior: smooth; }
   body { font-family: "DM Sans Variable", system-ui, sans-serif; color: #10291d; background: #fff; font-size: 1.125rem; line-height: 1.5; -webkit-font-smoothing: antialiased; }
   a { color: inherit; text-underline-offset: 0.2em; }
-  a:focus-visible, pre:focus-visible { outline: 3px solid #ee6c3f; outline-offset: 3px; border-radius: 6px; }
+  a:focus-visible, button:focus-visible { outline: 3px solid #ee6c3f; outline-offset: 3px; }
   h1, h2 { font-weight: 650; letter-spacing: -0.035em; line-height: 1.04; text-wrap: balance; }
   img { display: block; max-width: 100%; height: auto; }
 
@@ -135,7 +149,10 @@ docker compose up -d --build</code></pre>
   .night h2 { font-size: clamp(2.1rem, 4.6vw, 3.4rem); }
   .fire { width: 150px; margin: 0 auto 30px; color: #1f4a34; background: linear-gradient(#ffb264, #ee6c3f) no-repeat 50% 78% / 52% 32%; filter: drop-shadow(0 8px 34px #ff9f4559); }
   .fire :global(svg) { display: block; }
-  pre { text-align: left; width: fit-content; max-width: 100%; margin: 34px auto 20px; padding: 24px 28px; background: #08130d; border-radius: 16px; overflow-x: auto; font: 0.95rem/1.8 ui-monospace, "SF Mono", Menlo, monospace; }
+  .prompt { text-align: left; max-width: 620px; margin: 34px auto 20px; padding: 26px 28px; background: #08130d; border-radius: 18px; }
+  .night .prompt p { color: #f4f3e6; font-size: 1.2rem; overflow-wrap: anywhere; }
+  .prompt button { display: block; min-width: 110px; margin: 20px 0 0 auto; padding: 11px 24px; border: 0; border-radius: 99px; background: #ff9f45; color: #2a1204; font: inherit; font-weight: 600; cursor: pointer; transition: background 0.15s; }
+  .prompt button:hover { background: #ffb264; }
   .night p { color: #a3b5a5; }
   .night a { color: #ffb264; }
   footer { max-width: 1120px; margin: 110px auto 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 0.95rem; }
