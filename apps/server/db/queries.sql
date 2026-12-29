@@ -200,6 +200,7 @@ on conflict (group_id, user_id) do update set editor = excluded.editor;
 -- name: CatalogFor :many
 -- What the person sees. "mine": given to everyone, added by the person, or needed by something of theirs.
 -- With "everything", also what is not for them ("theirs") and is not private, at the end.
+-- With "brief", without the texts and files.
 with every as (
   select i.*, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id)))
     or i.id in (select p.item_id from item_people p where p.user_id = sqlc.arg(user_id) or p.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id))))::bool as theirs
@@ -214,7 +215,7 @@ with every as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
 select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
-  coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
+  coalesce(r.description, '')::text as description, (case when sqlc.arg(brief)::bool then '' else coalesce(r.body, '') end)::text as body, (case when sqlc.arg(brief)::bool then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
