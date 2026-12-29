@@ -696,9 +696,17 @@ func checkSpread(t *testing.T, a *App, ana, bruno, carla *tester) {
 	ctx := context.Background()
 	before := a.envs.own.docker
 	defer func() { a.envs.own.docker = before }()
+	space := &tester{name: "space"}
+	if err := a.pool.QueryRow(ctx, "insert into users (email, name, space) values ('space:keepers', 'Keepers', true) returning id").Scan(&space.id); err != nil {
+		t.Fatal(err)
+	}
+	defer a.pool.Exec(ctx, "delete from users where id = $1", space.id)
+	if _, err := a.pool.Exec(ctx, "insert into space_members (space_id, user_id, role) values ($1, $2, 'owner')", space.id, carla.id); err != nil {
+		t.Fatal(err)
+	}
 	a.envs.own.docker = &docker.Client{HTTP: &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
 		list := []map[string]any{}
-		for _, p := range []*tester{ana, bruno, carla} {
+		for _, p := range []*tester{ana, bruno, carla, space} {
 			list = append(list, map[string]any{"Names": []string{"/" + a.envs.name(p.id)}})
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(encode(list)))}, nil
@@ -718,7 +726,7 @@ func checkSpread(t *testing.T, a *App, ana, bruno, carla *tester) {
 	}
 	files := func() map[string]string {
 		all := map[string]string{}
-		for _, p := range []*tester{ana, bruno, carla} {
+		for _, p := range []*tester{ana, bruno, carla, space} {
 			root := a.envs.shared(p.id, "catalog")
 			filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 				if err == nil && !d.IsDir() {
@@ -759,6 +767,19 @@ func checkSpread(t *testing.T, a *App, ana, bruno, carla *tester) {
 		if !maps.Equal(now, later) {
 			t.Errorf("%s %s: something was left to write", c.method, c.path)
 		}
+	}
+
+	// A team space's instructions name who is in it, so letting someone in again together with their teams changes those too.
+	if _, err := a.pool.Exec(ctx, "update users set disabled_at = now() where id = $1", carla.id); err != nil {
+		t.Fatal(err)
+	}
+	everyone()
+	if strings.Contains(files()["space/RULES.md"], "carla@example.test") {
+		t.Error("the space names whoever is shut out")
+	}
+	ana.must(t, 204, "PATCH", fmt.Sprintf("/company/admin/people/%d", carla.id), map[string]any{"groups": []any{}, "disabled": false})
+	if !strings.Contains(files()["space/RULES.md"], "carla@example.test") {
+		t.Error("the space does not name who was let in again")
 	}
 }
 
