@@ -685,6 +685,47 @@ func TestAnAppStaysOnAfterAFailedRequest(t *testing.T) {
 	}
 }
 
+func TestAnAppThatHangsDoesNotDelayTheOthers(t *testing.T) {
+	a, e, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	for _, one := range []string{
+		"insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) select id, $1, $1, 'app', id, id, '', 'private', '{}', 1, 1 from unnest(array['1', '2']) id",
+		`insert into programs (id, share_id, manifest, allowed, "off") select id::bigint, id, m, m, id = '2' from shares, (select '{"start": "x", "alwaysOn": true}'::jsonb m) m where $1 > 0`,
+	} {
+		if _, err := a.pool.Exec(ctx, one, ana.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	looks := make(chan bool, 2)
+	a.envs.own.docker.HTTP.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/containers/json") { // the second is on
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`[{"Names": ["/integ-test-app-2"]}]`))}, nil
+		}
+		if strings.HasSuffix(r.URL.Path, "-app-2/stop") { // each look finds it on, and it should be off
+			looks <- true
+		}
+		return e.RoundTrip(r)
+	})
+	a.programs.starting.Lock() // the first does not finish starting
+	swept := make(chan error, 1)
+	go func() { swept <- errors.Join(a.programs.sweep(ctx), a.programs.sweep(ctx)) }()
+	select {
+	case err := <-swept:
+		if err != nil || len(looks) != 2 {
+			t.Error("looks at the other:", len(looks), err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the other waits for the one that hangs; looks at it:", len(looks))
+	}
+	if first := a.programs.of(1); first.lock.TryLock() {
+		first.lock.Unlock()
+		t.Error("the first is not starting")
+	}
+	a.programs.starting.Unlock()
+	a.programs.of(1).lock.Lock() // until it gave up
+	defer a.programs.of(1).lock.Unlock()
+}
+
 // An environment on another server is only reached through that server's tunnel, which t3.Transport knows.
 func TestAnEnvironmentStaysOnWhenTheBrowserGivesUp(t *testing.T) {
 	a, _, person := withEngine(t)
