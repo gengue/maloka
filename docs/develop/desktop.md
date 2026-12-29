@@ -46,7 +46,7 @@ These variables change what is made:
 | Variable | What it does |
 | --- | --- |
 | `MALOKA_URL` | The app opens this company and does not ask |
-| `MALOKA_UPDATES` | An https folder where the app looks for new versions, when it opens and every four hours. They install themselves when it closes |
+| `MALOKA_UPDATES` | An https folder where the app looks for new versions, when it opens and every four hours, or with **Check for updates…** in its menu. Once one is there, **Restart to update** appears in the sidebar. Otherwise it installs when the app closes |
 
 The **Desktop** workflow in GitHub Actions makes and tries all of them. Start it by hand. It publishes nothing: the installers stay with the
 run for three days.
