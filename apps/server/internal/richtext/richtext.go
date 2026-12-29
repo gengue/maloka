@@ -2,6 +2,8 @@
 package richtext
 
 import (
+	"html"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -10,11 +12,47 @@ import (
 
 	"github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 // Markdown is the kind people and assistants write: GitHub's.
-var Markdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
+var Markdown = goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(blocksOfHTML{}, 100))))
+
+// blocksOfHTML writes only their text, where goldmark leaves out all of it.
+type blocksOfHTML struct{}
+
+func (blocksOfHTML) RegisterFuncs(to renderer.NodeRendererFuncRegisterer) {
+	to.Register(ast.KindHTMLBlock, func(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if text := textOf(n.(*ast.HTMLBlock), source); entering && text != "" {
+			w.WriteString("<p>" + strings.ReplaceAll(html.EscapeString(text), "\n", "<br>\n") + "</p>\n")
+		}
+		return ast.WalkContinue, nil
+	})
+}
+
+func textOf(n *ast.HTMLBlock, source []byte) string {
+	raw := string(n.Lines().Value(source))
+	if n.HasClosure() {
+		raw += string(n.ClosureLine.Value(source))
+	}
+	return WithoutTags(raw)
+}
+
+var (
+	unseen = regexp.MustCompile(`(?is)<!--.*?-->|<(style|script|head)\b.*?</(style|script|head)>`)
+	breaks = regexp.MustCompile(`(?i)<(br|/p|/div|/tr|/li|/h[1-6])\b[^>]*>`)
+	tags   = regexp.MustCompile(`(?s)<[^>]*>`)
+	blanks = regexp.MustCompile(`\n\s*\n\s*`)
+)
+
+// WithoutTags is the text that HTML shows.
+func WithoutTags(rich string) string {
+	rich = unseen.ReplaceAllString(rich, "")
+	rich = tags.ReplaceAllString(breaks.ReplaceAllString(rich, "\n"), "")
+	return strings.TrimSpace(blanks.ReplaceAllString(html.UnescapeString(rich), "\n\n"))
+}
 
 type Line struct {
 	Kind   string // "", "heading", "bullet", "ordered", "quote" or "code"
@@ -87,7 +125,18 @@ func (w *liner) blocks(parent ast.Node, as Line) {
 				}
 				w.out = append(w.out, l)
 			}
-		case *ast.ThematicBreak, *ast.HTMLBlock:
+		case *ast.HTMLBlock:
+			if text := textOf(n, w.source); text != "" {
+				for line := range strings.SplitSeq(text, "\n") {
+					l := as
+					l.Spans = []Span{{Text: strings.TrimSpace(line)}}
+					w.out = append(w.out, l)
+					if as.Kind != "quote" {
+						as.Kind = ""
+					}
+				}
+			}
+		case *ast.ThematicBreak:
 		default:
 			w.text(n, as)
 		}
@@ -148,6 +197,12 @@ func (w *liner) spans(parent ast.Node, as Span) (out []Span) {
 		case *ast.Image:
 			s.Link = string(n.Destination)
 			out = append(out, w.spans(n, s)...)
+		case *extast.TaskCheckBox:
+			if n.IsChecked {
+				add("[x] ", s)
+			} else {
+				add("[ ] ", s)
+			}
 		case *ast.RawHTML:
 			for i := range n.Segments.Len() {
 				at := n.Segments.At(i)

@@ -480,7 +480,7 @@ func (c Chat) outcome(message string) (done bool, answer string, err error) {
 		return true, "", fmt.Errorf("%w: %s", ErrAsked, cmp.Or(c.failure(), status))
 	}
 	if answer = c.answer(run); answer == "" {
-		err = ErrAsked
+		err = fmt.Errorf("%w: it gave no answer", ErrAsked)
 	}
 	return true, answer, err
 }

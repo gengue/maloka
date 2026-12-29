@@ -1,12 +1,18 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"platform/db"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func TestOpenGroups(t *testing.T) {
@@ -95,5 +101,87 @@ func TestRivals(t *testing.T) {
 	all := []db.NotesForRow{{ID: 4, Against: &gone}, {ID: 3}, {ID: two, Against: &one}, {ID: one}}
 	if out := rivals(all); len(out) != 2 || out[one].ID != two || out[two].ID != one {
 		t.Error("both know of each other, and one whose rival is gone stands alone:", out)
+	}
+}
+
+func checkListening(t *testing.T, a *App, ana *tester) {
+	ctx := t.Context()
+	seen, answer := "", ""
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			io.WriteString(w, `{"data":[{"id":"m/one","pricing":{"prompt":"0","completion":"0"}}]}`)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		seen = string(raw)
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": answer}}}})
+	}))
+	defer provider.Close()
+	defer func(before string) { a.OpenRouterURL = before }(a.OpenRouterURL)
+	a.OpenRouterURL = provider.URL
+	user, err := a.q.User(ctx, ana.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.q.Listen(ctx, db.ListenParams{Place: "spaces/x", Name: "News", ReaderID: ana.id, Since: time.Now().Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	groups, err := a.q.Listened(ctx)
+	if err != nil || len(groups) != 1 {
+		t.Fatal(groups, err)
+	}
+	l := &Listening{App: a}
+	at, _ := time.Parse(time.RFC3339, "2026-12-29T01:30:00Z")
+	part := []chatMessage{{Text: "The rent is 900 from tomorrow", At: at, Link: "first"}, {Text: "ok", At: at, Link: "second"}}
+	heard := func() (n int) {
+		t.Helper()
+		if err := a.pool.QueryRow(ctx, "select count(*) from notes where listened_id = $1", groups[0].ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	answer = `{"notes":[{"text":"The rent is 900 euros","message":"1","until":null}]}`
+	if err := l.learn(ctx, nil, groups[0], user, part, part, time.FixedZone("", -5*3600)); err != nil || heard() != 0 {
+		t.Error("a day that is left out saves notes:", heard(), err)
+	}
+	if !strings.Contains(seen, "2026-12-28T20:30:00-05:00") {
+		t.Error("the model gets another day than the one people wrote on:", seen)
+	}
+
+	// A note is of use until its last day ends where the company is, and one that comes back stays.
+	day := func(text string) pgtype.Date {
+		d, _ := time.Parse(time.DateOnly, text)
+		return pgtype.Date{Time: d, Valid: true}
+	}
+	old, err := a.q.AddHeardNote(ctx, db.AddHeardNoteParams{Text: "old", AuthorID: ana.id, ListenedID: &groups[0].ID, Until: day("2020-01-05")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ends := func(today string) bool {
+		t.Helper()
+		if err := a.q.EndPastNotes(ctx, day(today)); err != nil {
+			t.Fatal(err)
+		}
+		note, err := a.q.NoteFor(ctx, db.NoteForParams{ID: old, UserID: ana.id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return note.EndedAt != nil
+	}
+	if ends("2020-01-05") {
+		t.Error("it ends on its last day")
+	}
+	corrected, err := a.q.AddNote(ctx, db.AddNoteParams{Text: "new", AuthorID: ana.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.q.EndNotes(ctx, db.EndNotesParams{ReplacedBy: &corrected, Ids: []int64{old}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.q.ReviveReplaced(ctx, &corrected); err != nil {
+		t.Fatal(err)
+	}
+	if ends("2020-01-06") {
+		t.Error("what an undo brought back is gone again")
 	}
 }

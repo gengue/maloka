@@ -287,9 +287,9 @@ where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id;
 
 -- name: ProposalsWaiting :one
--- Those that this person can decide on: all of them if they edit everything, or those of the teams they run.
+-- Those that this person can decide on: all of them if they edit everything, or those of the teams they run that are not private.
 select count(*) from catalog_revisions r join catalog_items i on i.id = r.item_id
-where r.state = 'proposed' and (sqlc.arg(everything)::bool or i.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(person) and m.editor));
+where r.state = 'proposed' and (sqlc.arg(everything)::bool or not i.private and i.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(person) and m.editor));
 
 -- name: SetRevisionState :exec
 update catalog_revisions set state = $2, note = $3 where id = $1;
@@ -583,7 +583,8 @@ insert into channels (kind, title, space_id, item_id, members_only, address, sec
 
 -- name: Channels :many
 select c.id, c.kind, c.title, c.address, c.members_only, coalesce(u.name, '')::text as space, coalesce(r.title, i.slug, '')::text as bot,
-  coalesce((select max(m.at) from channel_messages m where m.channel_id = c.id), 'epoch')::timestamptz as last_at,
+  -- Messages are forgotten after 30 days, and their chats are not.
+  coalesce(greatest((select max(m.at) from channel_messages m where m.channel_id = c.id), (select max(h.at) from channel_chats h where h.channel_id = c.id)), 'epoch')::timestamptz as last_at,
   coalesce((select m.note from channel_messages m where m.channel_id = c.id and m.state <> 'waiting' order by m.id desc limit 1), '')::text as note
 from channels c left join users u on u.id = c.space_id left join catalog_items i on i.id = c.item_id left join catalog_revisions r on r.id = i.current_revision
 order by c.title, c.id;
@@ -622,8 +623,9 @@ delete from channel_messages where state <> 'waiting' and at < now() - interval 
 select * from channel_chats where channel_id = $1 and conversation = $2;
 
 -- name: SetChannelChat :exec
-insert into channel_chats (channel_id, conversation, account_id, thread_id) values ($1, $2, $3, $4)
-on conflict (channel_id, conversation) do update set account_id = excluded.account_id, thread_id = excluded.thread_id, at = now();
+-- "at" is until when the assistant knows what was written around it.
+insert into channel_chats (channel_id, conversation, account_id, thread_id, at) values ($1, $2, $3, $4, $5)
+on conflict (channel_id, conversation) do update set account_id = excluded.account_id, thread_id = excluded.thread_id, at = excluded.at;
 
 -- name: EndChannelChat :exec
 delete from channel_chats where channel_id = $1 and conversation = $2;
@@ -977,7 +979,7 @@ update notes set ended_at = now(), replaced_by = sqlc.narg(replaced_by) where id
 update notes set ended_at = null, until = null where id = $1 and ended_at is not null and replaced_by is null;
 
 -- name: ReviveReplaced :execrows
-update notes set ended_at = null, replaced_by = null where replaced_by = $1;
+update notes set ended_at = null, replaced_by = null, until = null where replaced_by = $1;
 
 -- name: ForgetNotes :exec
 delete from notes where ended_at < now() - interval '30 days';
@@ -986,7 +988,7 @@ delete from notes where ended_at < now() - interval '30 days';
 update notes set against = $2 where id = $1;
 
 -- name: EndPastNotes :exec
-update notes set ended_at = now() where until < current_date and ended_at is null;
+update notes set ended_at = now() where until < sqlc.arg(today)::date and ended_at is null;
 
 -- name: NotesFound :exec
 update notes set found_at = now() where id = any(sqlc.arg(ids)::bigint[]);

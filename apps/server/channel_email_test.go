@@ -1,8 +1,18 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"net"
 	"strings"
 	"testing"
+
+	"platform/db"
+
+	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapserver"
+	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
 )
 
 func TestReally(t *testing.T) {
@@ -53,4 +63,73 @@ func TestReadMail(t *testing.T) {
 	if _, why := readMail([]byte("\x00 not a message"), key); why == "" {
 		t.Error("nonsense is answered")
 	}
+}
+
+func checkMailbox(t *testing.T, a *App) {
+	ctx := t.Context()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := a.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	user := imapmemserver.NewUser("helper@corp.test", "secret")
+	user.Create("INBOX", nil)
+	// They come from outside the company, so none of them is answered.
+	for _, m := range [][2]string{{"nul", "bm8AbmU="}, {long(), "eA=="}, {"later", "eA=="}, {"good", "eA=="}} {
+		mail := fmt.Sprintf("Authentication-Results: mx.test; dmarc=pass header.from=out.test\r\nFrom: x@out.test\r\nMessage-ID: <%s@out.test>\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n%s\r\n", m[0], m[1])
+		if _, err := user.Append("INBOX", strings.NewReader(mail), &imap.AppendOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	memory := imapmemserver.New()
+	memory.AddUser(user)
+	server := imapserver.New(&imapserver.Options{InsecureAuth: true, NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
+		return memory.NewSession(), nil, nil
+	}})
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go server.Serve(l)
+	defer server.Close()
+	id, err := a.q.AddChannel(ctx, db.AddChannelParams{Kind: "email", Title: "Mail", Address: "mail", Secret: []byte{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.q.RemoveChannel(context.Background(), id)
+	key := mailboxKey{Address: "helper@corp.test", Password: "secret", IMAP: "imap://" + l.Addr().String(), SMTP: "smtp://127.0.0.1:1", Checker: "mx.test"}
+	if err := a.q.SetChannelSecret(ctx, db.SetChannelSecretParams{ID: id, Secret: a.seal(key, ofChannel(id))}); err != nil {
+		t.Fatal(err)
+	}
+	channel, err := a.q.Channel(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := func() (all string) {
+		t.Helper()
+		if err := a.pool.QueryRow(ctx, "select coalesce(string_agg(split_part(delivery, '@', 1), ' ' order by delivery), '') from channel_messages where channel_id = $1", id).Scan(&all); err != nil {
+			t.Fatal(err)
+		}
+		return all
+	}
+
+	// The database fails with one of them, for a reason that passes.
+	exec("alter table channel_messages add constraint broken check (delivery not like 'later@%')")
+	defer a.pool.Exec(context.Background(), "alter table channel_messages drop constraint if exists broken")
+	if err := a.lookAt(ctx, channel); err == nil || kept() != "good nul" {
+		t.Error("the others:", kept(), err)
+	}
+	exec("alter table channel_messages drop constraint broken")
+	if err := a.lookAt(ctx, channel); err != nil || kept() != "good later nul" {
+		t.Error("the one that waited:", kept(), err)
+	}
+}
+
+// long is a number that no index of the database takes. It is random because Postgres makes the others shorter.
+func long() (out string) {
+	for range 200 {
+		out += rand.Text()
+	}
+	return out
 }
