@@ -6,7 +6,7 @@ A connection lets assistants use another system, such as Notion or Google Worksp
 
 ### Add one
 
-1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Atlassian, BigQuery, ClickUp, Datadog, GitHub, GitLab, Google Workspace, Grafana, Grafana Cloud, HubSpot, Linear, Notion, Outline, Salesforce and Slack.
+1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Asana, Atlassian, BigQuery, Box, ClickUp, Datadog, GitHub, GitLab, Google Workspace, Grafana, Grafana Cloud, HubSpot, Linear, Miro, monday.com, Notion, Outline, Salesforce, Slack and Zoom.
 2. Follow the steps in the form. Some systems want an app made there first: copy the **Redirect address** from the form, and paste the app's **Client ID** and **Client secret** back into it.
 3. Under **Who can see it?** choose everyone or one team, then **Add**.
 4. If each person signs in, tell them to do it in **Marketplace** or in **Settings**, **Connections**. The list under **In use** shows how many have connected.
@@ -20,6 +20,11 @@ About some of them:
 - **GitLab** gives assistants tools for issues and merge requests. **GitLab (glab)** is for people who write code: it covers git over https and the `glab` program. For your own GitLab, change the address in the form.
 - **GitHub (gh)** is the same for GitHub's `gh` program, with a key from each person.
 - **Atlassian** is Jira and Confluence. An Atlassian administrator allows this site there first, or nobody can sign in.
+- **monday.com** lets nobody sign in until one of its administrators has turned on MCP access and allowed this site there. The easiest way to allow it is that an administrator signs in first.
+- **Miro** keeps one connection for each person. If someone connects Miro to another AI tool, or to another team, this one stops until they sign in again. On Enterprise, an administrator may have to add this
+  product to the allowed clients there, by its name: `PRODUCT_NAME` in the [settings](../operate/settings.md), or Maloka.
+- **Box** decides itself what assistants may do: in its Admin Console, under **Integrations**, **Box MCP Server**, you can allow only the tools that read. Not every plan has Box AI.
+- **Zoom** only reads. The app you make there only works for people of your own Zoom account.
 - **BigQuery** can run any SQL that the person's roles in Google Cloud allow, also SQL that changes data. Give roles that only read if that is what you want.
 - **Salesforce** only reads. To let assistants also create, change and delete records, activate SObject All there and write `sobject-all` instead of `sobject-reads` in the address, under **Details**.
   In production Salesforce needs usage-based billing and may charge for the use.
