@@ -35,9 +35,15 @@ check("the product carries its own name", (await page.title()).includes("Maloka"
 const preloaded = await page.evaluate(async () => {
   const sent = new DOMParser().parseFromString(await (await fetch("/")).text(), "text/html");
   const links = [...sent.querySelectorAll("link[rel=modulepreload]")].map((link) => link.getAttribute("href")!);
-  return Promise.all(links.map(async (link) => ({ link, status: (await fetch(link)).status })));
+  const logo = sent.querySelector('link[rel=preload][as=image][href="/favicon.svg"]:not([crossorigin])');
+  const main = sent.querySelector('link[rel=modulepreload][href^="/assets/main-"]'); // the first that preload.ts adds
+  return {
+    logoFirst: !!logo && !!main && !!(logo.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING),
+    scripts: await Promise.all(links.map(async (link) => ({ link, status: (await fetch(link)).status }))),
+  };
 });
-check("the browser is told at once to download the main program", preloaded.every(({ status }) => status === 200) && preloaded.some(({ link }) => link.startsWith("/assets/main-")), preloaded);
+check("the browser is told at once to download the main program", preloaded.scripts.every(({ status }) => status === 200) && preloaded.scripts.some(({ link }) => link.startsWith("/assets/main-")), preloaded.scripts);
+check("and the logo of the loading screen before it", preloaded.logoFirst);
 await page.getByRole("button", { name: /^Account:/ }).click();
 await page.getByRole("menuitem", { name: "Settings", exact: true }).waitFor();
 check("a member sees no administration", await page.getByRole("menuitem", { name: "Admin" }).count() === 0);

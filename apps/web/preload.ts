@@ -26,6 +26,8 @@ const scripts = [...closure(`assets/${main}`)].filter((file) => !already.has(fil
 // The first script names main's style sheets, because it loads them together with main.
 const styles = [...new Set(first.match(/assets\/[\w.-]+\.css/g))].filter((file) => !page.includes(file));
 const links = [
+  // The logo of the loading screen, or it would wait behind the rest. Without crossorigin, like the picture that uses it.
+  `<link rel="preload" as="image" fetchpriority="high" href="/favicon.svg">`,
   ...styles.map((file) => `<link rel="preload" as="style" crossorigin href="/${file}">`),
   ...scripts.map((file) => `<link rel="modulepreload" crossorigin href="/${file}">`),
 ];
