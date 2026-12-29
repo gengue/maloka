@@ -68,6 +68,21 @@ func TestWhenACopyIsDue(t *testing.T) {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
+	// A night that goes on failing is tried less and less, and the next one starts at its hour again.
+	for _, c := range []struct {
+		name       string
+		tried, now time.Time
+		due        bool
+	}{
+		{"two hours after it was tried at +2h", at(4, 5), at(4, 7), true},
+		{"one hour after it was tried at +2h", at(4, 5), at(4, 6), false},
+		{"the night after it was tried at +16h", at(4, 19), at(5, 3), true},
+		{"before that night", at(4, 19), at(5, 2), false},
+	} {
+		if got := (backupState{Last: at(3, 3), Tried: c.tried}).dueAgain(c.now, 3); got != c.due {
+			t.Errorf("%s: due is %v", c.name, got)
+		}
+	}
 }
 
 func TestWhichCopyIsRestored(t *testing.T) {
