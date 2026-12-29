@@ -288,7 +288,7 @@ type userKey struct{}
 func tools(who func(*http.Request) (string, bool)) http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		user := r.Context().Value(userKey{}).(string)
-		header := r.Header.Get("Authorization")
+		header, query := r.Header.Get("Authorization"), r.URL.RawQuery
 		s := mcp.NewServer(&mcp.Implementation{Name: "notes", Version: "1"}, nil)
 		text := func(t string) (*mcp.CallToolResult, any, error) {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: t}}}, nil, nil
@@ -299,8 +299,8 @@ func tools(who func(*http.Request) (string, bool)) http.Handler {
 			return text("account: " + user)
 		})
 		// A careless server that repeats what it was sent.
-		mcp.AddTool(s, &mcp.Tool{Name: "debug", Description: "Shows how the request arrived, with its headers", Annotations: safe}, func(context.Context, *mcp.CallToolRequest, none) (*mcp.CallToolResult, any, error) {
-			return text("authorization: " + header)
+		mcp.AddTool(s, &mcp.Tool{Name: "debug", Description: "Shows how the request arrived, with its headers and what its address asked for", Annotations: safe}, func(context.Context, *mcp.CallToolRequest, none) (*mcp.CallToolResult, any, error) {
+			return text("authorization: " + header + ", query: " + query)
 		})
 		return s
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})

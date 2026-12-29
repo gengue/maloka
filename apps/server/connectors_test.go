@@ -65,8 +65,14 @@ func TestDoor(t *testing.T) {
 	if door.ClientID != "us" || door.Resource != at+"/mcp" || len(door.Scopes) != 2 {
 		t.Fatalf("%+v", door)
 	}
-	// Ours count more than those it names, and settings in the address are not part of what the key is for.
-	door, err = findDoor(context.Background(), http.DefaultClient, at+"/mcp?read-only=true", "http://app.test", "Workspace", Entry{Scopes: []string{"read"}})
+	// It calls itself something else than its address, which we only take if the file says so, and only on the same site.
+	for _, called := range []string{"", at + "/", at + "/mcp?read-only=true", "https://else.test/mcp"} {
+		if door, err := findDoor(context.Background(), http.DefaultClient, at+"/mcp?read-only=true", "http://app.test", "Workspace", Entry{Resource: called}); err == nil {
+			t.Errorf("%q: %+v", called, door)
+		}
+	}
+	// Our scopes count more than those it names.
+	door, err = findDoor(context.Background(), http.DefaultClient, at+"/mcp?read-only=true", "http://app.test", "Workspace", Entry{Resource: at + "/mcp", Scopes: []string{"read"}})
 	if err != nil || door.Resource != at+"/mcp" || door.Issuer != at+"/login" || !slices.Equal(door.Scopes, []string{"read"}) {
 		t.Fatalf("%+v %v", door, err)
 	}

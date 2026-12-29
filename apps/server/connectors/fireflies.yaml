@@ -7,8 +7,8 @@ help: https://docs.fireflies.ai/getting-started/mcp-configuration
 oauth:
   # Its server offers both ways. Registering does not need it to read anything from us.
   register: true
-  # It also has ones to upload meetings and to ask its own assistant.
+  # It also has ones to upload meetings, to change who can see them, and to ask its own assistant.
   scopes: [profile, email]
 steps:
   - Nothing to prepare. Add it, and each person signs in with their own Fireflies account.
-  - Besides reading, it has tools that change who can see a meeting and share it with any email address.
+  - Besides reading, assistants can rename, move and share meetings, also with email addresses outside your company. For that, the person has to own the meeting or administer the Fireflies team.

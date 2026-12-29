@@ -11,4 +11,4 @@ steps:
   - "You need to be a tech admin in Gong. Open Admin center, Settings, MCP, MCP servers, New MCP server integration, and give it this redirect address: {callback}"
   - Choose the registration type Manual and the authorization context Personal access, so that people only reach what they can see in Gong. Neither can be changed later.
   - Save, and paste its client ID and secret here.
-  - People need a paid Gong seat. Questions and summaries that Gong answers with AI use your company's Gong credits.
+  - People need a paid Gong seat. What Gong analyzes with AI, such as questions about an account and briefs, uses your company's Gong credits. Searching calls and reading transcripts does not.
