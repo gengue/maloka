@@ -7,7 +7,7 @@ import { usePeople } from "./people";
 
 export function SpendingTab() {
   const [data, act] = usePeople();
-  const [usage] = useApi<Usage>("admin/usage?days=30");
+  const [usage] = useApi<Usage>("admin/usage");
   if (!data || !usage) return null;
   const places = [
     { kind: "person", refId: 0, name: "Each person" },

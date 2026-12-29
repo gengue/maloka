@@ -1556,16 +1556,13 @@ func (q *Queries) CutMoves(ctx context.Context) error {
 	return err
 }
 
-const deleteCompanyFile = `-- name: DeleteCompanyFile :execrows
+const deleteCompanyFile = `-- name: DeleteCompanyFile :exec
 delete from company_files where path = $1
 `
 
-func (q *Queries) DeleteCompanyFile(ctx context.Context, path string) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteCompanyFile, path)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteCompanyFile(ctx context.Context, path string) error {
+	_, err := q.db.Exec(ctx, deleteCompanyFile, path)
+	return err
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :exec
@@ -1757,16 +1754,13 @@ func (q *Queries) EndChannelChat(ctx context.Context, arg EndChannelChatParams) 
 	return err
 }
 
-const endHeardNotes = `-- name: EndHeardNotes :execrows
+const endHeardNotes = `-- name: EndHeardNotes :exec
 update notes set ended_at = now() where listened_id = $1 and ended_at is null
 `
 
-func (q *Queries) EndHeardNotes(ctx context.Context, listenedID *int64) (int64, error) {
-	result, err := q.db.Exec(ctx, endHeardNotes, listenedID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) EndHeardNotes(ctx context.Context, listenedID *int64) error {
+	_, err := q.db.Exec(ctx, endHeardNotes, listenedID)
+	return err
 }
 
 const endHookCall = `-- name: EndHookCall :exec
@@ -2569,6 +2563,7 @@ type ItemPeopleRow struct {
 	Given   bool   `json:"given"`
 }
 
+// "given": a team's members have it without adding it.
 func (q *Queries) ItemPeople(ctx context.Context, itemID int64) ([]ItemPeopleRow, error) {
 	rows, err := q.db.Query(ctx, itemPeople, itemID)
 	if err != nil {
@@ -3693,16 +3688,13 @@ func (q *Queries) PageVersions(ctx context.Context, shareID string) ([]PageVersi
 	return items, nil
 }
 
-const pauseServer = `-- name: PauseServer :execrows
+const pauseServer = `-- name: PauseServer :exec
 update servers set paused = true where id = $1
 `
 
-func (q *Queries) PauseServer(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.Exec(ctx, pauseServer, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) PauseServer(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, pauseServer, id)
+	return err
 }
 
 const people = `-- name: People :many
@@ -3803,22 +3795,27 @@ func (q *Queries) PeopleOn(ctx context.Context, serverID *int64) ([]int64, error
 }
 
 const peopleOnly = `-- name: PeopleOnly :many
-select id from users where id = any($1::bigint[]) and not space
+select id, email from users where id = any($1::bigint[]) and not space
 `
 
-func (q *Queries) PeopleOnly(ctx context.Context, ids []int64) ([]int64, error) {
+type PeopleOnlyRow struct {
+	ID    int64  `json:"id"`
+	Email string `json:"email"`
+}
+
+func (q *Queries) PeopleOnly(ctx context.Context, ids []int64) ([]PeopleOnlyRow, error) {
 	rows, err := q.db.Query(ctx, peopleOnly, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []int64{}
+	items := []PeopleOnlyRow{}
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var i PeopleOnlyRow
+		if err := rows.Scan(&i.ID, &i.Email); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -3951,7 +3948,7 @@ func (q *Queries) PrivateNeeds(ctx context.Context, arg PrivateNeedsParams) ([]s
 }
 
 const program = `-- name: Program :one
-select p.id, p.share_id, p.manifest, p.allowed, p.off, p.note, s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
+select p.id, p.share_id, p.manifest, p.allowed, p.off, p.note, s.title, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
 from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id
 where p.id = $1 or p.share_id = $2
 `
@@ -3964,7 +3961,6 @@ type ProgramParams struct {
 type ProgramRow struct {
 	Program    Program `json:"program"`
 	Title      string  `json:"title"`
-	Source     string  `json:"source"`
 	Version    int32   `json:"version"`
 	Access     string  `json:"access"`
 	AccountID  int64   `json:"accountId"`
@@ -3985,7 +3981,6 @@ func (q *Queries) Program(ctx context.Context, arg ProgramParams) (ProgramRow, e
 		&i.Program.Off,
 		&i.Program.Note,
 		&i.Title,
-		&i.Source,
 		&i.Version,
 		&i.Access,
 		&i.AccountID,
@@ -4025,14 +4020,13 @@ func (q *Queries) ProgramSpent(ctx context.Context, programID *int64) (float64, 
 }
 
 const programs = `-- name: Programs :many
-select p.id, p.share_id, p.manifest, p.allowed, p.off, p.note, s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
+select p.id, p.share_id, p.manifest, p.allowed, p.off, p.note, s.title, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
 from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id order by s.title, p.id
 `
 
 type ProgramsRow struct {
 	Program    Program `json:"program"`
 	Title      string  `json:"title"`
-	Source     string  `json:"source"`
 	Version    int32   `json:"version"`
 	Access     string  `json:"access"`
 	AccountID  int64   `json:"accountId"`
@@ -4059,7 +4053,6 @@ func (q *Queries) Programs(ctx context.Context) ([]ProgramsRow, error) {
 			&i.Program.Off,
 			&i.Program.Note,
 			&i.Title,
-			&i.Source,
 			&i.Version,
 			&i.Access,
 			&i.AccountID,
@@ -4697,17 +4690,6 @@ func (q *Queries) ServerByToken(ctx context.Context, token []byte) (int64, error
 	return id, err
 }
 
-const serverOf = `-- name: ServerOf :one
-select coalesce(server_id, 0)::bigint from environments where user_id = $1
-`
-
-func (q *Queries) ServerOf(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, serverOf, userID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const servers = `-- name: Servers :many
 with placed as (select e.user_id, coalesce(m.to_server, e.server_id) as server_id from environments e
   left join moves m on m.user_id = e.user_id and m.moved_at is null and m.problem is null where e.server_id is not null)
@@ -5331,30 +5313,6 @@ func (q *Queries) Setting(ctx context.Context, key string) (json.RawMessage, err
 	var value json.RawMessage
 	err := row.Scan(&value)
 	return value, err
-}
-
-const settings = `-- name: Settings :many
-select key, value from settings
-`
-
-func (q *Queries) Settings(ctx context.Context) ([]Setting, error) {
-	rows, err := q.db.Query(ctx, settings)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Setting{}
-	for rows.Next() {
-		var i Setting
-		if err := rows.Scan(&i.Key, &i.Value); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const settleUsage = `-- name: SettleUsage :exec
@@ -6115,7 +6073,7 @@ func (q *Queries) Unshare(ctx context.Context, arg UnshareParams) (int64, error)
 
 const usageByDay = `-- name: UsageByDay :many
 select date_trunc('day', at)::timestamptz as day, sum(usd)::float8 as usd, count(distinct user_id) as people
-from usage where at >= now() - make_interval(days => $1::int) group by 1 order by 1
+from usage where at >= now() - interval '30 days' group by 1 order by 1
 `
 
 type UsageByDayRow struct {
@@ -6124,8 +6082,8 @@ type UsageByDayRow struct {
 	People int64     `json:"people"`
 }
 
-func (q *Queries) UsageByDay(ctx context.Context, days int32) ([]UsageByDayRow, error) {
-	rows, err := q.db.Query(ctx, usageByDay, days)
+func (q *Queries) UsageByDay(ctx context.Context) ([]UsageByDayRow, error) {
+	rows, err := q.db.Query(ctx, usageByDay)
 	if err != nil {
 		return nil, err
 	}
@@ -6147,7 +6105,7 @@ func (q *Queries) UsageByDay(ctx context.Context, days int32) ([]UsageByDayRow, 
 const usageByGroup = `-- name: UsageByGroup :many
 select g.name, sum(s.usd)::float8 as usd, count(*) as calls
 from usage s join group_members m on m.user_id = s.user_id join groups g on g.id = m.group_id
-where s.at >= now() - make_interval(days => $1::int) group by g.id order by 2 desc
+where s.at >= now() - interval '30 days' group by g.id order by 2 desc
 `
 
 type UsageByGroupRow struct {
@@ -6156,8 +6114,8 @@ type UsageByGroupRow struct {
 	Calls int64   `json:"calls"`
 }
 
-func (q *Queries) UsageByGroup(ctx context.Context, days int32) ([]UsageByGroupRow, error) {
-	rows, err := q.db.Query(ctx, usageByGroup, days)
+func (q *Queries) UsageByGroup(ctx context.Context) ([]UsageByGroupRow, error) {
+	rows, err := q.db.Query(ctx, usageByGroup)
 	if err != nil {
 		return nil, err
 	}
@@ -6178,7 +6136,7 @@ func (q *Queries) UsageByGroup(ctx context.Context, days int32) ([]UsageByGroupR
 
 const usageByModel = `-- name: UsageByModel :many
 select model, sum(usd)::float8 as usd, count(*) as calls
-from usage where at >= now() - make_interval(days => $1::int) group by model order by 2 desc
+from usage where at >= now() - interval '30 days' group by model order by 2 desc
 `
 
 type UsageByModelRow struct {
@@ -6187,8 +6145,8 @@ type UsageByModelRow struct {
 	Calls int64   `json:"calls"`
 }
 
-func (q *Queries) UsageByModel(ctx context.Context, days int32) ([]UsageByModelRow, error) {
-	rows, err := q.db.Query(ctx, usageByModel, days)
+func (q *Queries) UsageByModel(ctx context.Context) ([]UsageByModelRow, error) {
+	rows, err := q.db.Query(ctx, usageByModel)
 	if err != nil {
 		return nil, err
 	}
@@ -6210,7 +6168,7 @@ func (q *Queries) UsageByModel(ctx context.Context, days int32) ([]UsageByModelR
 const usageByPerson = `-- name: UsageByPerson :many
 select case when u.space then '' else u.email end::text as email, u.name, sum(s.usd)::float8 as usd, count(*) as calls
 from usage s join users u on u.id = s.user_id
-where s.at >= now() - make_interval(days => $1::int) group by u.id order by 3 desc
+where s.at >= now() - interval '30 days' group by u.id order by 3 desc
 `
 
 type UsageByPersonRow struct {
@@ -6220,8 +6178,8 @@ type UsageByPersonRow struct {
 	Calls int64   `json:"calls"`
 }
 
-func (q *Queries) UsageByPerson(ctx context.Context, days int32) ([]UsageByPersonRow, error) {
-	rows, err := q.db.Query(ctx, usageByPerson, days)
+func (q *Queries) UsageByPerson(ctx context.Context) ([]UsageByPersonRow, error) {
+	rows, err := q.db.Query(ctx, usageByPerson)
 	if err != nil {
 		return nil, err
 	}

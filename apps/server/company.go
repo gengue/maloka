@@ -135,7 +135,7 @@ func (a *App) removeCompanyFile(w http.ResponseWriter, r *http.Request, user db.
 	if err != nil {
 		return err
 	}
-	if _, err := a.q.DeleteCompanyFile(r.Context(), name); err != nil {
+	if err := a.q.DeleteCompanyFile(r.Context(), name); err != nil {
 		return err
 	}
 	return a.folderChanged(w, r, user, "remove file", name)

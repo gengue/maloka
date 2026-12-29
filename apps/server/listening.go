@@ -48,7 +48,7 @@ type chatApp struct {
 
 var chatApps = []chatApp{
 	{"Google Chat", "spaces/", "https://www.googleapis.com/auth/chat.messages.readonly", newGoogleChat},
-	{"Slack", "slack/", "channels:history", newSlack},
+	{"Slack", slackPlaces, "channels:history", newSlack},
 }
 
 func appOf(place string) (chatApp, bool) {
@@ -230,7 +230,7 @@ func (l *Listening) readGroup(ctx context.Context, g db.ListenedRow, zone *time.
 		if from, err = l.sourceOf(ctx, app, user.ID); err != nil {
 			return err
 		}
-		if err := l.learn(ctx, from, g, user, part, written, zone); err != nil {
+		if err := l.learn(ctx, from, g, user, part, zone); err != nil {
 			return err
 		}
 	}
@@ -254,7 +254,7 @@ func inParts(all []chatMessage, zone *time.Location) (parts [][]chatMessage) {
 }
 
 // learn saves what one part has. The notes and how far the group was read go together, so that nothing is read twice.
-func (l *Listening) learn(ctx context.Context, from chatSource, g db.ListenedRow, user db.User, part, written []chatMessage, zone *time.Location) error {
+func (l *Listening) learn(ctx context.Context, from chatSource, g db.ListenedRow, user db.User, part []chatMessage, zone *time.Location) error {
 	spent := 0.0
 	ctx = context.WithValue(ctx, spentKey{}, &spent)
 	type message struct {
@@ -264,7 +264,7 @@ func (l *Listening) learn(ctx context.Context, from chatSource, g db.ListenedRow
 		Earlier bool      `json:"earlier,omitempty"`
 	}
 	said := []message{}
-	before, err := l.earlier(ctx, from, g, part, written)
+	before, err := l.earlier(ctx, from, g, part)
 	if err != nil {
 		return err
 	}
@@ -331,7 +331,7 @@ func (l *Listening) learn(ctx context.Context, from chatSource, g db.ListenedRow
 }
 
 // earlier is what the threads of a part said before it, without which "yes, do it" means nothing.
-func (l *Listening) earlier(ctx context.Context, from chatSource, g db.ListenedRow, part, written []chatMessage) (out []chatMessage, err error) {
+func (l *Listening) earlier(ctx context.Context, from chatSource, g db.ListenedRow, part []chatMessage) (out []chatMessage, err error) {
 	seen := map[string]bool{}
 	for _, m := range part {
 		if !m.Reply || seen[m.Thread] {
@@ -555,7 +555,7 @@ func (l *Listening) removed(w http.ResponseWriter, r *http.Request, _ db.User) e
 
 func (l *Listening) removeNotes(w http.ResponseWriter, r *http.Request, user db.User) error {
 	id := pathID(r)
-	if _, err := l.q.EndHeardNotes(r.Context(), &id); err != nil {
+	if err := l.q.EndHeardNotes(r.Context(), &id); err != nil {
 		return err
 	}
 	return l.noted(w, r, user, "remove notes", itoa(id))

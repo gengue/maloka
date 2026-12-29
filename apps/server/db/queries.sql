@@ -53,7 +53,7 @@ select content from company_files where path = $1;
 insert into company_files (path, content, size) values ($1, $2, $3)
 on conflict (path) do update set content = excluded.content, size = excluded.size, updated_at = now();
 
--- name: DeleteCompanyFile :execrows
+-- name: DeleteCompanyFile :exec
 delete from company_files where path = $1;
 
 -- name: DisableUser :exec
@@ -345,21 +345,21 @@ delete from spend_limits where kind = $1 and ref_id = $2 and period = $3;
 
 -- name: UsageByDay :many
 select date_trunc('day', at)::timestamptz as day, sum(usd)::float8 as usd, count(distinct user_id) as people
-from usage where at >= now() - make_interval(days => sqlc.arg(days)::int) group by 1 order by 1;
+from usage where at >= now() - interval '30 days' group by 1 order by 1;
 
 -- name: UsageByPerson :many
 select case when u.space then '' else u.email end::text as email, u.name, sum(s.usd)::float8 as usd, count(*) as calls
 from usage s join users u on u.id = s.user_id
-where s.at >= now() - make_interval(days => sqlc.arg(days)::int) group by u.id order by 3 desc;
+where s.at >= now() - interval '30 days' group by u.id order by 3 desc;
 
 -- name: UsageByGroup :many
 select g.name, sum(s.usd)::float8 as usd, count(*) as calls
 from usage s join group_members m on m.user_id = s.user_id join groups g on g.id = m.group_id
-where s.at >= now() - make_interval(days => sqlc.arg(days)::int) group by g.id order by 2 desc;
+where s.at >= now() - interval '30 days' group by g.id order by 2 desc;
 
 -- name: UsageByModel :many
 select model, sum(usd)::float8 as usd, count(*) as calls
-from usage where at >= now() - make_interval(days => sqlc.arg(days)::int) group by model order by 2 desc;
+from usage where at >= now() - interval '30 days' group by model order by 2 desc;
 
 -- name: AddAudit :exec
 insert into audit (actor_id, action, target) values ($1, $2, $3);
@@ -395,7 +395,7 @@ select coalesce(sum(s.usd), 0)::float8 from usage s join group_members m on m.us
 where m.group_id = $1 and s.at >= date_trunc('month', now());
 
 -- name: PeopleOnly :many
-select id from users where id = any(sqlc.arg(ids)::bigint[]) and not space;
+select id, email from users where id = any(sqlc.arg(ids)::bigint[]) and not space;
 
 -- name: ConnectorsFor :many
 -- "ready": nothing is missing for this person to use it.
@@ -518,9 +518,6 @@ select * from users where email = $1 and not space and disabled_at is null;
 
 -- name: Administrators :many
 select * from users where role in ('admin', 'owner') and not space and disabled_at is null;
-
--- name: Settings :many
-select * from settings;
 
 -- name: Setting :one
 select value from settings where key = $1;
@@ -742,6 +739,7 @@ select coalesce((select role from (
 ) roles order by rank desc limit 1), '')::text;
 
 -- name: ItemPeople :many
+-- "given": a team's members have it without adding it.
 select coalesce(u.email, '')::text as email, coalesce(u.name, g.name)::text as name, coalesce(p.group_id, 0)::bigint as group_id, p.role, p.given
 from item_people p left join users u on u.id = p.user_id left join groups g on g.id = p.group_id
 where p.item_id = $1 order by p.group_id nulls first, u.email;
@@ -877,12 +875,12 @@ insert into programs (id, share_id) select n, sqlc.arg(share_id)::text from gene
 where n not in (select id from programs) and not exists (select 1 from programs where share_id = sqlc.arg(share_id)) order by n limit 1;
 
 -- name: Program :one
-select sqlc.embed(p), s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
+select sqlc.embed(p), s.title, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
 from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id
 where p.id = sqlc.narg(id) or p.share_id = sqlc.narg(share_id);
 
 -- name: Programs :many
-select sqlc.embed(p), s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
+select sqlc.embed(p), s.title, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
 from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id order by s.title, p.id;
 
 -- name: ProgramNamed :one
@@ -1032,7 +1030,7 @@ insert into readings (listened_id, messages, usd) values ($1, $2, $3);
 select n.id, n.text, n.created_at, n.found_at from notes n where n.listened_id is not null and n.ended_at is null
   and not exists (select 1 from notes o where o.ended_at is null and (o.id = n.against or o.against = n.id)) order by n.id;
 
--- name: EndHeardNotes :execrows
+-- name: EndHeardNotes :exec
 update notes set ended_at = now() where listened_id = $1 and ended_at is null;
 
 -- name: RemovedNotes :many
@@ -1127,10 +1125,7 @@ update moves set tidy = true where id = $1;
 -- name: PeopleOn :many
 select user_id from environments where server_id = $1 order by user_id;
 
--- name: ServerOf :one
-select coalesce(server_id, 0)::bigint from environments where user_id = $1;
-
--- name: PauseServer :execrows
+-- name: PauseServer :exec
 update servers set paused = true where id = $1;
 
 -- name: ForgetOldFiles :exec
