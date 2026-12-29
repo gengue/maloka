@@ -28,6 +28,13 @@ func TestDoor(t *testing.T) {
 		w.Header().Set("Www-Authenticate", `Bearer resource_metadata="`+at+`/about", scope="read write"`)
 		w.WriteHeader(http.StatusUnauthorized)
 	})
+	m.HandleFunc("/short", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Www-Authenticate", `Bearer resource_metadata="`+at+`/about-site"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	m.HandleFunc("/about-site", func(w http.ResponseWriter, r *http.Request) {
+		say(map[string]any{"resource": at, "authorization_servers": []string{at + "/login"}})(w, r)
+	})
 	m.HandleFunc("/about", func(w http.ResponseWriter, r *http.Request) {
 		say(map[string]any{"resource": at + "/mcp", "authorization_servers": []string{at + "/login"}, "scopes_supported": []string{"read"}})(w, r)
 	})
@@ -69,6 +76,12 @@ func TestDoor(t *testing.T) {
 	for _, called := range []string{"", at + "/", at + "/mcp?read-only=true", "https://else.test/mcp"} {
 		if door, err := findDoor(context.Background(), http.DefaultClient, at+"/mcp?read-only=true", "http://app.test", "Workspace", Entry{Resource: called}); err == nil {
 			t.Errorf("%q: %+v", called, door)
+		}
+	}
+	// It may call itself by its site alone, unless the file says something else, even if that is its address.
+	for _, called := range []string{"", at + "/short"} {
+		if door, err := findDoor(context.Background(), http.DefaultClient, at+"/short", "http://app.test", "Workspace", Entry{Resource: called}); (err == nil) != (called == "") {
+			t.Errorf("%q: %+v %v", called, door, err)
 		}
 	}
 	// Our scopes count more than those it names.
