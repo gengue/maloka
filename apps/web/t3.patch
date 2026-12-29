@@ -1562,6 +1562,32 @@ index cabf0015..728a5f57 100644
                      <AcpRegistrySearchStep
                        environmentId={environmentId}
                        registry={registry}
+diff --git a/apps/web/src/components/settings/AdvancedSettings.tsx b/apps/web/src/components/settings/AdvancedSettings.tsx
+index b7300f7d..db93e7f1 100644
+--- a/apps/web/src/components/settings/AdvancedSettings.tsx
++++ b/apps/web/src/components/settings/AdvancedSettings.tsx
+@@ -1,3 +1,5 @@
++import { useAllSettings } from "../../company/account/all-settings";
++import { isSimple } from "../../company/shared/me";
+ import { T } from "gt-react";
+ import { ChevronRightIcon } from "lucide-react";
+ import { createContext, type ReactNode, use, useState } from "react";
+@@ -14,7 +16,14 @@ export const useAdvancedSettingsOpen = () => use(AdvancedSettingsOpenContext);
+  * Folds power-user rows at the end of a section. `targetIds` names the search targets inside, so a
+  * search jump opens the fold before its row mounts.
+  */
+-export function AdvancedSettings({
++export function AdvancedSettings(props: Parameters<typeof FoldedSettings>[0]) {
++  const all = useAllSettings();
++  // The simple view has one way to the rest of a page, not one in each section.
++  if (isSimple()) return all ? props.children : null;
++  return <FoldedSettings {...props} />;
++}
++
++function FoldedSettings({
+   targetIds,
+   keepsState = false,
+   children,
 diff --git a/apps/web/src/components/settings/CodexSetupSection.tsx b/apps/web/src/components/settings/CodexSetupSection.tsx
 index 3a5762e6..bce6a889 100644
 --- a/apps/web/src/components/settings/CodexSetupSection.tsx
@@ -1608,6 +1634,51 @@ index 3a5762e6..bce6a889 100644
                    <Button
                      size="sm"
                      variant="ghost"
+diff --git a/apps/web/src/components/settings/IntegrationsSettings.tsx b/apps/web/src/components/settings/IntegrationsSettings.tsx
+index 1eb0310f..fcfcb4dc 100644
+--- a/apps/web/src/components/settings/IntegrationsSettings.tsx
++++ b/apps/web/src/components/settings/IntegrationsSettings.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+ import { DeviceHostUpdates } from "../device/DeviceHostUpdates";
+ import { DeviceToolVersions } from "../device/DeviceToolVersions";
+@@ -1697,6 +1698,17 @@ export function BrowserSettingsPanel() {
+   const desktopOnly = !isElectron;
+   const desktopOnlyMessage = desktopOnly ? gt`Only available in the desktop app.` : undefined;
+ 
++  if (isSimple()) {
++    return (
++      <SettingsPageContainer>
++        <SettingsSection title={gt`Browser`}>
++          <AgentBrowserAccessSetting />
++          <BrowserSearchEngineSetting />
++        </SettingsSection>
++      </SettingsPageContainer>
++    );
++  }
++
+   return (
+     <SettingsPageContainer>
+       <SettingsSection id="browser-agent-access" title={gt`Agent access`}>
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.tsx b/apps/web/src/components/settings/KeybindingsSettings.tsx
+index f50d208b..a4020ddb 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.tsx
++++ b/apps/web/src/components/settings/KeybindingsSettings.tsx
+@@ -1,3 +1,4 @@
++import { useAllSettings } from "../../company/account/all-settings";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ 
+ import { useEnvironmentScope } from "../../state/session";
+@@ -1093,6 +1094,8 @@ function KeybindingRowWhen({
+ }) {
+   const gt = useGT();
+   const m = useMessages();
++  // It is written as code.
++  if (!useAllSettings()) return null;
+   return (
+     <span className="flex h-6 items-center gap-1.5">
+       <span className="text-xs leading-none text-muted-foreground/70">
 diff --git a/apps/web/src/components/settings/NotificationSettings.tsx b/apps/web/src/components/settings/NotificationSettings.tsx
 index 09007b42..de2fd526 100644
 --- a/apps/web/src/components/settings/NotificationSettings.tsx
@@ -1751,19 +1822,6 @@ index d2f7abb8..bc8ddae8 100644
          <SettingsRow
            title={
              <>
-diff --git a/apps/web/src/components/settings/SettingsSidebarNav.tsx b/apps/web/src/components/settings/SettingsSidebarNav.tsx
-index d43416c3..f333cabe 100644
---- a/apps/web/src/components/settings/SettingsSidebarNav.tsx
-+++ b/apps/web/src/components/settings/SettingsSidebarNav.tsx
-@@ -136,7 +136,7 @@ function scrollResultIntoView(row: HTMLElement | null) {
-   row?.scrollIntoView({ block: "nearest" });
- }
- 
--function SettingsSectionIcon({ to }: { to: SettingsPath }) {
-+export function SettingsSectionIcon({ to }: { to: SettingsPath }) {
-   const Icon = SETTINGS_SECTION_ICONS[to];
-   return <Icon className="size-4 shrink-0 text-(--sidebar-icon-color)" />;
- }
 diff --git a/apps/web/src/components/settings/ThemeImportDialog.tsx b/apps/web/src/components/settings/ThemeImportDialog.tsx
 index 11ae1c19..9362bbee 100644
 --- a/apps/web/src/components/settings/ThemeImportDialog.tsx
@@ -1778,7 +1836,7 @@ index 11ae1c19..9362bbee 100644
      } else if (token === "true" || token === "false" || token === "null") {
        tokenClass = "text-[var(--app-theme-accent-surface-foreground,var(--color-violet-600))]";
 diff --git a/apps/web/src/components/settings/ThemePreviewCircles.tsx b/apps/web/src/components/settings/ThemePreviewCircles.tsx
-index dfad78a7..e5f2cccc 100644
+index dfad78a7..2e8390f0 100644
 --- a/apps/web/src/components/settings/ThemePreviewCircles.tsx
 +++ b/apps/web/src/components/settings/ThemePreviewCircles.tsx
 @@ -59,7 +59,7 @@ const STANDARD_THEME_PREVIEW_COLORS: Record<
@@ -1790,19 +1848,30 @@ index dfad78a7..e5f2cccc 100644
      previews: (["light", "dark"] as const).map((mode) => ({
        mode,
        colors: STANDARD_THEME_PREVIEW_COLORS[mode],
+@@ -96,7 +96,7 @@ export function getThemeCardDefinition(theme: ThemeDefinition): ThemeCardDefinit
+   };
+ }
+ 
+-function getThemePreviewStyle(
++export function getThemePreviewStyle(
+   colors: ThemeCardPreviewColors,
+   mode: ThemeAppearance,
+ ): CSSProperties {
 diff --git a/apps/web/src/components/settings/ThemeSettings.tsx b/apps/web/src/components/settings/ThemeSettings.tsx
-index 192817c0..b651f1f0 100644
+index 192817c0..7f4d8e7d 100644
 --- a/apps/web/src/components/settings/ThemeSettings.tsx
 +++ b/apps/web/src/components/settings/ThemeSettings.tsx
-@@ -29,6 +29,7 @@ import {
+@@ -29,6 +29,9 @@ import {
    IRIS_THEME,
    OCEAN_THEME,
  } from "../../themePalette";
++import { useAllSettings } from "../../company/account/all-settings";
++import { ThemeCircles } from "../../company/account/appearance";
 +import { MALOKA_THEMES } from "@t3tools/shared/themePalettes";
  import {
    AlertDialog,
    AlertDialogClose,
-@@ -57,6 +58,7 @@ import { ThemeWireframe } from "./ThemeWireframe";
+@@ -57,6 +60,7 @@ import { ThemeWireframe } from "./ThemeWireframe";
  import { T, useGT, plural, part } from "gt-react";
  
  const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
@@ -1810,6 +1879,69 @@ index 192817c0..b651f1f0 100644
    T3_CHAT_THEME,
    GROVE_THEME,
    OCEAN_THEME,
+@@ -566,6 +570,7 @@ export function ThemeLibrary({
+   themeHalves: ThemeHalves | null;
+   setThemeHalf: (appearance: ThemeAppearance, themeId: string | null) => boolean;
+ }) {
++  const all = useAllSettings();
+   const setting = useSearchableSetting();
+   const gt = useGT();
+   const openThemeEditor = useThemeEditorStore((store) => store.openThemeEditor);
+@@ -886,7 +891,7 @@ export function ThemeLibrary({
+       {renderModeTiles()}
+       <div className="flex min-h-8 flex-wrap items-center justify-between gap-3 px-3 pt-5 sm:px-4">
+         <h3 className="text-base font-semibold text-foreground">{setting("theme").title}</h3>
+-        <div className="flex flex-wrap items-center justify-end gap-2">
++        <div className="flex flex-wrap items-center justify-end gap-2" hidden={!all}>
+           <Button
+             size="xs"
+             variant="outline"
+@@ -908,7 +913,26 @@ export function ThemeLibrary({
+           </Button>
+         </div>
+       </div>
+-      {renderPairGrid()}
++      {all ? (
++        renderPairGrid()
++      ) : (
++        <ThemeCircles
++          themes={[
++            ...STANDARD_THEME_CARDS,
++            ...[...MAINTAINER_THEMES, ...environmentThemes, ...customThemes].map(
++              getThemeCardDefinition,
++            ),
++          ]}
++          used={(initialAppearance === "light" ? lightOwner : darkOwner) ?? "default"}
++          appearance={initialAppearance}
++          onUse={(id) => {
++            const theme = getThemeDefinition(id);
++            const half = theme ? singleAppearanceOf(theme) : null;
++            if (half !== null) assignHalf(half, id);
++            else persistTheme(id === "default" ? appearanceMode : id);
++          }}
++        />
++      )}
+       <ThemeImportDialog
+         onImportedMany={(importedThemes, { updated }) => {
+           if (updated) refreshTheme();
+diff --git a/apps/web/src/components/settings/TypographySettings.tsx b/apps/web/src/components/settings/TypographySettings.tsx
+index 762940bc..4f527b54 100644
+--- a/apps/web/src/components/settings/TypographySettings.tsx
++++ b/apps/web/src/components/settings/TypographySettings.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import type { ReactNode } from "react";
+ import { useEffect, useEffectEvent, useRef, useState } from "react";
+ import {
+@@ -326,7 +327,7 @@ function SimpleFontRows() {
+   const settings = useScopedSettings();
+   return (
+     <>
+-      <InterfaceFontRow preview={<PromptFontPreview />} />
++      <InterfaceFontRow preview={isSimple() ? null : <PromptFontPreview />} />
+       <CodeFontRow
+         title={gt`Monospace font`}
+         resetLabel={gt`Reset monospace font to default`}
 diff --git a/apps/web/src/components/settings/providerSignInRouting.ts b/apps/web/src/components/settings/providerSignInRouting.ts
 index 277e034b..1d007bd3 100644
 --- a/apps/web/src/components/settings/providerSignInRouting.ts
@@ -1840,54 +1972,73 @@ index 277e034b..1d007bd3 100644
  const isLocalEnvironment = (environmentId: EnvironmentId) =>
    isLocalConnection(readPreparedConnection(environmentId));
 diff --git a/apps/web/src/components/settings/settingsLayout.tsx b/apps/web/src/components/settings/settingsLayout.tsx
-index 0f4f0055..a2b1620b 100644
+index 0f4f0055..22975862 100644
 --- a/apps/web/src/components/settings/settingsLayout.tsx
 +++ b/apps/web/src/components/settings/settingsLayout.tsx
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,7 @@
 +import { isSimple } from "../../company/shared/me";
-+import { FOR_CODE } from "../../company/chat/plain";
++import { useLeftOut } from "../../company/account/all-settings";
++import { PageTitle } from "../../company/shared/parts";
++import { SettingsRest, SettingsTitle } from "../../company/account/settings";
  import { SETTINGS_ROW_DIVIDERS, SettingsGroup } from "./SettingsGroup";
  import { textDirection } from "../../textDirection";
  import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
-@@ -219,7 +221,12 @@ export function PolicyTooltip({ children }: { readonly children: string }) {
+@@ -13,6 +17,7 @@ import {
+   createContext,
+   type ComponentPropsWithoutRef,
+   type ReactNode,
++  use,
+   useContext,
+   useId,
+ } from "react";
+@@ -219,7 +224,19 @@ export function PolicyTooltip({ children }: { readonly children: string }) {
    );
  }
  
 -export function SettingsSection({
-+/** A setting keeps its id, so whether it is left out never changes while it is on screen. */
++/** The simple view leaves some out. */
 +export function SettingsSection(props: ComponentPropsWithoutRef<typeof ShownSettingsSection>) {
-+  return isSimple() && (props.id ?? "") in FOR_CODE ? null : <ShownSettingsSection {...props} />;
++  // The page may have the same name.
++  const named = use(PageTitle) === props.title;
++  return useLeftOut(props.id) ? null : (
++    <ShownSettingsSection
++      {...props}
++      hideTitle={props.hideTitle || (named && !props.headerAction)}
++    />
++  );
 +}
 +
 +function ShownSettingsSection({
    title,
    hideTitle = false,
    icon,
-@@ -330,7 +337,12 @@ function projectOverrides(
+@@ -330,7 +347,12 @@ function projectOverrides(
    });
  }
  
 -export function SettingsRow({
-+/** A setting keeps its id, so whether it is left out never changes while it is on screen. */
++/** The simple view leaves some out. */
 +export function SettingsRow(props: ComponentPropsWithoutRef<typeof ShownSettingsRow>) {
-+  return isSimple() && (props.id ?? "") in FOR_CODE ? null : <ShownSettingsRow {...props} />;
++  return useLeftOut(props.id) ? null : <ShownSettingsRow {...props} />;
 +}
 +
 +function ShownSettingsRow({
    title,
    description,
    status,
-@@ -796,7 +808,7 @@ export function SettingsPageContainer({
+@@ -796,8 +818,9 @@ export function SettingsPageContainer({
        >
          <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
            {banner}
 -          <SettingsScopeSentence />
-+          {isSimple() ? null : <SettingsScopeSentence />}
++          {isSimple() ? <SettingsTitle /> : <SettingsScopeSentence />}
            {children}
++          {isSimple() ? <SettingsRest /> : null}
          </WorkspacePageContainer>
        </div>
+     </SettingsSearchTargetProvider>
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index eb14ee47..4ea0c417 100644
+index eb14ee47..f2b62195 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
 @@ -1,3 +1,5 @@
@@ -1925,7 +2076,7 @@ index eb14ee47..4ea0c417 100644
  };
  
  /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
-@@ -192,8 +196,25 @@ const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+@@ -192,6 +196,18 @@ const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
    paths: group.paths.filter((path) => path !== "/settings/secrets"),
  }));
  
@@ -1940,18 +2091,11 @@ index eb14ee47..4ea0c417 100644
 +  "/settings/browser",
 +  "/settings/archived",
 +];
-+const SIMPLE_NAV_GROUPS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
-+  ...group,
-+  paths: group.paths.filter((path) => SIMPLE_PATHS.includes(path)),
-+})).filter((group) => group.paths.length > 0);
 +
  /** Sidebar groups. Secrets shows only when some environment's server enables secret providers. */
  export function settingsNavGroups(hasSecretProvidersEnvironment: boolean) {
-+  if (isSimple()) return SIMPLE_NAV_GROUPS;
    return hasSecretProvidersEnvironment ? ALL_SETTINGS_NAV_GROUPS : NAV_GROUPS_WITHOUT_SECRETS;
- }
- 
-@@ -2200,7 +2221,11 @@ export function useSearchableSetting() {
+@@ -2200,7 +2216,11 @@ export function useSearchableSetting() {
  export function filterAvailableSettingsSearchItems(
    availability: SettingsSearchAvailability,
  ): ReadonlyArray<SettingsSearchItem> {
@@ -2039,6 +2183,24 @@ index d075aa79..98ffc3ec 100644
          if (isListed) listed.push([draftKey, session]);
        }
        listed.sort(([, left], [, right]) => right.createdAt.localeCompare(left.createdAt));
+diff --git a/apps/web/src/components/sidebar/mainAppLocation.ts b/apps/web/src/components/sidebar/mainAppLocation.ts
+index 18400e36..a6772207 100644
+--- a/apps/web/src/components/sidebar/mainAppLocation.ts
++++ b/apps/web/src/components/sidebar/mainAppLocation.ts
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
+ 
+ import { GUEST_PAGE_PATH } from "../../guestPage";
+@@ -6,6 +7,8 @@ import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRo
+ 
+ /** Settings and Usage open as modals over the last main-app view. */
+ export function isAppModalPage(pathname: string) {
++  // The simple view shows them as pages.
++  if (isSimple() && pathname.startsWith("/settings")) return false;
+   return (
+     pathname === "/settings" ||
+     pathname.startsWith("/settings/") ||
 diff --git a/apps/web/src/components/threadSidebarWidth.ts b/apps/web/src/components/threadSidebarWidth.ts
 index cd4e6a1c..08d4b0b1 100644
 --- a/apps/web/src/components/threadSidebarWidth.ts
@@ -2081,6 +2243,29 @@ index 987c4c09..bb3179b7 100644
          {context ? <span className="text-sm">{context}</span> : null}
        </div>
        <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
+diff --git a/apps/web/src/components/ui/toast.tsx b/apps/web/src/components/ui/toast.tsx
+index 579a3ff0..671b8070 100644
+--- a/apps/web/src/components/ui/toast.tsx
++++ b/apps/web/src/components/ui/toast.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "~/company/shared/me";
+ import { Spinner } from "~/components/ui/spinner";
+ 
+ import { Toast } from "@base-ui/react/toast";
+@@ -628,7 +629,12 @@ const consumeToastEscape: NonNullable<Toast.Root.Props["onKeyDown"]> = (event) =
+   event.nativeEvent.stopPropagation();
+ };
+ 
+-function ToastProvider({ children, position = "top-right", ...props }: ToastProviderProps) {
++function ToastProvider({
++  children,
++  // Our pages have their buttons on the right.
++  position = isSimple() ? "top-center" : "top-right",
++  ...props
++}: ToastProviderProps) {
+   return (
+     <Toast.Provider toastManager={toastManager} {...props}>
+       {children}
 diff --git a/apps/web/src/composerDraftStore.ts b/apps/web/src/composerDraftStore.ts
 index e5e60750..be22f9f6 100644
 --- a/apps/web/src/composerDraftStore.ts
@@ -2361,6 +2546,37 @@ index f2caa88f..7066db4c 100644
    errorComponent: RootRouteErrorView,
    onCatch: (error) => reportClientError("router.error", error),
    notFoundComponent: RootRouteNotFoundView,
+diff --git a/apps/web/src/routes/_chat.settings.tsx b/apps/web/src/routes/_chat.settings.tsx
+index fcde31c4..ff476163 100644
+--- a/apps/web/src/routes/_chat.settings.tsx
++++ b/apps/web/src/routes/_chat.settings.tsx
+@@ -1,3 +1,5 @@
++import { SettingsFrame } from "../company/account/settings";
++import { isSimple } from "../company/shared/me";
+ import { workspaceAreaProps } from "../lib/workspaceFocus";
+ import { Outlet, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
+ import { useState, type ReactNode } from "react";
+@@ -165,6 +167,20 @@ function SettingsContentLayout() {
+       ? environment?.environmentId
+       : JSON.stringify(search);
+   const [restoreSignal, setRestoreSignal] = useState(0);
++  if (isSimple()) {
++    return (
++      <SettingsFrame
++        area={contentArea}
++        restore={
++          <RestoreDeviceDefaultsButton onRestored={() => setRestoreSignal((value) => value + 1)} />
++        }
++      >
++        <SettingsScopeBoundary key={restoreSignal} pathname={pathname}>
++          <Outlet />
++        </SettingsScopeBoundary>
++      </SettingsFrame>
++    );
++  }
+ 
+   return (
+     <AppRouteModal label={gt`Settings`}>
 diff --git a/apps/web/src/state/desktopSshHosts.ts b/apps/web/src/state/desktopSshHosts.ts
 index 8a4f313c..b6a82b42 100644
 --- a/apps/web/src/state/desktopSshHosts.ts

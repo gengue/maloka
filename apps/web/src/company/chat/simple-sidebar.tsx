@@ -16,7 +16,7 @@ import {
   SearchIcon,
 } from "lucide-react";
 import { useMessages } from "gt-react";
-import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { resolveThreadStatusPill } from "../../components/Sidebar.logic";
@@ -48,15 +48,16 @@ import { myAdmin } from "../admin/admin";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useBotOf, useFace } from "./chat-face";
 import { DOCK } from "../shared/pages";
-import { CompanyLogo, Logo } from "../shared/logo";
 import { askedByMain, atWork, isMain, useChats, useMyBots, WORKING } from "./main-chat";
 import { usePlace } from "./place";
 import { UpdateButton } from "./update-button";
 import { me } from "../shared/me";
 import { chatTitle } from "../files/sharing";
 import { AccountMenu } from "../account/account-menu";
+import { SettingsParts, useInSettings } from "../account/settings";
+import { SpaceSwitcher } from "../account/space-menu";
 import { Waiting } from "../account/company-menu";
-import { Ago, failed, Hint, Tile, useNow } from "../shared/parts";
+import { Ago, failed, Heading, Hint, Tile, useNow } from "../shared/parts";
 
 const MOST_BOTS = 8;
 const SOME_DONE = 20;
@@ -69,6 +70,7 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 export function SimpleSidebar() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const inSettings = useInSettings();
   const newChat = useNewChat();
   useSettling();
   const all = useChats().toSorted((a, b) => lastUse(b) - lastUse(a));
@@ -113,19 +115,9 @@ export function SimpleSidebar() {
       }}
     >
       <SidebarHeader className="h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 px-3">
-        <Link to="/" data-goes className="flex min-w-0 flex-1 items-center gap-1.5 pl-9">
-          {me.company.logo ? (
-            <CompanyLogo className="h-6 max-w-28" />
-          ) : (
-            <Logo className="size-6 dark:text-primary" />
-          )}
-          {/* Many logos are the name already. */}
-          {me.company.name || !me.company.logo ? (
-            <span className="truncate font-semibold tracking-tight">
-              {me.company.name || me.product}
-            </span>
-          ) : null}
-        </Link>
+        <div className="flex min-w-0 flex-1 pl-8">
+          <SpaceSwitcher />
+        </div>
         <Hint text="New chat">
           <button
             type="button"
@@ -141,6 +133,7 @@ export function SimpleSidebar() {
       <button
         type="button"
         data-goes
+        hidden={inSettings}
         className="company-search mx-2.5 mt-1 mb-2 flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full px-3 text-sidebar-muted-foreground text-sm focus-visible:outline-2 focus-visible:outline-ring"
         onClick={() => openCommandPalette()}
       >
@@ -151,6 +144,8 @@ export function SimpleSidebar() {
       <SidebarContent>
         {pathname === "/admin" ? (
           <AdminParts />
+        ) : inSettings ? (
+          <SettingsParts />
         ) : (
           <>
             <SidebarGroup className="shrink-0">
@@ -238,12 +233,6 @@ export function SimpleSidebar() {
     </div>
   );
 }
-
-const Heading = ({ children }: { children: ReactNode }) => (
-  <h2 className="px-2 pt-1 pb-1.5 font-semibold text-sidebar-muted-foreground text-xs">
-    {children}
-  </h2>
-);
 
 /** Marks as done every chat of a group. They stay under Done, and Undo brings them back. */
 function AllDone({ group, threads }: { group: string; threads: EnvironmentThreadShell[] }) {

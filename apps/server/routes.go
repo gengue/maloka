@@ -75,6 +75,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /company/notes/{id}/restore", a.signedIn(a.bringBack(false)))
 
 	m.HandleFunc("GET /company/usage", a.account("viewer", a.ownUsage))
+	m.HandleFunc("GET /company/room", a.account("viewer", a.ownRoom))
 	m.HandleFunc("GET /company/export", a.account("editor", a.export))
 	m.HandleFunc("PUT /company/work/{path...}", a.account("editor", a.upload(false)))
 	m.HandleFunc("DELETE /company/work/{path...}", a.account("editor", a.removeWork))

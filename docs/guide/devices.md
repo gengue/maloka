@@ -7,7 +7,7 @@ You can use your assistant from a browser on any device, from the T3 Code apps, 
 T3 Code has apps for Mac, Windows, Linux, iPhone and Android. They show your chats in T3 Code's own interface. The assistant still works in the cloud.
 
 1. Install T3 Code.
-2. In Maloka, open **Settings**, **Connections**. Under **Phone and email**, next to **Desktop and phone apps**, select **Connect**.
+2. In Maloka, open **Settings**, **Devices**. Under **Phone and email**, next to **Desktop and phone apps**, select **Connect**.
 3. On a phone, scan the code with the T3 Code app. On a computer, select **Open on this computer**.
 
 The code works once and for a few minutes. Do not send it to anyone: it opens your account.
@@ -43,7 +43,7 @@ You can ask from your phone, a browser or another computer, and the assistant wo
 
 The first computer then says that the other one is ready. You can allow it only on the computer itself, and nobody else can use it.
 
-**Settings**, **Connections**, **Computers** lists them all:
+**Settings**, **Devices**, **Computers** lists them all:
 
 - **Use from other devices** turns it on or off for the computer in front of you.
 - In the menu of another one, **Turn off** stops its use from elsewhere, **Rename** changes its name, and **Sign out** also ends the app's access to your account.
@@ -52,7 +52,7 @@ If a computer says that it has to be updated, install the newest app there. If t
 
 ## Your servers
 
-This is for people who work with SSH. Open **Settings**, **Connections**, and under **Servers** select **Connect a server**.
+This is for people who work with SSH. Open **Settings**, **Devices**, and under **Servers** select **Connect a server**.
 
 - **In your company's app**, write what you would give to `ssh`, like `me@example.com`. The app lists the names in your SSH settings and what is on in your Tailscale network.
   It asks for a password if there is no key, and forgets it when you close the app. The first time it installs T3 Code there, which takes a minute or two.

@@ -68,7 +68,7 @@ const MORNING: Schedule = { type: "fixed_time", timeOfDay: "09:00", weekdays: [1
 export function AutomationsPage() {
   const environmentId = usePrimaryEnvironmentId();
   return environmentId === null ? (
-    <Page title="Automations" icon={AlarmClockIcon} hue={52} />
+    <Page title="Automations" />
   ) : (
     <Automations environmentId={environmentId} />
   );
@@ -200,8 +200,6 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   return (
     <Page
       title="Automations"
-      icon={AlarmClockIcon}
-      hue={52}
       about="Tasks the assistant does on its own."
       actions={
         <Button

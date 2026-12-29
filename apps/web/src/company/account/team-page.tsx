@@ -1,5 +1,4 @@
 import { useNavigate } from "@tanstack/react-router";
-import { UsersIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -42,7 +41,7 @@ export function TeamPage() {
 function Team({ id }: { id: number }) {
   const [space, reload] = useApi<Space>(`spaces/${id}`);
   const [adding, setAdding] = useState<string[]>([]);
-  if (!space) return <Page title="Team space" icon={UsersIcon} />;
+  if (!space) return <Page title="Team space" />;
   const owner = space.role === "owner";
   const set = (email: string, role: Role | "") =>
     api(`spaces/${id}/members`, "PUT", { email, role });
@@ -50,7 +49,6 @@ function Team({ id }: { id: number }) {
   return (
     <Page
       title={space.name}
-      icon={UsersIcon}
       about="Chats, files and automations everyone here shares."
       actions={
         <Button size="sm" variant="outline" onClick={() => void copy(link)}>

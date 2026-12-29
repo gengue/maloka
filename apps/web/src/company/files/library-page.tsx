@@ -129,8 +129,6 @@ export function LibraryPage() {
   return (
     <Page
       title={part === "Files" && folder && !asked ? nameIn(folder) : "Library"}
-      icon={ShapesIcon}
-      hue={232}
       actions={
         <>
           {part === "Files" && files.length > 0 && !folder && mayChange ? (
