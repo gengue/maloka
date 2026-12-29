@@ -52,7 +52,7 @@ check("only who it is shared with sees it", (await seen(carla, "Tide report"))?.
 await carla.page.goto(`${APP}/skills#automations`);
 await carla.page.getByRole("button", { name: "Tide report", exact: true }).waitFor();
 await shot(carla.page, "3-marketplace");
-await click(carla.page, "Add");
+await click(carla.page, "Add: Tide report");
 await carla.dialog.getByLabel("Time").fill("06:45");
 await shot(carla.page, "4-add");
 await click(carla.dialog, "Add");
@@ -64,7 +64,7 @@ check("she runs a copy, at her own time", copy?.prompt === "Write the tides of t
 check("bruno's is as it was", (await bruno.tasks()).every((task) => JSON.stringify({ ...EIGHT, ...task.schedule }) === JSON.stringify(EIGHT)));
 check("the address no longer asks to add it", new URL(carla.page.url()).hash === "");
 await carla.page.goto(`${APP}/skills#automations`);
-check("the marketplace says that she has it", await carla.page.getByText("Added", { exact: true }).last().waitFor().then(() => true) && (await seen(carla, "Tide report")).mine);
+check("the marketplace says that she has it", await carla.page.getByRole("img", { name: "Added" }).last().waitFor().then(() => true) && (await seen(carla, "Tide report")).mine);
 
 // Bruno changes his. Hers waits for her.
 const change = async (text: string) => {

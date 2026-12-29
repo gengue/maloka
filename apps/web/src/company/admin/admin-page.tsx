@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { ArrowLeftIcon, ShieldIcon } from "lucide-react";
+import { ArrowLeftIcon } from "lucide-react";
 import { type ComponentType, lazy, Suspense } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -37,12 +37,7 @@ export function AdminPage() {
   const Show = SHOW[id];
   if (!part || !Show) {
     return (
-      <Page
-        title="Admin"
-        icon={ShieldIcon}
-        hue={165}
-        about={`How ${me.product} works for your company.`}
-      >
+      <Page title="Admin" about={`How ${me.product} works for your company.`}>
         <Overview />
       </Page>
     );
@@ -51,8 +46,6 @@ export function AdminPage() {
     <Page
       key={id}
       title={part.name}
-      icon={part.icon}
-      hue={part.hue}
       about={part.about}
       actions={
         <Button

@@ -103,7 +103,7 @@ const page = await pageFor(browser, bruno, { viewport: { width: 1280, height: 86
 const troubles: string[] = []; page.on("pageerror", (e) => troubles.push(e.message));
 await page.goto(`${APP}/you`);
 const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
-await press("Memory"); await page.getByRole("textbox", { name: "Memory", exact: true }).waitFor(); await shot(page, "me");
+await page.getByRole("link", { name: "Memory", exact: true }).click(); await page.getByRole("textbox", { name: "Memory", exact: true }).waitFor(); await shot(page, "me");
 await press("Sail team"); await page.getByText("leaves on Tuesday").waitFor(); await shot(page, "team");
 check("it says what it was before", await page.getByText("Before: The red ship leaves on Monday").isVisible());
 await press("Undo"); await page.getByText("The red ship leaves on Monday").waitFor();

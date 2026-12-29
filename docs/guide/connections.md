@@ -26,7 +26,7 @@ Connections made in a [team space](teams.md) belong to the space. Everyone who c
 
 ## Your own Claude or ChatGPT subscription
 
-Under **AI accounts** you can sign in with your own subscription and then choose its models in a chat.
+In **Settings**, **AI accounts**, you can sign in with your own subscription and then choose its models in a chat.
 
 - **Claude**: the sign-in ends with a code. Copy it and paste it in Maloka.
 - **ChatGPT**: the last page may not load. Copy its address and paste it in Maloka.
@@ -42,7 +42,7 @@ This works once an administrator has set it up, and you have signed in to Maloka
 | Google Chat, in a room | Mention the assistant | The assistant of a team space |
 | Google Chat, direct message | Write to it | Your own assistant |
 | ClickUp | Mention it in a comment on a task | The assistant of a team space |
-| Email | Write from your company address to the address in **Settings**, **Connections** | Your own assistant |
+| Email | Write from your company address to the address in **Settings**, **Devices** | Your own assistant |
 
 If a team space answers, all its members can read the conversation in Maloka. An administrator chooses the space, and can allow only its members to ask.
 

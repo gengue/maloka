@@ -130,7 +130,7 @@ const open = async (who: Person, path: string) => {
 };
 const shown = (what) => what.first().waitFor().then(() => true, () => false);
 let page = await open(bruno, "/you");
-await page.getByRole("button", { name: "Teams I lead" }).click();
+await page.getByRole("link", { name: "Teams I lead" }).click();
 check("a lead finds the team in Settings", (await shown(page.getByRole("button", { name: "Remove carla@example.test" }))) && (await shown(page.getByText("New pier rules."))));
 await page.getByRole("button", { name: /^Account:/ }).click();
 await page.getByRole("menuitem", { name: "Settings", exact: true }).waitFor();
@@ -155,12 +155,16 @@ await page.context().close();
 
 // Something made for oneself, proposed to everyone.
 page = await open(carla, "/skills");
-await page.getByRole("button", { name: /^Share: Secret lamp/ }).click();
+await page.getByRole("button", { name: "Secret lamp", exact: true }).click();
+await page.getByRole("dialog").getByRole("button", { name: "Share" }).click();
 await page.getByRole("combobox", { name: "Who can use it?" }).click();
 await page.getByRole("option", { name: "Everyone", exact: true }).click();
 await shot(page, "propose-private");
 await page.getByRole("button", { name: "Submit for review", exact: true }).click();
-check("a member sends what is only theirs to review", await shown(page.getByText("In review", { exact: true }).nth(1)));
+await page.getByText("Sent for review").waitFor();
+await page.keyboard.press("Escape");
+await page.getByRole("button", { name: /^Review/ }).click();
+check("a member sends what is only theirs to review", await shown(page.getByText("In review", { exact: true })));
 await shot(page, "in-review");
 await page.context().close();
 page = await open(bruno, "/admin#reviews");

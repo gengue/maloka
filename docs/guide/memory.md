@@ -43,4 +43,4 @@ do not bring the question back, but a later decision in the group can still repl
 
 ## In a team space
 
-A [team space](teams.md) has its own memory under **Members and settings**, for members who can chat there. Its assistant also uses the company's notes, but not your personal memory or your teams' notes.
+A [team space](teams.md) has its own memory under **Team settings**, for members who can chat there. Its assistant also uses the company's notes, but not your personal memory or your teams' notes.

@@ -31,7 +31,6 @@ export function ItemView({
   onEdit,
   onAsk,
   onChoose,
-  share = false,
   open = false,
   uses = [],
 }: {
@@ -43,8 +42,6 @@ export function ItemView({
   onAsk?: (text: string) => void;
   /** Adds it to one's own, or takes it out. */
   onChoose?: () => void;
-  /** Opens on who has it. */
-  share?: boolean;
   /** People publish for everyone without a review. */
   open?: boolean;
   /** The names of the skills it works with. */
@@ -52,7 +49,7 @@ export function ItemView({
 }) {
   // An automation can be added more than once, and each copy is removed where it runs.
   const removes = item.mine && item.kind !== "routine";
-  const [sharing, setSharing] = useState(share);
+  const [sharing, setSharing] = useState(false);
   const [versions, setVersions] = useState<Revision[]>();
   const act = (work: Promise<unknown>) =>
     work.then(() => {

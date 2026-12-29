@@ -4,15 +4,15 @@ A team space is an assistant that several people share, with its own chats, file
 
 ## Create a team space
 
-1. Open the menu behind your name and choose **New team space**.
+1. Select **Personal** at the top of the sidebar and choose **New team**.
 2. Give it a name and choose **Create**.
-3. Open the menu again, choose **Members and settings**, and add people by name or email. They have to have signed in to Maloka once, or have been added by an administrator.
+3. Add people by name or email. They have to have signed in to Maloka once, or have been added by an administrator.
 
 You can own up to 5 team spaces.
 
 ## Switch
 
-The menu behind your name lists your spaces. Choose one to work in it, and **Personal** to return to your own assistant. The foot of the sidebar shows where you are.
+The top of the sidebar shows where you are. Select it to go to another space, or to **Personal**, your own assistant. With many spaces there is a search, and those you used last come first.
 
 Every member sees every chat in the space, also those from before they joined. Each message shows who wrote it.
 
@@ -25,13 +25,13 @@ Every member sees every chat in the space, also those from before they joined. E
 | Change the name, instructions, connections and API keys | No | Yes | Yes |
 | Add and remove members, change roles, delete the space | No | No | Yes |
 
-New members start with **Can chat and edit**. An owner changes that under **Members and settings**.
+New members start with **Can chat and edit**. An owner changes that under **Team settings**, in the same menu.
 
 In the same place, **Instructions for the assistant** says what the assistant should know in every chat of this space.
 
 ## Leave or delete
 
-- **Leave** is under **Members and settings**. The last owner has to make someone else **Owner** first.
+- **Leave** is under **Team settings**. The last owner has to make someone else **Owner** first.
 - **Delete team space** is for owners. It deletes the space's chats, files, automations and apps for all members, for good. If it stops halfway, choose it again. A space that is already gone from the list and shows **Not fully deleted** in **Admin**, **People** is finished there by an owner of the company, with **Finish deleting**.
 
 ## Teams

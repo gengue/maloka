@@ -153,6 +153,18 @@ func (e *Environments) full(ctx context.Context, id int64) string {
 	return fmt.Sprintf("Your files take %.1f GB, and you can have %d GB. Delete some in Files to go on.", float64(env.files.Load())/(1<<30), env.allowed.Load()>>30)
 }
 
+// room is what someone's files take and may take. Total is 0 if there is no limit, and both are 0 if they were not counted.
+func (e *Environments) room(ctx context.Context, id int64) (used, total int64) {
+	env := e.of(id)
+	if env.counted.Load() == 0 {
+		if on, err := e.running(ctx, e.on(id), "environment"); err != nil || !on[id] {
+			return 0, 0
+		}
+		e.measure(ctx, id)
+	}
+	return env.files.Load(), env.allowed.Load()
+}
+
 // watchFiles counts everyone's files from time to time, one after another so that the disk can do something else.
 func (e *Environments) watchFiles(ctx context.Context) {
 	for ctx.Err() == nil {

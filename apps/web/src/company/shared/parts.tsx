@@ -1,8 +1,10 @@
 import { type LucideIcon, PlusIcon, SearchIcon, UsersIcon, XIcon } from "lucide-react";
 import {
+  createContext,
   type CSSProperties,
   type ReactElement,
   type ReactNode,
+  use,
   useEffect,
   useRef,
   useState,
@@ -32,7 +34,10 @@ import { Switch } from "../../components/ui/switch";
 import { toastManager } from "../../components/ui/toast";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
-import { WorkspacePageContainer } from "../../components/WorkspacePageContainer";
+import {
+  WorkspacePageContainer,
+  type WorkspacePageWidth,
+} from "../../components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
@@ -40,40 +45,34 @@ import { api, type Colleague, type People, type Team } from "./api";
 
 export function Page({
   title,
-  icon,
-  hue,
   about,
   actions,
+  header,
+  width = "wide",
   children,
 }: {
   title: string;
-  icon: LucideIcon;
-  hue?: number;
   /** What the page is for, in one sentence. */
   about?: string | undefined;
   actions?: ReactNode;
+  /** At the very top, over the title. */
+  header?: ReactNode;
+  width?: WorkspacePageWidth;
   children?: ReactNode;
 }) {
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden" role="main">
-      <WorkspacePageHeader>
-        <span className="flex-1" />
-        {actions}
-      </WorkspacePageHeader>
+      <WorkspacePageHeader>{header}</WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <WorkspacePageContainer width="wide" className="pt-2">
-          <div className="flex items-center gap-4 pb-2">
-            <Tile
-              icon={icon}
-              {...(hue === undefined ? {} : { hue })}
-              className="size-12 rounded-2xl"
-            />
+        <WorkspacePageContainer width={width} className="pt-0">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1">
               <h1 className="truncate font-semibold text-2xl tracking-tight">{title}</h1>
               {about ? <p className="text-balance text-muted-foreground text-sm">{about}</p> : null}
             </div>
+            {actions}
           </div>
-          {children}
+          <PageTitle value={title}>{children}</PageTitle>
         </WorkspacePageContainer>
       </div>
     </SidebarInset>
@@ -102,24 +101,34 @@ export const Tile = ({
   </span>
 );
 
+/** The name of the page: the part of it that has the same one does not repeat it. */
+export const PageTitle = createContext("");
+
 export function Section({
   title,
+  count,
   about,
   actions,
   children,
 }: {
   title: string;
+  /** How many there are of it. */
+  count?: number;
   /** What it does, where the name does not say it. */
   about?: string;
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const named = use(PageTitle) === title;
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="font-semibold text-sm">{title}</h2>
-          {about ? <p className="text-muted-foreground text-sm">{about}</p> : null}
+        <div className="flex flex-wrap items-center gap-x-1.5">
+          <h2 className={named ? "sr-only" : "font-semibold text-sm"}>{title}</h2>
+          {count ? (
+            <span className="text-muted-foreground text-sm tabular-nums">{count}</span>
+          ) : null}
+          {about ? <p className="w-full text-muted-foreground text-sm">{about}</p> : null}
         </div>
         {actions}
       </div>
@@ -127,6 +136,13 @@ export function Section({
     </section>
   );
 }
+
+/** Of a group in the sidebar. */
+export const Heading = ({ children }: { children: ReactNode }) => (
+  <h2 className="px-2 pt-1 pb-1.5 font-semibold text-sidebar-muted-foreground text-xs">
+    {children}
+  </h2>
+);
 
 export const List = ({ children }: { children: ReactNode }) => (
   <ul className="divide-y rounded-2xl border bg-card">{children}</ul>

@@ -83,6 +83,10 @@ export const FOR_CODE: Record<string, true> = Object.fromEntries(
     "environment-identification thread-details-items sidebar-row-layout composer-context html-preview-width",
     // New chats
     "new-projects new-threads add-project-starts-in ghq-clone-layout auto-settle-merged-threads keep-threads-with-pull-requests",
+    // Ours says it in other words
+    "default-permissions",
+    // Browser
+    "browser-profiles browser-default-profile browser-default-viewport browser-default-zoom browser-default-appearance browser-link-target browser-auto-show-floating-preview browser-recordings browser-recording-frame-rate browser-recording-key-presses browser-recording-mouse-presses",
   ]
     .flatMap((ids) => ids.split(" "))
     .map((id) => [id, true]),
