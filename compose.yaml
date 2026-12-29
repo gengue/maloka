@@ -18,6 +18,7 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-platform}
       ALLOWED_DOMAINS: ${ALLOWED_DOMAINS:-example.test}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-ana@example.test}
+      OWNER_EMAILS: ${OWNER_EMAILS:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["127.0.0.1:${PORT:-48180}:8080"]
     volumes:

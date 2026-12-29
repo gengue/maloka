@@ -19,8 +19,6 @@ import (
 	"time"
 
 	"platform/db"
-
-	"github.com/jackc/pgx/v5"
 )
 
 func isProgram(raw []byte) bool { return bytes.HasPrefix(raw, []byte{0x1f, 0x8b}) }
@@ -120,14 +118,16 @@ func (p *Programs) use(ctx context.Context, id, account int64, version int32, op
 		if err := p.stop(ctx, id); err != nil {
 			return err
 		}
+		if err := p.finish(ctx, row); err != nil {
+			return err
+		}
 		kept, had, err := p.keepFirst(ctx, row, version, m, "before-update")
 		if err != nil {
 			return err
 		}
 		wrong := p.run(ctx, row, version, m, true)
 		if wrong == nil {
-			err = pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
-				q := p.q.WithTx(tx)
+			err = p.oneByOne(ctx, func(q *db.Queries) error {
 				if n, err := q.OpenPageVersion(ctx, db.OpenPageVersionParams{ID: row.Program.ShareID, AccountID: account, Version: version}); err != nil || n == 0 {
 					return errors.Join(err, errors.New("the version is gone"))
 				}
@@ -152,7 +152,9 @@ func (p *Programs) use(ctx context.Context, id, account int64, version int32, op
 			said, _ := p.logs(ctx, row)
 			back := p.stop(ctx, id)
 			if back == nil && kept && row.Version > 0 {
-				back = p.putBack(ctx, row, "before-update")
+				if back = p.choose(id, "before-update"); back == nil {
+					back = p.putBack(ctx, row)
+				}
 			} else if back == nil && (kept || !had) { // never what was there and has no copy
 				back = p.empty(ctx, id)
 			}

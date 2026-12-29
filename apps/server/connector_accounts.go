@@ -23,14 +23,20 @@ type connecting struct {
 	Until                    time.Time
 }
 
-func (a *App) signInTo(w http.ResponseWriter, r *http.Request, user db.User) error {
+// signInOf is a connector that someone may connect or disconnect. The one sign-in for everyone who has it is for an
+// administrator to give and to end, also for a team they are not in.
+func (a *App) signInOf(r *http.Request, user db.User) (db.Connector, error) {
 	c, err := a.connectorOf(r, user)
 	if errors.Is(err, pgx.ErrNoRows) && administers(person(r, user)) {
-		// The one sign-in for everyone who has it is for an administrator to give, also for a team they are not in.
 		if c, err = a.q.Connector(r.Context(), pathID(r)); err == nil && (c.Access != "shared" || c.OwnerID != nil) {
 			err = pgx.ErrNoRows
 		}
 	}
+	return c, err
+}
+
+func (a *App) signInTo(w http.ResponseWriter, r *http.Request, user db.User) error {
+	c, err := a.signInOf(r, user)
 	if err != nil {
 		return err
 	}
@@ -256,7 +262,7 @@ func (a *App) giveKey(w http.ResponseWriter, r *http.Request, user db.User) erro
 }
 
 func (a *App) disconnect(w http.ResponseWriter, r *http.Request, user db.User) error {
-	c, err := a.connectorOf(r, user)
+	c, err := a.signInOf(r, user)
 	if err != nil {
 		return err
 	}

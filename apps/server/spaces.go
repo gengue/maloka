@@ -235,7 +235,7 @@ func (a *App) deleteSpace(w http.ResponseWriter, r *http.Request, user db.User) 
 		if err := a.deleteRest(ctx, space.ID); err != nil {
 			return err
 		}
-		return a.q.DisableUser(ctx, space.ID)
+		return a.q.SpaceDeleted(ctx, space.ID)
 	})
 	if err != nil {
 		return err

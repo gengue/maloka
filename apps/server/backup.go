@@ -188,7 +188,7 @@ func (b *Backups) backUp(ctx context.Context, state *backupState) error {
 		return err
 	}
 	// Listed before the database is copied, so every folder in the copies belongs to someone who is in it.
-	apps, err := b.homes(ctx, b.envs.own, volumeKinds[1])
+	apps, err := b.appData(ctx)
 	if err != nil {
 		return err
 	}
@@ -215,7 +215,7 @@ func (b *Backups) backUp(ctx context.Context, state *backupState) error {
 			wrong = append(wrong, fmt.Errorf("%s does not answer", one.Name))
 			continue
 		}
-		if homes[s.id], err = b.homes(ctx, s, volumeKinds[0]); err == nil && s != b.envs.own {
+		if homes[s.id], err = b.homes(ctx, s); err == nil && s != b.envs.own {
 			// Before the database is copied, so a restored one knows that these copies are its own.
 			places[s.id], err = b.openOther(ctx, state, s, s.id)
 		}
@@ -335,17 +335,28 @@ type home struct {
 	env                     *environment
 	container, volume, path string
 	moved                   func() bool
+	whole                   func(context.Context) error // finishes a restore that stopped halfway, with the lock of env
 }
 
-// homes are the files of every environment on a server, or of every app.
-func (b *Backups) homes(ctx context.Context, s *Server, kind volumeKind) ([]home, error) {
-	ids, err := s.volumes(ctx, b.Prefix, kind.label)
+// appData is the data of every app. While one is restored it has no volume for a moment, so the volumes do not say which.
+func (b *Backups) appData(ctx context.Context) ([]home, error) {
+	rows, err := b.q.Programs(ctx)
+	var list []home
+	for _, r := range rows {
+		list = append(list, b.homeOf(b.envs.own, volumeKinds[1], r.Program.ID))
+	}
+	return list, err
+}
+
+// homes are the files of every environment on a server.
+func (b *Backups) homes(ctx context.Context, s *Server) ([]home, error) {
+	ids, err := s.volumes(ctx, b.Prefix, volumeKinds[0].label)
 	if err != nil {
 		return nil, err
 	}
 	var list []home
 	for _, id := range ids {
-		one := b.homeOf(s, kind, id)
+		one := b.homeOf(s, volumeKinds[0], id)
 		if !one.moved() { // the old files of someone who moved are not theirs any more
 			list = append(list, one)
 		}
@@ -353,27 +364,48 @@ func (b *Backups) homes(ctx context.Context, s *Server, kind volumeKind) ([]home
 	return list, nil
 }
 
+// isThere is asked just before, because Docker would make a volume that is missing.
+func (h home) isThere(ctx context.Context, s *Server) (bool, error) {
+	h.env.lock.Lock()
+	defer h.env.lock.Unlock()
+	if err := h.whole(ctx); err != nil {
+		return false, err
+	}
+	return s.volumeExists(ctx, h.volume)
+}
+
 func (b *Backups) homeOf(s *Server, kind volumeKind, id int64) home {
 	volume, path := kind.volume(b.Prefix, id), kind.path(id)
 	if kind.label == "data" {
-		return home{b.programs.of(id), b.programs.name(id), volume, path, func() bool { return false }}
+		return home{b.programs.of(id), b.programs.name(id), volume, path, func() bool { return false }, func(ctx context.Context) error {
+			if !b.programs.isHalfway(id) {
+				return nil
+			}
+			row, err := b.q.Program(ctx, db.ProgramParams{ID: &id})
+			if err != nil {
+				return err
+			}
+			return b.programs.finish(ctx, row)
+		}}
 	}
-	return home{b.envs.of(id), b.envs.name(id), volume, path, func() bool { return b.envs.on(id) != s }}
+	return home{b.envs.of(id), b.envs.name(id), volume, path, func() bool { return b.envs.on(id) != s }, func(context.Context) error { return nil }}
 }
 
 // copyHome copies the files of an environment or app, and says whether they still exist. The first copy is only a draft, made
 // while it can be used. The second has little left to do, and is made with it paused: T3 Code's database is only good if
 // all of it is from the same moment.
 func (b *Backups) copyHome(ctx context.Context, r *restic, one home) (bool, error) {
-	// Asked just before, because Docker would make a volume that is missing.
-	if exists, err := r.s.volumeExists(ctx, one.volume); err != nil || !exists {
-		return false, err
+	if exists, err := one.isThere(ctx, r.s); err != nil || !exists {
+		return err != nil, err
 	}
 	if err := r.copy(ctx, one.volume, one.path, true); err != nil && !errors.Is(err, errUnread) {
 		return true, err
 	}
 	one.env.lock.Lock()
 	defer one.env.lock.Unlock()
+	if err := one.whole(ctx); err != nil {
+		return true, err
+	}
 	r.s.copying.Lock()
 	defer r.s.copying.Unlock()
 	if one.moved() {
@@ -800,10 +832,15 @@ func (r *restic) restore(ctx context.Context, id, volume, path string) error {
 	return err
 }
 
+// notCopied is what the copies leave out. The database has the last two. A restore of an app's data that is not finished ends
+// before the data is copied, and its file would undo what was written since then.
+var notCopied = []string{"/homes/*/.cache", "/shared/*/handoff", "/shared/apps/*/copies", "/shared/apps/*/*.tar.gz", "/shared/tools", "/shared/*/catalog/programs"}
+
 func (r *restic) copy(ctx context.Context, volume, path string, inUse bool) error {
-	command := []string{"restic", "backup", "--quiet", copiesOf,
-		"--exclude", "/homes/*/.cache", "--exclude", "/shared/*/handoff", "--exclude", "/shared/apps/*/copies",
-		"--exclude", "/shared/tools", "--exclude", "/shared/*/catalog/programs"} // the database has these
+	command := []string{"restic", "backup", "--quiet", copiesOf}
+	for _, one := range notCopied {
+		command = append(command, "--exclude", one)
+	}
 	if inUse {
 		command = append(command, "--tag", draft)
 	}

@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -191,6 +192,8 @@ type engine struct {
 	containers map[string]bool
 	volumes    map[string]string
 	busy       map[string]bool // volumes that something else is using
+	refuses    bool            // to put files in a container
+	loses      bool            // each container it makes
 }
 
 func (e *engine) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -210,7 +213,7 @@ func (e *engine) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	if name == "create" {
 		name = r.URL.Query().Get("name")
-		e.containers[name] = true
+		e.containers[name] = !e.loses
 		if volume = strings.Replace(name, "-app-", "-data-", 1); e.volumes[volume] == "" {
 			e.volumes[volume] = "" // Docker makes it with the container
 		}
@@ -239,6 +242,8 @@ func (e *engine) RoundTrip(r *http.Request) (*http.Response, error) {
 			return answer(404, "{}")
 		}
 		return answer(200, e.volumes[volume])
+	case last == "archive" && e.refuses:
+		return answer(500, "{}")
 	case last == "archive":
 		z, err := gzip.NewReader(r.Body)
 		if err != nil {
@@ -330,6 +335,86 @@ func TestAnAppKeepsItsData(t *testing.T) {
 			t.Errorf("what there was before going back, with its container %t: %v %q", there, err, e.volumes)
 		}
 	}
+	// Going back stops halfway. Then the volume has a part of it, and whatever comes next finishes it first.
+	data := func(name string) string {
+		file, err := os.Open(a.programs.folder(1, "copies", name+".tar.gz"))
+		if err != nil {
+			return ""
+		}
+		defer file.Close()
+		z, _ := gzip.NewReader(file)
+		raw, _ := io.ReadAll(z)
+		return string(raw)
+	}
+	stops := func(now, name string) {
+		t.Helper()
+		e.containers, e.volumes[volume], e.refuses = map[string]bool{container: true}, now, true
+		if err := a.programs.restore(ctx, 1, ana.ID, name); err == nil {
+			t.Fatal("it went back")
+		}
+		e.volumes[volume], e.refuses = "a part", false
+	}
+	stops("the last", "before-update") // "votes"
+	delete(e.volumes, volume)          // it stopped before there was one again
+	if in := func(file string) bool {
+		return slices.ContainsFunc(notCopied, func(one string) bool { ok, _ := path.Match(one, "/shared/apps/1/"+file); return ok })
+	}; !in(halfway) || !in(chosen) || !in("copies") || in("code") {
+		t.Error("after a backup is restored, this would undo what was written since:", notCopied)
+	}
+	nightly, err := (&Backups{App: a}).appData(ctx)
+	if err != nil || len(nightly) != 1 {
+		t.Fatal("what goes to the nightly copy:", nightly, err)
+	}
+	if there, err := nightly[0].isThere(ctx, a.envs.own); err != nil || !there || e.volumes[volume] != "votes" || a.programs.isHalfway(1) {
+		t.Errorf("a part of the data goes to the nightly copy: %v %q", err, e.volumes)
+	}
+	stops("the last", "before-update")
+	if a.programs.Start(ctx, 1); a.programs.isHalfway(1) || data("before-restore") != "the last" {
+		t.Error("starting it does not finish it:", data("before-restore"))
+	}
+	stops("the last", "before-update")
+	if err := a.programs.restore(ctx, 1, ana.ID, "before-update"); err != errFinished || e.volumes[volume] != "votes" || data("before-restore") != "the last" {
+		t.Errorf("asked again: %v %q %q", err, e.volumes, data("before-restore"))
+	}
+	stops("the last", "before-update")
+	if err := publish("votes"); err == nil || e.volumes[volume] != "votes" || data("before-update") != "votes" {
+		t.Errorf("a new version, after it stopped halfway: %v %q %q", err, e.volumes, data("before-update"))
+	}
+	// Also when the copy to go back to is the one from before the last restore, and with none of the others.
+	stops("damaged", "before-restore")
+	os.Rename(a.programs.folder(1, "copies"), a.programs.folder(1, "away"))
+	a.programs.of(1).failed = time.Time{} // or it waits a moment to try again
+	if a.programs.Start(ctx, 1); a.programs.isHalfway(1) {
+		t.Error("as after a backup was restored, it does not finish")
+	}
+	os.Rename(a.programs.folder(1, "away"), a.programs.folder(1, "copies"))
+	if data("before-restore") != "damaged" {
+		t.Error("it cannot be undone:", data("before-restore"))
+	}
+	// A copy that never works does not keep the others from being used, and none is lost.
+	if err := a.programs.restore(ctx, 1, ana.ID, "before-restore"); err != nil {
+		t.Fatal(err)
+	}
+	was := data("before-restore")
+	stops("newer", "before-restore")
+	stops("a part", "before-update")
+	stops("a part", "before-update")
+	if data(unfinished) != was || data("before-restore") != "newer" || data("before-update") != "votes" {
+		t.Errorf("after several that failed: %q %q %q", data(unfinished), data("before-restore"), data("before-update"))
+	}
+	if err := a.programs.restore(ctx, 1, ana.ID, unfinished); err != errFinished {
+		t.Error(err)
+	}
+	if err := a.programs.restore(ctx, 1, ana.ID, unfinished); err != nil || e.volumes[volume] != was {
+		t.Errorf("the one that did not work at first: %v %q", err, e.volumes)
+	}
+	e.volumes[volume] = "the last"
+	// Nothing is deleted if its container goes away while the copy is made.
+	e.containers, e.loses = map[string]bool{}, true
+	if err := a.programs.restore(ctx, 1, ana.ID, "before-update"); err == nil || e.volumes[volume] != "the last" {
+		t.Errorf("without a copy of what there was: %v %q", err, e.volumes)
+	}
+	e.loses = false
 	// A volume that nothing could be copied from stays.
 	e.containers, e.volumes = map[string]bool{}, map[string]string{volume: ""}
 	publish("votes")
@@ -343,11 +428,11 @@ func TestAnAppKeepsItsData(t *testing.T) {
 		exec("insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ($1, $2, $2, 'app', $1, $1, '', 'private', '{}', 1, 1)", strconv.Itoa(id), ana.ID)
 		exec("insert into programs (id, share_id, manifest, allowed) select $1, $2, manifest, allowed from programs where id = 1", id, strconv.Itoa(id))
 	}
-	turn := func() int {
-		one := int64(1)
-		row, err := a.q.Program(ctx, db.ProgramParams{ID: &one})
+	turn := func(id int64) int {
+		row, err := a.q.Program(ctx, db.ProgramParams{ID: &id})
 		if err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return 0
 		}
 		w := httptest.NewRecorder()
 		if known, ok := a.turnProgram(w, httptest.NewRequest("PATCH", "/", nil), ana, row, false).(problem); ok {
@@ -355,12 +440,27 @@ func TestAnAppKeepsItsData(t *testing.T) {
 		}
 		return w.Code
 	}
-	if got := turn(); got != 409 {
+	if got := turn(1); got != 409 {
 		t.Error("one more that is always on:", got)
 	}
 	exec("update programs set \"off\" = true where id = 2")
-	if got := turn(); got != 204 {
+	if got := turn(1); got != 204 {
 		t.Error("with a free place:", got)
+	}
+	if got := turn(1); got != 204 {
+		t.Error("it is on already:", got)
+	}
+	for range 5 { // both at once, and there is one place
+		exec("update programs set \"off\" = id <> 3")
+		var both sync.WaitGroup
+		got := make([]int, 2)
+		for i := range got {
+			both.Go(func() { got[i] = turn(int64(i) + 1) })
+		}
+		both.Wait()
+		if slices.Sort(got); !slices.Equal(got, []int{204, 409}) {
+			t.Error("two at once for one place:", got)
+		}
 	}
 
 	// Without anyone turning one on, only as many come to be always on as have a place: here one for the two of ana, who comes back.
@@ -391,6 +491,43 @@ func TestAnAppKeepsItsData(t *testing.T) {
 	}
 	if always != 2 || told != 2 {
 		t.Error("after its owner came back:", always, told)
+	}
+
+	// Shut out while they are being let in again, and their place is taken meanwhile.
+	turns, err := a.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer turns.Rollback(ctx)
+	if err := a.q.WithTx(turns).LockAlwaysOn(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r = httptest.NewRequest("PATCH", "/", strings.NewReader(`{"disabled": false}`))
+	r.SetPathValue("id", itoa(ana.ID))
+	let := make(chan error)
+	go func() { let <- a.changePerson(httptest.NewRecorder(), r, db.User{ID: bruno.ID, Role: "owner"}) }()
+	for waits := false; !waits; time.Sleep(10 * time.Millisecond) {
+		if err := a.pool.QueryRow(ctx, "select exists (select 1 from pg_locks where locktype = 'advisory' and not granted)").Scan(&waits); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("update users set disabled_at = now() where id = $1", ana.ID)
+	exec("insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ('c', $1, $1, 'app', 'c', 'c', '', 'private', '{}', 1, 1)", bruno.ID)
+	exec("insert into programs (id, share_id, manifest, allowed) select 5, 'c', manifest, allowed from programs where id = 4")
+	if err := errors.Join(turns.Commit(ctx), <-let); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err = a.q.Programs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	always = 0
+	for _, r := range rows {
+		if staysOn(r) {
+			always++
+		}
+	}
+	if always != 2 {
+		t.Error("let in after their place was taken:", always)
 	}
 }
 
@@ -469,6 +606,19 @@ func TestDeletingATeamSpace(t *testing.T) {
 	}
 	if got := listed(); slices.Contains(got, "Harbor") {
 		t.Error("a deleted team space is still listed:", got)
+	}
+	restore := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"disabled": false}`))
+	restore.SetPathValue("id", itoa(space.ID))
+	if err := a.changePerson(httptest.NewRecorder(), restore, db.User{ID: ana.ID, Role: "owner"}); err == nil {
+		t.Error("a deleted team space came back")
+	}
+	// Another with the name of the one that was just deleted.
+	other, err := a.q.CreateSpace(ctx, db.CreateSpaceParams{Email: "space:z", Name: "Harbor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.q.DisableUser(ctx, other.ID); !slices.Contains(listed(), "Harbor") {
+		t.Error("nobody sees what is left of a team space with the name of another")
 	}
 	// Earlier versions could stop halfway: without access, and with its files. An owner sees that and can finish it.
 	stuck, err := a.q.CreateSpace(ctx, db.CreateSpaceParams{Email: "space:y", Name: "Pier"})

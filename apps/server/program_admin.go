@@ -206,12 +206,14 @@ func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User
 		var allowed manifest
 		if err := a.programs.hold(ctx, id, user.ID, func(ctx context.Context, row db.ProgramRow) error {
 			allowed = manifestOf(row.Program.Manifest).both(*in.Allowed)
-			if allowed.AlwaysOn && !mayHave(row.Program).AlwaysOn {
-				if err := a.programs.mayStayOn(ctx); err != nil {
-					return err
+			return a.programs.oneByOne(ctx, func(q *db.Queries) error {
+				if allowed.AlwaysOn && !row.Program.Off { // or it is asked when it is turned on
+					if err := a.programs.mayStayOn(ctx, q, id); err != nil {
+						return err
+					}
 				}
-			}
-			return a.q.AllowProgram(ctx, db.AllowProgramParams{ID: id, Allowed: encode(allowed)})
+				return q.AllowProgram(ctx, db.AllowProgramParams{ID: id, Allowed: encode(allowed)})
+			})
 		}); err != nil {
 			return err
 		}
@@ -232,17 +234,32 @@ func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User
 	return problem{http.StatusBadRequest, "Nothing to change."}
 }
 
-// mayStayOn leaves at least half of the places for apps that people open.
-func (p *Programs) mayStayOn(ctx context.Context) error {
-	rows, err := p.q.Programs(ctx)
+// oneByOne changes which apps are always on.
+func (p *Programs) oneByOne(ctx context.Context, change func(q *db.Queries) error) error {
+	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		q := p.q.WithTx(tx)
+		if err := q.LockAlwaysOn(ctx); err != nil {
+			return err
+		}
+		return change(q)
+	})
+}
+
+// mayStayOn leaves at least half of the places for apps that people open. One that is always on already has its place.
+func (p *Programs) mayStayOn(ctx context.Context, q *db.Queries, id int64) error {
+	rows, err := q.Programs(ctx)
 	if err != nil {
 		return err
 	}
 	always := 0
 	for _, r := range rows {
-		if staysOn(r) {
-			always++
+		if !staysOn(r) {
+			continue
 		}
+		if r.Program.ID == id {
+			return nil
+		}
+		always++
 	}
 	if always >= p.AppsOn/2 {
 		return problem{http.StatusConflict, "Too many apps are always on. Ask an administrator."}
@@ -287,12 +304,14 @@ func (a *App) turnProgram(w http.ResponseWriter, r *http.Request, user db.User, 
 	}
 	id := row.Program.ID
 	if err := a.programs.hold(r.Context(), id, row.AccountID, func(ctx context.Context, row db.ProgramRow) error {
-		if !off && row.Program.Off && mayHave(row.Program).AlwaysOn {
-			if err := a.programs.mayStayOn(ctx); err != nil {
-				return err
+		if err := a.programs.oneByOne(ctx, func(q *db.Queries) error {
+			if !off && mayHave(row.Program).AlwaysOn {
+				if err := a.programs.mayStayOn(ctx, q, id); err != nil {
+					return err
+				}
 			}
-		}
-		if err := a.q.SetProgramOff(ctx, db.SetProgramOffParams{ID: id, Off: off}); err != nil || !off {
+			return q.SetProgramOff(ctx, db.SetProgramOffParams{ID: id, Off: off})
+		}); err != nil || !off {
 			return err
 		}
 		return a.programs.stop(ctx, id)

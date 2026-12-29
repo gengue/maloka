@@ -74,7 +74,7 @@ func (e *Environments) Move(ctx context.Context, id, to int64, lost, empty bool)
 		over()
 		return problem{http.StatusConflict, "This server answers. Move its people instead."}
 	}
-	move, err := e.q.StartMove(ctx, db.StartMoveParams{UserID: id, FromServer: from.id, ToServer: to})
+	move, err := e.q.StartMove(ctx, db.StartMoveParams{UserID: id, FromServer: from.id, ToServer: &to})
 	if err != nil {
 		over()
 		return err
@@ -277,10 +277,17 @@ func (e *Environments) lastCopy(ctx context.Context, state backupState, path str
 		if err != nil {
 			return nil, snapshot{}, err
 		}
-		copies, err := r.copies(ctx)
+		place, err := r.place(ctx)
 		var ended exited
 		if known == "" && errors.As(err, &ended) && ended.code == 10 {
 			continue // nothing was ever copied there
+		}
+		var copies []snapshot
+		if err == nil {
+			copies, err = r.copies(ctx)
+		}
+		if err == nil && place != known && (known != "" || len(copies) > 0) {
+			err = errors.New("they are of another installation") // where someone else can have the same number
 		}
 		if err != nil {
 			return nil, snapshot{}, fmt.Errorf("The copies of server %d cannot be read, and they may have the newest files: %w", id, err)
@@ -345,6 +352,10 @@ func (e *Environments) startEmpty(ctx context.Context, id int64, lost, to *Serve
 		} else if !errors.Is(err, errNoCopy) {
 			return err
 		}
+	}
+	// They may have left another server a few days ago, and then what they had is still there.
+	if err := e.q.KeepOldFiles(ctx, id); err != nil {
+		return err
 	}
 	return e.freshVolume(ctx, id, to)
 }
@@ -425,9 +436,16 @@ func (e *Environments) tidyMoves(ctx context.Context) {
 	for _, m := range list {
 		s, env := e.server(m.FromServer), e.of(m.UserID)
 		if m.Problem != nil {
-			s = e.server(m.ToServer)
+			if m.ToServer == nil { // it was removed
+				if err := e.q.TidyMove(ctx, m.ID); err != nil {
+					log.Printf("moves: environment %d: %v", m.UserID, err)
+				}
+				continue
+			}
+			s = e.server(*m.ToServer)
 		}
-		if !s.isReady() || !env.lock.TryLock() {
+		// While the server where they are now does not answer, the old files may be all there is.
+		if !s.isReady() || !e.on(m.UserID).isReady() || !env.lock.TryLock() {
 			continue
 		}
 		err := func() error {

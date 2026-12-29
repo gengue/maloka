@@ -241,7 +241,7 @@ type Move struct {
 	ID         int64      `json:"id"`
 	UserID     int64      `json:"userId"`
 	FromServer int64      `json:"fromServer"`
-	ToServer   int64      `json:"toServer"`
+	ToServer   *int64     `json:"toServer"`
 	StartedAt  time.Time  `json:"startedAt"`
 	MovedAt    *time.Time `json:"movedAt"`
 	Problem    *string    `json:"problem"`
@@ -397,4 +397,5 @@ type User struct {
 	Profile    string     `json:"profile"`
 	Space      bool       `json:"space"`
 	RecordedAt time.Time  `json:"recordedAt"`
+	Deleted    bool       `json:"deleted"`
 }

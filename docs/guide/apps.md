@@ -34,7 +34,7 @@ An app stops after 20 minutes without use, or earlier when many apps are running
 The app's **Settings** have two lists:
 
 - **Earlier versions**: **Use** brings back an earlier program. The data stays as it is now. The last 10 versions are kept.
-- **Earlier data**: **Restore** brings back the data of an earlier day, or from before the last update. The program stays. Everything entered since then goes away. To undo it, restore **Before the last restore**. Daily copies are kept for the last 7.
+- **Earlier data**: **Restore** brings back the data of an earlier day, or from before the last update. The program stays. Everything entered since then goes away. To undo it, restore **Before the last restore**. Daily copies are kept for the last 7. If a restore stops halfway, it finishes the next time the app starts.
 
 ## Turn off or delete
 
