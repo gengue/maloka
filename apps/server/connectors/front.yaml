@@ -1,0 +1,14 @@
+name: Front
+about: Find and read conversations, and draft, comment and assign what you allow there
+kind: mcp
+address: https://mcp.frontapp.com/mcp
+sign-in: account
+help: https://dev.frontapp.com/docs/mcp-server
+oauth:
+  # The only one. What the assistant may do is chosen in the app.
+  scopes: ["feature:mcp"]
+steps:
+  - In Front, open Settings, Company, Developer, and create a developer app.
+  - "Under Features, choose Add feature, Front MCP, and add this redirect address: {callback}"
+  - Under Resource permissions, choose only read if assistants should not change anything. Write also lets them draft, comment, assign and archive, and send lets them send messages. Then save.
+  - Paste its client ID and secret here.

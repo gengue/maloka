@@ -1,0 +1,12 @@
+name: Todoist
+about: Find, add and change tasks and projects
+kind: mcp
+address: https://ai.todoist.net/mcp
+sign-in: account
+help: https://developer.todoist.com/api/v1/#tag/Todoist-MCP
+oauth:
+  # What its server asks for. Todoist has others to delete.
+  scopes: ["data:read_write"]
+steps:
+  - Todoist reads who we are from this server, so it has to be reachable from the internet.
+  - When people sign in, they can choose Read-only instead of Full access.

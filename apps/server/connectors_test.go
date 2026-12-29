@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 
 	"platform/db"
@@ -24,7 +25,7 @@ func TestDoor(t *testing.T) {
 		}
 	}
 	m.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Www-Authenticate", `Bearer resource_metadata="`+at+`/about"`)
+		w.Header().Set("Www-Authenticate", `Bearer resource_metadata="`+at+`/about", scope="read write"`)
 		w.WriteHeader(http.StatusUnauthorized)
 	})
 	m.HandleFunc("/about", func(w http.ResponseWriter, r *http.Request) {
@@ -61,8 +62,13 @@ func TestDoor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if door.ClientID != "us" || door.Resource != at+"/mcp" || len(door.Scopes) != 1 {
+	if door.ClientID != "us" || door.Resource != at+"/mcp" || len(door.Scopes) != 2 {
 		t.Fatalf("%+v", door)
+	}
+	// Ours count more than those it names, and settings in the address are not part of what the key is for.
+	door, err = findDoor(context.Background(), http.DefaultClient, at+"/mcp?read-only=true", "http://app.test", "Workspace", Entry{Scopes: []string{"read"}})
+	if err != nil || door.Resource != at+"/mcp" || door.Issuer != at+"/login" || !slices.Equal(door.Scopes, []string{"read"}) {
+		t.Fatalf("%+v %v", door, err)
 	}
 	config := door.config("http://app.test")
 	to, _ := url.Parse(config.AuthCodeURL("s"))

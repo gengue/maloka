@@ -1,0 +1,16 @@
+name: Amplitude
+about: Look into charts, dashboards, cohorts, experiments and events
+kind: mcp
+address: https://mcp.amplitude.com/mcp
+self-hosted: true # Europe has its own
+sign-in: account
+help: https://amplitude.com/docs/amplitude-ai/amplitude-mcp/other-clients
+oauth:
+  # Its server offers both ways. Registering does not need it to read anything from us.
+  register: true
+  # It also has all:write.
+  scopes: ["all:read"]
+steps:
+  - It is on unless an administrator of your Amplitude turned it off, in Settings, Content Access, Model Context Protocol (MCP).
+  - If your data is in Amplitude's EU region, change the address below to https://mcp.eu.amplitude.com/mcp
+  - People who are in several Amplitude organizations should be signed in to only one when they connect.

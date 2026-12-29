@@ -1,0 +1,13 @@
+name: Smartsheet
+about: Find, create, change and delete sheets, rows and reports
+kind: mcp
+address: https://mcp.smartsheet.com
+self-hosted: true # Europe and Australia have their own
+# Smartsheet only signs people in from the AI tools that it names. Others use a token of each person.
+sign-in: key
+help: https://help.smartsheet.com/articles/2482389-generate-API-key
+steps:
+  - This needs the plan Business, Enterprise or Advanced Work Management.
+  - "Each person makes a token of their own and adds it as their key. In Smartsheet, they choose their picture, Personal Settings, API Access, Generate new access token."
+  - A token can do all that its person can do in Smartsheet, also delete.
+  - If your Smartsheet is in Europe, change the address below to https://mcp.smartsheet.eu and in Australia to https://mcp.smartsheet.au

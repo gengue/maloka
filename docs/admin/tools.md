@@ -6,7 +6,7 @@ A connection lets assistants use another system, such as Notion or Google Worksp
 
 ### Add one
 
-1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Asana, Atlassian, BigQuery, Box, ClickUp, Datadog, GitHub, GitLab, Google Workspace, Grafana, Grafana Cloud, HubSpot, Linear, Microsoft 365, Miro, monday.com, Notion, Outline, Salesforce, Slack and Zoom.
+1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Amplitude, Asana, Atlassian, BigQuery, Box, Calendly, ClickUp, Datadog, Fireflies, Front, GitHub, GitLab, Gong, Google Workspace, Grafana, Grafana Cloud, HubSpot, Klaviyo, Linear, Mailchimp, Microsoft 365, Miro, Mixpanel, monday.com, Notion, Outline, PagerDuty, PostHog, Salesforce, Slack, Smartsheet, Todoist, Typeform and Zoom.
 2. Follow the steps in the form. Some systems want an app made there first: copy the **Redirect address** from the form, and paste the app's **Client ID** and **Client secret** back into it.
 3. Under **Who can see it?** choose everyone or one team, then **Add**.
 4. If each person signs in, tell them to do it in **Marketplace** or in **Settings**, **Connections**. The list under **In use** shows how many have connected.
@@ -34,6 +34,14 @@ About some of them:
   In production Salesforce needs usage-based billing and may charge for the use.
 - **Datadog** can change and delete what the person's role allows, such as monitors and notebooks. A Datadog administrator allows this site there first, and can turn off **MCP Write Access**
   so that it only reads. That counts for every AI tool the company connects to Datadog.
+- **Amplitude**, **Calendly**, **Klaviyo**, **Mailchimp**, **PagerDuty**, **PostHog** and **Typeform** are set to ask only for reading. Some tools of PostHog use its own AI, which PostHog may charge for.
+- **Front** does what you allow in the app that you make there. If you choose send, assistants can send messages to your customers.
+- **Gong** is asked only for reading, but it can also run your company's Gong agents, and those can change data in Gong or in your CRM. Questions, summaries and agents use your company's Gong credits.
+- **Smartsheet** can also change and delete, because each person's token can do all that the person can do there. Its administrators can set how long a token lasts.
+- **Fireflies** can also rename and move meetings, change who can see them, and share them with any email address.
+- **Mixpanel** can also change data, such as the descriptions of events. We ask only for the permissions that Mixpanel calls mandatory.
+- **Todoist** can also add and change tasks. Each person can choose **Read-only** when they sign in.
+- **Klaviyo**, **PostHog**, **Todoist** and **Typeform** read who we are from this server when people sign in. That fails if it is only inside your network.
 - **Grafana Cloud** only reads, and people sign in.
 - **Grafana** is for one on your own servers. It needs [Grafana's MCP server](https://github.com/grafana/mcp-grafana) next to it, and each person adds the token of a service account
   as their key. Give it an https address that this server can reach. This is how to run it so that it only reads and never works without a person's key:

@@ -231,16 +231,18 @@ func companyClient(ctx context.Context, host string) *http.Client {
 	return &http.Client{Transport: way, Timeout: 30 * time.Second}
 }
 
-// ask learns from an MCP server who signs people in to it, and with which permissions.
+// ask learns from an MCP server who signs people in to it, and with which permissions if nobody chose them.
 func (d *Door) ask(ctx context.Context, client *http.Client, address string) error {
 	target, err := url.Parse(address)
 	if err != nil {
 		return err
 	}
+	plain, _, _ := strings.Cut(address, "?") // what comes after can be settings, such as only reading, that its rules leave out
+	chosen := len(d.Scopes) > 0
 	origin := target.Scheme + "://" + target.Host
 	d.Issuer = origin
 	rules, scope := announced(ctx, client, address)
-	for _, at := range [][2]string{{rules, address}, {origin + "/.well-known/oauth-protected-resource" + strings.TrimSuffix(target.Path, "/"), address},
+	for _, at := range [][2]string{{rules, address}, {rules, plain}, {origin + "/.well-known/oauth-protected-resource" + strings.TrimSuffix(target.Path, "/"), address},
 		{origin + "/.well-known/oauth-protected-resource", origin}, {rules, origin}} {
 		if at[0] == "" {
 			continue
@@ -250,7 +252,7 @@ func (d *Door) ask(ctx context.Context, client *http.Client, address string) err
 			continue
 		}
 		d.Resource = about.Resource
-		if len(d.Scopes) == 0 {
+		if !chosen {
 			d.Scopes = about.ScopesSupported
 		}
 		if len(about.AuthorizationServers) > 0 {
@@ -258,7 +260,7 @@ func (d *Door) ask(ctx context.Context, client *http.Client, address string) err
 		}
 		break
 	}
-	if scope != "" {
+	if scope != "" && !chosen {
 		d.Scopes = strings.Fields(scope)
 	}
 	return nil
