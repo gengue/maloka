@@ -1,9 +1,8 @@
-// Writes themes.json into a copy of T3 Code that already has the product's t3.patch: node apply.ts <that copy>. It can run again.
+// Writes the themes of themes.ts into a copy of T3 Code that already has the product's t3.patch: node apply.ts <that copy>. It can run again.
 import { readFileSync, writeFileSync } from "node:fs";
-import type { Theme } from "./themes.ts";
+import { themes, type Theme } from "./themes.ts";
 
 const root = process.argv[2];
-const themes: Theme[] = JSON.parse(readFileSync(new URL("themes.json", import.meta.url), "utf8"));
 const edit = (f: string, ...subs: [RegExp, string][]) => {
   const p = `${root}/${f}`;
   let s = readFileSync(p, "utf8");
