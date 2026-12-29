@@ -182,10 +182,11 @@ func (a *App) visitor(r *http.Request, share string) (user db.User, s db.SharedR
 	if a.unsealText(c.Value, "app:"+share, &session) != nil {
 		return user, s, false
 	}
-	if user, err = a.q.SessionUser(r.Context(), session); err == nil {
+	found, err := a.q.SessionUser(r.Context(), session)
+	if err == nil {
 		s, err = a.q.Shared(r.Context(), share)
 	}
-	return user, s, err == nil && s.Kind == "app" && a.mayOpen(r.Context(), s, user)
+	return found.User, s, err == nil && s.Kind == "app" && a.mayOpen(r.Context(), s, found.User)
 }
 
 // tame changes what an app says about how it may be shown, and keeps its cookies to itself.

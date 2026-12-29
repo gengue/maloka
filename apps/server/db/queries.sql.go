@@ -5116,26 +5116,32 @@ func (q *Queries) Servers(ctx context.Context) ([]ServersRow, error) {
 }
 
 const sessionUser = `-- name: SessionUser :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted from sessions s join users u on u.id = s.user_id
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, s.expires_at from sessions s join users u on u.id = s.user_id
 where s.token_hash = $1 and s.expires_at > now() and u.disabled_at is null
 `
 
-func (q *Queries) SessionUser(ctx context.Context, tokenHash []byte) (User, error) {
+type SessionUserRow struct {
+	User      User      `json:"user"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+func (q *Queries) SessionUser(ctx context.Context, tokenHash []byte) (SessionUserRow, error) {
 	row := q.db.QueryRow(ctx, sessionUser, tokenHash)
-	var i User
+	var i SessionUserRow
 	err := row.Scan(
-		&i.ID,
-		&i.Email,
-		&i.Name,
-		&i.Role,
-		&i.DisabledAt,
-		&i.CreatedAt,
-		&i.Mode,
-		&i.About,
-		&i.Profile,
-		&i.Space,
-		&i.RecordedAt,
-		&i.Deleted,
+		&i.User.ID,
+		&i.User.Email,
+		&i.User.Name,
+		&i.User.Role,
+		&i.User.DisabledAt,
+		&i.User.CreatedAt,
+		&i.User.Mode,
+		&i.User.About,
+		&i.User.Profile,
+		&i.User.Space,
+		&i.User.RecordedAt,
+		&i.User.Deleted,
+		&i.ExpiresAt,
 	)
 	return i, err
 }

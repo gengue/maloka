@@ -118,6 +118,21 @@ func TestOtherComputers(t *testing.T) {
 	}
 	at := "/company/computers/" + strconv.FormatInt(mine[1].ID, 10)
 
+	// Using it makes a session last, in the browser too. One renewed today is left alone.
+	early := session(ana)
+	res := want("using it", 200, ask("GET", appAt, "/company/me", early, "", nil))
+	if set := res.Cookies(); len(set) != 1 || set[0].Value != early || set[0].MaxAge != int(sessionLength.Seconds()) {
+		t.Errorf("the browser keeps its session: %v", set)
+	}
+	var until time.Time
+	if err := a.pool.QueryRow(ctx, "select expires_at from sessions where token_hash = $1", hash(early)).Scan(&until); err != nil || time.Until(until) < sessionLength-time.Minute {
+		t.Errorf("ends %v, %v", until, err)
+	}
+	if set := want("again", 200, ask("GET", appAt, "/company/me", early, "", nil)).Cookies(); len(set) != 0 {
+		t.Errorf("renewed again on the same day: %v", set)
+	}
+	a.q.DeleteSession(ctx, hash(early))
+
 	// Its key outlives the session, and the pass for the models stays the same.
 	pass := func(session string) string {
 		var got struct{ Pass string }

@@ -75,7 +75,7 @@ An environment runs whatever its agent decides, so nothing in it is trusted. Wha
 
 | Between | What holds |
 | --- | --- |
-| Browser and control plane | A session of 12 hours in a cookie, of which only a hash is stored. Changes asked for by pages of other sites are refused |
+| Browser and control plane | A session in a cookie that ends 30 days after its last use, of which only a hash is stored. Changes asked for by pages of other sites are refused |
 | Browser and environment | Our cookie never reaches the environment, and it cannot set one with that name. What it answers opens without our origin, so a page made by an agent cannot act as the person |
 | One environment and the others | Each has a network of its own, where only the control plane is. That network has no way out and does not reach the server itself |
 | Browser and another computer of the person | An address for each session, under `APPS_URL`. The server checks for each connection that the computer is theirs, allowed there and by the company. Our cookie does not go there |

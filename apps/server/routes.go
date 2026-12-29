@@ -210,7 +210,7 @@ func (a *App) web() http.Handler {
 			name = "index.html"
 		}
 		if name == "index.html" {
-			if _, ok := a.auth.User(r); !ok {
+			if _, ok := a.auth.Stay(w, r); !ok {
 				a.auth.Login(w, r)
 				return
 			}

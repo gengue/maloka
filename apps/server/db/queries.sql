@@ -16,7 +16,7 @@ update users set role = 'owner' where email = any(sqlc.arg(emails)::text[]) and 
 insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3);
 
 -- name: SessionUser :one
-select u.* from sessions s join users u on u.id = s.user_id
+select sqlc.embed(u), s.expires_at from sessions s join users u on u.id = s.user_id
 where s.token_hash = $1 and s.expires_at > now() and u.disabled_at is null;
 
 -- name: DeleteSession :exec

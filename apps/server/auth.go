@@ -24,7 +24,7 @@ import (
 const (
 	sessionCookie = "ws_session"
 	loginCookie   = "ws_login"
-	sessionLength = 12 * time.Hour
+	sessionLength = 30 * 24 * time.Hour // from its last use
 )
 
 // Auth signs people in with the company account. It knows nothing about environments.
@@ -205,15 +205,34 @@ func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Auth) User(r *http.Request) (db.User, bool) {
+	_, found, ok := a.session(r)
+	return found.User, ok
+}
+
+// Stay is User for whoever is using the app, which makes the session last longer. Once a day is enough.
+func (a *Auth) Stay(w http.ResponseWriter, r *http.Request) (db.User, bool) {
+	token, found, ok := a.session(r)
+	if ok && time.Until(found.ExpiresAt) < sessionLength-24*time.Hour {
+		n, err := a.q.ExtendSession(r.Context(), db.ExtendSessionParams{TokenHash: hash(token), ExpiresAt: time.Now().Add(sessionLength)})
+		if err != nil {
+			log.Println("session:", err)
+		} else if n == 1 {
+			http.SetCookie(w, a.cookie(sessionCookie, token, sessionLength))
+		}
+	}
+	return found.User, ok
+}
+
+func (a *Auth) session(r *http.Request) (token string, found db.SessionUserRow, ok bool) {
 	c, err := r.Cookie(sessionName(a.AppURL))
 	if err != nil {
-		return db.User{}, false
+		return "", found, false
 	}
-	user, err := a.q.SessionUser(r.Context(), hash(c.Value))
+	found, err = a.q.SessionUser(r.Context(), hash(c.Value))
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		log.Println("session:", err)
 	}
-	return user, err == nil
+	return c.Value, found, err == nil
 }
 
 // ---- Shared by every handler ----
@@ -229,7 +248,7 @@ type handler func(w http.ResponseWriter, r *http.Request, user db.User) error
 
 func (a *App) signedIn(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		user, ok := a.auth.User(r)
+		user, ok := a.auth.Stay(w, r)
 		if !ok {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
