@@ -94,7 +94,7 @@ An environment runs whatever its agent decides, so nothing in it is trusted. Wha
 | | Skills, bots and instructions with their versions, the company's files, uploaded programs | Yes |
 | | Keys of connections, encrypted with a key derived from `APP_SECRET`. Of API keys, only a hash | Yes |
 | | Notes of teams and the company, shared copies of files and chats, versions of apps | Yes |
-| Volume `<PREFIX>-home-<id>` | A person's or space's `/home/node`: T3 Code's data with the conversations, the files in `work`, the personal memory in `work/.memory.md`, sign-ins to own subscriptions | Yes, without `.cache` |
+| Volume `<PREFIX>-home-<id>` | A person's or space's `/home/node`: T3 Code's data with the conversations, the files in `work`, the personal memory in `work/.memory.md`, sign-ins to own subscriptions | Yes, without `.cache` and `.npm/_cacache` |
 | Volume `<PREFIX>-data-<id>` | The data of an app | Yes |
 | Volume `<PREFIX>-shared` | What the control plane writes for environments: the catalog of each one, the company's folder, the code of apps | Yes |
 | | T3 Code's tokens, and the daily copies of the data of apps | No |
