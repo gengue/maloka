@@ -344,7 +344,8 @@ func (a *App) stopPerson(w http.ResponseWriter, r *http.Request, actor db.User) 
 	return a.noted(w, r, actor, "stop assistant", person.Email)
 }
 
-// deleteData removes for good what someone without access left: their files and their chats.
+// deleteData removes for good what someone without access left: their files and their chats. Also what is left of a team space
+// whose deletion stopped halfway.
 func (a *App) deleteData(w http.ResponseWriter, r *http.Request, actor db.User) error {
 	person, err := a.q.User(r.Context(), pathID(r))
 	if err != nil {
@@ -353,7 +354,7 @@ func (a *App) deleteData(w http.ResponseWriter, r *http.Request, actor db.User) 
 	if person.DisabledAt == nil {
 		return problem{http.StatusConflict, "Remove their access first."}
 	}
-	if err := a.envs.Delete(r.Context(), person.ID, func() error { return a.programs.DeleteOf(r.Context(), person.ID) }); err != nil {
+	if err := a.envs.Delete(r.Context(), person.ID, func() error { return a.deleteRest(r.Context(), person.ID) }); err != nil {
 		return err
 	}
 	if err := a.q.DeleteFeedbackOf(r.Context(), person.ID); err != nil {

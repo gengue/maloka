@@ -232,17 +232,8 @@ func (a *App) deleteSpace(w http.ResponseWriter, r *http.Request, user db.User) 
 	// The files go first, because a copy being made or a server that is away can refuse that. The space itself goes last:
 	// until everything is gone its owners still see it, and can ask again. Every step can be done twice.
 	err = a.envs.Delete(ctx, space.ID, func() error {
-		if err := a.programs.DeleteOf(ctx, space.ID); err != nil {
+		if err := a.deleteRest(ctx, space.ID); err != nil {
 			return err
-		}
-		channels, err := a.q.ChannelsOf(ctx, &space.ID)
-		if err != nil {
-			return err
-		}
-		for _, c := range channels {
-			if err := a.closeChannel(ctx, c); err != nil {
-				return err
-			}
 		}
 		return a.q.DisableUser(ctx, space.ID)
 	})
@@ -250,6 +241,23 @@ func (a *App) deleteSpace(w http.ResponseWriter, r *http.Request, user db.User) 
 		return err
 	}
 	return a.noted(w, r, user, "delete team space", space.Name)
+}
+
+// deleteRest removes the apps of an account, and the chat apps of a team space.
+func (a *App) deleteRest(ctx context.Context, account int64) error {
+	if err := a.programs.DeleteOf(ctx, account); err != nil {
+		return err
+	}
+	channels, err := a.q.ChannelsOf(ctx, &account)
+	if err != nil {
+		return err
+	}
+	for _, c := range channels {
+		if err := a.closeChannel(ctx, c); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // colleagues is who a space or a file can be shared with.

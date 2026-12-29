@@ -421,6 +421,37 @@ func TestDeletingATeamSpace(t *testing.T) {
 	if _, there := e.volumes[volume]; there || call("GET", appAt, at, "bruno") != 404 {
 		t.Error("it is still there:", e.volumes)
 	}
+	listed := func() (out []string) {
+		all, err := a.q.People(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range all {
+			out = append(out, one.Name)
+		}
+		return out
+	}
+	if got := listed(); slices.Contains(got, "Harbor") {
+		t.Error("a deleted team space is still listed:", got)
+	}
+	// Earlier versions could stop halfway: without access, and with its files. An owner sees that and can finish it.
+	stuck, err := a.q.CreateSpace(ctx, db.CreateSpaceParams{Email: "space:y", Name: "Pier"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.q.DisableUser(ctx, stuck.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.volumes[a.envs.volume(stuck.ID)] = "chats"
+	if !slices.Contains(listed(), "Pier") {
+		t.Error("nobody sees what is left of a team space")
+	}
+	if _, err := a.pool.Exec(ctx, "update users set role = 'owner' where id = $1", ana.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("DELETE", appAt, "/company/admin/people/"+itoa(stuck.ID)+"/data", "ana"); got != 204 || slices.Contains(listed(), "Pier") {
+		t.Error("what is left was not deleted:", got, listed())
+	}
 	// Someone who asked for it just before would make it again.
 	if _, _, err := a.envs.Start(ctx, space.ID, false); err == nil || len(e.volumes)+len(e.containers) != 0 {
 		t.Error("it came back:", err, e.volumes, e.containers)
