@@ -43,7 +43,8 @@ About some of them:
 - **Canva** can create and edit designs, and some of that uses the person's Canva credits. It does not ask to upload pictures, write comments or change folders, so tools for that may fail.
   On plans other than Enterprise, try it with a second person before you announce it.
 - **Dropbox** is a beta and only asks to read. When 50 people have connected to your app there, Dropbox has to approve it within two weeks, or no more can connect.
-- **Amplitude**, **Calendly**, **PagerDuty**, **PostHog** and **Typeform** are asked only for reading. Some tools of PostHog use its own AI, which PostHog may charge for.
+- **Calendly** can also book, change and cancel meetings. It does not let us ask for only reading.
+- **Amplitude**, **PagerDuty**, **PostHog** and **Typeform** are asked only for reading. Some tools of PostHog use its own AI, which PostHog may charge for.
 - **Klaviyo** only reads because its address ends in `?read-only=true`. Do not take that out under **Details**: without it, assistants can also change your data there and send campaigns.
 - **Mailchimp** is asked only for reading, but each person sees the permissions **Write** and **Send** when they sign in, and can turn them on. Tell people to leave both off, and to check it at every sign-in,
   because Mailchimp does not remember the choice. We have not tried if what we ask for prevents it.

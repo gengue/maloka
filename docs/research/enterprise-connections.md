@@ -105,7 +105,7 @@ The vendors' own pages were read, and `findDoor` was run on every address with r
 | Front | C | [An app with the feature Front MCP](https://dev.frontapp.com/docs/mcp-server). No DCR | Its general [OAuth page](https://dev.frontapp.com/docs/oauth) says that only admins can authorize an app. The one about MCP says any teammate |
 | Gong | C | [A manual integration with our redirect address](https://help.gong.io/docs/create-an-integration-to-connect-to-the-mcp-server). Its DCR is only for approved addresses | Whether `run_agent` works with only `mcp:read` |
 | PagerDuty | C | [An OAuth app of the customer](https://support.pagerduty.com/main/docs/pagerduty-mcp-server). CIMD is only for the clients on its list | |
-| Calendly | A | [DCR for any https address](https://developer.calendly.com/docs/mcp/calendly-mcp-server) | The page says that full access needs reading and writing. We ask only for reading |
+| Calendly | A | [DCR for any https address](https://developer.calendly.com/docs/mcp/calendly-mcp-server) | Its server refuses to register an application that does not ask for both reading and writing, tried on 2026-12-29 |
 | Klaviyo | A | [Any client, with CIMD or DCR](https://developers.klaviyo.com/en/docs/connect_to_the_klaviyo_mcp_server) | It names no permissions. That it only reads depends on `read-only=true` in the address, which an administrator can change |
 | PostHog | A | [CIMD on any domain, without registering](https://posthog.com/docs/api/oauth), and [any MCP client](https://posthog.com/docs/model-context-protocol/faq) | If the seven groups of permissions are enough for its tools |
 | Amplitude | A | [Any client with OAuth](https://amplitude.com/docs/amplitude-ai/amplitude-mcp/other-clients) | It does not say CIMD or DCR. We register |
