@@ -23,7 +23,8 @@ const open = async (who: Person, path: string) => {
   await page.goto(`${APP}/${path}`);
   return page;
 };
-const pick = async (page, button, files) => { const asked = page.waitForEvent("filechooser"); await page.getByRole("button", { name: button }).first().click(); await (await asked).setFiles(files); };
+// The mouse goes away first: a notice does not close under it, and can cover the button.
+const pick = async (page, button, files) => { await page.mouse.move(640, 850); const asked = page.waitForEvent("filechooser"); await page.getByRole("button", { name: button }).first().click(); await (await asked).setFiles(files); };
 for (const who of [ana, bruno]) await who.api("me", "PATCH", { mode: "simple" });
 
 const page = await open(ana, "admin#programs");
