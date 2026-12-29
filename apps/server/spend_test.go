@@ -149,6 +149,9 @@ func TestDatabaseWithoutJIT(t *testing.T) {
 	if most := pool.Config().MaxConns; most < 20 {
 		t.Errorf("the pool stops at %d connections", most)
 	}
+	if limit := pool.Config().ConnConfig.ConnectTimeout; limit == 0 || limit > 10*time.Second {
+		t.Errorf("connecting may take %s, and calls to models wait for it", limit)
+	}
 	var jit string
 	if err := pool.QueryRow(t.Context(), "show jit").Scan(&jit); err != nil || jit != "off" {
 		t.Errorf("jit is %q: %v", jit, err)

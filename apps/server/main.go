@@ -93,6 +93,10 @@ func connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	}
 	// Renewing a sign-in holds a connection while the other service answers. pgx's own limit is 4 on a small machine.
 	config.MaxConns = max(config.MaxConns, 20)
+	// Calls to models wait for the one that is connecting. pgx's own limit is two minutes.
+	if config.ConnConfig.ConnectTimeout == 0 {
+		config.ConnConfig.ConnectTimeout = 10 * time.Second
+	}
 	return pgxpool.NewWithConfig(ctx, config)
 }
 
