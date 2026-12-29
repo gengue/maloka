@@ -36,6 +36,16 @@ What it has to ask for, in `app.json`. The person allows it with the button Allo
 - `"ai": true`: `POST $PLATFORM_URL/api/v1/chat/completions` with that same header and the model `$AI_MODEL`, in OpenAI's form.
 - `"alwaysOn": true`: it does not go off. Only for something that works by itself, like checking a thing every hour.
 
+An app can also pass on what people send to the administrators with "Send feedback", for example to make issues of it. Only an administrator's app can, once
+chosen in Admin, Reviews, Feedback, "Send to". Each one arrives as `POST /` with the header `X-Platform-Event: feedback`, which visitors cannot send, and this JSON:
+
+    {"version": 1, "id": "7", "at": "2026-01-31T09:30:00Z", "text": "...", "name": "Noa Lind", "link": "https://...",
+     "context": {"page": "Chat", "space": "", "model": "...", "device": "...", "version": "..."},
+     "images": [{"name": "screenshot-1.webp", "type": "image/webp", "content": "<base64, up to 190 KB>", "link": "https://..."}]}
+
+Answer within a minute with 2xx and `{"url": "https://..."}`, the address of the issue. If it could not be made, answer another status, like 502, and why:
+it comes again later, and administrators see the text. Keep the `id` in `$DATA_DIR` with its address: the same one can come twice. The links only open for administrators.
+
 Never put keys or passwords in the folder.
 
 `sh /catalog/publish --logs FOLDER` shows what the app wrote lately. `sh /catalog/publish --code FOLDER` brings back the files of the version in use, for when the

@@ -110,18 +110,23 @@ export const Tile = ({
 export function Section({
   title,
   about,
+  actions,
   children,
 }: {
   title: string;
   /** What it does, where the name does not say it. */
   about?: string;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-semibold text-sm">{title}</h2>
-        {about ? <p className="text-muted-foreground text-sm">{about}</p> : null}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-semibold text-sm">{title}</h2>
+          {about ? <p className="text-muted-foreground text-sm">{about}</p> : null}
+        </div>
+        {actions}
       </div>
       {children}
     </section>
@@ -405,6 +410,7 @@ export function PickFiles({
   label,
   accept,
   folder,
+  multiple = accept === undefined,
   disabled = false,
   onPick,
 }: {
@@ -412,6 +418,7 @@ export function PickFiles({
   disabled?: boolean;
   accept?: string;
   folder?: boolean;
+  multiple?: boolean;
   onPick: (files: File[]) => void;
 }) {
   return (
@@ -423,7 +430,7 @@ export function PickFiles({
       onClick={() => {
         const input = document.createElement("input");
         input.type = "file";
-        input.multiple = accept === undefined;
+        input.multiple = multiple;
         if (accept) input.accept = accept;
         input.webkitdirectory = folder === true;
         input.onchange = () => onPick([...(input.files ?? [])]);

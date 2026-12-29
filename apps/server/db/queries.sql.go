@@ -162,17 +162,47 @@ func (q *Queries) AddConnector(ctx context.Context, arg AddConnectorParams) (int
 	return id, err
 }
 
-const addFeedback = `-- name: AddFeedback :exec
-insert into feedback (user_id, text) values ($1, $2)
+const addFeedback = `-- name: AddFeedback :one
+insert into feedback (user_id, text, context, state) values ($1, $2, $3, $4) returning id
 `
 
 type AddFeedbackParams struct {
-	UserID int64  `json:"userId"`
-	Text   string `json:"text"`
+	UserID  int64           `json:"userId"`
+	Text    string          `json:"text"`
+	Context json.RawMessage `json:"context"`
+	State   string          `json:"state"`
 }
 
-func (q *Queries) AddFeedback(ctx context.Context, arg AddFeedbackParams) error {
-	_, err := q.db.Exec(ctx, addFeedback, arg.UserID, arg.Text)
+func (q *Queries) AddFeedback(ctx context.Context, arg AddFeedbackParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addFeedback,
+		arg.UserID,
+		arg.Text,
+		arg.Context,
+		arg.State,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const addFeedbackImage = `-- name: AddFeedbackImage :exec
+insert into feedback_images (feedback_id, n, type, content) values ($1, $2, $3, $4)
+`
+
+type AddFeedbackImageParams struct {
+	FeedbackID int64  `json:"feedbackId"`
+	N          int32  `json:"n"`
+	Type       string `json:"type"`
+	Content    []byte `json:"content"`
+}
+
+func (q *Queries) AddFeedbackImage(ctx context.Context, arg AddFeedbackImageParams) error {
+	_, err := q.db.Exec(ctx, addFeedbackImage,
+		arg.FeedbackID,
+		arg.N,
+		arg.Type,
+		arg.Content,
+	)
 	return err
 }
 
@@ -1546,6 +1576,15 @@ func (q *Queries) DeleteExpiredSessions(ctx context.Context) error {
 	return err
 }
 
+const deleteFeedbackOf = `-- name: DeleteFeedbackOf :exec
+delete from feedback where user_id = $1
+`
+
+func (q *Queries) DeleteFeedbackOf(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteFeedbackOf, userID)
+	return err
+}
+
 const deleteGroup = `-- name: DeleteGroup :execrows
 delete from groups where id = $1
 `
@@ -1626,6 +1665,15 @@ delete from connections where connector_id = $1
 
 func (q *Queries) DisconnectAll(ctx context.Context, connectorID int64) error {
 	_, err := q.db.Exec(ctx, disconnectAll, connectorID)
+	return err
+}
+
+const dropFeedback = `-- name: DropFeedback :exec
+delete from feedback where done_at < now() - interval '90 days'
+`
+
+func (q *Queries) DropFeedback(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, dropFeedback)
 	return err
 }
 
@@ -1871,15 +1919,22 @@ func (q *Queries) Family(ctx context.Context, id int64) ([]Connector, error) {
 }
 
 const feedback = `-- name: Feedback :many
-select f.id, f.text, f.at, u.name, u.email from feedback f join users u on u.id = f.user_id where f.done_at is null order by f.id
+select f.id, f.text, f.at, f.context, f.state, f.url, f.problem, u.name, u.email,
+  (select count(*) from feedback_images i where i.feedback_id = f.id)::int as images
+from feedback f join users u on u.id = f.user_id where f.done_at is null order by f.id
 `
 
 type FeedbackRow struct {
-	ID    int64     `json:"id"`
-	Text  string    `json:"text"`
-	At    time.Time `json:"at"`
-	Name  string    `json:"name"`
-	Email string    `json:"email"`
+	ID      int64           `json:"id"`
+	Text    string          `json:"text"`
+	At      time.Time       `json:"at"`
+	Context json.RawMessage `json:"context"`
+	State   string          `json:"state"`
+	Url     string          `json:"url"`
+	Problem string          `json:"problem"`
+	Name    string          `json:"name"`
+	Email   string          `json:"email"`
+	Images  int32           `json:"images"`
 }
 
 func (q *Queries) Feedback(ctx context.Context) ([]FeedbackRow, error) {
@@ -1895,8 +1950,13 @@ func (q *Queries) Feedback(ctx context.Context) ([]FeedbackRow, error) {
 			&i.ID,
 			&i.Text,
 			&i.At,
+			&i.Context,
+			&i.State,
+			&i.Url,
+			&i.Problem,
 			&i.Name,
 			&i.Email,
+			&i.Images,
 		); err != nil {
 			return nil, err
 		}
@@ -1906,6 +1966,131 @@ func (q *Queries) Feedback(ctx context.Context) ([]FeedbackRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const feedbackImage = `-- name: FeedbackImage :one
+select type, content from feedback_images where feedback_id = $1 and n = $2
+`
+
+type FeedbackImageParams struct {
+	FeedbackID int64 `json:"feedbackId"`
+	N          int32 `json:"n"`
+}
+
+type FeedbackImageRow struct {
+	Type    string `json:"type"`
+	Content []byte `json:"content"`
+}
+
+func (q *Queries) FeedbackImage(ctx context.Context, arg FeedbackImageParams) (FeedbackImageRow, error) {
+	row := q.db.QueryRow(ctx, feedbackImage, arg.FeedbackID, arg.N)
+	var i FeedbackImageRow
+	err := row.Scan(&i.Type, &i.Content)
+	return i, err
+}
+
+const feedbackImages = `-- name: FeedbackImages :many
+select n, type, content from feedback_images where feedback_id = $1 order by n
+`
+
+type FeedbackImagesRow struct {
+	N       int32  `json:"n"`
+	Type    string `json:"type"`
+	Content []byte `json:"content"`
+}
+
+func (q *Queries) FeedbackImages(ctx context.Context, feedbackID int64) ([]FeedbackImagesRow, error) {
+	rows, err := q.db.Query(ctx, feedbackImages, feedbackID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FeedbackImagesRow{}
+	for rows.Next() {
+		var i FeedbackImagesRow
+		if err := rows.Scan(&i.N, &i.Type, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const feedbackLately = `-- name: FeedbackLately :one
+select count(*) from feedback where user_id = $1 and at > now() - interval '1 hour'
+`
+
+func (q *Queries) FeedbackLately(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, feedbackLately, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const feedbackNotSent = `-- name: FeedbackNotSent :exec
+update feedback set state = $2, problem = $3, tries = tries + 1, next_at = $4 where id = $1 and state = 'waiting'
+`
+
+type FeedbackNotSentParams struct {
+	ID      int64     `json:"id"`
+	State   string    `json:"state"`
+	Problem string    `json:"problem"`
+	NextAt  time.Time `json:"nextAt"`
+}
+
+func (q *Queries) FeedbackNotSent(ctx context.Context, arg FeedbackNotSentParams) error {
+	_, err := q.db.Exec(ctx, feedbackNotSent,
+		arg.ID,
+		arg.State,
+		arg.Problem,
+		arg.NextAt,
+	)
+	return err
+}
+
+const feedbackSent = `-- name: FeedbackSent :exec
+update feedback set state = 'sent', url = $2, problem = '' where id = $1
+`
+
+type FeedbackSentParams struct {
+	ID  int64  `json:"id"`
+	Url string `json:"url"`
+}
+
+func (q *Queries) FeedbackSent(ctx context.Context, arg FeedbackSentParams) error {
+	_, err := q.db.Exec(ctx, feedbackSent, arg.ID, arg.Url)
+	return err
+}
+
+const feedbackToSend = `-- name: FeedbackToSend :one
+select f.id, f.text, f.at, f.context, f.tries, u.name from feedback f join users u on u.id = f.user_id
+where f.state = 'waiting' and f.done_at is null and f.next_at <= now() order by f.next_at, f.id limit 1
+`
+
+type FeedbackToSendRow struct {
+	ID      int64           `json:"id"`
+	Text    string          `json:"text"`
+	At      time.Time       `json:"at"`
+	Context json.RawMessage `json:"context"`
+	Tries   int32           `json:"tries"`
+	Name    string          `json:"name"`
+}
+
+func (q *Queries) FeedbackToSend(ctx context.Context) (FeedbackToSendRow, error) {
+	row := q.db.QueryRow(ctx, feedbackToSend)
+	var i FeedbackToSendRow
+	err := row.Scan(
+		&i.ID,
+		&i.Text,
+		&i.At,
+		&i.Context,
+		&i.Tries,
+		&i.Name,
+	)
+	return i, err
 }
 
 const feedbackWaiting = `-- name: FeedbackWaiting :one
@@ -2454,6 +2639,16 @@ type JoinGroupParams struct {
 
 func (q *Queries) JoinGroup(ctx context.Context, arg JoinGroupParams) error {
 	_, err := q.db.Exec(ctx, joinGroup, arg.GroupID, arg.UserID, arg.Editor)
+	return err
+}
+
+const keepFeedback = `-- name: KeepFeedback :exec
+update feedback set state = 'kept', problem = '' where state = 'waiting'
+`
+
+// No app gets it anymore.
+func (q *Queries) KeepFeedback(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, keepFeedback)
 	return err
 }
 
@@ -3715,7 +3910,7 @@ func (q *Queries) PrivateNeeds(ctx context.Context, arg PrivateNeedsParams) ([]s
 }
 
 const program = `-- name: Program :one
-select p.id, p.share_id, p.manifest, p.allowed, p.off, p.note, s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, (u.disabled_at is not null)::bool as gone
+select p.id, p.share_id, p.manifest, p.allowed, p.off, p.note, s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
 from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id
 where p.id = $1 or p.share_id = $2
 `
@@ -3734,6 +3929,7 @@ type ProgramRow struct {
 	AccountID  int64   `json:"accountId"`
 	OwnerEmail string  `json:"ownerEmail"`
 	Owner      string  `json:"owner"`
+	OwnerRole  string  `json:"ownerRole"`
 	Gone       bool    `json:"gone"`
 }
 
@@ -3754,6 +3950,7 @@ func (q *Queries) Program(ctx context.Context, arg ProgramParams) (ProgramRow, e
 		&i.AccountID,
 		&i.OwnerEmail,
 		&i.Owner,
+		&i.OwnerRole,
 		&i.Gone,
 	)
 	return i, err
@@ -3787,7 +3984,7 @@ func (q *Queries) ProgramSpent(ctx context.Context, programID *int64) (float64, 
 }
 
 const programs = `-- name: Programs :many
-select p.id, p.share_id, p.manifest, p.allowed, p.off, p.note, s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, (u.disabled_at is not null)::bool as gone
+select p.id, p.share_id, p.manifest, p.allowed, p.off, p.note, s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
 from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id order by s.title, p.id
 `
 
@@ -3800,6 +3997,7 @@ type ProgramsRow struct {
 	AccountID  int64   `json:"accountId"`
 	OwnerEmail string  `json:"ownerEmail"`
 	Owner      string  `json:"owner"`
+	OwnerRole  string  `json:"ownerRole"`
 	Gone       bool    `json:"gone"`
 }
 
@@ -3826,6 +4024,7 @@ func (q *Queries) Programs(ctx context.Context) ([]ProgramsRow, error) {
 			&i.AccountID,
 			&i.OwnerEmail,
 			&i.Owner,
+			&i.OwnerRole,
 			&i.Gone,
 		); err != nil {
 			return nil, err
@@ -4432,6 +4631,18 @@ type SendBackProposalsParams struct {
 func (q *Queries) SendBackProposals(ctx context.Context, arg SendBackProposalsParams) error {
 	_, err := q.db.Exec(ctx, sendBackProposals, arg.ItemID, arg.Note)
 	return err
+}
+
+const sendFeedback = `-- name: SendFeedback :execrows
+update feedback set state = 'waiting', tries = 0, problem = '', next_at = now() where id = $1 and done_at is null and state in ('kept', 'failed', 'waiting')
+`
+
+func (q *Queries) SendFeedback(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, sendFeedback, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const serverByToken = `-- name: ServerByToken :one

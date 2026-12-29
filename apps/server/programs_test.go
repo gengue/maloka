@@ -128,7 +128,7 @@ func TestTame(t *testing.T) {
 }
 
 func TestIntroduce(t *testing.T) {
-	h := http.Header{"X-User-Email": {"boss@example.test"}, "X_user_email": {"boss@example.test"}, "X-User-Role": {"admin"}, "X-Other": {"1"}}
+	h := http.Header{"X-User-Email": {"boss@example.test"}, "X_user_email": {"boss@example.test"}, "X-User-Role": {"admin"}, "X-Platform-Event": {"feedback"}, "x_platform_event": {"feedback"}, "X-Other": {"1"}}
 	introduce(h, "ana@example.test", "Aná Ñu")
 	if len(h) != 3 || h.Get("X-User-Email") != "ana@example.test" || h.Get("X-User-Name") != "An%C3%A1%20%C3%91u" {
 		t.Error(h)

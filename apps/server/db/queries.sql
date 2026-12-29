@@ -672,14 +672,51 @@ delete from api_keys where id = $1 and account_id = $2 returning name;
 update api_keys k set used_at = now() where k.token_hash = $1 and may_use(k.author_id, k.account_id)
 returning k.account_id, k.author_id;
 
--- name: AddFeedback :exec
-insert into feedback (user_id, text) values ($1, $2);
+-- name: AddFeedback :one
+insert into feedback (user_id, text, context, state) values ($1, $2, $3, $4) returning id;
+
+-- name: AddFeedbackImage :exec
+insert into feedback_images (feedback_id, n, type, content) values ($1, $2, $3, $4);
+
+-- name: FeedbackLately :one
+select count(*) from feedback where user_id = $1 and at > now() - interval '1 hour';
 
 -- name: Feedback :many
-select f.id, f.text, f.at, u.name, u.email from feedback f join users u on u.id = f.user_id where f.done_at is null order by f.id;
+select f.id, f.text, f.at, f.context, f.state, f.url, f.problem, u.name, u.email,
+  (select count(*) from feedback_images i where i.feedback_id = f.id)::int as images
+from feedback f join users u on u.id = f.user_id where f.done_at is null order by f.id;
+
+-- name: FeedbackImage :one
+select type, content from feedback_images where feedback_id = $1 and n = $2;
+
+-- name: FeedbackImages :many
+select n, type, content from feedback_images where feedback_id = $1 order by n;
 
 -- name: FeedbackWaiting :one
 select count(*) from feedback where done_at is null;
+
+-- name: FeedbackToSend :one
+select f.id, f.text, f.at, f.context, f.tries, u.name from feedback f join users u on u.id = f.user_id
+where f.state = 'waiting' and f.done_at is null and f.next_at <= now() order by f.next_at, f.id limit 1;
+
+-- name: FeedbackSent :exec
+update feedback set state = 'sent', url = $2, problem = '' where id = $1;
+
+-- name: FeedbackNotSent :exec
+update feedback set state = $2, problem = $3, tries = tries + 1, next_at = $4 where id = $1 and state = 'waiting';
+
+-- name: SendFeedback :execrows
+update feedback set state = 'waiting', tries = 0, problem = '', next_at = now() where id = $1 and done_at is null and state in ('kept', 'failed', 'waiting');
+
+-- name: KeepFeedback :exec
+-- No app gets it anymore.
+update feedback set state = 'kept', problem = '' where state = 'waiting';
+
+-- name: DropFeedback :exec
+delete from feedback where done_at < now() - interval '90 days';
+
+-- name: DeleteFeedbackOf :exec
+delete from feedback where user_id = $1;
 
 -- name: FinishFeedback :execrows
 update feedback set done_at = now() where id = $1 and done_at is null;
@@ -835,12 +872,12 @@ insert into programs (id, share_id) select n, sqlc.arg(share_id)::text from gene
 where n not in (select id from programs) and not exists (select 1 from programs where share_id = sqlc.arg(share_id)) order by n limit 1;
 
 -- name: Program :one
-select sqlc.embed(p), s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, (u.disabled_at is not null)::bool as gone
+select sqlc.embed(p), s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
 from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id
 where p.id = sqlc.narg(id) or p.share_id = sqlc.narg(share_id);
 
 -- name: Programs :many
-select sqlc.embed(p), s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, (u.disabled_at is not null)::bool as gone
+select sqlc.embed(p), s.title, s.source, s.version, s.access, s.account_id, u.email as owner_email, u.name as owner, u.role as owner_role, (u.disabled_at is not null)::bool as gone
 from programs p join shares s on s.id = p.share_id join users u on u.id = s.account_id order by s.title, p.id;
 
 -- name: ProgramNamed :one

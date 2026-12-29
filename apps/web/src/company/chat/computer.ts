@@ -20,6 +20,9 @@ type Shell = {
 };
 const shell = (window as { maloka?: Shell }).maloka;
 
+/** Whether this page is in our desktop app. */
+export const isInProgram = shell !== undefined;
+
 let here: DesktopEnvironmentBootstrap[] = [];
 
 /** T3 Code's web asks this for the environments on this computer, as it asks its own desktop app. */

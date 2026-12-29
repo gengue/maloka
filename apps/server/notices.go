@@ -219,39 +219,3 @@ func asText(markdown string) string {
 	}
 	return out.String()
 }
-
-// ---- Feedback ----
-
-func (a *App) giveFeedback(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct{ Text string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
-	in.Text = strings.TrimSpace(in.Text)
-	if in.Text == "" || len(in.Text) > 5000 {
-		return problem{http.StatusBadRequest, "Write between 1 and 5000 characters."}
-	}
-	if err := a.q.AddFeedback(r.Context(), db.AddFeedbackParams{UserID: user.ID, Text: in.Text}); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
-}
-
-func (a *App) feedback(w http.ResponseWriter, r *http.Request, _ db.User) error {
-	list, err := a.q.Feedback(r.Context())
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
-}
-
-func (a *App) finishFeedback(w http.ResponseWriter, r *http.Request, _ db.User) error {
-	if n, err := a.q.FinishFeedback(r.Context(), pathID(r)); err != nil {
-		return err
-	} else if n == 0 {
-		return pgx.ErrNoRows
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
-}

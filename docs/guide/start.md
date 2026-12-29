@@ -34,7 +34,8 @@ The sidebar has, from top to bottom:
 - Your chats. Those under **Needs you** wait for your answer.
 - **Marketplace**, with [bots, skills and connections](bots-and-skills.md).
 - Your name. Behind it are your [team spaces](teams.md), **Automations**, **Files** and **Settings**, and **Admin** if you have that role. The icons
-  at the end are **Send feedback**, **Switch to advanced view** and **Sign out**. Administrators read the feedback, with your name.
+  at the end are **Send feedback**, **Switch to advanced view** and **Sign out**. Administrators read the feedback, with your name and the page you were on.
+  You can paste screenshots into it.
 
 ## Put chats in order
 

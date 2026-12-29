@@ -386,7 +386,7 @@ export async function smallLogo(file: File): Promise<string> {
 }
 
 /** Through an element, because it also opens SVG. */
-async function opened(file: File): Promise<HTMLImageElement> {
+export async function opened(file: File): Promise<HTMLImageElement> {
   const picture = new Image();
   picture.src = URL.createObjectURL(file);
   try {

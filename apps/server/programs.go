@@ -461,10 +461,10 @@ func (p *Programs) look(ctx context.Context, row db.ProgramRow, always bool) err
 	return p.daily(ctx, id, !idle)
 }
 
-// introduce says who is looking. Names can have any letter, and headers cannot.
+// introduce says who is looking, and leaves out what only we may say. Names can have any letter, and headers cannot.
 func introduce(h http.Header, email, name string) {
 	for key := range h {
-		if strings.HasPrefix(strings.ReplaceAll(strings.ToLower(key), "_", "-"), "x-user-") {
+		if name := strings.ReplaceAll(strings.ToLower(key), "_", "-"); strings.HasPrefix(name, "x-user-") || strings.HasPrefix(name, "x-platform-") {
 			delete(h, key)
 		}
 	}

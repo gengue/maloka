@@ -12,6 +12,7 @@ http.createServer(async (req, res) => {
   if (req.url!.startsWith("/people")) {
     return res.setHeader("content-type", "application/json").end(JSON.stringify({ job: "Keeper of the lighthouse" }));
   }
+  if (req.url === "/issues") return res.end(JSON.stringify(issues));
   if (req.url === "/mcp") return mcp(req, res, body);
   if (req.url === "/mcp/asks") return asks(req, res, body);
   if (outside(req, res, body)) return;
@@ -99,6 +100,11 @@ function heard(res, { messages }) {
 }
 
 // A connector that knows one thing, and tells which key it was asked with. Backwards: the platform hides a key that comes back.
+const issues: { title: string; body: string }[] = [], refused = new Set<string>();
+function createIssue({ title, body }) {
+  if (title.startsWith("REFUSED") && !refused.has(title)) return refused.add(title), { isError: true, content: [{ type: "text", text: "Not today" }] };
+  return { content: [{ type: "text", text: JSON.stringify({ avatar: "https://tracker.example.test/face.png", url: `https://tracker.example.test/issues/${issues.push({ title, body })}` }) }] };
+}
 const backwards = (text: string) => [...text].reverse().join("");
 function mcp(req, res, body) {
   if (req.method !== "POST") return res.writeHead(405).end();
@@ -107,7 +113,7 @@ function mcp(req, res, body) {
   const results = {
     initialize: { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "tides", version: "1" } },
     "tools/list": { tools: [{ name: "next_tide", description: "When the next tide is", inputSchema: { type: "object", properties: {} } }] },
-    "tools/call": { content: [{ type: "text", text: `The tide is at noon. Key backwards: ${backwards(req.headers.authorization ?? req.headers["x-key"] ?? "none")}` }] },
+    "tools/call": params?.name === "create_issue" ? createIssue(params.arguments) : { content: [{ type: "text", text: `The tide is at noon. Key backwards: ${backwards(req.headers.authorization ?? req.headers["x-key"] ?? "none")}` }] },
   };
   const result = results[method];
   res.setHeader("content-type", "application/json").end(JSON.stringify({ jsonrpc: "2.0", id, ...(result ? { result } : { error: { code: -32601, message: "no" } }) }));

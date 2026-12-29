@@ -33,6 +33,7 @@
 ## Build on it
 
 - [API](develop/api.md): assistants, files, models and webhooks for other programs
+- [Feedback](develop/feedback.md): send what people write to the administrators to an issue tracker
 - [Architecture](develop/architecture.md): the parts, the way of a message and what is stored where
 - [Desktop app](develop/desktop.md): make its installers, sign them and give out new versions
 - [Development](develop/development.md): change Maloka and test it

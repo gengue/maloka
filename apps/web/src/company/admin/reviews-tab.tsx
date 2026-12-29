@@ -1,13 +1,13 @@
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { FeedbackList } from "../account/feedback";
 import { ItemView } from "../catalog/item-view";
 import { needsOf } from "../catalog/needs";
 import { api, isUnverified, type Catalog, type Item } from "../shared/api";
 import { ItemLook } from "../shared/look";
 import { me } from "../shared/me";
 import { failed, List, Note, Row, Section, useApi, useSome } from "../shared/parts";
+import { FeedbackList } from "./feedback-list";
 import { Reviews } from "./reviews";
 
 export function ReviewsTab() {

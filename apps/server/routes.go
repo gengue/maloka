@@ -47,8 +47,11 @@ func (a *App) routes() http.Handler {
 	m.Handle("/v1/", http.NotFoundHandler())
 
 	m.HandleFunc("PUT /company/notices", a.account("viewer", a.setNotices))
-	m.HandleFunc("POST /company/feedback", a.signedIn(a.giveFeedback))
+	m.HandleFunc("POST /company/feedback", a.account("viewer", a.giveFeedback))
 	m.HandleFunc("GET /company/admin/feedback", a.admin(a.feedback))
+	m.HandleFunc("PUT /company/admin/feedback/app", a.admin(a.chooseFeedbackApp))
+	m.HandleFunc("GET /company/admin/feedback/{id}/images/{n}", a.admin(a.feedbackImage))
+	m.HandleFunc("POST /company/admin/feedback/{id}/send", a.admin(a.sendFeedback))
 	m.HandleFunc("DELETE /company/admin/feedback/{id}", a.admin(a.finishFeedback))
 
 	m.HandleFunc("POST /company/logout", a.auth.Logout)

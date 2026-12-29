@@ -148,11 +148,11 @@ check("removed, they stop", !call(`apis/example-${id.bruno}/`).includes("Example
 check("empty feedback is refused", (await bruno.api("feedback", "POST", { text: " " })).status === 400);
 const before = (await ana.api("me")).body.waiting;
 await bruno.api("feedback", "POST", { text: "The lamp is too bright" });
-const sent = (await ana.api("admin/feedback")).body.at(-1);
+const sent = (await ana.api("admin/feedback")).body.list.at(-1);
 check("an administrator reads the feedback", sent?.text === "The lamp is too bright" && sent.email === "bruno@example.test" && (await ana.api("me")).body.waiting === before + 1, sent);
 check("nobody else does", (await bruno.api("admin/feedback")).status === 403);
 await ana.api(`admin/feedback/${sent.id}`, "DELETE");
-check("and marks it as done", (await ana.api("me")).body.waiting === before && !(await ana.api("admin/feedback")).body.some((f) => f.id === sent.id));
+check("and marks it as done", (await ana.api("me")).body.waiting === before && !(await ana.api("admin/feedback")).body.list.some((f) => f.id === sent.id));
 
 // Automations that finish.
 const t3 = async (tag: string, payload) => {

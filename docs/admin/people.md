@@ -109,7 +109,18 @@ model, the words in the name and the description decide.
 
 ### Feedback
 
-Administrators also find **Feedback** here, sent from the menu behind people's names. **Done** deletes a message.
+Administrators also find **Feedback** here, sent from the menu behind people's names, with up to 4 screenshots. Each message says who wrote it, on which page and with which model, browser and
+version, never what is in the chat. **Done** takes a message off the list. It is deleted 90 days later.
+
+To make an issue of each message in ClickUp, GitHub, Linear or any other tool, use a small app:
+
+1. Connect the tool for the whole company in [**Tools**](tools.md).
+2. Ask your own assistant, for example: "Make an app that makes a ClickUp task in the list Feedback from each feedback". Then choose **Allow** in the chat. Whoever owns the app has to be an
+   administrator.
+3. In **Admin**, **Reviews**, **Feedback**, choose the app in **Send to**. The choice appears once you have an app.
+
+New messages then show an arrow that opens the issue. If the app fails, Maloka tries again for about 15 hours, and the message shows why. **Try again** sends it at once.
+The issue has the person's name, and everyone who can read the issue sees it. Developers find what the app receives in [feedback](../develop/feedback.md).
 
 ## Remove someone
 

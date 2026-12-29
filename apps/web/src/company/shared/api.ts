@@ -27,6 +27,8 @@ export type Me = {
   publicLinks: boolean;
   /** Whether this person is told when an automation here finishes, and which way. */
   notices: { on: boolean; how: string; first: string };
+  /** The app that gets what people write to the administrators, by name. Empty if there is none. */
+  feedbackTo: string;
   /** Whether the assistant has a screen that one can watch. */
   screen: boolean;
 };
@@ -50,7 +52,36 @@ export type Key = {
   createdAt: string;
   usedAt: string | null;
 };
-export type FeedbackEntry = { id: number; text: string; at: string; name: string; email: string };
+/** What goes with a message to the administrators. */
+export type FeedbackContext = {
+  page: string;
+  space: string;
+  model: string;
+  device: string;
+  version: string;
+};
+export type FeedbackEntry = {
+  id: number;
+  text: string;
+  at: string;
+  name: string;
+  email: string;
+  /** Earlier messages have none. */
+  context: Partial<FeedbackContext>;
+  /** How many pictures it has. */
+  images: number;
+  state: "kept" | "waiting" | "sent" | "failed";
+  /** Where the app put it, if it said so. */
+  url: string;
+  /** Why the app did not get it. */
+  problem: string;
+};
+export type Feedback = {
+  list: FeedbackEntry[];
+  /** The app that gets them. Empty: none. */
+  app: string;
+  apps: { id: string; title: string }[];
+};
 export type Role = "viewer" | "editor" | "owner";
 export type Prompt = { title: string; text: string };
 /** People an administrator, or the company's records, put together. */

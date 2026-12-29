@@ -159,11 +159,24 @@ type Environment struct {
 }
 
 type Feedback struct {
-	ID     int64      `json:"id"`
-	UserID int64      `json:"userId"`
-	Text   string     `json:"text"`
-	At     time.Time  `json:"at"`
-	DoneAt *time.Time `json:"doneAt"`
+	ID      int64           `json:"id"`
+	UserID  int64           `json:"userId"`
+	Text    string          `json:"text"`
+	At      time.Time       `json:"at"`
+	DoneAt  *time.Time      `json:"doneAt"`
+	Context json.RawMessage `json:"context"`
+	State   string          `json:"state"`
+	Tries   int32           `json:"tries"`
+	NextAt  time.Time       `json:"nextAt"`
+	Url     string          `json:"url"`
+	Problem string          `json:"problem"`
+}
+
+type FeedbackImage struct {
+	FeedbackID int64  `json:"feedbackId"`
+	N          int32  `json:"n"`
+	Type       string `json:"type"`
+	Content    []byte `json:"content"`
 }
 
 type Group struct {

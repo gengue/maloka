@@ -10,7 +10,7 @@ Your chats, files and personal memory are yours: Maloka has no screen where a co
 - All apps: title, owner, who can open them and what they use
 - An activity log: for example sign-ins, tools you connected, the names of your API keys, and the titles of what you share and with whom
 - The computers signed in to your account
-- Feedback you send, with your name
+- Feedback you send, with your name, your screenshots, and the page, model, device and version you used. **Send feedback** shows all of it before you send, and where it goes
 
 They do not see what you write in a chat, unless they are a member of the team space or you share the chat with them.
 

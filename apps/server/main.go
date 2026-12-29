@@ -27,22 +27,23 @@ import (
 
 type App struct {
 	Config
-	pool       *pgxpool.Pool
-	modelCalls *tunnel.Queue // from environments on other servers, as is the next one
-	wayOut     *tunnel.Queue
-	q          *db.Queries
-	envs       *Environments
-	backups    *Backups
-	listening  *Listening
-	programs   *Programs
-	auth       *Auth
-	profile    *Profile
-	catalogue  catalogue
-	renewals   singleflight.Group
-	icons      singleflight.Group                                                                    // one choice at a time for each item
-	updates    sync.Mutex                                                                            // held while a program is changed for another version
-	asks       func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
-	google     func(context.Context) (*oidc.Provider, error)                                         // who signs what Google Chat sends
+	pool        *pgxpool.Pool
+	modelCalls  *tunnel.Queue // from environments on other servers, as is the next one
+	wayOut      *tunnel.Queue
+	q           *db.Queries
+	envs        *Environments
+	backups     *Backups
+	listening   *Listening
+	programs    *Programs
+	auth        *Auth
+	profile     *Profile
+	catalogue   catalogue
+	renewals    singleflight.Group
+	icons       singleflight.Group                                                                    // one choice at a time for each item
+	feedbackNow chan struct{}                                                                         // to look at once for what an app has to get
+	updates     sync.Mutex                                                                            // held while a program is changed for another version
+	asks        func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
+	google      func(context.Context) (*oidc.Provider, error)                                         // who signs what Google Chat sends
 }
 
 //go:embed db/migrations/*.sql
@@ -105,7 +106,7 @@ func main() {
 	if err := migrate(ctx, pool); err != nil {
 		log.Fatal(err)
 	}
-	app := &App{Config: config, pool: pool, q: db.New(pool), modelCalls: tunnel.NewQueue(), wayOut: tunnel.NewQueue()}
+	app := &App{Config: config, pool: pool, q: db.New(pool), modelCalls: tunnel.NewQueue(), wayOut: tunnel.NewQueue(), feedbackNow: make(chan struct{}, 1)}
 	if err := app.q.NameOwners(ctx, config.Owners); err != nil { // those already signed in do not sign in again
 		log.Fatal(err)
 	}
@@ -147,6 +148,7 @@ func main() {
 	go app.mailboxes(ctx)
 	go app.listening.Watch(ctx)
 	go app.pickIcons(ctx)
+	go app.watchFeedback(ctx)
 
 	serve := func(addr string, h http.Handler, more ...*tunnel.Queue) *http.Server {
 		s := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second, ConnContext: rememberServer}
