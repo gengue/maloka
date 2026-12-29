@@ -334,7 +334,7 @@ func TestChecks(t *testing.T) {
 		t.Run(what, func(t *testing.T) {
 			for _, slug := range []string{"shop-x-api-key", "shop-authorization"} {
 				status, out, h := ana.agent(modelAt, "GET", "/apis/"+slug+"/"+path, "")
-				if status == 0 || strings.Contains(out+fmt.Sprint(h), "key-company") {
+				if status == 0 || status == 401 || strings.Contains(out+fmt.Sprint(h), "key-company") {
 					t.Errorf("%s: %d %s %v", slug, status, out, h)
 				}
 			}
@@ -847,11 +847,11 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
 	at := fmt.Sprintf("https://localhost:%d", api.Listener.Addr().(*net.TCPAddr).Port)
 
-	about := "name: Tide tool\nsign-in: account\nenv: TOOL_TOKEN\nhosts: [" + at + "/graph, " + at + "/me]\nsettings: {TOOL_PLACE: \"it's here\"}\n" +
+	about := "name: Tide tool\nsign-in: account\nenv: TIDE_TOKEN\nhosts: [" + at + "/graph, " + at + "/me]\nsettings: {TOOL_PLACE: \"it's here\"}\n" +
 		"oauth:\n  authorize: " + sim + "/manual/authorize\n  token: " + sim + "/manual/token\n  exchange: {address: " + sim + "/exchange, renew: " + sim + "/exchange/renew, key: own_key}\n"
-	files := map[string]string{"tide_linux.sh": "#!/bin/sh\necho \"$1 $TOOL_PLACE $TOOL_TOKEN\"\n", "program.yaml": about,
+	files := map[string]string{"tide_linux.sh": "#!/bin/sh\necho \"$1 $TOOL_PLACE $TIDE_TOKEN\"\n", "program.yaml": about,
 		"SKILL.md": "---\nname: tides\ndescription: When someone asks for tides.\n---\nRun tide_linux now.", "more.md": "More."}
-	form := map[string]any{"title": "Tide tool", "command": "tide", "access": "account", "env": "TOOL_TOKEN", "hosts": []string{at + "/graph", at + "/me"},
+	form := map[string]any{"title": "Tide tool", "command": "tide", "access": "account", "env": "TIDE_TOKEN", "hosts": []string{at + "/graph", at + "/me"},
 		"entry": map[string]any{"authorize": sim + "/manual/authorize", "token": sim + "/manual/token", "clientId": "manual-app", "clientSecret": "manual-app-secret"}}
 	if status, _ := bruno.upload(t, "POST", "/company/admin/tools", form, files); status != 403 {
 		t.Error("a member uploads:", status)
@@ -902,7 +902,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	if !os.SameFile(one, other) {
 		t.Error("each has a copy of their own")
 	}
-	if out := cliEnv(must(a.q.ConnectorsFor(ctx, bruno.id))); strings.Contains(strings.Join(out, " "), "HELD") {
+	if out := cliEnv(must(a.q.ConnectorsFor(ctx, bruno.id))); strings.Contains(strings.Join(out, " "), "TIDE_TOKEN") {
 		t.Error(out)
 	}
 
@@ -977,7 +977,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 
 	// The same program in two environments: one sign-in, a key of its own in each, and none goes to the other's addresses.
 	delete(files, "other_linux.sh")
-	files["tide_linux.sh"] = "#!/bin/sh\necho \"$TOOL_PLACE $TOOL_TOKEN\"\n"
+	files["tide_linux.sh"] = "#!/bin/sh\necho \"$TOOL_PLACE $TIDE_TOKEN\"\n"
 	// Where a new version ends sign-ins is followed at the same service, and people stay connected.
 	files["program.yaml"] = about[:strings.Index(about, "  exchange:")]
 	if status, out := ana.upload(t, "POST", "/company/admin/tools", form, files); status/100 != 2 {

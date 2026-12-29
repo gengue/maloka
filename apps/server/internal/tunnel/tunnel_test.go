@@ -93,7 +93,7 @@ func TestWhatIsOpenEndsWithTheLink(t *testing.T) {
 	}
 	worker.Close()
 	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	if _, err := conn.Read(make([]byte, 1)); err == nil || errors.Is(err, context.DeadlineExceeded) {
+	if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
 		t.Error(err)
 	}
 	select {
