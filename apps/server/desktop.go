@@ -201,7 +201,8 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	if err := json.Unmarshal([]byte(files["t3/policy.json"]), &policy); err != nil {
 		return err
 	}
-	settings := map[string]json.RawMessage{}
+	// The app keeps what it is not told, and these may name a model that the company has no more.
+	settings := map[string]json.RawMessage{"defaultModelSelection": json.RawMessage("null"), "fallbackModelSelection": json.RawMessage("null")}
 	for name, s := range policy.Settings {
 		settings[name] = s.Value
 	}

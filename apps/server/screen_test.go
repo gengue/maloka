@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -39,5 +40,26 @@ func TestScreenStaysInTheEnvironment(t *testing.T) {
 	}
 	if !strings.HasSuffix(files["codex.toml"], before) || !strings.Contains(files["codex.toml"], `"Before.\n\n\n\nAfter."`) {
 		t.Errorf("codex.toml: %s", files["codex.toml"])
+	}
+}
+
+func TestAskingForTheImageWritesNothing(t *testing.T) {
+	a, _, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	if _, err := a.pool.Exec(ctx, "delete from environments where user_id = $1", ana.ID); err != nil {
+		t.Fatal(err)
+	}
+	version := func() (xmin string) {
+		t.Helper()
+		if _, _, err := a.envs.imageOf(ctx, ana); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.pool.QueryRow(ctx, "select xmin::text from environments where user_id = $1", ana.ID).Scan(&xmin); err != nil {
+			t.Fatal(err)
+		}
+		return xmin
+	}
+	if first := version(); version() != first {
+		t.Error("asking again writes the row again")
 	}
 }

@@ -125,17 +125,61 @@ func TestSpending(t *testing.T) {
 	sql("truncate usage")
 	sql("insert into spend_limits (kind, ref_id, period, usd) values ('user', $1, 'day', 0.2)", user.ID)
 	var into json.RawMessage
-	if err := a.askProvider(ctx, user, "embeddings", "m/one", map[string]any{}, &into); err != nil {
+	if err := a.askProvider(ctx, a.providerOf(openRouter, "", ""), user, "embeddings", "m/one", map[string]any{}, &into); err != nil {
 		t.Fatal(err)
 	}
 	for range 40 {
 		wait.Go(func() {
 			var into json.RawMessage
-			a.askProvider(ctx, user, "embeddings", "m/one", map[string]any{}, &into)
+			a.askProvider(ctx, a.providerOf(openRouter, "", ""), user, "embeddings", "m/one", map[string]any{}, &into)
 		})
 	}
 	wait.Wait()
 	if calls, usd := spent(); calls != 5 || usd > 0.2001 {
 		t.Error("the platform's own calls went over:", fmt.Sprintf("%d for $%.2f", calls, usd))
+	}
+}
+
+func TestDatabaseWithoutJIT(t *testing.T) {
+	if sim == "" {
+		t.Skip("needs INTEG_DB and INTEG_SIM")
+	}
+	pool := newApp(t.Context(), t.TempDir()).pool
+	if most := pool.Config().MaxConns; most < 20 {
+		t.Errorf("the pool stops at %d connections", most)
+	}
+	var jit string
+	if err := pool.QueryRow(t.Context(), "show jit").Scan(&jit); err != nil || jit != "off" {
+		t.Errorf("jit is %q: %v", jit, err)
+	}
+}
+
+// Who spent nothing this month is listed too, with 0.
+func TestMonthOfPeople(t *testing.T) {
+	if sim == "" {
+		t.Skip("needs INTEG_DB and INTEG_SIM")
+	}
+	ctx := t.Context()
+	a := newApp(ctx, t.TempDir())
+	clean := "truncate users, usage restart identity cascade"
+	defer a.pool.Exec(context.Background(), clean)
+	for _, query := range []string{clean,
+		"insert into users (email, name) values ('a@example.test', 'now'), ('b@example.test', 'before'), ('c@example.test', 'never')",
+		`insert into usage (user_id, model, input_tokens, output_tokens, usd, at) values (1, 'm', 1, 1, 0.25, now()), (1, 'm', 1, 1, 0.5, now()),
+			(1, 'm', 1, 1, 4, date_trunc('month', now()) - interval '1 day'), (2, 'm', 1, 1, 8, date_trunc('month', now()) - interval '1 day')`} {
+		if _, err := a.pool.Exec(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	people, err := a.q.People(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ""
+	for _, p := range people {
+		got += fmt.Sprintf("%s %v, ", p.Name, p.MonthUsd)
+	}
+	if want := "now 0.75, before 0, never 0, "; got != want {
+		t.Errorf("this month: %s instead of %s", got, want)
 	}
 }

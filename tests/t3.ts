@@ -237,4 +237,4 @@ export class T3 {
   }
 }
 
-const selection = (model: string) => ({ instanceId: "opencode", model: `openrouter/${model}` });
+const selection = (model: string) => ({ instanceId: "opencode", model: model.startsWith("company/") ? model : `openrouter/${model}` });

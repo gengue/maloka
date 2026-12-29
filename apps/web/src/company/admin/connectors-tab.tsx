@@ -10,9 +10,9 @@ import {
   type Connector,
   type Group,
   type Known,
-  type People,
   Refused,
   type SignInAt,
+  type Team,
 } from "../shared/api";
 import { Look } from "../shared/look";
 import {
@@ -52,7 +52,7 @@ const OWN_ACCESS: [Access, string][] = [
 
 export function ConnectorsTab() {
   const [all, reload] = useApi<Connector[]>("admin/connectors");
-  const [people] = useApi<People>("admin/people");
+  const [teams] = useApi<Team[]>("teams");
   const [known] = useApi<Known[]>("admin/connectors/known");
   const [adding, setAdding] = useState<Known | true>();
   const [text, setText] = useState("");
@@ -120,7 +120,7 @@ export function ConnectorsTab() {
                               one.family ? "" : ACCESS[one.access],
                               one.groupId === null
                                 ? ""
-                                : `Only ${people?.groups.find((group) => group.id === one.groupId)?.name ?? "one team"}`,
+                                : `Only ${teams?.find((team) => team.id === one.groupId)?.name ?? "one team"}`,
                               one.access === "account" || one.access === "key"
                                 ? one.people === 0
                                   ? "Nobody connected yet"
@@ -206,7 +206,7 @@ export function ConnectorsTab() {
       </Section>
       {adding ? (
         <NewConnector
-          groups={people?.groups ?? []}
+          groups={teams ?? []}
           {...(adding === true ? {} : { known: adding })}
           onClose={() => {
             setAdding(undefined);
@@ -246,7 +246,7 @@ export function NewConnector({
   onClose,
 }: {
   own?: boolean;
-  groups?: Group[];
+  groups?: Pick<Group, "id" | "name">[];
   /** What is already known about it. Only the rest is asked. */
   known?: Known;
   onClose: () => void;

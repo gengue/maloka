@@ -110,10 +110,10 @@ jobs:
       fail-fast: false
       matrix:
         suites: ${{ fromJSON(github.event_name == 'push' && '["1-basic 4-files"]' || '[
-          "1-basic 4-files 5-company 6-web 7-teams",
-          "1-basic 5-company 8-channels 9-more 10-work 11-bots 31-mail",
-          "1-basic 5-company 12-apps 13-teams 14-email 15-programs 16-programs-web 25-market 27-feedback 28-automations 29-computers 30-library",
-          "1-basic 5-company 19-roles 21-tools 22-memory 23-listening 24-gitlab 17-hundred",
+          "1-basic 4-files 5-company 6-web 7-teams 19-roles 21-tools",
+          "1-basic 5-company 8-channels 9-more 10-work 11-bots 22-memory 23-listening 24-gitlab",
+          "1-basic 5-company 12-apps 13-teams 14-email 15-programs 16-programs-web 25-market 27-feedback 28-automations 29-computers 30-library 32-providers",
+          "1-basic 5-company 31-mail 17-hundred",
           "1-basic 5-company 20-server",
           "1-basic 26-servers"]') }}
     name: ${{ matrix.suites }}

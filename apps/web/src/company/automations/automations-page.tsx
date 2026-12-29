@@ -82,6 +82,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const [catalog, reloadCatalog] = useApi<Catalog>("catalog");
   const [copied, reloadCopied] = useApi<Copied[]>("automations");
   const [mail, reloadMail] = useMail();
+  const newMail = me.ai ? mail : undefined;
   const reload = () => Promise.all([reloadCatalog(), reloadCopied()]);
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = useNavigate();
@@ -240,7 +241,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
           <Empty
             icon={AlarmClockIcon}
             title="Tasks that run on their own"
-            actions={<Examples mail={mail} onPick={setDraft} />}
+            actions={<Examples mail={newMail} onPick={setDraft} />}
           >
             For example a summary every morning. Start from one of these, or write your own.
           </Empty>
@@ -378,7 +379,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
           </List>
         ) : null}
       </Section>
-      {me.space?.role === "viewer" ? null : <Hooks />}
+      {me.space?.role === "viewer" || !me.ai ? null : <Hooks />}
       {proposals.length > 0 ? (
         <Section title="In review">
           <Reviews proposals={proposals} onChanged={() => void reload()} onEdit={setShared} />
@@ -419,7 +420,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
         <Editor
           key={open.from?.id}
           draft={open}
-          mail={mail}
+          mail={open.mail ? mail : newMail}
           items={catalog.items.filter((item) => item.revision > 0)}
           zone={zone}
           onClose={close}

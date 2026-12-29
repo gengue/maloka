@@ -3,6 +3,10 @@ services:
   platform:
     environment:
       OPENROUTER_URL: http://llm:8090
+      OPENAI_URL: http://llm:8090/direct/openai
+      ANTHROPIC_URL: http://llm:8090/direct/anthropic
+      GEMINI_URL: http://llm:8090/direct/google
+      MODELS_DEV_URL: http://llm:8090/direct/prices
       IDLE_MINUTES: "${IDLE_MINUTES:-1}"
       MEMORY_FREE_PERCENT: "${MEMORY_FREE_PERCENT:-0}"
       HOME_GB: "${HOME_GB:-20}"

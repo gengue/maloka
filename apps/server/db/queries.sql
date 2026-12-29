@@ -81,11 +81,12 @@ select count(*) from users where role = 'owner' and disabled_at is null and id <
 select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen, coalesce(e.size, '') as size, (u.id in (select user_id from power_users))::bool as power,
   coalesce(e.server_id, 0)::bigint as server_id, coalesce((select m.to_server from moves m where m.user_id = u.id and m.moved_at is null and m.problem is null), 0)::bigint as moving_to,
   coalesce((select m.problem from moves m where m.user_id = u.id and m.started_at > now() - interval '1 day' order by m.id desc limit 1), '')::text as move_problem,
-  coalesce((select sum(usd) from usage where user_id = u.id and at >= date_trunc('month', now())), 0)::float8 as month_usd,
+  coalesce(s.usd, 0)::float8 as month_usd,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id), '{}')::bigint[] as groups,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
   coalesce((select l.at from usage l where l.user_id = u.id order by l.at desc limit 1), 'epoch')::timestamptz as last_at
 from users u left join environments e on e.user_id = u.id
+  left join (select user_id, sum(usd) as usd from usage where at >= date_trunc('month', now()) group by user_id) s on s.user_id = u.id
 where not u.deleted
 order by u.space, u.email;
 
@@ -93,6 +94,9 @@ order by u.space, u.email;
 insert into environments (user_id) values ($1)
 on conflict (user_id) do update set user_id = excluded.user_id
 returning *;
+
+-- name: EnvironmentNow :one
+select * from environments where user_id = $1;
 
 -- name: Holder :one
 select sqlc.embed(u), e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null;
@@ -200,6 +204,7 @@ on conflict (group_id, user_id) do update set editor = excluded.editor;
 -- name: CatalogFor :many
 -- What the person sees. "mine": given to everyone, added by the person, or needed by something of theirs.
 -- With "everything", also what is not for them ("theirs") and is not private, at the end.
+-- With "brief", without the texts and files.
 with every as (
   select i.*, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id)))
     or i.id in (select p.item_id from item_people p where p.user_id = sqlc.arg(user_id) or p.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id))))::bool as theirs
@@ -214,7 +219,7 @@ with every as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
 select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
-  coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
+  coalesce(r.description, '')::text as description, (case when sqlc.arg(brief)::bool then '' else coalesce(r.body, '') end)::text as body, (case when sqlc.arg(brief)::bool then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
@@ -1071,7 +1076,7 @@ where c.id = $1 or c.part_of = $1 order by c.part_of nulls first, c.id;
 
 -- name: NotesFor :many
 -- What an account may see: the company's, and those of the teams it is in now.
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
+select n.id, n.group_id, n.text, n.meaning, n.meaning_by, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
   coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
 from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
 where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
@@ -1092,7 +1097,7 @@ insert into notes (group_id, text, author_id, by_assistant) values ($1, $2, $3, 
 insert into notes (text, author_id, listened_id, source, until, said_at) values ($1, $2, $3, $4, $5, $6) returning id;
 
 -- name: SetMeaning :exec
-update notes set meaning = $2 where id = $1;
+update notes set meaning = $2, meaning_by = $3 where id = $1;
 
 -- name: EndNotes :execrows
 update notes set ended_at = now(), replaced_by = sqlc.narg(replaced_by) where id = any(sqlc.arg(ids)::bigint[]) and ended_at is null;
