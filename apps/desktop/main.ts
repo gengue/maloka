@@ -493,7 +493,7 @@ async function restart() {
   await Promise.race([Promise.all([leaving, inTurn(stop)]), new Promise((done) => setTimeout(done, 15_000))]);
   leaving = undefined;
   if (process.env.APPIMAGE) app.releaseSingleInstanceLock(); // there the new one opens before this one has gone
-  updater!.quitAndInstall(true, true);
+  updater!.quitAndInstall(); // on Windows with its progress in sight, as it can take a minute
 }
 
 /** Closes the window while T3 Code is still there, as the page may have something to save. Not if that takes longer. */
