@@ -334,39 +334,67 @@ func TestAnAppKeepsItsData(t *testing.T) {
 			t.Errorf("what there was before going back, with its container %t: %v %q", there, err, e.volumes)
 		}
 	}
-	// Going back stops halfway: the only good copy stays, and nothing uses the part that is there.
-	e.containers, e.volumes[volume], e.refuses = map[string]bool{container: true}, "the last", true
-	if err := a.programs.restore(ctx, 1, ana.ID, "before-update"); err == nil {
-		t.Fatal("it went back")
+	// Going back stops halfway. Then the volume has a part of it, and whatever comes next finishes it first.
+	data := func(name string) string {
+		file, err := os.Open(a.programs.folder(1, "copies", name+".tar.gz"))
+		if err != nil {
+			return ""
+		}
+		defer file.Close()
+		z, _ := gzip.NewReader(file)
+		raw, _ := io.ReadAll(z)
+		return string(raw)
 	}
-	e.volumes[volume] = "a part" // what arrived before it stopped
-	if err := a.programs.restore(ctx, 1, ana.ID, "before-update"); err == nil {
-		t.Fatal("it went back")
+	stops := func(now, name string) {
+		t.Helper()
+		e.containers, e.volumes[volume], e.refuses = map[string]bool{container: true}, now, true
+		if err := a.programs.restore(ctx, 1, ana.ID, name); err == nil {
+			t.Fatal("it went back")
+		}
+		e.volumes[volume], e.refuses = "a part", false
 	}
-	e.volumes[volume], e.refuses = "a part", false
-	if _, err := a.programs.Start(ctx, 1); err != errHalfway {
-		t.Error("it runs with a part of its data:", err)
+	stops("the last", "before-update") // "votes"
+	if !a.programs.isHalfway(1) || !(&Backups{App: a}).homeOf(a.envs.own, volumeKinds[1], 1).moved() {
+		t.Error("a part of the data goes to the nightly copies")
 	}
-	if err := publish("votes"); err != errHalfway {
-		t.Error("a new version runs with a part of its data:", err)
+	if a.programs.Start(ctx, 1); a.programs.isHalfway(1) || data("before-restore") != "the last" {
+		t.Error("starting it does not finish it:", data("before-restore"))
 	}
-	if err := a.programs.restore(ctx, 1, ana.ID, unfinished); err != nil || e.volumes[volume] != "the last" {
-		t.Errorf("what there was before it stopped halfway: %v %q", err, e.volumes)
+	stops("the last", "before-update")
+	if err := a.programs.restore(ctx, 1, ana.ID, "before-update"); err != errFinished || e.volumes[volume] != "votes" || data("before-restore") != "the last" {
+		t.Errorf("asked again: %v %q %q", err, e.volumes, data("before-restore"))
 	}
-	// Also when the copy to go back to is the one from before the last restore.
-	if err := a.programs.restore(ctx, 1, ana.ID, "before-update"); err != nil {
+	stops("the last", "before-update")
+	if err := publish("votes"); err == nil || e.volumes[volume] != "votes" || data("before-update") != "votes" {
+		t.Errorf("a new version, after it stopped halfway: %v %q %q", err, e.volumes, data("before-update"))
+	}
+	// Also when the copy to go back to is the one from before the last restore, and with none of the others.
+	stops("damaged", "before-restore")
+	os.Rename(a.programs.folder(1, "copies"), a.programs.folder(1, "away"))
+	a.programs.of(1).failed = time.Time{} // or it waits a moment to try again
+	if a.programs.Start(ctx, 1); a.programs.isHalfway(1) {
+		t.Error("as after a backup was restored, it does not finish")
+	}
+	os.Rename(a.programs.folder(1, "away"), a.programs.folder(1, "copies"))
+	if data("before-restore") != "damaged" {
+		t.Error("it cannot be undone:", data("before-restore"))
+	}
+	// A copy that never works does not keep the others from being used, and none is lost.
+	if err := a.programs.restore(ctx, 1, ana.ID, "before-restore"); err != nil {
 		t.Fatal(err)
 	}
-	e.volumes[volume], e.refuses = "damaged", true
-	if err := a.programs.restore(ctx, 1, ana.ID, "before-restore"); err == nil {
-		t.Fatal("it went back")
+	was := data("before-restore")
+	stops("newer", "before-restore")
+	stops("a part", "before-update")
+	stops("a part", "before-update")
+	if data(unfinished) != was || data("before-restore") != "newer" || data("before-update") != "votes" {
+		t.Errorf("after several that failed: %q %q %q", data(unfinished), data("before-restore"), data("before-update"))
 	}
-	e.refuses = false
-	if err := a.programs.restore(ctx, 1, ana.ID, "before-restore"); err != nil || e.volumes[volume] != "the last" {
-		t.Errorf("the only good copy, after it stopped halfway: %v %q", err, e.volumes)
+	if err := a.programs.restore(ctx, 1, ana.ID, unfinished); err != errFinished {
+		t.Error(err)
 	}
-	if err := a.programs.restore(ctx, 1, ana.ID, "before-restore"); err != nil || e.volumes[volume] != "damaged" {
-		t.Errorf("undone after that: %v %q", err, e.volumes)
+	if err := a.programs.restore(ctx, 1, ana.ID, unfinished); err != nil || e.volumes[volume] != was {
+		t.Errorf("the one that did not work at first: %v %q", err, e.volumes)
 	}
 	e.volumes[volume] = "the last"
 	// Nothing is deleted if its container goes away while the copy is made.
