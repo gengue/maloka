@@ -38,6 +38,7 @@ for (const { title, slug, hex, license } of read<Mark[]>(`${plain}/data/simple-i
 
 // What people call them.
 const ALSO = {
+  bigquery: "googlebigquery",
   gmail: "googlegmail",
   googleworkspace: "google",
   teams: "microsoftteams",

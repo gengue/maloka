@@ -1,0 +1,19 @@
+name: BigQuery
+about: Find tables and answer questions with SQL
+kind: mcp
+address: https://bigquery.googleapis.com/mcp
+sign-in: account
+help: https://docs.cloud.google.com/bigquery/docs/use-bigquery-mcp
+oauth:
+  issuer: https://accounts.google.com
+  authorize: https://accounts.google.com/o/oauth2/v2/auth
+  token: https://oauth2.googleapis.com/token
+  revoke: https://oauth2.googleapis.com/revoke
+  # Google has no narrower one for this server. What people can change there depends on their roles.
+  scopes: [https://www.googleapis.com/auth/bigquery]
+steps:
+  - "In your company's Google Cloud project, turn on the BigQuery API: https://console.cloud.google.com/flows/enableapi?apiid=bigquery.googleapis.com"
+  - "Give people the roles MCP Tool User, BigQuery Job User and BigQuery Data Viewer. With these they can read but not change tables: https://console.cloud.google.com/iam-admin/iam"
+  - "Set who can use it to Internal, so only your company can sign in: https://console.cloud.google.com/auth/audience"
+  - "Create a client: https://console.cloud.google.com/auth/clients Choose the type Web application and add this redirect address: {callback}"
+  - Paste its client ID and secret here.

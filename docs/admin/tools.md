@@ -6,7 +6,7 @@ A connection lets assistants use another system, such as Notion or Google Worksp
 
 ### Add one
 
-1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has ClickUp, GitHub, GitLab, Google Workspace, Linear, Notion, Outline and Slack.
+1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Atlassian, BigQuery, ClickUp, GitHub, GitLab, Google Workspace, Grafana, Grafana Cloud, HubSpot, Linear, Notion, Outline and Slack.
 2. Follow the steps in the form. Some systems want an app made there first: copy the **Redirect address** from the form, and paste the app's **Client ID** and **Client secret** back into it.
 3. Under **Who can see it?** choose everyone or one team, then **Add**.
 4. If each person signs in, tell them to do it in **Marketplace** or in **Settings**, **Connections**. The list under **In use** shows how many have connected.
@@ -15,10 +15,18 @@ Assistants that are on restart to get the change, as soon as they finish what th
 
 About some of them:
 
-- **Google Workspace** has parts, such as Gmail, Google Calendar and Google Drive, with one sign-in for all. Google Docs and Google Sheets are not marked at first. A part you leave out
+- **Google Workspace** has parts, such as Gmail, Google Calendar and Google Drive, with one sign-in for all. Google Docs, Sheets, Slides and Contacts are not marked at first. A part you leave out
   appears later under **More**. After you add it, people connect again to allow it.
 - **GitLab** gives assistants tools for issues and merge requests. **GitLab (glab)** is for people who write code: it covers git over https and the `glab` program. For your own GitLab, change the address in the form.
 - **GitHub (gh)** is the same for GitHub's `gh` program, with a key from each person.
+- **Atlassian** is Jira and Confluence. An Atlassian administrator allows this site there first, or nobody can sign in.
+- **BigQuery** can run any SQL that the person's roles in Google Cloud allow, also SQL that changes data. Give roles that only read if that is what you want.
+- **Grafana Cloud** only reads, and people sign in.
+- **Grafana** is for one on your own servers. It needs [Grafana's MCP server](https://github.com/grafana/mcp-grafana) next to it, and each person adds the token of a service account
+  as their key. Give it an https address that this server can reach. This is how to run it so that it only reads and never works without a person's key:
+
+      docker run -d -p 127.0.0.1:8000:8000 -e GRAFANA_URL=https://grafana.example.com grafana/mcp-grafana:2.10.0 -t streamable-http \
+        --address 0.0.0.0:8000 --allowed-hosts grafana-mcp.example.com --require-user-credentials --disable-write
 
 **Remove** takes a connection away from everyone.
 
