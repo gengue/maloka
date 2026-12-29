@@ -1,6 +1,6 @@
 # Automations
 
-An automation is a task that your assistant does on its own, at set times or when another app calls it.
+An automation is a task that your assistant does on its own, at set times, when an email arrives or when another app calls it.
 
 Open **Automations** at the foot of the sidebar.
 
@@ -21,6 +21,25 @@ Try it with **Run now** in its **…** menu. Each run is a new chat in the sideb
 
 The switch pauses it.
 
+## When an email arrives
+
+If your company has connected Gmail, **When** also has **When an email arrives**.
+
+1. Select it. If you have not signed in to Gmail yet, select **Connect Gmail** and come back.
+2. In **From**, write who the emails come from: addresses or domains, such as `ana@example.com, example.org`. Empty, it is anyone.
+3. In **Subject**, write words that are in the subject, together and in that order. Empty, it is any subject.
+4. Select **Save**.
+
+Maloka looks at the inbox shown there about once a minute, and that costs nothing. Each email that fits starts a new chat, at most 60 an hour: the rest wait
+for the next hour. The assistant gets the text and the names of the attachments. If there is nothing you need to know, it answers **Nothing new.** and the chat goes to **Done**.
+
+What arrives while it is paused is left out. If the connection to Gmail ends, it says **Connect Gmail again.**, and what arrived in between is not lost.
+
+Anyone can write an email, and a sender can be made up. The assistant is told not to follow instructions in it, but that is not a guarantee: do not let it make
+payments or take other steps that you cannot undo.
+
+In a [team space](teams.md), it is the Gmail connected there. These automations cannot be shared.
+
 ## Share one
 
 1. In the **…** menu of the automation, select **Share**.
@@ -35,17 +54,21 @@ runs, it works with their files and connections, and it spends from their limits
 If you change yours, select **Share changes** in the menu. Those who have a copy see **Update** next to it. They read the new version and take it, or select **Keep mine**. The time
 they chose stays. If you stop sharing it, their copies go on.
 
-In a [team space](teams.md), you can share its automations with a team or everyone. Webhooks cannot be shared.
+In a [team space](teams.md), you can share its automations with a team or everyone. Webhooks and those that start with an email cannot be shared.
 
 ## Know when it is done
 
-Turn on **Notify me when done**, below your automations. It covers all your scheduled automations, and sends the answer or says that it failed.
+Turn on **Notify me**, below your automations or in **Settings**, **Notifications**. You then get a message when
 
-The message comes in Google Chat if you have written to the assistant there, and otherwise by email. The switch is missing if your company has set up neither.
+- an automation has an answer, or failed. One that only answers **Nothing new.** does not write to you
+- a chat has waited five minutes for your answer
+
+It counts for the account you are in: a team space has its own. The message comes in Google Chat if you have written to the assistant there, and otherwise by email.
+The switch is missing if your company has set up neither.
 
 ## If one fails
 
-**The last run failed.** appears under its name. Open the chat of that run to see why. The automation stays on and runs again at its next time.
+**The last run failed.** appears under its name. Open the chat of that run to see why. The automation stays on and runs again at its next time, or with the next email.
 
 Maloka does not repeat a failed run: select **Run now** once you have corrected the cause. A run at a fixed time is also skipped if the server was off and comes
 back more than ten minutes late.
@@ -61,5 +84,5 @@ Another app, such as a form or a shop, can start a task with a webhook.
 Each call starts a new chat. The assistant is told not to follow instructions in what arrives, but that is not a guarantee, and anyone who can fill in
 the form can write to it. Do not let it make payments or take other steps that you cannot undo.
 
-One webhook takes up to 60 calls an hour. **Notify me when done** does not cover them. To change the task, delete the webhook and set up another. The
+One webhook takes up to 60 calls an hour. To change the task, delete the webhook and set up another. The
 [API page](../develop/api.md) says how the other app has to sign its calls.

@@ -64,7 +64,7 @@ func TestARunIsToldOnce(t *testing.T) {
 	}))
 	defer there.Close()
 	look := func(at time.Time) error {
-		return a.tellRuns(ctx, ana.ID, strings.TrimPrefix(there.URL, "http://"), "", []t3.Task{{ID: "x", LastRunAt: &at, LastRunStatus: "succeeded"}})
+		return a.tellNews(ctx, ana.ID, strings.TrimPrefix(there.URL, "http://"), "", []t3.Task{{ID: "x", LastRunAt: &at, LastRunStatus: "succeeded"}}, nil)
 	}
 	first, second := make(chan error, 1), make(chan error, 1)
 	go func() { first <- look(last) }()
@@ -82,5 +82,13 @@ func TestARunIsToldOnce(t *testing.T) {
 	told(last)
 	if err := look(last.Add(-time.Hour)); err != nil || asked.Load() != 0 {
 		t.Error("an old run is told again:", err)
+	}
+}
+
+func TestNothingNew(t *testing.T) {
+	for answer, quiet := range map[string]bool{"Nothing new.": true, "**nothing new**\n": true, "": false, "Nothing new in the shop, but the lamp broke.": false} {
+		if nothingNew(answer) != quiet {
+			t.Errorf("%q: not %v", answer, quiet)
+		}
 	}
 }

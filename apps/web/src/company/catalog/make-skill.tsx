@@ -1,14 +1,16 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { SparklesIcon } from "lucide-react";
+import type { ComponentProps } from "react";
 import { create } from "zustand";
 
 import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "../../components/ui/dialog";
 import { chatText } from "../files/sharing";
 import { api, type Catalog, type Content } from "../shared/api";
-import { failed } from "../shared/parts";
-import { BLANK, ItemEditor } from "./item-editor";
+import { done, failed } from "../shared/parts";
+import { BLANK, type Edit, ItemEditor } from "./item-editor";
 
-type Work = { ready?: { draft: Content; catalog: Catalog } };
+type Ready = Pick<ComponentProps<typeof ItemEditor>, "draft" | "catalog" | "edits">;
+type Work = { title: string; ready?: Ready };
 
 const useWork = create<{ work: Work | null }>(() => ({ work: null }));
 
@@ -20,28 +22,57 @@ const close = (work: Work) =>
 const short = (text: string) =>
   text.length > 80_000 ? `${text.slice(0, 20_000)}\n\n[…]\n\n${text.slice(-60_000)}` : text;
 
-/** Writes a skill from a chat, and opens it to be read and saved. */
-export async function makeSkill(chat: Pick<EnvironmentThreadShell, "id" | "environmentId">) {
-  const work: Work = {};
+type Chat = Pick<EnvironmentThreadShell, "id" | "environmentId">;
+
+/** Writes something from a chat, and opens it to be read and saved. */
+async function write(
+  title: string,
+  chat: Chat,
+  from: (chat: string, catalog: Catalog) => Promise<Omit<Ready, "catalog"> | undefined>,
+) {
+  const work: Work = { title };
   useWork.setState({ work });
   // Whoever closes it meanwhile wants nothing sent or opened.
   const closed = () => useWork.getState().work !== work;
   try {
     const [catalog, text] = await Promise.all([api<Catalog>("catalog"), chatText(chat)]);
     if (closed()) return;
-    const written = await api<Pick<Content, "title" | "description" | "body">>(
-      "catalog/draft/skill",
-      "POST",
-      { chat: short(text) },
-    );
+    const written = await from(short(text), catalog);
     if (closed()) return;
-    useWork.setState({ work: { ready: { draft: { ...BLANK, ...written }, catalog } } });
+    useWork.setState({ work: written ? { title, ready: { ...written, catalog } } : null });
   } catch (error) {
     if (closed()) return;
     close(work);
     failed(error);
   }
 }
+
+export const makeSkill = (chat: Chat) =>
+  write("Writing the skill…", chat, async (text) => ({
+    draft: {
+      ...BLANK,
+      ...(await api<Pick<Content, "title" | "description" | "body">>(
+        "catalog/draft/skill",
+        "POST",
+        { chat: text },
+      )),
+    },
+  }));
+
+/** Changes a bot's instructions with what one had to correct in a chat with it. */
+export const improveBot = (chat: Chat, id: number | undefined) =>
+  write("Reading the chat…", chat, async (text, catalog) => {
+    const bot = catalog.items.find((item) => item.id === id);
+    if (!bot) throw new Error("This bot is not there anymore.");
+    const { body, edits } = await api<{ body: string; edits: Edit[] }>(
+      "catalog/draft/improvement",
+      "POST",
+      { body: bot.body, chat: text },
+    );
+    if (edits.length > 0) return { draft: { ...bot, body }, edits };
+    done("Nothing to improve from this chat");
+    return undefined;
+  });
 
 export function MakeSkill() {
   const work = useWork((state) => state.work);
@@ -53,7 +84,7 @@ export function MakeSkill() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2" role="status">
             <SparklesIcon className="size-4 motion-safe:animate-pulse" />
-            Writing the skill…
+            {work.title}
           </DialogTitle>
         </DialogHeader>
       </DialogPopup>

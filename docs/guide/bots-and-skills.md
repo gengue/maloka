@@ -47,6 +47,9 @@ You can follow its work under **Asked by Assistant**.
 A chat that went well can become a skill too: open its **…** menu and choose **Make a skill**. The company's AI writes it from the chat, also if you had
 that chat with your own subscription (then it is called **Make a skill with company AI**), and you check it before you save it. Until you share it, only you have it.
 
+A bot can learn from a chat in the same way. If you had to correct it, open the **…** menu of that chat and choose **Improve this bot**. You see what would change in its
+instructions, and save it like any other change. The rest of the bot stays as it is.
+
 **Import a skill** brings one from a zip file, GitHub or GitLab. You see it before you save it.
 
 ## Share

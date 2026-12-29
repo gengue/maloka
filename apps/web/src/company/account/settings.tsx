@@ -43,6 +43,7 @@ import { me } from "../shared/me";
 import { Heading, PageTitle, Search } from "../shared/parts";
 import { Asked, MoreSettings, RareSettings } from "./all-settings";
 import { HidePrivate } from "./appearance";
+import { NotifyMeAlone } from "./notify-me";
 import { MayDo, RemindLater } from "./new-chats";
 
 export type Setting = {
@@ -80,7 +81,12 @@ const APP: Setting[] = [
     to: "/settings/appearance",
     words: "dark light theme text size hide private details share screen",
   },
-  { name: "Notifications", icon: BellIcon, to: "/settings/general", words: "sound" },
+  {
+    name: "Notifications",
+    icon: BellIcon,
+    to: "/settings/general",
+    words: "sound notify google chat email",
+  },
   { name: "Writing", icon: MessageSquareTextIcon, to: "/settings/chat", words: "enter send" },
   { name: "Shortcuts", icon: KeyboardIcon, to: "/settings/keybindings", words: "keys" },
   { name: "Archived chats", icon: ArchiveIcon, to: "/settings/archived" },
@@ -299,6 +305,7 @@ export function SettingsTitle() {
 }
 
 const ADDED: Record<string, ReactNode> = {
+  "/settings/general": <NotifyMeAlone />,
   "/settings/appearance": <HidePrivate />,
   "/settings/threads": (
     <>

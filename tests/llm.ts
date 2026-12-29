@@ -22,6 +22,12 @@ http.createServer(async (req, res) => {
   if (req.url!.endsWith("/embeddings")) return embeddings(res, JSON.parse(body));
   const { messages, tools = [], stream } = JSON.parse(body);
   if (text(messages[0]?.content).startsWith("A person who does not program describes a bot")) return bot(res, JSON.parse(text(messages[1].content)));
+  if (text(messages[0]?.content).startsWith("Someone finished a chat with a bot")) {
+    const { instructions, chat } = JSON.parse(text(messages[1].content));
+    // "ALWAYS something" in the chat is worth a change, in place of the first line of the instructions and at their end.
+    const rule = chat.match(/^> .*ALWAYS (.*)/m)?.[1];
+    return json(res, { edits: rule ? [{ old: instructions.split("\n")[0], new: `You are precise. ${instructions.split("\n")[0]}` }, { old: "", new: `Always ${rule}` }] : [] });
+  }
   if (text(messages[0]?.content).startsWith("Someone finished a chat")) return json(res, { title: "Lamp watch", description: "Says who keeps watch", body: `From the chat: ${JSON.parse(text(messages[1].content)).chat}` });
   if (text(messages[0]?.content).startsWith("A new note was added")) return oldNotes(res, JSON.parse(text(messages[1].content)), text(messages[0].content).includes("\"unclear\""));
   if (text(messages[0]?.content).startsWith("You keep a company's shared memory")) return heard(res, JSON.parse(text(messages[1].content)));
@@ -37,7 +43,7 @@ http.createServer(async (req, res) => {
   console.log(JSON.stringify({ asked: asked.slice(0, 200), tools: tools.map((t) => t.function.name), name, results: results.map((r) => r.slice(0, 300)) }));
   const delta = next
     ? { role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name, arguments: next[2] } }] }
-    : { role: "assistant", content: said ?? (results.length ? `DONE ${results.at(-1).slice(0, 1500)}` : `ECHO ${asked.slice(-300)}`) };
+    : { role: "assistant", content: said ?? (asked.includes("SAY NOTHING") ? "Nothing new." : results.length ? `DONE ${results.at(-1).slice(0, 1500)}` : `ECHO ${asked.slice(-300)}`) };
   const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: 0.01 };
   const finish_reason = next ? "tool_calls" : "stop";
   const base = { id: "x", created: 1, model: "mock" };

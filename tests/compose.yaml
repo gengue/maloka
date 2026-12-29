@@ -13,6 +13,7 @@ services:
       ENVIRONMENT_IMAGES: "${ENVIRONMENT_IMAGES},workspace-env:0.1.17"
       GOOGLE_URL: http://llm:8090/google
       GOOGLE_CHAT_URL: http://llm:8090/google
+      GMAIL_URL: http://llm:8090
       CLICKUP_URL: http://llm:8090/clickup
       SLACK_URL: http://llm:8090/slack
       SMTP_URL: smtp://llm:8025

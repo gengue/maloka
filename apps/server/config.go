@@ -23,7 +23,7 @@ type Config struct {
 	Models                               []string // allowed models; the first is the default
 	Secret, OpenRouterKey, OpenRouterURL string
 	GoogleURL, GoogleChatURL, ClickUpURL string        // other addresses only for tests
-	SlackURL                             string        // the same
+	SlackURL, GmailURL                   string        // the same
 	Idle                                 time.Duration // after which an environment is turned off even with memory to spare
 	FreeMemory                           int           // % of the server's memory to keep free, turning off what nobody uses
 	Normal                               Size          // until an administrator changes it
@@ -70,6 +70,7 @@ func loadConfig() Config {
 		Models: list(get("MODELS", "")), Secret: get("APP_SECRET", ""), OpenRouterKey: get("OPENROUTER_API_KEY", ""),
 		OpenRouterURL: get("OPENROUTER_URL", "https://openrouter.ai"),
 		GoogleURL:     get("GOOGLE_URL", "https://accounts.google.com"), GoogleChatURL: get("GOOGLE_CHAT_URL", "https://chat.googleapis.com"),
+		GmailURL:   get("GMAIL_URL", "https://gmail.googleapis.com"),
 		ClickUpURL: get("CLICKUP_URL", "https://api.clickup.com"), SlackURL: get("SLACK_URL", "https://slack.com"),
 		Idle:    time.Duration(number("IDLE_MINUTES", "600", 1, 10_000)) * time.Minute,
 		SMTPURL: os.Getenv("SMTP_URL"), EmailFrom: os.Getenv("EMAIL_FROM"),

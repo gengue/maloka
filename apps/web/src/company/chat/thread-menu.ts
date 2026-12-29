@@ -1,8 +1,9 @@
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
-import { makeSkill } from "../catalog/make-skill";
+import { improveBot, makeSkill } from "../catalog/make-skill";
 import { isSimple, me } from "../shared/me";
+import { botOf } from "./chat-face";
 import { ofCompany } from "./plain";
 import { chatTitle, shareChat } from "../files/sharing";
 
@@ -22,12 +23,16 @@ const SIMPLE: Record<string, string> = {
 };
 const SHARE = "company:share";
 const SKILL = "company:skill";
+const IMPROVE = "company:improve";
 
 /** T3 Code's chat menu with ours in it, and without what only makes sense to someone who programs. */
 export function forMode<T extends string>(
   items: readonly ContextMenuItem<T>[],
   thread: EnvironmentThreadShell,
 ): readonly ContextMenuItem<T>[] {
+  const bot = botOf(thread);
+  // They read the chat, which until now only their own provider may have seen.
+  const how = used(thread).every(ofCompany) ? "" : " with company AI";
   const ours =
     me.space?.role === "viewer"
       ? []
@@ -35,10 +40,12 @@ export function forMode<T extends string>(
           { id: SHARE as T, label: "Share a copy", icon: "user-plus" },
           {
             id: SKILL as T,
-            // It reads the chat, which until now only their own provider may have seen.
-            label: used(thread).every(ofCompany) ? "Make a skill" : "Make a skill with company AI",
+            label: `Make a skill${how}`,
             icon: "sparkles",
           },
+          ...(bot && (bot.canPublish || !bot.private)
+            ? [{ id: IMPROVE as T, label: `Improve this bot${how}`, icon: "sparkles" }]
+            : []),
         ];
   if (!isSimple()) return [...ours, ...items];
   const known = items
@@ -57,6 +64,7 @@ const used = ({ modelSelection, providerInstanceHistory }: EnvironmentThreadShel
 export function companyAction(action: string, thread: EnvironmentThreadShell): boolean {
   if (action === SHARE) shareChat(thread, chatTitle(thread.title));
   else if (action === SKILL) void makeSkill(thread);
+  else if (action === IMPROVE) void improveBot(thread, botOf(thread)?.id);
   else return false;
   return true;
 }

@@ -61,7 +61,7 @@ What differs:
 - **Tools** go through port 8090 too. `connector_calls.go` adds the key of a connection and hides it in the answer. `notes.go` is the memory and `bots.go` gives work
   to bots.
 - **Own subscriptions** of Claude or ChatGPT go out through `egress.go`, straight to their provider.
-- **Messages from other places**, which are the [API](api.md), webhooks, Google Chat, ClickUp and email, start at step 4. The control plane writes to T3 Code by
+- **Messages from other places**, which are the [API](api.md), webhooks, emails that an automation waits for, Google Chat, ClickUp and email, start at step 4. The control plane writes to T3 Code by
   itself, with `internal/t3`.
 - **The library** (`library.go`) lists the work folder and compares when each file changed with when each chat was working, which T3 Code says. It also takes a
   picture of each version of a page or app, in the environment of its account, with the browser that the image has for T3 Code (`look.mjs`).
@@ -99,7 +99,7 @@ An environment runs whatever its agent decides, so nothing in it is trusted. Wha
 | Volume `<PREFIX>-shared` | What the control plane writes for environments: the catalog of each one, the company's folder, the code of apps | Yes |
 | | T3 Code's tokens, and the daily copies of the data of apps | No |
 
-Conversations live in the volumes. Postgres has only the copies that people share, and messages from webhooks, Google Chat, ClickUp and email until they are
+Conversations live in the volumes. Postgres has only the copies that people share, and messages from webhooks, Gmail, Google Chat, ClickUp and email until they are
 answered, so a backup can contain one that was waiting.
 
 ## Decisions

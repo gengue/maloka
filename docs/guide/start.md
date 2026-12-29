@@ -60,4 +60,4 @@ not use for seven days goes there by itself. Write in it again to bring it back.
 The **…** menu of a chat has the rest, such as **Pin**, **Rename**, **Remind me later**, [**Share a copy**](files-and-sharing.md),
 [**Make a skill**](bots-and-skills.md#make-one), **Archive** and **Delete**. Archived chats are in **Settings**, **Archived chats**.
 
-To be told when a chat finishes or needs you, turn on **Settings**, **Notifications**. It works on that device while the page is open.
+To be told when a chat finishes or needs you, turn on **Settings**, **Notifications**. It works on that device while the page is open. **Notify me** there [writes to you](automations.md#know-when-it-is-done) instead.

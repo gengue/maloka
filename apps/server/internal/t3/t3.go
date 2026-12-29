@@ -36,34 +36,56 @@ type Task struct {
 	LastRunInProgress        bool
 }
 
-// Busy says whether an agent is working, and which routines there are.
-func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, err error) {
+// Waiting is a chat that cannot go on without the person.
+type Waiting struct {
+	Thread, Title, Request string
+	Since                  time.Time
+}
+
+// Busy says whether an agent is working, which routines there are, and which chats wait for the person.
+func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, waits []Waiting, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	t, err := dial(ctx, address, token)
 	if err != nil {
-		return false, nil, err
+		return false, nil, nil, err
 	}
 	defer t.conn.CloseNow()
 
 	var list struct{ Tasks []Task }
 	if err := t.call(ctx, "scheduledTasks.subscribe", nil, &list); err != nil {
-		return false, nil, err
+		return false, nil, nil, err
 	}
 	var shell struct {
 		Kind     string
-		Snapshot struct{ Threads []struct{ Status string } }
+		Snapshot struct {
+			Threads []struct {
+				ID, Title, Status string
+				ArchivedAt        *time.Time
+				Lineage           struct{ RelationshipToParent string }
+				Asks              *struct {
+					ID, Kind  string
+					CreatedAt time.Time
+					Blocking  *bool
+				} `json:"pendingRuntimeRequest"`
+			}
+		}
 	}
 	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
-		return false, nil, err
+		return false, nil, nil, err
 	}
 	if shell.Kind != "snapshot" {
-		return false, nil, fmt.Errorf("unexpected %q", shell.Kind)
+		return false, nil, nil, fmt.Errorf("unexpected %q", shell.Kind)
 	}
 	for _, thread := range shell.Snapshot.Threads {
 		busy = busy || slices.Contains([]string{"preparing", "queued", "starting", "running"}, thread.Status)
+		// What a helper asks goes to the chat that gave it the work, and a sign-in is renewed without anyone.
+		if asks := thread.Asks; asks != nil && asks.Kind != "auth_refresh" && (asks.Blocking == nil || *asks.Blocking) &&
+			thread.ArchivedAt == nil && thread.Lineage.RelationshipToParent != "subagent" {
+			waits = append(waits, Waiting{thread.ID, thread.Title, asks.ID, asks.CreatedAt})
+		}
 	}
-	return busy, list.Tasks, nil
+	return busy, list.Tasks, waits, nil
 }
 
 // Question is a message for a chat. Its numbers are chosen by whoever asks, so asking again after a failure does no harm.
@@ -76,6 +98,7 @@ type Question struct {
 var (
 	ErrChatGone = errors.New("the chat is not there anymore")
 	ErrAsked    = errors.New("the agent could not finish")
+	ErrNoAnswer = fmt.Errorf("%w: it gave no answer", ErrAsked) // it finished, and wrote nothing
 )
 
 // Ask puts a message in a chat, or starts one with it, and waits for the answer.
@@ -186,6 +209,21 @@ func Stop(ctx context.Context, address, token, thread string) error {
 		return err
 	}
 	return t.command(ctx, map[string]any{"type": "thread.stop", "threadId": thread})
+}
+
+// Settle puts a chat away, unless someone went on with it after this message.
+func Settle(ctx context.Context, address, token, thread, message string) error {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return err
+	}
+	defer t.conn.CloseNow()
+	chat, err := t.chat(ctx, thread)
+	if err != nil {
+		return err
+	}
+	run, _ := chat.run(message)
+	return t.command(ctx, map[string]any{"type": "thread.settle", "threadId": thread, "expectedLatestRunId": run})
 }
 
 // Create makes an empty chat.
@@ -313,11 +351,11 @@ func Last(ctx context.Context, address, token, thread string) (done bool, answer
 	return chat.outcome(last)
 }
 
-// Ran finds what a routine answered in its last run.
-func Ran(ctx context.Context, address, token string, task Task) (string, error) {
+// Ran finds what a routine answered in its last run. It is quiet if it showed nothing at all, not even a page.
+func Ran(ctx context.Context, address, token string, task Task) (answer string, quiet bool, err error) {
 	t, err := dial(ctx, address, token)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer t.conn.CloseNow()
 	var shell struct {
@@ -325,13 +363,15 @@ func Ran(ctx context.Context, address, token string, task Task) (string, error) 
 			Threads []struct {
 				ID        string
 				UpdatedAt time.Time
+				Quiet     bool   `json:"latestRunQuiet"`
+				Run       string `json:"latestRunId"`
 			}
 		}
 	}
 	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
-		return "", err
+		return "", false, err
 	}
-	answer, latest := "", time.Time{}
+	latest := time.Time{}
 	for _, thread := range shell.Snapshot.Threads {
 		if task.LastRunAt == nil || thread.UpdatedAt.Before(*task.LastRunAt) {
 			continue
@@ -343,11 +383,12 @@ func Ran(ctx context.Context, address, token string, task Task) (string, error) 
 		for _, m := range chat.Messages {
 			if m.ScheduledTaskID == task.ID && m.CreatedAt.After(latest) {
 				_, answer, _ = chat.outcome(m.ID)
-				latest = m.CreatedAt
+				run, _ := chat.run(m.ID)
+				quiet, latest = thread.Quiet && thread.Run == run, m.CreatedAt
 			}
 		}
 	}
-	return answer, nil
+	return answer, quiet, nil
 }
 
 // Work is when a chat was working, and on which files if it said so. "To" is empty while it goes on.
@@ -579,9 +620,15 @@ func (c Chat) outcome(message string) (done bool, answer string, err error) {
 		return true, "", fmt.Errorf("%w: %s", ErrAsked, cmp.Or(c.failure(run), status))
 	}
 	if answer = c.answer(run); answer == "" {
-		err = fmt.Errorf("%w: it gave no answer", ErrAsked)
+		err = ErrNoAnswer
 	}
 	return true, answer, err
+}
+
+// Asks says what the chat is waiting for, if it still is.
+func (c Chat) Asks(request string) (text string, waits bool) {
+	c.Requests = slices.DeleteFunc(slices.Clone(c.Requests), func(r struct{ ID, Status string }) bool { return r.ID != request || r.Status != "pending" })
+	return c.asks(), len(c.Requests) > 0
 }
 
 // Working says whether its agent is busy.

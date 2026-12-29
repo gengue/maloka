@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/smtp"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,8 +72,19 @@ func (a *App) setNotices(w http.ResponseWriter, r *http.Request, account db.User
 	return nil
 }
 
-// tellRuns tells those who asked about each run of a routine that has finished since the last look.
-func (a *App) tellRuns(ctx context.Context, id int64, address, token string, tasks []t3.Task) error {
+// quietRule is how work that nobody is waiting for ends in silence. Without a word it cannot: OpenCode then asks for one.
+const quietRule = "If this work started on its own and there is nothing the person needs to know or do, answer only: Nothing new."
+
+func nothingNew(answer string) bool {
+	return strings.EqualFold(strings.Trim(answer, " \n.*_`\""), "nothing new")
+}
+
+// waitingLong is how long a chat waits before the person hears of it: they may be in front of it.
+const waitingLong = 5 * time.Minute
+
+// tellNews tells those who asked about each run of a routine that has finished since the last look, and about each chat
+// that waits for them.
+func (a *App) tellNews(ctx context.Context, id int64, address, token string, tasks []t3.Task, waits []t3.Waiting) error {
 	people, err := a.q.Notices(ctx, id)
 	if err != nil || len(people) == 0 {
 		return err
@@ -92,10 +104,11 @@ func (a *App) tellRuns(ctx context.Context, id int64, address, token string, tas
 		return err
 	}
 	type news struct {
-		at   time.Time
-		text string
+		at                time.Time
+		title, text, chat string
 	}
 	var all []news
+	found := false
 	for _, task := range tasks {
 		if task.LastRunAt == nil {
 			continue
@@ -104,36 +117,82 @@ func (a *App) tellRuns(ctx context.Context, id int64, address, token string, tas
 			now[task.ID] = before[task.ID]
 			continue
 		}
-		now[task.ID] = *task.LastRunAt
-		answer, err := t3.Ran(ctx, address, token, task)
+		now[task.ID], found = *task.LastRunAt, true
+		answer, quiet, err := t3.Ran(ctx, address, token, task)
 		if err != nil {
 			return err
 		}
-		if answer == "" {
-			answer = "Finished."
-			if task.LastRunStatus == "failed" {
-				answer = "It failed."
-			}
+		if task.LastRunStatus == "failed" {
+			answer = cmp.Or(answer, "It failed.")
+		} else if quiet || nothingNew(answer) {
+			continue
 		}
-		all = append(all, news{*task.LastRunAt, "**" + task.Title + "**\n\n" + answer})
+		all = append(all, news{at: *task.LastRunAt, title: task.Title, text: cmp.Or(answer, "Finished.")})
 	}
-	if len(all) == 0 {
+	for _, wait := range waits {
+		key := "waits:" + wait.Request
+		if at, told := before[key]; told {
+			now[key] = at
+			continue
+		}
+		if time.Since(wait.Since) < waitingLong {
+			continue
+		}
+		chat, err := t3.Read(ctx, address, token, wait.Thread)
+		if err != nil {
+			return err
+		}
+		question, still := chat.Asks(wait.Request)
+		if !still {
+			continue
+		}
+		now[key], found = wait.Since, true
+		all = append(all, news{wait.Since, wait.Title, cmp.Or(question, "It needs your OK."), wait.Thread})
+	}
+	if !found {
 		return nil
 	}
 	// Written down first: a message that is lost is better than one that comes every minute.
 	if err := a.q.SetTold(ctx, db.SetToldParams{UserID: id, Told: encode(now)}); err != nil {
 		return err
 	}
+	if len(all) == 0 {
+		return nil
+	}
+	account, err := a.q.User(ctx, id)
+	if err != nil {
+		return err
+	}
 	for _, one := range all {
-		for _, p := range people {
-			if one.at.After(p.Since) {
-				if err := a.tell(ctx, p.User, one.text); err != nil {
-					log.Printf("telling person %d: %v", p.User.ID, err)
-				}
-			}
-		}
+		a.tellThem(ctx, account, slices.DeleteFunc(slices.Clone(people), func(p db.NoticesRow) bool { return !one.at.After(p.Since) }), one.title, one.text, one.chat)
 	}
 	return nil
+}
+
+// tellAll tells whoever asked for this account's notices.
+func (a *App) tellAll(ctx context.Context, account db.User, title, text, chat string) {
+	people, err := a.q.Notices(ctx, account.ID)
+	if err != nil {
+		log.Printf("telling account %d: %v", account.ID, err)
+	}
+	a.tellThem(ctx, account, people, title, text, chat)
+}
+
+func (a *App) tellThem(ctx context.Context, account db.User, people []db.NoticesRow, title, text, chat string) {
+	if len(people) == 0 {
+		return
+	}
+	text = "**" + title + "**\n\n" + text
+	if chat != "" {
+		if link := a.chatLink(ctx, account, chat); link != "" {
+			text += "\n\n[Open the chat](" + link + ")"
+		}
+	}
+	for _, p := range people {
+		if err := a.tell(ctx, p.User, text); err != nil {
+			log.Printf("telling person %d: %v", p.User.ID, err)
+		}
+	}
 }
 
 func (a *App) tell(ctx context.Context, user db.User, text string) error {
@@ -162,7 +221,7 @@ func (a *App) email(to, markdown string) error {
 	}
 	subject, body, _ := strings.Cut(asText(markdown), "\r\n")
 	message := "From: " + a.EmailFrom + "\r\nTo: " + to + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", strings.Join(strings.Fields(subject), " ")) +
-		"\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" +
+		"\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\nAuto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" +
 		strings.TrimLeft(body, "\r\n") + "\r\n" + a.AppURL + "\r\n"
 	return deliver(server, a.EmailFrom, to, message)
 }

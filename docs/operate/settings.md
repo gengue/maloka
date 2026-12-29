@@ -94,4 +94,4 @@ Variables that begin with `RESTIC_`, `AWS_`, `B2_` or `AZURE_`, and `GOOGLE_PROJ
 `PREFIX` and `SUBNET` [cannot change later](install.md#1-prepare-the-server).
 
 `compose.yaml` sets `DATABASE_URL` and `SHARED_VOLUME` itself. `WEB_DIR` (`/web`) and `SHARED_DIR` (`/shared`) are folders of the image.
-`OPENROUTER_URL`, `GOOGLE_URL`, `GOOGLE_CHAT_URL`, `CLICKUP_URL` and `SLACK_URL` point to those services and are changed only by the tests.
+`OPENROUTER_URL`, `GOOGLE_URL`, `GOOGLE_CHAT_URL`, `GMAIL_URL`, `CLICKUP_URL` and `SLACK_URL` point to those services and are changed only by the tests.

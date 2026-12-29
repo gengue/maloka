@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -104,25 +105,64 @@ func (a *App) called(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go a.answerHook(context.WithoutCancel(r.Context()), db.HookCallsLeftRow{
-		Hook: db.Hook{ID: hook.ID, AccountID: hook.AccountID, Title: hook.Title, Text: hook.Text}, Delivery: delivery, ThreadID: thread, Body: body})
+		Hook: db.Hook{ID: hook.ID, AccountID: hook.AccountID, AuthorID: hook.AuthorID, Title: hook.Title, Text: hook.Text}, Delivery: delivery, ThreadID: thread, Body: body})
 }
 
+// hooksAtOnce is how many an account works on together. Many can arrive in a moment.
+const hooksAtOnce = 3
+
 func (a *App) answerHook(ctx context.Context, c db.HookCallsLeftRow) {
-	state := "done"
-	account, err := a.q.User(ctx, c.Hook.AccountID)
+	places, _ := a.hookTurns.LoadOrStore(c.Hook.AccountID, make(chan struct{}, hooksAtOnce))
+	turn := places.(chan struct{})
+	turn <- struct{}{}
+	defer func() { <-turn }()
+	state, answer := "done", ""
+	may, err := a.q.MayUse(ctx, db.MayUseParams{Person: c.Hook.AuthorID, Account: c.Hook.AccountID}) // it may have waited for long
+	if err == nil && !may {
+		err = errors.New("its author may not use this account anymore")
+	}
+	var account db.User
 	if err == nil {
-		_, err = a.asks(ctx, account, true, t3.Question{Thread: c.ThreadID, Message: numbered(a.Secret, "hook-message:"+itoa(c.Hook.ID)+":"+c.Delivery, 0), Title: c.Hook.Title, Text: hookText(c.Hook.Text, c.Body)})
+		account, err = a.q.User(ctx, c.Hook.AccountID)
+	}
+	message := numbered(a.Secret, "hook-message:"+itoa(c.Hook.ID)+":"+c.Delivery, 0)
+	if err == nil {
+		answer, err = a.asks(ctx, account, true, t3.Question{Thread: c.ThreadID, Message: message, Title: c.Hook.Title, Text: hookText(c.Hook.Text, c.Body) + "\n\n" + quietRule})
 	}
 	if ctx.Err() != nil {
 		return // the server is ending: the next one does it
 	}
-	if err != nil {
+	quiet := errors.Is(err, t3.ErrNoAnswer) || err == nil && nothingNew(answer)
+	if err != nil && !quiet {
 		log.Printf("hook %d: %v", c.Hook.ID, err)
 		state = "failed"
 	}
 	if err := a.q.EndHookCall(ctx, db.EndHookCallParams{HookID: c.Hook.ID, Delivery: c.Delivery, State: state}); err != nil {
 		log.Println("hook:", err)
+		return // the next start finds it, and tells
 	}
+	if !may {
+		return
+	}
+	if quiet { // nobody has to look at it
+		if err := a.putAway(ctx, account.ID, c.ThreadID, message); err != nil {
+			log.Printf("hook %d: %v", c.Hook.ID, err)
+		}
+		return
+	}
+	if state == "failed" {
+		answer = "It failed."
+	}
+	a.tellAll(ctx, account, c.Hook.Title, answer, c.ThreadID)
+}
+
+func (a *App) putAway(ctx context.Context, account int64, thread, message string) error {
+	defer a.envs.Use(account)()
+	address, token, err := a.envs.Start(ctx, account, false)
+	if err != nil {
+		return err
+	}
+	return t3.Settle(ctx, address, token, thread, message)
 }
 
 // resumeHooks does what was accepted before a restart. It looks before new calls can arrive, or it would do those twice.

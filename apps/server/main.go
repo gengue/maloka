@@ -41,6 +41,7 @@ type App struct {
 	catalogue   catalogue
 	renewals    singleflight.Group
 	icons       singleflight.Group                                                                    // one choice at a time for each item
+	hookTurns   sync.Map                                                                              // by account, a place for each hook's work at a time
 	feedbackNow chan struct{}                                                                         // to look at once for what an app has to get
 	updates     sync.Mutex                                                                            // held while a program is changed for another version
 	asks        func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
@@ -116,7 +117,7 @@ func main() {
 	}
 	app.auth = &Auth{Config: config, q: app.q, provider: provider(config.Issuer), arrived: func(user db.User) { go app.learn(user) }}
 	app.envs = newEnvironments(config, app.q)
-	app.envs.ran = app.tellRuns
+	app.envs.news = app.tellNews
 	if err := app.envs.learnPlaces(ctx); err != nil {
 		log.Fatal(err)
 	}
@@ -148,6 +149,7 @@ func main() {
 	go app.watchTools(ctx)
 	go app.resume(ctx)
 	go app.mailboxes(ctx)
+	go app.watchMail(ctx)
 	go app.listening.Watch(ctx)
 	go app.pickIcons(ctx)
 	go app.watchFeedback(ctx)

@@ -450,7 +450,7 @@ delete from connections where connector_id = $1 and user_id is not distinct from
 
 -- name: Hooks :many
 select h.id, h.title, coalesce((select max(c.at) from hook_calls c where c.hook_id = h.id), 'epoch')::timestamptz as used_at
-from hooks h where h.account_id = $1 order by h.title;
+from hooks h where h.account_id = $1 and h.mail is null order by h.title;
 
 -- name: HookAt :one
 -- Whoever made it has to be still allowed there.
@@ -479,6 +479,47 @@ update hook_calls c set state = 'failed', body = null from hooks h where h.id = 
 
 -- name: HookCallsLeft :many
 select sqlc.embed(h), c.delivery, c.thread_id, c.body from hook_calls c join hooks h on h.id = c.hook_id where c.state = 'working' order by c.at;
+
+-- name: MayUse :one
+select may_use(sqlc.arg(person), sqlc.arg(account));
+
+-- name: MailHooks :many
+-- Those to look for now.
+select sqlc.embed(h), (select count(*) from hook_calls c where c.hook_id = h.id and c.at > now() - interval '1 hour') as lately
+from hooks h where h.mail is not null and not h.paused and may_use(h.author_id, h.account_id) order by h.account_id, h.id;
+
+-- name: MailHooksOf :many
+select h.id, h.title, h.text, coalesce(h.mail, '{}')::jsonb as mail, (not h.paused)::bool as "on", h.trouble, coalesce(c.state, '')::text as state, coalesce(c.thread_id, '')::text as chat, coalesce(c.at, 'epoch')::timestamptz as used_at
+from hooks h left join lateral (select * from hook_calls c where c.hook_id = h.id order by c.at desc limit 1) c on true
+where h.account_id = $1 and h.mail is not null order by h.title, h.id;
+
+-- name: AddMailHook :one
+insert into hooks (account_id, author_id, title, text, mail) values ($1, $2, $3, $4, $5) returning id;
+
+-- name: ChangeMailHook :execrows
+-- For other emails, it begins now.
+update hooks h set author_id = sqlc.arg(author_id), title = $3, text = $4, mail = sqlc.arg(mail), trouble = '',
+  since = case when h.mail <> sqlc.arg(mail) then now() else h.since end,
+  read_to = case when h.mail <> sqlc.arg(mail) then now() else h.read_to end
+where h.id = $1 and h.account_id = $2 and h.mail is not null;
+
+-- name: PauseMailHook :exec
+-- Turned on again, it begins now.
+update hooks set author_id = sqlc.arg(author_id), paused = sqlc.arg(paused), trouble = '', since = now(), read_to = now()
+where id = $1 and account_id = $2 and mail is not null and paused <> sqlc.arg(paused);
+
+-- name: MailCalls :many
+select delivery from hook_calls where hook_id = $1 and delivery = any(sqlc.arg(deliveries)::text[]);
+
+-- name: AddMailCall :execrows
+-- Once, also if it failed. Not if it was paused or changed since it was read.
+insert into hook_calls (hook_id, delivery, thread_id, body)
+select h.id, sqlc.arg(delivery), sqlc.arg(thread_id), sqlc.arg(body) from hooks h
+where h.id = $1 and not h.paused and h.since = $2 and h.text = sqlc.arg(text) and h.author_id = sqlc.arg(author_id) for share
+on conflict (hook_id, delivery) do nothing;
+
+-- name: MailRead :exec
+update hooks set read_to = $3, trouble = $4 where id = $1 and since = $2;
 
 -- name: UsageOf :many
 select date_trunc('day', at)::timestamptz as day, sum(usd)::float8 as usd

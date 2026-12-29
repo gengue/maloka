@@ -45,7 +45,7 @@ type Environments struct {
 	folder      sync.Mutex    // held while writing the company folder
 	tools       sync.Mutex    // held while using the copies of uploaded programs
 	authorities []byte        // that an environment trusts: the usual ones and our way out
-	ran         func(ctx context.Context, id int64, address, token string, tasks []t3.Task) error
+	news        func(ctx context.Context, id int64, address, token string, tasks []t3.Task, waits []t3.Waiting) error
 }
 
 // hostname is what T3 Code's own apps call an environment.
@@ -60,7 +60,7 @@ type environment struct {
 	server  atomic.Int64 // where it is, 0 if nowhere yet
 	moving  atomic.Bool  // it is on its way to another, and cannot be used
 	catalog sync.Mutex   // held while writing the catalog
-	telling sync.Mutex   // held while finding out what to tell about its routines
+	telling sync.Mutex   // held while finding out what to tell about it
 
 	lock  sync.Mutex   // held while starting or stopping
 	calls atomic.Int32 // to AI, that an app has going on
@@ -709,7 +709,7 @@ func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool,
 	if err != nil {
 		return false, false, err
 	}
-	busy, tasks, err := t3.Busy(ctx, address, token)
+	busy, tasks, waits, err := t3.Busy(ctx, address, token)
 	if err != nil {
 		return false, false, err
 	}
@@ -725,8 +725,8 @@ func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool,
 			return false, false, err
 		}
 	}
-	if err := e.ran(ctx, id, address, token, tasks); err != nil {
-		log.Printf("environment %d: automations: %v", id, err)
+	if err := e.news(ctx, id, address, token, tasks, waits); err != nil {
+		log.Printf("environment %d: notices: %v", id, err)
 	}
 	return busy, slices.ContainsFunc(tasks, func(t t3.Task) bool { return t.Enabled }), nil
 }

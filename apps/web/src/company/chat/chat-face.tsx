@@ -2,9 +2,11 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { ASSISTANT, Avatar } from "../shared/avatar";
-import { isMain, nameFor, useMyBots } from "./main-chat";
+import type { Item } from "../shared/api";
+import { isMain, nameFor, useBots, useMyBots } from "./main-chat";
 import { isSimple } from "../shared/me";
 
+const SUBTHREAD = "thread:delegated-task:";
 const KEPT = "company:chat-bots";
 
 /** Which bot each chat was started with. A chat's title loses it, so it is kept on this device. */
@@ -18,6 +20,15 @@ const botIn = (text: string) => /^\s*\$bot-([\w-]+)/.exec(text)?.[1];
 export function useBotOf() {
   const known = useChatBots();
   return (chat: { id: string; title: string }) => known[chat.id] ?? botIn(chat.title);
+}
+
+/** The same, for what is not a component. */
+export function botOf({ id, title }: { id: string; title: string }): Item | undefined {
+  const slug = useChatBots.getState()[id] ?? botIn(title);
+  // Chats that the assistant gave to a bot are called like it.
+  return useBots
+    .getState()
+    .find((one) => (id.startsWith(SUBTHREAD) ? one.title === title : one.slug === slug));
 }
 
 /** Learns the bot of the open chat from its first message, once that is here: a long chat loads its end first. */
@@ -39,7 +50,7 @@ export function useFace(chat: string, title: string) {
   const bots = useMyBots();
   const slug = useChatBots((known) => known[chat]) ?? botIn(title);
   if (isMain(chat)) return { icon: ASSISTANT, name: "", title: "Assistant" };
-  const subthread = chat.startsWith("thread:delegated-task:");
+  const subthread = chat.startsWith(SUBTHREAD);
   // Chats of bots are called like them.
   const named = subthread && bots.find((one) => one.title === title);
   if (named) return { icon: named.settings.icon, name: named.slug, title };

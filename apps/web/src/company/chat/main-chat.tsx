@@ -57,7 +57,7 @@ export function useChats(): EnvironmentThreadShell[] {
 export const WORKING = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 /** The bots one has, asked for once for every place that shows their faces: each chat and each answer is one. */
-const useBots = create<Item[]>(() => []);
+export const useBots = create<Item[]>(() => []);
 const FRESH = 30_000;
 let asked = 0;
 let turn = 0;

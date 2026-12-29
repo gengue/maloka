@@ -1,4 +1,4 @@
-// Stand-ins for Google Chat, Slack and ClickUp: they check what they are asked with, and remember what was written.
+// Stand-ins for Google Chat, Gmail, Slack and ClickUp: they check what they are asked with, and remember what was written.
 // "/said" gives that back to the tests, and "/sign" signs a request the way Google does.
 import net from "node:net";
 import { createSign, createVerify, generateKeyPairSync } from "node:crypto";
@@ -7,7 +7,7 @@ const google = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const account = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const base = "http://llm:8090/google";
 const part = (value) => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
-const said: any[] = [], groups = {}, channels = {}, webhooks = new Map();
+const said: any[] = [], mails: any[] = [], groups = {}, channels = {}, webhooks = new Map();
 const CLICKUP = { token: "pk_test", bot: 7001, secret: "whsec" };
 
 export function outside(req, res, body) {
@@ -48,6 +48,18 @@ export function outside(req, res, body) {
     const found = group.messages.filter((m) => (after ? Date.parse(m.createTime) > Date.parse(after) && Date.parse(m.createTime) < Date.parse(before) : m.thread.name === thread));
     const from = Number(url.searchParams.get("pageToken") || 0); // two at a time
     return send({ messages: found.slice(from, from + 2), ...(from + 2 < found.length && { nextPageToken: String(from + 2) }) });
+  }
+  // People's Gmail, with the emails that a test puts there. It finds what is after a moment, by its sender's domain and by its subject.
+  if (path === "/mails") return mails.push(...json()), send({});
+  if (path.startsWith("/gmail/v1/users/me/")) {
+    if (req.headers.authorization !== "Bearer mail-token") return send({}, 401);
+    const at = path.slice("/gmail/v1/users/me/".length), one = mails.find((m) => at === `messages/${m.id}`);
+    if (at === "profile") return send({ emailAddress: "ana@example.test" });
+    if (one) return send(one);
+    const q = url.searchParams.get("q")!, after = Number(q.match(/after:(\d+)/)![1]) * 1000, subject = q.match(/subject:"([^"]*)"/)?.[1], from = q.match(/ from:\(([^)]*)\)/)?.[1]?.split(" OR ");
+    const head = (m, name: string) => m.payload.headers.find((h) => h.name === name).value;
+    const found = mails.filter((m) => Number(m.internalDate) >= after && (!subject || head(m, "Subject").includes(subject)) && (!from || from.some((f) => head(m, "From").includes(f)))).reverse();
+    return send(found.length ? { messages: found.map(({ id }) => ({ id })) } : { resultSizeEstimate: 0 });
   }
   // Slack says everything with 200, the newest first, and a thread's answers only when asked for that thread.
   if (path === "/channels") return Object.assign(channels, json()), send({});

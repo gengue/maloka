@@ -221,6 +221,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		Publish                              bool
 		Private                              bool   // only for whoever writes it, until they share it
 		Task                                 string // the automation of theirs that it is made from
+		Base                                 int64  // the version that it changes
 	}
 	if err := read(r, &in); err != nil {
 		return err
@@ -339,6 +340,9 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		}
 		if (item.GroupID == nil) != (in.GroupID == nil) || item.GroupID != nil && *item.GroupID != *in.GroupID {
 			return problem{http.StatusConflict, "That name is already in use."}
+		}
+		if in.Base != 0 && item.CurrentRevision != nil && *item.CurrentRevision != in.Base {
+			return problem{http.StatusConflict, "Someone changed it meanwhile. Close it and open it again."}
 		}
 		revision, err := q.Propose(ctx, db.ProposeParams{ItemID: item.ID, Title: in.Title, Description: in.Description, Body: in.Body,
 			Files: encode(orEmpty(in.Files)), Needs: append([]string{}, in.Needs...), Schedule: orNull(in.Schedule), AuthorID: user.ID, Settings: []byte(cmp.Or(string(in.Settings), "{}"))})

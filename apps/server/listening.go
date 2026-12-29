@@ -81,48 +81,15 @@ type chatMessage struct {
 	Reply              bool
 }
 
-var (
-	errNotConnected = errors.New("it is not connected")
-	errNotInGroup   = errors.New("not in this group")
-)
+var errNotInGroup = errors.New("not in this group")
 
 func (l *Listening) forEveryone(ctx context.Context, g chatGroup) (bool, error) {
 	known, err := setting[[]string](ctx, l.q, "company-audiences")
 	return g.Audience == "" || slices.Contains(known, g.Audience), err
 }
 
-// connection is the person's own to this app, if the company has one. Without its key, they still have to sign in.
-func (l *Listening) connection(ctx context.Context, app chatApp, user int64) (id int64, key string, err error) {
-	connectors, err := l.q.ConnectorsFor(ctx, user)
-	if err != nil {
-		return 0, "", err
-	}
-	for _, c := range connectors {
-		if c.Access != "account" || c.OwnerID != nil {
-			continue
-		}
-		var door Door
-		if err := l.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
-			return 0, "", err
-		}
-		if !slices.Contains(door.Scopes, app.scope) {
-			continue
-		}
-		id = c.ID
-		if !c.Ready {
-			continue
-		}
-		key, err := l.tokenOf(ctx, c, &user, "")
-		if ended(err) {
-			return id, "", errNotConnected
-		}
-		return id, key, err
-	}
-	return id, "", errNotConnected
-}
-
 func (l *Listening) sourceOf(ctx context.Context, app chatApp, user int64) (chatSource, error) {
-	_, key, err := l.connection(ctx, app, user)
+	_, key, err := l.ownConnection(ctx, app.scope, user)
 	if err != nil {
 		return nil, err
 	}
@@ -448,7 +415,7 @@ func (l *Listening) open(w http.ResponseWriter, r *http.Request, user db.User) e
 		each.Go(func() error {
 			one := &out[i]
 			*one = offer{Title: app.Title, Places: app.places, Groups: []group{}}
-			id, key, err := l.connection(ctx, app, user.ID)
+			id, key, err := l.ownConnection(ctx, app.scope, user.ID)
 			one.Connector = id
 			var groups []chatGroup
 			if err == nil {

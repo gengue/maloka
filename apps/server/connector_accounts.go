@@ -296,3 +296,35 @@ func (a *App) disconnect(w http.ResponseWriter, r *http.Request, user db.User) e
 }
 
 func whichSignsIn(access string) bool { return access == "account" || access == "shared" }
+
+var errNotConnected = errors.New("it is not connected")
+
+// ownConnection is the account's own sign-in that allows something, if the company has such a connection. Without its key, they still have to sign in.
+func (a *App) ownConnection(ctx context.Context, scope string, account int64) (id int64, key string, err error) {
+	connectors, err := a.q.ConnectorsFor(ctx, account)
+	if err != nil {
+		return 0, "", err
+	}
+	for _, c := range connectors {
+		if c.Access != "account" || c.OwnerID != nil {
+			continue
+		}
+		var door Door
+		if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
+			return 0, "", err
+		}
+		if !slices.Contains(door.Scopes, scope) {
+			continue
+		}
+		id = c.ID
+		if !c.Ready {
+			continue
+		}
+		key, err := a.tokenOf(ctx, c, &account, "")
+		if ended(err) {
+			return id, "", errNotConnected
+		}
+		return id, key, err
+	}
+	return id, "", errNotConnected
+}

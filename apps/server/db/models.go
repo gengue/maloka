@@ -228,6 +228,11 @@ type Hook struct {
 	Address   []byte    `json:"address"`
 	Secret    []byte    `json:"secret"`
 	CreatedAt time.Time `json:"createdAt"`
+	Mail      []byte    `json:"mail"`
+	Paused    bool      `json:"paused"`
+	Since     time.Time `json:"since"`
+	ReadTo    time.Time `json:"readTo"`
+	Trouble   string    `json:"trouble"`
 }
 
 type HookCall struct {

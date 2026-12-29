@@ -32,6 +32,8 @@ import { BLANK, ItemEditor } from "../catalog/item-editor";
 import { ItemPeople } from "../catalog/item-people";
 import { ItemView } from "../catalog/item-view";
 import { Hooks } from "./hooks";
+import { type Mail, type MailFilter, MailFields, MailRow, saveMail, useMail } from "./mail";
+import { NotifyMe } from "../account/notify-me";
 import { Look } from "../shared/look";
 import { me } from "../shared/me";
 import { Needs, needsOf, trusted } from "../catalog/needs";
@@ -60,6 +62,8 @@ type Draft = {
   schedule: ScheduledTask["schedule"];
   /** What it is a copy of. */
   from?: Item;
+  /** It starts when an email arrives, and not by its schedule. */
+  mail?: MailFilter & { id?: number };
 };
 
 const MORNING: Schedule = { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] };
@@ -77,6 +81,7 @@ export function AutomationsPage() {
 function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const [catalog, reloadCatalog] = useApi<Catalog>("catalog");
   const [copied, reloadCopied] = useApi<Copied[]>("automations");
+  const [mail, reloadMail] = useMail();
   const reload = () => Promise.all([reloadCatalog(), reloadCopied()]);
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = useNavigate();
@@ -102,6 +107,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const [shownId, setShown] = useState<number>();
 
   const tasks = query.data?.tasks ?? [];
+  const mails = mail?.automations ?? [];
   const zone = query.data?.timeZone;
   const shown = catalog?.items.find((item) => item.id === shownId);
   const itemOf = (id: number | undefined) => catalog?.items.find((item) => item.id === id);
@@ -130,20 +136,39 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
     return result._tag === "Success";
   };
 
+  /** What an automation requires has to be there when it runs. */
+  const addNeeded = async (needs: string[]) => {
+    for (const item of catalog?.items ?? []) {
+      if (item.kind === "skill" && needs.includes(item.slug) && !item.mine) {
+        if (!trusted(item)) return false;
+        await api(`catalog/${item.id}/mine`, "PUT");
+      }
+    }
+    return true;
+  };
   const save = async (next: Draft) => {
+    if (next.mail) {
+      if (!(await addNeeded(next.needs))) return;
+      const { id, from, subject } = next.mail;
+      await saveMail(
+        {
+          title: next.title,
+          text: withNeeds(next.prompt, next.needs),
+          mail: { from, subject },
+        },
+        id,
+      );
+      close();
+      void reloadMail();
+      return;
+    }
     const model = scheduledTaskDefaultModel(
       { settings, providers, managedPolicy },
       project ?? null,
     );
     if (!project || (!next.task && !model))
       throw new Error("The assistant is still starting. Try again.");
-    // What an automation requires has to be there when it runs.
-    for (const item of catalog?.items ?? []) {
-      if (item.kind === "skill" && next.needs.includes(item.slug) && !item.mine) {
-        if (!trusted(item)) return;
-        await api(`catalog/${item.id}/mine`, "PUT");
-      }
-    }
+    if (!(await addNeeded(next.needs))) return;
     const old = next.task;
     const id = old?.id ?? crypto.randomUUID();
     const input = {
@@ -211,16 +236,16 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
       }
     >
       <Section title="Your automations">
-        {query.isSuccess && tasks.length === 0 ? (
+        {query.isSuccess && mail && tasks.length + mails.length === 0 ? (
           <Empty
             icon={AlarmClockIcon}
             title="Tasks that run on their own"
-            actions={<Examples onPick={setDraft} />}
+            actions={<Examples mail={mail} onPick={setDraft} />}
           >
             For example a summary every morning. Start from one of these, or write your own.
           </Empty>
         ) : null}
-        {tasks.length > 0 ? (
+        {tasks.length + mails.length > 0 ? (
           <List>
             {tasks.map((task) => {
               const from = copyOf(task);
@@ -332,7 +357,24 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
                 </Row>
               );
             })}
-            <TellMe />
+            {mails.map((one) => (
+              <MailRow
+                key={one.id}
+                one={one}
+                connector={mail?.connector ?? 0}
+                environmentId={environmentId}
+                onEdit={() =>
+                  setDraft({
+                    title: one.title,
+                    ...splitNeeds(one.text),
+                    schedule: MORNING,
+                    mail: { ...one.mail, id: one.id },
+                  })
+                }
+                onChanged={() => void reloadMail()}
+              />
+            ))}
+            <NotifyMe />
           </List>
         ) : null}
       </Section>
@@ -377,6 +419,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
         <Editor
           key={open.from?.id}
           draft={open}
+          mail={mail}
           items={catalog.items.filter((item) => item.revision > 0)}
           zone={zone}
           onClose={close}
@@ -474,9 +517,25 @@ const EXAMPLES: Draft[] = [
   },
 ];
 
-const Examples = ({ onPick }: { onPick: (example: Draft) => void }) => (
+const NEW_MAIL = { from: "", subject: "" };
+const DRAFTS: Draft = {
+  title: "Draft answers",
+  prompt:
+    "If this email asks me for something, tell me what in one sentence and leave a draft of the answer in Gmail.",
+  needs: [],
+  schedule: MORNING,
+  mail: NEW_MAIL,
+};
+
+const Examples = ({
+  mail,
+  onPick,
+}: {
+  mail: Mail | undefined;
+  onPick: (example: Draft) => void;
+}) => (
   <div className="flex flex-wrap gap-2">
-    {EXAMPLES.map((example) => (
+    {(mail?.connector ? [...EXAMPLES, DRAFTS] : EXAMPLES).map((example) => (
       <Button
         key={example.title}
         type="button"
@@ -490,36 +549,9 @@ const Examples = ({ onPick }: { onPick: (example: Draft) => void }) => (
   </div>
 );
 
-function TellMe() {
-  const { how, first } = me.notices;
-  const [on, setOn] = useState(me.notices.on);
-  if (how === "" && first === "") return null;
-  const change = (next: boolean) =>
-    api("notices", "PUT", { on: next }).then(() => {
-      me.notices.on = next;
-      setOn(next);
-    }, failed);
-  return (
-    <Row>
-      <div className="min-w-0 flex-1">
-        <p>Notify me when done</p>
-        <p className="text-muted-foreground text-xs">
-          {how === ""
-            ? `First write to "${first}" in Google Chat, so it can write to you.`
-            : `By ${how}`}
-        </p>
-      </div>
-      <Switch
-        aria-label="Notify me when done"
-        checked={on}
-        onCheckedChange={(next) => void change(next)}
-      />
-    </Row>
-  );
-}
-
 function Editor({
   draft,
+  mail,
   items,
   zone,
   onClose,
@@ -527,6 +559,7 @@ function Editor({
   onKeep,
 }: {
   draft: Draft;
+  mail: Mail | undefined;
   items: Item[];
   zone: string | undefined;
   onClose: () => void;
@@ -542,9 +575,11 @@ function Editor({
   const time = schedule.type === "fixed_time" ? schedule.timeOfDay : "09:00";
   const rhythm = rhythmOf(schedule);
   const change = (next: string) =>
-    set({
+    setValue({
+      ...without(value),
+      ...(next === "mail" ? { mail: NEW_MAIL } : {}),
       schedule:
-        next === "own"
+        next === "own" || next === "mail"
           ? draft.schedule
           : next === "hour"
             ? { type: "interval", everyMs: 3_600_000 }
@@ -560,12 +595,13 @@ function Editor({
       className="max-w-2xl"
       title={value.task ? value.title : "New automation"}
       submit={task && from ? "Update" : from ? "Add" : "Save"}
+      disabled={value.mail !== undefined && !mail?.connected}
       {...(task && from ? { instead: "Keep mine", onInstead: () => onKeep(task, from) } : {})}
       onSubmit={() => onSave(value)}
       onClose={onClose}
     >
       {!value.task && value.title === "" && value.prompt === "" ? (
-        <Examples onPick={setValue} />
+        <Examples mail={mail} onPick={setValue} />
       ) : null}
       <Labeled label="Name">
         <Input
@@ -597,12 +633,16 @@ function Editor({
           <div className="min-w-48 flex-1">
             <Choice
               label="When"
-              value={rhythm}
+              value={value.mail ? "mail" : rhythm}
+              disabled={draft.mail?.id !== undefined}
               options={[
                 ["work", "Monday to Friday"],
                 ["day", "Every day"],
                 ["week", "Every week"],
                 ["hour", "Every hour"],
+                ...(value.mail || (mail?.connector && !task && !from)
+                  ? [["mail", "When an email arrives"] as const]
+                  : []),
                 ...(rhythmOf(draft.schedule) === "own"
                   ? [["own", describe(rhythm === "own" ? schedule : draft.schedule)] as const]
                   : []),
@@ -610,7 +650,7 @@ function Editor({
               onChange={change}
             />
           </div>
-          {schedule.type === "fixed_time" && rhythm === "week" ? (
+          {!value.mail && schedule.type === "fixed_time" && rhythm === "week" ? (
             <div className="min-w-36">
               <Choice
                 label="Day"
@@ -620,7 +660,7 @@ function Editor({
               />
             </div>
           ) : null}
-          {schedule.type === "fixed_time" ? (
+          {!value.mail && schedule.type === "fixed_time" ? (
             <Input
               required
               type="time"
@@ -633,13 +673,22 @@ function Editor({
             />
           ) : null}
         </div>
-        {zone && zone !== new Intl.DateTimeFormat().resolvedOptions().timeZone ? (
+        {value.mail && mail ? (
+          <MailFields
+            mail={mail}
+            value={value.mail}
+            onChange={(filter) => set({ mail: { ...NEW_MAIL, ...value.mail, ...filter } })}
+          />
+        ) : null}
+        {!value.mail && zone && zone !== new Intl.DateTimeFormat().resolvedOptions().timeZone ? (
           <span className="text-muted-foreground text-xs">{zone}</span>
         ) : null}
       </div>
     </FormDialog>
   );
 }
+
+const without = ({ mail: _, ...rest }: Draft): Draft => rest;
 
 // An automation names its skills on the first line of what it says, the way a person would in a chat.
 

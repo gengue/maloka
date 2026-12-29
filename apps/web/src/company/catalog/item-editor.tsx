@@ -44,12 +44,16 @@ export const slugOf = (name: string) =>
     .slice(0, 60)
     .replace(/^-|-$/g, "");
 
+/** What changes in the instructions. Without an old text, it is added at the end. */
+export type Edit = { old: string; new: string };
+
 const PARTS = ["About", "Instructions", "Skills"] as const;
 
 /** Writes a new version of a catalog item. Who may not publish it proposes it. */
 export function ItemEditor({
   draft,
   catalog,
+  edits,
   onClose,
 }: {
   draft: Content & {
@@ -58,10 +62,13 @@ export function ItemEditor({
     canPublish?: boolean;
     private?: boolean;
     icon?: string;
+    revision?: number;
     /** The automation of one's own that it is made from. */
     task?: string;
   };
   catalog: Catalog;
+  /** What is already changed in the draft, to show it. */
+  edits?: Edit[] | undefined;
   onClose: (saved: boolean) => void;
 }) {
   const [value, setValue] = useState(draft);
@@ -76,7 +83,7 @@ export function ItemEditor({
     !(value.kind === "routine" && me.space !== null);
   const [mine, setMine] = useState(mayBePrivate);
   const set = (change: Partial<Content>) => setValue({ ...value, ...change });
-  const [part, setPart] = useState<(typeof PARTS)[number]>("About");
+  const [part, setPart] = useState<(typeof PARTS)[number]>(edits ? "Instructions" : "About");
   // A bot has much to fill in, so it is in parts. The rest is on one page.
   const shows = (one: typeof part) => (value.kind === "bot" ? part === one : true);
   // The skills it can use: those of everyone and of its team.
@@ -118,6 +125,7 @@ export function ItemEditor({
       private: mine,
       everyone,
       publish,
+      ...(draft.revision ? { base: draft.revision } : {}),
       ...(draft.task === undefined ? {} : { task: draft.task }),
     }).then(
       () => {
@@ -263,6 +271,21 @@ export function ItemEditor({
               {value.kind === "bot" ? audience : null}
             </Part>
             <Part name="Instructions" shown={shows("Instructions")}>
+              {edits ? (
+                <ul
+                  aria-label="Changes"
+                  className="flex flex-col gap-2 rounded-xl border p-4 text-sm"
+                >
+                  {edits.map((edit) => (
+                    <li key={edit.old + edit.new} className="whitespace-pre-wrap">
+                      {edit.old ? (
+                        <del className="block text-muted-foreground">{edit.old}</del>
+                      ) : null}
+                      <ins className="block no-underline">{edit.new}</ins>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <Labeled
                 label={value.kind === "routine" ? "What should the assistant do?" : "Instructions"}
               >

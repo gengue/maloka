@@ -377,6 +377,65 @@ func (q *Queries) AddLook(ctx context.Context, arg AddLookParams) error {
 	return err
 }
 
+const addMailCall = `-- name: AddMailCall :execrows
+insert into hook_calls (hook_id, delivery, thread_id, body)
+select h.id, $3, $4, $5 from hooks h
+where h.id = $1 and not h.paused and h.since = $2 and h.text = $6 and h.author_id = $7 for share
+on conflict (hook_id, delivery) do nothing
+`
+
+type AddMailCallParams struct {
+	ID       int64     `json:"id"`
+	Since    time.Time `json:"since"`
+	Delivery string    `json:"delivery"`
+	ThreadID string    `json:"threadId"`
+	Body     []byte    `json:"body"`
+	Text     string    `json:"text"`
+	AuthorID int64     `json:"authorId"`
+}
+
+// Once, also if it failed. Not if it was paused or changed since it was read.
+func (q *Queries) AddMailCall(ctx context.Context, arg AddMailCallParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addMailCall,
+		arg.ID,
+		arg.Since,
+		arg.Delivery,
+		arg.ThreadID,
+		arg.Body,
+		arg.Text,
+		arg.AuthorID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const addMailHook = `-- name: AddMailHook :one
+insert into hooks (account_id, author_id, title, text, mail) values ($1, $2, $3, $4, $5) returning id
+`
+
+type AddMailHookParams struct {
+	AccountID int64  `json:"accountId"`
+	AuthorID  int64  `json:"authorId"`
+	Title     string `json:"title"`
+	Text      string `json:"text"`
+	Mail      []byte `json:"mail"`
+}
+
+func (q *Queries) AddMailHook(ctx context.Context, arg AddMailHookParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addMailHook,
+		arg.AccountID,
+		arg.AuthorID,
+		arg.Title,
+		arg.Text,
+		arg.Mail,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const addNote = `-- name: AddNote :one
 insert into notes (group_id, text, author_id, by_assistant) values ($1, $2, $3, $4) returning id
 `
@@ -785,6 +844,38 @@ func (q *Queries) CatalogFor(ctx context.Context, arg CatalogForParams) ([]Catal
 		return nil, err
 	}
 	return items, nil
+}
+
+const changeMailHook = `-- name: ChangeMailHook :execrows
+update hooks h set author_id = $5, title = $3, text = $4, mail = $6, trouble = '',
+  since = case when h.mail <> $6 then now() else h.since end,
+  read_to = case when h.mail <> $6 then now() else h.read_to end
+where h.id = $1 and h.account_id = $2 and h.mail is not null
+`
+
+type ChangeMailHookParams struct {
+	ID        int64  `json:"id"`
+	AccountID int64  `json:"accountId"`
+	Title     string `json:"title"`
+	Text      string `json:"text"`
+	AuthorID  int64  `json:"authorId"`
+	Mail      []byte `json:"mail"`
+}
+
+// For other emails, it begins now.
+func (q *Queries) ChangeMailHook(ctx context.Context, arg ChangeMailHookParams) (int64, error) {
+	result, err := q.db.Exec(ctx, changeMailHook,
+		arg.ID,
+		arg.AccountID,
+		arg.Title,
+		arg.Text,
+		arg.AuthorID,
+		arg.Mail,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const changeServer = `-- name: ChangeServer :execrows
@@ -2610,7 +2701,7 @@ func (q *Queries) Holder(ctx context.Context, userID int64) (HolderRow, error) {
 }
 
 const hookAt = `-- name: HookAt :one
-select h.id, h.account_id, h.author_id, h.title, h.text, h.address, h.secret, h.created_at, (select count(*) from hook_calls c where c.hook_id = h.id and c.at > now() - interval '1 hour') as lately
+select h.id, h.account_id, h.author_id, h.title, h.text, h.address, h.secret, h.created_at, h.mail, h.paused, h.since, h.read_to, h.trouble, (select count(*) from hook_calls c where c.hook_id = h.id and c.at > now() - interval '1 hour') as lately
 from hooks h where h.address = $1 and may_use(h.author_id, h.account_id)
 `
 
@@ -2623,6 +2714,11 @@ type HookAtRow struct {
 	Address   []byte    `json:"address"`
 	Secret    []byte    `json:"secret"`
 	CreatedAt time.Time `json:"createdAt"`
+	Mail      []byte    `json:"mail"`
+	Paused    bool      `json:"paused"`
+	Since     time.Time `json:"since"`
+	ReadTo    time.Time `json:"readTo"`
+	Trouble   string    `json:"trouble"`
 	Lately    int64     `json:"lately"`
 }
 
@@ -2639,13 +2735,18 @@ func (q *Queries) HookAt(ctx context.Context, address []byte) (HookAtRow, error)
 		&i.Address,
 		&i.Secret,
 		&i.CreatedAt,
+		&i.Mail,
+		&i.Paused,
+		&i.Since,
+		&i.ReadTo,
+		&i.Trouble,
 		&i.Lately,
 	)
 	return i, err
 }
 
 const hookCallsLeft = `-- name: HookCallsLeft :many
-select h.id, h.account_id, h.author_id, h.title, h.text, h.address, h.secret, h.created_at, c.delivery, c.thread_id, c.body from hook_calls c join hooks h on h.id = c.hook_id where c.state = 'working' order by c.at
+select h.id, h.account_id, h.author_id, h.title, h.text, h.address, h.secret, h.created_at, h.mail, h.paused, h.since, h.read_to, h.trouble, c.delivery, c.thread_id, c.body from hook_calls c join hooks h on h.id = c.hook_id where c.state = 'working' order by c.at
 `
 
 type HookCallsLeftRow struct {
@@ -2673,6 +2774,11 @@ func (q *Queries) HookCallsLeft(ctx context.Context) ([]HookCallsLeftRow, error)
 			&i.Hook.Address,
 			&i.Hook.Secret,
 			&i.Hook.CreatedAt,
+			&i.Hook.Mail,
+			&i.Hook.Paused,
+			&i.Hook.Since,
+			&i.Hook.ReadTo,
+			&i.Hook.Trouble,
 			&i.Delivery,
 			&i.ThreadID,
 			&i.Body,
@@ -2689,7 +2795,7 @@ func (q *Queries) HookCallsLeft(ctx context.Context) ([]HookCallsLeftRow, error)
 
 const hooks = `-- name: Hooks :many
 select h.id, h.title, coalesce((select max(c.at) from hook_calls c where c.hook_id = h.id), 'epoch')::timestamptz as used_at
-from hooks h where h.account_id = $1 order by h.title
+from hooks h where h.account_id = $1 and h.mail is null order by h.title
 `
 
 type HooksRow struct {
@@ -3498,6 +3604,150 @@ func (q *Queries) LoseItem(ctx context.Context, itemID int64) error {
 	return err
 }
 
+const mailCalls = `-- name: MailCalls :many
+select delivery from hook_calls where hook_id = $1 and delivery = any($2::text[])
+`
+
+type MailCallsParams struct {
+	HookID     int64    `json:"hookId"`
+	Deliveries []string `json:"deliveries"`
+}
+
+func (q *Queries) MailCalls(ctx context.Context, arg MailCallsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, mailCalls, arg.HookID, arg.Deliveries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var delivery string
+		if err := rows.Scan(&delivery); err != nil {
+			return nil, err
+		}
+		items = append(items, delivery)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mailHooks = `-- name: MailHooks :many
+select h.id, h.account_id, h.author_id, h.title, h.text, h.address, h.secret, h.created_at, h.mail, h.paused, h.since, h.read_to, h.trouble, (select count(*) from hook_calls c where c.hook_id = h.id and c.at > now() - interval '1 hour') as lately
+from hooks h where h.mail is not null and not h.paused and may_use(h.author_id, h.account_id) order by h.account_id, h.id
+`
+
+type MailHooksRow struct {
+	Hook   Hook  `json:"hook"`
+	Lately int64 `json:"lately"`
+}
+
+// Those to look for now.
+func (q *Queries) MailHooks(ctx context.Context) ([]MailHooksRow, error) {
+	rows, err := q.db.Query(ctx, mailHooks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailHooksRow{}
+	for rows.Next() {
+		var i MailHooksRow
+		if err := rows.Scan(
+			&i.Hook.ID,
+			&i.Hook.AccountID,
+			&i.Hook.AuthorID,
+			&i.Hook.Title,
+			&i.Hook.Text,
+			&i.Hook.Address,
+			&i.Hook.Secret,
+			&i.Hook.CreatedAt,
+			&i.Hook.Mail,
+			&i.Hook.Paused,
+			&i.Hook.Since,
+			&i.Hook.ReadTo,
+			&i.Hook.Trouble,
+			&i.Lately,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mailHooksOf = `-- name: MailHooksOf :many
+select h.id, h.title, h.text, coalesce(h.mail, '{}')::jsonb as mail, (not h.paused)::bool as "on", h.trouble, coalesce(c.state, '')::text as state, coalesce(c.thread_id, '')::text as chat, coalesce(c.at, 'epoch')::timestamptz as used_at
+from hooks h left join lateral (select hook_id, delivery, at, state, thread_id, body from hook_calls c where c.hook_id = h.id order by c.at desc limit 1) c on true
+where h.account_id = $1 and h.mail is not null order by h.title, h.id
+`
+
+type MailHooksOfRow struct {
+	ID      int64           `json:"id"`
+	Title   string          `json:"title"`
+	Text    string          `json:"text"`
+	Mail    json.RawMessage `json:"mail"`
+	On      bool            `json:"on"`
+	Trouble string          `json:"trouble"`
+	State   string          `json:"state"`
+	Chat    string          `json:"chat"`
+	UsedAt  time.Time       `json:"usedAt"`
+}
+
+func (q *Queries) MailHooksOf(ctx context.Context, accountID int64) ([]MailHooksOfRow, error) {
+	rows, err := q.db.Query(ctx, mailHooksOf, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailHooksOfRow{}
+	for rows.Next() {
+		var i MailHooksOfRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Text,
+			&i.Mail,
+			&i.On,
+			&i.Trouble,
+			&i.State,
+			&i.Chat,
+			&i.UsedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mailRead = `-- name: MailRead :exec
+update hooks set read_to = $3, trouble = $4 where id = $1 and since = $2
+`
+
+type MailReadParams struct {
+	ID      int64     `json:"id"`
+	Since   time.Time `json:"since"`
+	ReadTo  time.Time `json:"readTo"`
+	Trouble string    `json:"trouble"`
+}
+
+func (q *Queries) MailRead(ctx context.Context, arg MailReadParams) error {
+	_, err := q.db.Exec(ctx, mailRead,
+		arg.ID,
+		arg.Since,
+		arg.ReadTo,
+		arg.Trouble,
+	)
+	return err
+}
+
 const mailboxes = `-- name: Mailboxes :many
 select id, kind, title, space_id, item_id, members_only, address, secret, created_at from channels where kind = 'email'
 `
@@ -3541,6 +3791,22 @@ func (q *Queries) Main(ctx context.Context, userID int64) (string, error) {
 	var main string
 	err := row.Scan(&main)
 	return main, err
+}
+
+const mayUse = `-- name: MayUse :one
+select may_use($1, $2)
+`
+
+type MayUseParams struct {
+	Person  int64 `json:"person"`
+	Account int64 `json:"account"`
+}
+
+func (q *Queries) MayUse(ctx context.Context, arg MayUseParams) (bool, error) {
+	row := q.db.QueryRow(ctx, mayUse, arg.Person, arg.Account)
+	var may_use bool
+	err := row.Scan(&may_use)
+	return may_use, err
 }
 
 const members = `-- name: Members :many
@@ -4055,6 +4321,29 @@ func (q *Queries) PageVersions(ctx context.Context, shareID string) ([]PageVersi
 		return nil, err
 	}
 	return items, nil
+}
+
+const pauseMailHook = `-- name: PauseMailHook :exec
+update hooks set author_id = $3, paused = $4, trouble = '', since = now(), read_to = now()
+where id = $1 and account_id = $2 and mail is not null and paused <> $4
+`
+
+type PauseMailHookParams struct {
+	ID        int64 `json:"id"`
+	AccountID int64 `json:"accountId"`
+	AuthorID  int64 `json:"authorId"`
+	Paused    bool  `json:"paused"`
+}
+
+// Turned on again, it begins now.
+func (q *Queries) PauseMailHook(ctx context.Context, arg PauseMailHookParams) error {
+	_, err := q.db.Exec(ctx, pauseMailHook,
+		arg.ID,
+		arg.AccountID,
+		arg.AuthorID,
+		arg.Paused,
+	)
+	return err
 }
 
 const pauseServer = `-- name: PauseServer :exec

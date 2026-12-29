@@ -34,6 +34,7 @@ import {
 } from "../../components/ui/sidebar";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { undoLatestThreadAction, useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
+import { cn } from "../../lib/utils";
 import { useThreadActionMenu } from "../../hooks/useThreadActionMenu";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
@@ -407,12 +408,14 @@ function Bot({
   const busy = useVisibleThreadShells().some((one) => atWork(one) && one.title === bot.title);
   const status = thread ? resolveThreadStatusPill({ thread }) : null;
   const name = bot.title || bot.slug;
+  const [renaming, setRenaming] = useState(false);
   const start = () => void chat(`$bot-${bot.slug} `).catch(failed);
   const open = () => {
     if (!thread) return start();
     const params = buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id));
     void navigate({ to: "/$environmentId/$threadId", params });
   };
+  if (renaming && thread) return <Rename thread={thread} onEnd={() => setRenaming(false)} />;
   return (
     <SidebarMenuItem className="group/bot relative">
       <SidebarMenuButton
@@ -436,7 +439,7 @@ function Bot({
               {name}
             </span>
             {thread && !status ? (
-              <span className="shrink-0 font-normal text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/bot:opacity-0 group-hover/bot:opacity-0 pointer-coarse:mr-6">
+              <span className="shrink-0 font-normal text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/bot:opacity-0 group-hover/bot:opacity-0 pointer-coarse:mr-13">
                 <Ago at={lastUse(thread)} />
               </span>
             ) : null}
@@ -456,18 +459,79 @@ function Bot({
         ) : null}
       </SidebarMenuButton>
       {thread ? (
-        <Hint text={`New chat with ${name}`}>
-          <button
-            type="button"
-            data-goes
-            aria-label={`New chat with ${name}`}
-            onClick={start}
-            className="absolute top-1.5 right-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md bg-sidebar opacity-0 hover:bg-accent focus-visible:opacity-100 group-hover/bot:opacity-100 pointer-coarse:opacity-100"
-          >
-            <PlusIcon className="size-4" />
-          </button>
-        </Hint>
+        <>
+          <Hint text={`New chat with ${name}`}>
+            <button
+              type="button"
+              data-goes
+              aria-label={`New chat with ${name}`}
+              onClick={start}
+              className={cn(ROW_BUTTON, "right-8 group-hover/bot:opacity-100")}
+            >
+              <PlusIcon className="size-4" />
+            </button>
+          </Hint>
+          <BotMenu thread={thread} onStartRename={() => setRenaming(true)} />
+        </>
       ) : null}
+    </SidebarMenuItem>
+  );
+}
+
+/** The menu of the last chat with a bot, which is not in the list below. */
+function BotMenu(props: { thread: EnvironmentThreadShell; onStartRename: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Menu: ${props.thread.title}`}
+      aria-haspopup="menu"
+      onClick={useChatMenu(props.thread, props.onStartRename)}
+      className={cn(ROW_BUTTON, "right-1.5 group-hover/bot:opacity-100")}
+    >
+      <EllipsisIcon className="size-4" />
+    </button>
+  );
+}
+
+const ROW_BUTTON =
+  "absolute top-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md bg-sidebar opacity-0 hover:bg-accent focus-visible:opacity-100 pointer-coarse:opacity-100";
+
+function useChatMenu(thread: EnvironmentThreadShell, onStartRename: () => void) {
+  const { openMenu } = useThreadActionMenu({
+    threadRef: scopeThreadRef(thread.environmentId, thread.id),
+    projectCwd: null,
+    canShareWithGuest: false,
+    onStartRename,
+  });
+  return (event: MouseEvent) => {
+    event.preventDefault();
+    openMenu({ x: event.clientX, y: event.clientY });
+  };
+}
+
+function Rename({ thread, onEnd }: { thread: EnvironmentThreadShell; onEnd: () => void }) {
+  const update = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
+  const rename = async (title: string) => {
+    onEnd();
+    if (title === "" || title === thread.title) return;
+    const input = { threadId: thread.id, title };
+    const result = await update({ environmentId: thread.environmentId, input });
+    if (result._tag === "Failure") failed(squashAtomCommandFailure(result));
+  };
+  return (
+    <SidebarMenuItem>
+      <Input
+        autoFocus
+        aria-label="Name"
+        defaultValue={thread.title}
+        maxLength={200}
+        onFocus={(event) => event.target.select()}
+        onBlur={(event) => void rename(event.target.value.trim())}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") onEnd();
+        }}
+      />
     </SidebarMenuItem>
   );
 }
@@ -518,48 +582,14 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
   const { name: place, icon: Place, cloud } = usePlace(thread.environmentId);
   const ref = scopeThreadRef(thread.environmentId, thread.id);
   const early = useThreadIntentPrefetch(ref);
-  const { openMenu } = useThreadActionMenu({
-    threadRef: ref,
-    projectCwd: null,
-    canShareWithGuest: false,
-    onStartRename: () => {
-      early.onPointerLeave();
-      setRenaming(true);
-    },
-  });
   const [renaming, setRenaming] = useState(false);
-  const update = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
-  const rename = async (title: string) => {
-    setRenaming(false);
-    if (title === "" || title === thread.title) return;
-    const input = { threadId: thread.id, title };
-    const result = await update({ environmentId: thread.environmentId, input });
-    if (result._tag === "Failure") failed(squashAtomCommandFailure(result));
-  };
+  const open = useChatMenu(thread, () => {
+    early.onPointerLeave();
+    setRenaming(true);
+  });
   const m = useMessages();
   const status = resolveThreadStatusPill({ thread });
-  const open = (event: MouseEvent) => {
-    event.preventDefault();
-    openMenu({ x: event.clientX, y: event.clientY });
-  };
-  if (renaming) {
-    return (
-      <SidebarMenuItem>
-        <Input
-          autoFocus
-          aria-label="Name"
-          defaultValue={thread.title}
-          maxLength={200}
-          onFocus={(event) => event.target.select()}
-          onBlur={(event) => void rename(event.target.value.trim())}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-            if (event.key === "Escape") setRenaming(false);
-          }}
-        />
-      </SidebarMenuItem>
-    );
-  }
+  if (renaming) return <Rename thread={thread} onEnd={() => setRenaming(false)} />;
   return (
     <SidebarMenuItem className="group/chat relative">
       <SidebarMenuButton
@@ -617,7 +647,7 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
         aria-label={`Menu: ${thread.title}`}
         aria-haspopup="menu"
         onClick={open}
-        className="absolute top-1.5 right-1.5 flex size-6 cursor-pointer items-center justify-center rounded-md bg-sidebar opacity-0 hover:bg-accent focus-visible:opacity-100 group-hover/chat:opacity-100 pointer-coarse:opacity-100"
+        className={cn(ROW_BUTTON, "right-1.5 group-hover/chat:opacity-100")}
       >
         <EllipsisIcon className="size-4" />
       </button>
