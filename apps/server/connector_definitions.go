@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
+	"sync"
 
 	"platform/db"
 
@@ -120,7 +122,7 @@ func readProgramFile(raw []byte) (d Definition, err error) {
 	switch {
 	case !slices.Contains(signIns, d.SignIn):
 		return d, errors.New("sign-in is missing or wrong")
-	case d.Address != "" || d.Header != "" || d.OpenAPI != "" || len(d.Parts) > 0 || d.OwnAddress || d.SelfHosted || d.Kind != "" && d.Kind != "cli":
+	case d.Address != "" || d.Category != "" || d.Header != "" || d.OpenAPI != "" || len(d.Parts) > 0 || d.OwnAddress || d.SelfHosted || d.Kind != "" && d.Kind != "cli":
 		return d, errors.New("it has something that is not for programs")
 	case whichSignsIn(d.SignIn) && (d.OAuth.AuthURL == "" || d.OAuth.TokenURL == ""):
 		return d, errors.New("oauth has to say authorize and token")
@@ -157,60 +159,85 @@ func (a *App) knownConnectors(w http.ResponseWriter, _ *http.Request, _ db.User)
 // definitions are the ones this company chose to start with, and then the files that come with this server.
 func (a *App) definitions() ([]Definition, error) {
 	out := []Definition{}
-	add := func(files fs.FS, chosen bool) error {
+	if a.ConnectionsDir != "" {
+		files := os.DirFS(a.ConnectionsDir)
 		names, err := fs.Glob(files, "*.yaml")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, name := range names {
 			raw, err := fs.ReadFile(files, name)
-			if err != nil {
-				return err
+			var d Definition
+			if err == nil {
+				d, err = readDefinition(raw)
 			}
-			d, err := readDefinition(raw)
-			if err != nil && chosen { // someone's file with a mistake must not hide the others
+			if err != nil { // someone's file with a mistake must not hide the others
 				log.Printf("connection %s: %v", name, err)
 				continue
 			}
-			if err != nil {
-				return fmt.Errorf("%s: %w", name, err)
-			}
-			d.Chosen = chosen
-			if !slices.ContainsFunc(out, func(one Definition) bool { return one.Name == d.Name }) {
+			d.Chosen = true
+			if !isNamed(out, d.Name) {
 				out = append(out, d)
 			}
 		}
-		return nil
 	}
-	if a.ConnectionsDir != "" {
-		if err := add(os.DirFS(a.ConnectionsDir), true); err != nil {
-			return nil, err
+	all, err := included()
+	for _, d := range all {
+		if !isNamed(out, d.Name) {
+			out = append(out, d)
 		}
 	}
-	ours, err := fs.Sub(known, "connectors")
+	return out, err
+}
+
+func isNamed(all []Definition, name string) bool {
+	return slices.ContainsFunc(all, func(one Definition) bool { return one.Name == name })
+}
+
+// included are the files that come with this server, which never change while it runs.
+var included = sync.OnceValues(func() (out []Definition, err error) {
+	names, err := fs.Glob(known, "connectors/*.yaml")
 	if err != nil {
 		return nil, err
 	}
-	return out, add(ours, false)
-}
+	for _, name := range names {
+		raw, err := known.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		d, err := readDefinition(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		out = append(out, d)
+	}
+	return out, nil
+})
 
-// categoryOf is that of a connection that someone set up: by its name, or by where it is.
+// categoryOf is that of a connection that someone set up: by the first of its names that is known, or else by where it is.
 func categoryOf(all []Definition, address string, names ...string) string {
-	for _, d := range all {
-		if slices.Contains(names, d.Name) {
-			return d.Category
+	for _, name := range names {
+		if at := slices.IndexFunc(all, func(d Definition) bool { return d.Name == name }); at >= 0 {
+			return all[at].Category
 		}
 	}
 	at, err := url.Parse(address)
-	if err != nil {
+	if err != nil || at.Host == "" {
 		return ""
 	}
+	found := []string{}
 	for _, d := range all {
-		if its, err := url.Parse(d.Address); err == nil && its.Host == at.Host {
+		if d.Address == address {
 			return d.Category
 		}
+		if its, err := url.Parse(d.Address); err == nil && strings.EqualFold(its.Host, at.Host) && !slices.Contains(found, d.Category) {
+			found = append(found, d.Category)
+		}
 	}
-	return ""
+	if len(found) != 1 { // several on one site that are for different things
+		return ""
+	}
+	return found[0]
 }
 
 // readConnector turns a file that an administrator chose into the fields of the form.

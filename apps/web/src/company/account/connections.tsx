@@ -46,18 +46,23 @@ export function Connections({
       (only === "ready" ? one.ready : one.mine || one.access === "key" || one.access === "account"),
   );
   const asked = words ?? text.trim().toLowerCase();
-  const shown = all.filter((one) =>
-    `${one.family} ${one.title} ${one.about} ${one.category ?? ""}`.toLowerCase().includes(asked),
+  // What shares a sign-in stays together, also if only one of it was asked for.
+  const shown = families(all).filter(([family, parts]) =>
+    [family, ...parts.flatMap((one) => [one.title, one.about, one.category ?? ""])]
+      .join(" ")
+      .toLowerCase()
+      .includes(asked),
   );
   if (shown.length === 0 && !adds) return null;
-  const close = () => {
-    setAsking(undefined);
+  /** For one or, without it, for none. What was written for another never stays. */
+  const askFor = (id?: number) => {
+    setAsking(id);
     setKey("");
   };
   const save = (id: number) =>
     api(`connectors/${id}/key`, "PUT", { key }).then(() => {
       done("Connected");
-      close();
+      askFor();
       return reload();
     }, failed);
   // The browser goes there by itself, so the address says for which team space it is.
@@ -67,11 +72,11 @@ export function Connections({
   return (
     <Section title="Connections" about="The assistant uses them with your permissions.">
       <NotConnected />
-      {words === undefined && families(all).length > FEW ? (
+      {words === undefined && (text || families(all).length > FEW) ? (
         <Search label="Search connections" value={text} onChange={setText} />
       ) : null}
-      {words === undefined && asked && shown.length === 0 ? <Note>Nothing found.</Note> : null}
-      <Categories all={families(shown)} of={([, [one]]) => one.category}>
+      {adds && asked && shown.length === 0 ? <Note>Nothing found.</Note> : null}
+      <Categories all={shown} of={([, [one]]) => one.category}>
         {(some) => (
           <List>
             {some.map(([family, parts]) => {
@@ -110,7 +115,7 @@ export function Connections({
                         onChange={(event) => setKey(event.target.value)}
                       />
                       <Button type="submit">Save</Button>
-                      <Button type="button" variant="ghost" onClick={close}>
+                      <Button type="button" variant="ghost" onClick={() => askFor()}>
                         Cancel
                       </Button>
                     </form>
@@ -136,9 +141,7 @@ export function Connections({
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() =>
-                            one.access === "key" ? setAsking(one.id) : signIn(one.id)
-                          }
+                          onClick={() => (one.access === "key" ? askFor(one.id) : signIn(one.id))}
                         >
                           Connect
                         </Button>

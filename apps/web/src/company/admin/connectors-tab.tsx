@@ -79,7 +79,14 @@ export function ConnectorsTab() {
   };
   const offers = (known ?? [])
     .flatMap(left)
-    .filter((one) => fits(one.title, one.about, one.category ?? ""));
+    .filter((one) =>
+      fits(
+        one.title,
+        one.about,
+        one.category ?? "",
+        ...(one.parts ?? []).map((part) => part.title),
+      ),
+    );
   const chosen = offers.filter((one) => one.chosen);
   const others = offers.filter((one) => !one.chosen);
   const readFile = async ([file]: File[]) => {
@@ -169,7 +176,9 @@ export function ConnectorsTab() {
       ) : null}
       {chosen.length > 0 ? (
         <Section title="Chosen for your company" about="Ready to set up.">
-          <Offers list={chosen} onPick={setAdding} />
+          <Categories all={chosen} of={(one) => one.category}>
+            {(some) => <Offers list={some} onPick={setAdding} />}
+          </Categories>
         </Section>
       ) : null}
       {others.length > 0 ? (

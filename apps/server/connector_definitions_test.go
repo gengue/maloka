@@ -135,24 +135,36 @@ func TestDefinitions(t *testing.T) {
 	}
 }
 
-// What a system says about itself can be as unfinished as what a person writes. Then nothing is kept, and we do not register.
 func TestCategories(t *testing.T) {
-	all, err := (&App{}).definitions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, one := range []struct{ address, name, want string }{
-		{"https://elsewhere.test/mcp", "Notion", "Documents and files"},
-		{"https://mcp.linear.app/sse", "Our issues", "Projects and tasks"},
-		{"https://elsewhere.test/mcp", "Our own", ""},
-		{"", "", ""},
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "oops.yaml"), 0o700) // cannot be read, and hides nothing
+	for name, text := range map[string]string{
+		"gmail": "name: Gmail\ncategory: Ours\nkind: mcp\naddress: https://mail.test/mcp\nsign-in: open",
+		"one":   "name: One\ncategory: First\nkind: mcp\naddress: https://both.test/one\nsign-in: open",
+		"two":   "name: Two\ncategory: Second\nkind: mcp\naddress: https://both.test/two\nsign-in: open",
 	} {
-		if got := categoryOf(all, one.address, "", one.name); got != one.want {
-			t.Errorf("%s: %q instead of %q", one.name, got, one.want)
+		os.WriteFile(filepath.Join(dir, name+".yaml"), []byte(text), 0o600)
+	}
+	all, err := (&App{Config: Config{ConnectionsDir: dir}}).definitions()
+	if err != nil || len(all) < 40 {
+		t.Fatal(len(all), err)
+	}
+	for _, one := range []struct{ address, family, name, want string }{
+		{"https://elsewhere.test/mcp", "", "Notion", "Documents and files"},
+		{"https://mcp.linear.app/sse", "", "Our issues", "Projects and tasks"},
+		{"https://gmailmcp.googleapis.com/mcp/v1self", "Google Workspace", "Gmail", "Documents and files"}, // the family counts first
+		{"https://both.test/two", "", "Renamed", "Second"},
+		{"https://both.test/three", "", "Renamed", ""},
+		{"https://elsewhere.test/mcp", "", "Our own", ""},
+		{"", "", "", ""},
+	} {
+		if got := categoryOf(all, one.address, one.family, one.name); got != one.want {
+			t.Errorf("%s %s: %q instead of %q", one.address, one.name, got, one.want)
 		}
 	}
 }
 
+// What a system says about itself can be as unfinished as what a person writes. Then nothing is kept, and we do not register.
 func TestUnfinishedDiscovery(t *testing.T) {
 	for _, wrong := range []string{"authorization_endpoint", "token_endpoint", "revocation_endpoint", "registration_endpoint", ""} {
 		for _, place := range []string{"{tenant}", "%7Btenant%7D"} {

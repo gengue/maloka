@@ -8,8 +8,8 @@ cover their names or logos: see their [trademark policy](https://github.com/ping
 - **noVNC**, MPL-2.0. The web's build downloads it unchanged, with its `LICENSE.txt`.
 - **[SVG Logos](https://github.com/gilbarbara/logos)** and **[Simple Icons](https://github.com/simple-icons/simple-icons)**, CC0. The web's build downloads them for the
   logos of other services. Those that Simple Icons gives under a license that is not free are left out. The few in `apps/web/logos` are those that they do not have: Canva, Gong and Granola from
-  [theSVG](https://github.com/glincker/thesvg), MIT, Otter from SVG Logos, Wispr Flow from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons), Apache-2.0, and
-  Fathom, Fireflies, Klaviyo, Smartsheet and tl;dv from their own sites. The logos are trademarks of their owners. They only say which service something
+  [theSVG](https://github.com/glincker/thesvg), MIT, Otter from SVG Logos, Wispr Flow from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons), Apache-2.0, cut to its drawing, and
+  Fathom, Fireflies, Klaviyo, Smartsheet and tl;dv from the icons of their own sites, made smaller. Those licenses are for the collections and give no right to the marks. The logos are trademarks of their owners. They only say which service something
   works with, and none of them endorses Maloka.
 
 The images and the desktop app also carry programs with licenses of their own, such as OpenCode, Codex, Claude Code and Electron. Check them

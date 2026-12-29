@@ -94,7 +94,6 @@ If an MCP server asks the person a question while a tool runs (an elicitation), 
 ```yaml
 name: Tickets
 about: Find and answer support tickets
-category: Messages        # the heading it is listed under
 kind: mcp                 # mcp, api or cli
 address: https://tickets.example.com/mcp
 sign-in: account          # account, key, company, shared or open
@@ -109,6 +108,7 @@ An MCP server says what it calls itself, and that has to be its address. If it l
 
 The files of the ready connections are in [apps/server/connectors](../../apps/server/connectors) and show the other fields. To offer your own files to every administrator
 under **Chosen for your company**, set `CONNECTIONS_DIR` in the [settings](../operate/settings.md).
+The files there can also have a `category`, such as `Meetings`: the heading that long lists show it under. It does not count in a file that is opened with **From a file**.
 
 ## Chat apps
 
