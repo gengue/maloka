@@ -164,7 +164,7 @@ func findDoor(ctx context.Context, client *http.Client, address, app, product st
 		return d, nil
 	}
 	if d.Issuer == "" {
-		if err := d.ask(ctx, client, address); err != nil {
+		if err := d.ask(ctx, client, address, by.Resource); err != nil {
 			return d, err
 		}
 	}
@@ -236,7 +236,7 @@ func companyClient(ctx context.Context, host string) *http.Client {
 }
 
 // ask learns from an MCP server who signs people in to it, and with which permissions if nobody chose them.
-func (d *Door) ask(ctx context.Context, client *http.Client, address string) error {
+func (d *Door) ask(ctx context.Context, client *http.Client, address, told string) error {
 	target, err := url.Parse(address)
 	if err != nil {
 		return err
@@ -244,8 +244,8 @@ func (d *Door) ask(ctx context.Context, client *http.Client, address string) err
 	chosen := len(d.Scopes) > 0
 	origin := target.Scheme + "://" + target.Host
 	name, site := address, origin // it may call itself either, unless we were told what
-	if d.Resource != address {
-		name, site = d.Resource, d.Resource
+	if told != "" {
+		name, site = told, told
 	}
 	d.Issuer = origin
 	rules, scope := announced(ctx, client, address)
