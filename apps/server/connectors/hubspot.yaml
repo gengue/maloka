@@ -1,0 +1,9 @@
+name: HubSpot
+about: Find and update contacts, companies and deals
+kind: mcp
+address: https://mcp.hubspot.com
+sign-in: account
+help: https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server
+steps:
+  - "In HubSpot, open Development, MCP Connectors, and create one with this redirect address: {callback}"
+  - Paste its client ID and secret here.

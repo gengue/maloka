@@ -1,0 +1,12 @@
+name: Grafana Cloud
+about: Look at dashboards, metrics, logs and alerts
+kind: mcp
+address: https://mcp.grafana.com/mcp
+sign-in: account
+help: https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/
+oauth:
+  # There is also grafana:write, which changes things there.
+  scopes: [grafana:read, grafana:query]
+steps:
+  - This is for Grafana Cloud. For one on your own servers, choose Grafana instead. Grafana Assistant has to be on in your stack.
+  - When people sign in, Grafana asks for the address of your stack, such as example.grafana.net

@@ -1,0 +1,12 @@
+name: Grafana
+about: Look at dashboards, metrics, logs and alerts of a Grafana on your own servers
+kind: mcp
+address: https://grafana-mcp.example.com/mcp
+own-address: true
+sign-in: key
+header: X-Grafana-Service-Account-Token
+help: https://grafana.com/docs/grafana/latest/administration/service-accounts/
+steps:
+  - "Run Grafana's MCP server next to your Grafana, with --require-user-credentials so that nobody gets in without a key: https://github.com/grafana/mcp-grafana"
+  - Write its address here, with /mcp at the end.
+  - In Grafana, under Administration, Service accounts, make one for each person with the role Viewer, and give them its token as their key.
