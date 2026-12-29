@@ -832,10 +832,15 @@ func (r *restic) restore(ctx context.Context, id, volume, path string) error {
 	return err
 }
 
+// notCopied is what the copies leave out. The database has the last two. A restore of an app's data that is not finished ends
+// before the data is copied, and its file would undo what was written since then.
+var notCopied = []string{"/homes/*/.cache", "/shared/*/handoff", "/shared/apps/*/copies", "/shared/apps/*/*.tar.gz", "/shared/tools", "/shared/*/catalog/programs"}
+
 func (r *restic) copy(ctx context.Context, volume, path string, inUse bool) error {
-	command := []string{"restic", "backup", "--quiet", copiesOf,
-		"--exclude", "/homes/*/.cache", "--exclude", "/shared/*/handoff", "--exclude", "/shared/apps/*/copies",
-		"--exclude", "/shared/tools", "--exclude", "/shared/*/catalog/programs"} // the database has these
+	command := []string{"restic", "backup", "--quiet", copiesOf}
+	for _, one := range notCopied {
+		command = append(command, "--exclude", one)
+	}
 	if inUse {
 		command = append(command, "--tag", draft)
 	}

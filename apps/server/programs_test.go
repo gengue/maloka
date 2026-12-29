@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -355,6 +356,11 @@ func TestAnAppKeepsItsData(t *testing.T) {
 	}
 	stops("the last", "before-update") // "votes"
 	delete(e.volumes, volume)          // it stopped before there was one again
+	if in := func(file string) bool {
+		return slices.ContainsFunc(notCopied, func(one string) bool { ok, _ := path.Match(one, "/shared/apps/1/"+file); return ok })
+	}; !in(halfway) || !in(chosen) || !in("copies") || in("code") {
+		t.Error("after a backup is restored, this would undo what was written since:", notCopied)
+	}
 	nightly, err := (&Backups{App: a}).appData(ctx)
 	if err != nil || len(nightly) != 1 {
 		t.Fatal("what goes to the nightly copy:", nightly, err)
