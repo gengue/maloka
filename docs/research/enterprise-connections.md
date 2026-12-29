@@ -24,13 +24,13 @@ It is not easy if the vendor itself has to approve each callback. Every customer
 | HubSpot | `https://mcp.hubspot.com` | C | Development, MCP Connectors, Create MCP connector | [guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server) |
 | Asana | `https://mcp.asana.com/v2/mcp` | C | Makes an "MCP app" and gives it to its workspace | [guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server) |
 | monday.com | `https://mcp.monday.com/mcp` | B | Approves the connector and its callback (early access) | [dynamic connectors](https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors) |
-| Airtable | `https://mcp.airtable.com/mcp` | A | Nothing. All plans | [other clients](https://airtable.com/developers/agents/mcp/other) |
+| Airtable | `https://mcp.airtable.com/mcp` | A | Nothing. If the company limits integrations, its administrator [allows ours by its client ID](https://support.airtable.com/docs/using-the-airtable-mcp-server). All plans | [other clients](https://airtable.com/developers/agents/mcp/other) |
 | Miro | `https://mcp.miro.com` | A | Nothing. On Enterprise, an administrator turns MCP on | [questions](https://developers.miro.com/docs/miro-mcp-server-frequently-asked-questions) |
 | Box | `https://mcp.box.com` | C | Admin Console, Integrations, Box MCP server, Add Integration Credentials | [guide](https://developer.box.com/guides/box-mcp/remote) |
 | Zoom | `https://mcp.zoom.us/mcp/zoom/streamable` | C | Makes a General app in the Marketplace | [guide](https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/) |
 | Datadog | `https://mcp.datadoghq.com/v1/mcp` (EU: `mcp.datadoghq.eu`) | B | Organization Settings, MCP OAuth Redirect URLs | [setup](https://docs.datadoghq.com/mcp_server/setup/) |
 | Sentry | `https://mcp.sentry.dev/mcp` | A by its metadata | Nothing expected. Its rules for clients were not confirmed | endpoint only |
-| Grafana Cloud | `https://mcp.grafana.com/mcp` | A | Has Grafana Assistant on | [guide](https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/) |
+| Grafana Cloud | `https://mcp.grafana.com/mcp` | A | Has Grafana Assistant on, and people have the role Assistant Cloud MCP User | [guide](https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/) |
 | BigQuery | `https://bigquery.googleapis.com/mcp` | C | Turns on the API, gives roles and makes a client in Google Cloud | [guide](https://docs.cloud.google.com/bigquery/docs/use-bigquery-mcp) |
 
 **Grafana on one's own servers** uses the open source [mcp-grafana](https://github.com/grafana/mcp-grafana). It has no sign-in, but takes each person's service account token in `X-Grafana-Service-Account-Token`, which `sign-in: key` with `header` already covers. Tried with version 2.10.0 and a real Grafana.
@@ -64,7 +64,7 @@ These offer CIMD or DCR and pass `findDoor`, but **their rules for unknown callb
 
 ## What to solve on our side
 
-1. **CIMD needs a server that is reachable from the internet.** The vendor reads `/connected/application.json` from us. `findDoor` chooses CIMD whenever the vendor offers it and our address is https, and does not fall back to DCR. From the code, a server that is only inside a VPN would fail when the person signs in. This would already affect Linear and Notion. Not reproduced.
+1. **CIMD needs a server that is reachable from the internet.** The vendor reads `/connected/application.json` from us. `findDoor` chooses CIMD whenever the vendor offers it and our address is https, and does not fall back to DCR. From the code, a server that is only inside a VPN would fail when the person signs in. This would already affect Linear and Notion. Not reproduced. A service can also offer CIMD and then refuse it, as [Airtable says of itself](https://support.airtable.com/docs/using-the-airtable-mcp-server). For those, `oauth.register: true` in the file makes us register.
 2. **Microsoft needs its tenant.** Discovery fails with `metadata issuer "https://login.microsoftonline.com/{tenantid}/v2.0" does not match`. `oauth.authorize` and `oauth.token` have to be given, and the form has no field for the tenant. Today it works only as a file that each customer edits (**From a file**). A ready connection needs a small change: a tenant field.
 3. **The slash at the end matters.** `https://mcp.vercel.com` fails and `https://mcp.vercel.com/` works, because the address has to be the same as the `resource` that the server declares. An administrator who writes the address by hand can hit this.
 4. **Permissions.** Without `oauth.scopes` we ask for all that the server declares: 86 at PagerDuty, 71 at Ramp, 44 at Atlassian. Set them in the file. A server that names scopes in its refusal overrides ours.

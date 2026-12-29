@@ -3,3 +3,9 @@ about: Find, create and update records in your bases
 kind: mcp
 address: https://mcp.airtable.com/mcp
 sign-in: account
+help: https://support.airtable.com/docs/using-the-airtable-mcp-server
+oauth:
+  # Airtable says that it can refuse our document, and to register instead.
+  register: true
+  # It also has ones that change how bases are made and that write comments.
+  scopes: ["data.records:read", "data.records:write", "schema.bases:read", "workspacesAndBases:read"]
