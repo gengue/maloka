@@ -146,6 +146,11 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 			if err := q.EnableUser(ctx, person.ID); err != nil {
 				return err
 			}
+			if person.DisabledAt != nil {
+				if err := a.programs.fitAlwaysOn(ctx, q, func(r db.ProgramsRow) bool { return r.AccountID == person.ID }); err != nil {
+					return err
+				}
+			}
 			return note("let in")
 		}
 		if err := q.DisableUser(ctx, person.ID); err != nil {

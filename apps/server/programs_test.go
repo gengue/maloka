@@ -202,6 +202,12 @@ func (e *engine) RoundTrip(r *http.Request) (*http.Response, error) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1.47/"), "/")
 	kind, name, last := parts[0], parts[1], parts[len(parts)-1]
 	volume := strings.Replace(name, "-app-", "-data-", 1)
+	if kind == "volumes" && name == "create" {
+		var in struct{ Name string }
+		json.NewDecoder(r.Body).Decode(&in)
+		e.volumes[in.Name] = ""
+		return answer(201, "{}")
+	}
 	if name == "create" {
 		name = r.URL.Query().Get("name")
 		e.containers[name] = true
@@ -355,6 +361,36 @@ func TestAnAppKeepsItsData(t *testing.T) {
 	exec("update programs set \"off\" = true where id = 2")
 	if got := turn(); got != 204 {
 		t.Error("with a free place:", got)
+	}
+
+	// Without anyone turning one on, only as many come to be always on as have a place: here one for the two of ana, who comes back.
+	exec("update programs set \"off\" = false")
+	exec("update users set disabled_at = now() where id = $1", ana.ID)
+	bruno := person("bruno")
+	exec("insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ('b', $1, $1, 'app', 'b', 'b', '', 'private', '{}', 1, 1)", bruno.ID)
+	exec("insert into programs (id, share_id, manifest, allowed) select 4, 'b', manifest, allowed from programs where id = 1")
+	r := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"disabled": false}`))
+	r.SetPathValue("id", itoa(ana.ID))
+	if err := a.changePerson(httptest.NewRecorder(), r, db.User{ID: bruno.ID, Role: "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := a.q.Programs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	always, told := 0, 0
+	for _, r := range rows {
+		if staysOn(r) {
+			always++
+		} else if strings.Contains(r.Program.Note, "always on") {
+			told++
+		}
+		if r.Program.ID == 4 && !staysOn(r) {
+			t.Error("the one that was on lost its place")
+		}
+	}
+	if always != 2 || told != 2 {
+		t.Error("after its owner came back:", always, told)
 	}
 }
 

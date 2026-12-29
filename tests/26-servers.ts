@@ -105,6 +105,15 @@ check("nobody stays paused there", !far("ps", "--format", "{{.Status}}").include
 check("it does not know the database", !far("inspect", WORKER).includes("DATABASE_URL"));
 await back.ask("after the copy", chat);
 back.client.close();
+// Someone who came after the last copy.
+const carla = await login("carla@example.test");
+id.carla = (await people()).find((p) => p.email === "carla@example.test").id;
+await move(id.carla, large);
+await arrived(id.carla, large);
+const c = t3For(carla.cookie);
+await c.online;
+there(id.carla, "echo only > ~/work/only");
+c.client.close();
 check("a server that answers is not given up", (await ana.api(`admin/servers/${large}/recover`, "POST")).status === 409);
 const next = (await ana.api("admin/servers", "POST", { name: "Next" })).body;
 await started(THIRD, "192.168.96.0/20");
@@ -113,6 +122,14 @@ check("a third one connects", await until(async () => (await state(next.id)) ===
 await ana.api("admin/servers/1", "PATCH", { name: "Main", paused: true }); // so that they go to the third
 docker("stop", "-t", "1", FAR);
 await until(async () => (await state()) === "away", 60);
+const empty = (who) => ana.api(`admin/people/${who}/move`, "POST", { empty: true });
+await empty(id.bruno);
+check("nobody starts empty who has a copy", await until(async () => { const p = await where(id.bruno); return !p.movingTo && p.serverId === large && p.moveProblem.includes("There is a copy"); }, 60), await where(id.bruno));
+check("someone without one can", (await empty(id.carla)).status === 204 && await arrived(id.carla, next.id), await where(id.carla));
+const anew = t3For(carla.cookie);
+await anew.online;
+check("and has no files", there(id.carla, "cat ~/work/only 2> /dev/null || echo none", THIRD) === "none");
+anew.client.close();
 check("a lost one is", (await ana.api(`admin/servers/${large}/recover`, "POST")).status === 204);
 check("its people are on another", await arrived(id.bruno, next.id), await where(id.bruno));
 const saved = t3For(bruno.cookie);
@@ -126,12 +143,13 @@ saved.client.close();
 docker("start", FAR);
 check("it can come back", await until(async () => (await state()) === "on", 90), await state());
 check("without its old containers", !far("ps", "-a", "--format", "{{.Names}}").includes(environment(id.bruno)), far("ps", "-a", "--format", "{{.Names}}"));
+check("and still has the only files of someone", far("run", "--rm", "-v", `${PREFIX}-home-${id.carla}:/f`, "--entrypoint", "cat", far("images", "-q").split("\n")[0], "/f/work/only") === "only");
 const people2 = (await servers()).find((s) => s.id === large);
 check("and takes nobody until someone says so", people2.paused && people2.people === 0, people2);
 check("an empty one can be removed", (await ana.api(`admin/servers/${large}`, "DELETE")).status === 204 && !(await servers()).some((s) => s.id === large));
 await ana.api("admin/servers/1", "PATCH", { name: "Main", paused: false });
 await sleep(1);
-check("everyone can be moved at once", (await ana.api(`admin/servers/${next.id}/empty`, "POST")).status === 204 && await arrived(id.bruno, 1), await where(id.bruno));
+check("everyone can be moved at once", (await ana.api(`admin/servers/${next.id}/empty`, "POST")).status === 204 && await arrived(id.bruno, 1) && await arrived(id.carla, 1), await where(id.bruno));
 check("and the last copies of an empty server stay for some time", await (async () => {
   const from = Date.now();
   await ana.api("admin/backup", "POST");

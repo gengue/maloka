@@ -27,7 +27,7 @@ An app that shows **Needs your OK** asks for something you have not allowed yet.
 
 ## Sleeping
 
-An app stops after 20 minutes without use, or earlier when many apps are running. It starts again when someone opens it, and its data stays. An app that has to work while nobody has it open needs **Always on**. Only a limited number of apps can be always on at the same time.
+An app stops after 20 minutes without use, or earlier when many apps are running. It starts again when someone opens it, and its data stays. An app that has to work while nobody has it open needs **Always on**. Only a limited number of apps can be always on at the same time. When there is no place, a new version still works, but it is not always on and its settings say so.
 
 ## Go back
 

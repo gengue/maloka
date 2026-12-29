@@ -305,3 +305,78 @@ func checkServers(t *testing.T, a *App, ana, bruno *tester) {
 		t.Error("a server that was removed could come back:", err)
 	}
 }
+
+// Someone on a lost server without a copy anywhere. What is left there are their only files, so nothing here deletes them.
+func TestStartingWithEmptyFiles(t *testing.T) {
+	a, e, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	exec := func(what string, with ...any) {
+		t.Helper()
+		if _, err := a.pool.Exec(ctx, what, with...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("delete from servers where id <> 1")
+	exec("insert into servers (id, name) values (2, 'Lost')")
+	exec("insert into environments (user_id, server_id) values ($1, 2)", ana.ID)
+	a.envs.of(ana.ID).server.Store(2)
+	theirs := a.envs.volume(ana.ID)
+	far := &engine{containers: map[string]bool{}, volumes: map[string]string{theirs: "the only ones"}, busy: map[string]bool{}}
+	lost := a.envs.server(2)
+	lost.docker = &docker.Client{HTTP: &http.Client{Transport: far}}
+	ask := func(body string) error {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+		r.SetPathValue("id", itoa(ana.ID))
+		return a.movePerson(httptest.NewRecorder(), r, ana)
+	}
+	ended := func() (where int64, problem string) {
+		t.Helper()
+		for range 100 {
+			if !a.envs.isLeaving(ana.ID) {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err := a.pool.QueryRow(ctx, "select server_id, (select coalesce(problem, '') from moves order by id desc limit 1) from environments where user_id = $1", ana.ID).Scan(&where, &problem); err != nil {
+			t.Fatal(err)
+		}
+		return where, problem
+	}
+
+	lost.ready = true
+	if err := ask(`{"empty": true}`); err == nil {
+		t.Fatal("their server answers")
+	}
+	lost.ready = false
+	if err := ask(`{"empty": true}`); err != nil {
+		t.Fatal(err)
+	}
+	if at, problem := ended(); at != 1 || problem != "" {
+		t.Fatal(at, problem)
+	}
+	if _, there := e.volumes[theirs]; !there {
+		t.Error("they have no place for files:", e.volumes)
+	}
+
+	// It comes back. Neither time nor a move there takes the files, until they are removed by hand or the account's data is.
+	lost.ready = true
+	delete(e.volumes, theirs) // nothing can be copied here
+	a.envs.tidyMoves(ctx)
+	if err := ask(`{"server": 2}`); err != nil {
+		t.Fatal(err)
+	}
+	if at, problem := ended(); at != 1 || !strings.Contains(problem, theirs) {
+		t.Error("moved over their only files:", at, problem)
+	}
+	a.envs.tidyMoves(ctx)
+	if far.volumes[theirs] != "the only ones" {
+		t.Fatal("their only files are gone")
+	}
+	if err := a.q.ForgetOldFiles(ctx, ana.ID); err != nil {
+		t.Fatal(err)
+	}
+	a.envs.tidyMoves(ctx)
+	if _, there := far.volumes[theirs]; there {
+		t.Error("the files of a deleted account stay")
+	}
+}

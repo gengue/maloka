@@ -131,8 +131,16 @@ func (p *Programs) use(ctx context.Context, id, account int64, version int32, op
 				if n, err := q.OpenPageVersion(ctx, db.OpenPageVersionParams{ID: row.Program.ShareID, AccountID: account, Version: version}); err != nil || n == 0 {
 					return errors.Join(err, errors.New("the version is gone"))
 				}
-				if err := q.SetManifest(ctx, db.SetManifestParams{ID: id, Manifest: encode(m)}); err != nil || opened == nil {
+				if err := q.SetManifest(ctx, db.SetManifestParams{ID: id, Manifest: encode(m)}); err != nil {
 					return err
+				}
+				if !mayHave(row.Program).AlwaysOn {
+					if err := p.fitAlwaysOn(ctx, q, func(r db.ProgramsRow) bool { return r.Program.ID == id }); err != nil {
+						return err
+					}
+				}
+				if opened == nil {
+					return nil
 				}
 				return opened(ctx, q)
 			})

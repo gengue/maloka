@@ -509,7 +509,7 @@ func (q *Queries) Administrators(ctx context.Context) ([]User, error) {
 }
 
 const allowProgram = `-- name: AllowProgram :exec
-update programs set allowed = $2 where id = $1
+update programs set allowed = $2, note = case when "off" then note else '' end where id = $1
 `
 
 type AllowProgramParams struct {
@@ -1785,12 +1785,19 @@ func (q *Queries) EndHookCall(ctx context.Context, arg EndHookCallParams) error 
 }
 
 const endMove = `-- name: EndMove :execrows
-with done as (update moves set moved_at = now() where moves.id = $1 and problem is null returning user_id, to_server)
+with done as (update moves set moved_at = case when $1::bool then 'infinity' else now() end where moves.id = $2 and problem is null returning user_id, to_server),
+  back as (update moves m set tidy = true from done where m.user_id = done.user_id and m.from_server = done.to_server and m.moved_at = 'infinity')
 update environments set server_id = done.to_server from done where environments.user_id = done.user_id
 `
 
-func (q *Queries) EndMove(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.Exec(ctx, endMove, id)
+type EndMoveParams struct {
+	Keep bool  `json:"keep"`
+	ID   int64 `json:"id"`
+}
+
+// "keep": their old files are not in any copy, so they stay until the account is deleted. What was kept where they go now is gone.
+func (q *Queries) EndMove(ctx context.Context, arg EndMoveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endMove, arg.Keep, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -2677,6 +2684,22 @@ func (q *Queries) KeepOnUserIDs(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
+const keepsFiles = `-- name: KeepsFiles :one
+select exists (select 1 from moves where user_id = $1 and from_server = $2 and moved_at = 'infinity' and not tidy)
+`
+
+type KeepsFilesParams struct {
+	UserID     int64 `json:"userId"`
+	FromServer int64 `json:"fromServer"`
+}
+
+func (q *Queries) KeepsFiles(ctx context.Context, arg KeepsFilesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, keepsFiles, arg.UserID, arg.FromServer)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const keyUsed = `-- name: KeyUsed :one
 update api_keys k set used_at = now() where k.token_hash = $1 and may_use(k.author_id, k.account_id)
 returning k.account_id, k.author_id
@@ -3367,6 +3390,20 @@ func (q *Queries) NextChannelMessage(ctx context.Context, arg NextChannelMessage
 		&i.At,
 	)
 	return i, err
+}
+
+const noPlaceAlwaysOn = `-- name: NoPlaceAlwaysOn :exec
+update programs set allowed = $2, note = 'Too many apps are always on, so this one is not.' where id = $1
+`
+
+type NoPlaceAlwaysOnParams struct {
+	ID      int64           `json:"id"`
+	Allowed json.RawMessage `json:"allowed"`
+}
+
+func (q *Queries) NoPlaceAlwaysOn(ctx context.Context, arg NoPlaceAlwaysOnParams) error {
+	_, err := q.db.Exec(ctx, noPlaceAlwaysOn, arg.ID, arg.Allowed)
+	return err
 }
 
 const noteFor = `-- name: NoteFor :one

@@ -20,6 +20,7 @@ const AREAS: [string, string, string[]][] = [
       "size ",
       "move",
       "stop move",
+      "start empty",
       "stop assistant",
       "delete data",
       "add person",

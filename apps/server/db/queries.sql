@@ -895,7 +895,10 @@ select p.* from programs p join shares s on s.id = p.share_id where s.account_id
 update programs set manifest = $2, note = '' where id = $1;
 
 -- name: AllowProgram :exec
-update programs set allowed = $2 where id = $1;
+update programs set allowed = $2, note = case when "off" then note else '' end where id = $1;
+
+-- name: NoPlaceAlwaysOn :exec
+update programs set allowed = $2, note = 'Too many apps are always on, so this one is not.' where id = $1;
 
 -- name: SetProgramOff :exec
 update programs set "off" = $2, note = $3 where id = $1;
@@ -1101,7 +1104,9 @@ returning server_id::bigint;
 insert into moves (user_id, from_server, to_server) values ($1, $2, $3) returning id;
 
 -- name: EndMove :execrows
-with done as (update moves set moved_at = now() where moves.id = sqlc.arg(id) and problem is null returning user_id, to_server)
+-- "keep": their old files are not in any copy, so they stay until the account is deleted. What was kept where they go now is gone.
+with done as (update moves set moved_at = case when sqlc.arg(keep)::bool then 'infinity' else now() end where moves.id = sqlc.arg(id) and problem is null returning user_id, to_server),
+  back as (update moves m set tidy = true from done where m.user_id = done.user_id and m.from_server = done.to_server and m.moved_at = 'infinity')
 update environments set server_id = done.to_server from done where environments.user_id = done.user_id;
 
 -- name: FailMove :exec
@@ -1112,6 +1117,9 @@ update moves set problem = 'Maloka was restarted. Try again.' where moved_at is 
 
 -- name: MovesToTidy :many
 select * from moves where not tidy and (problem is not null or moved_at < now() - interval '7 days') order by id;
+
+-- name: KeepsFiles :one
+select exists (select 1 from moves where user_id = $1 and from_server = $2 and moved_at = 'infinity' and not tidy);
 
 -- name: TidyMove :exec
 update moves set tidy = true where id = $1;

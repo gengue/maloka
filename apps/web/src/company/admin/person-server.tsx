@@ -29,13 +29,15 @@ export function PersonServer({ person, act }: { person: Person; act: Act }) {
       )
     )
       return;
+    await send(
+      server === undefined ? "DELETE" : "POST",
+      server === undefined ? undefined : { server },
+    );
+  };
+  const send = async (method: "POST" | "DELETE", body?: object) => {
     setBusy(true);
     try {
-      await api(
-        `admin/people/${person.id}/move`,
-        server === undefined ? "DELETE" : "POST",
-        server === undefined ? undefined : { server },
-      );
+      await api(`admin/people/${person.id}/move`, method, body);
       await refresh();
     } catch (error) {
       failed(error);
@@ -84,6 +86,22 @@ export function PersonServer({ person, act }: { person: Person; act: Act }) {
         <p role="alert" className="break-words text-destructive text-sm">
           {person.moveProblem}
         </p>
+      ) : null}
+      {person.movingTo === 0 &&
+      servers.some((one) => one.id === person.serverId && one.state === "away") ? (
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-end"
+          disabled={busy}
+          onClick={() =>
+            confirm(
+              "Their server does not answer. This gives them an assistant on another one without any files or chats. Only do it if their server is lost and there is no copy. If it comes back, their old files are still on it.",
+            ) && void send("POST", { empty: true })
+          }
+        >
+          Start with empty files
+        </Button>
       ) : null}
     </div>
   );

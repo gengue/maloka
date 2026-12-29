@@ -97,7 +97,13 @@ func (a *App) publishProgram(w http.ResponseWriter, r *http.Request, user db.Use
 		}
 	}
 	answer := map[string]any{"link": a.AppURL + "/shared/" + page.ID, "version": page.Last, "access": access, "fix": fix}
-	if m.missing(m.both(manifestOf(row.Program.Allowed))) {
+	if row, err = a.q.Program(ctx, db.ProgramParams{ID: &row.Program.ID}); err != nil {
+		return err
+	}
+	if row.Program.Note != "" {
+		answer["fix"] = append(fix, row.Program.Note)
+	}
+	if m.missing(mayHave(row.Program)) {
 		answer["waiting"] = "The person has to allow what app.json asks for, on the app's card."
 	}
 	return reply(w, answer)
@@ -234,12 +240,42 @@ func (p *Programs) mayStayOn(ctx context.Context) error {
 	}
 	always := 0
 	for _, r := range rows {
-		if mayHave(r.Program).AlwaysOn && !r.Program.Off && !r.Gone {
+		if staysOn(r) {
 			always++
 		}
 	}
 	if always >= p.AppsOn/2 {
 		return problem{http.StatusConflict, "Too many apps are always on. Ask an administrator."}
+	}
+	return nil
+}
+
+func staysOn(r db.ProgramsRow) bool { return mayHave(r.Program).AlwaysOn && !r.Program.Off && !r.Gone }
+
+// fitAlwaysOn has the apps that just came to be always on, without anyone asking for that now, work as the others if there is
+// no place for them.
+func (p *Programs) fitAlwaysOn(ctx context.Context, q *db.Queries, came func(db.ProgramsRow) bool) error {
+	rows, err := q.Programs(ctx)
+	if err != nil {
+		return err
+	}
+	always := 0
+	for _, r := range rows {
+		if staysOn(r) && !came(r) {
+			always++
+		}
+	}
+	for _, r := range rows {
+		if !staysOn(r) || !came(r) {
+			continue
+		}
+		if always++; always > p.AppsOn/2 {
+			allowed := manifestOf(r.Program.Allowed)
+			allowed.AlwaysOn = false
+			if err := q.NoPlaceAlwaysOn(ctx, db.NoPlaceAlwaysOnParams{ID: r.Program.ID, Allowed: encode(allowed)}); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
