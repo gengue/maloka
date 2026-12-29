@@ -217,6 +217,14 @@ func (a *App) openPage(w http.ResponseWriter, r *http.Request, s db.SharedRow, u
 		if n, err := strconv.ParseInt(r.URL.Query().Get("v"), 10, 32); err == nil {
 			version = int32(n)
 		}
+		zone, err := time.LoadLocation(a.TimeZone)
+		if err != nil {
+			log.Println("page: TIME_ZONE:", err)
+			zone = time.UTC
+		}
+		for i := range versions {
+			versions[i].At = versions[i].At.In(zone)
+		}
 	}
 	nonce := rand.Text()
 	at := a.AppURL + "/shared/" + s.ID + "/" + a.ticket(s.ID, version, user.ID, time.Now().Add(ticketLength)) + "/"

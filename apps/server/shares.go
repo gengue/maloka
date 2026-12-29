@@ -33,7 +33,7 @@ func (a *App) share(w http.ResponseWriter, r *http.Request, user db.User) error 
 	}
 	in := db.ShareParams{ID: strings.ToLower(rand.Text()), AccountID: user.ID, AuthorID: person(r, user).ID, Kind: ask.Get("kind"), Source: ask.Get("source"),
 		Title: strings.Join(strings.Fields(ask.Get("title")), " "), Content: content, Access: ask.Get("access")}
-	if in.Kind != "file" && in.Kind != "chat" || in.Source == "" || len(in.Source) > 1000 || in.Title == "" || len(in.Title) > 500 {
+	if in.Kind != "file" && in.Kind != "chat" || in.Source == "" || len(in.Source) > 1000 || in.Title == "" || utf8.RuneCountInString(in.Title) > 500 {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	if in.Kind == "chat" && !utf8.Valid(content) {

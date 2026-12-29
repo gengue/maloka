@@ -153,7 +153,7 @@ with the same name is replaced. The answer is 200 in both cases.
 | 413 | The file is over 200 MiB, or has no `Content-Length` |
 | 500 | Something failed. Try again |
 | 502 | The assistant did not start or did not answer. Try again |
-| 503 | The server has no memory free for one more assistant. Try again in a few minutes. `POST /v1/messages` answers 502 for this |
+| 503 | The assistant cannot be turned on now: there is no memory free, its server does not answer, or it is moving to another one. Try again in a few minutes. `POST /v1/messages` answers 502 for this |
 
 A spending limit is not an HTTP error here: the assistant fails, and `status` is `failed`.
 

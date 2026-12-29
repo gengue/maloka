@@ -11,8 +11,13 @@ await bot("Names", "Finds names for boats. Every request for a boat name is its 
 const { id: main } = (await who.api("main", "POST")).body;
 const chat = t3For(who.cookie); await chat.online;
 const jobs = () => Number(sql(`select count(*) from bot_jobs where account_id = ${id}`));
-const wait = async () => { for (let i = 0; i < 90 && sql(`select count(*) from bot_jobs where account_id = ${id} and state = 'working'`) !== "0"; i++) await new Promise((r) => setTimeout(r, 1000)); await new Promise((r) => setTimeout(r, 9000)); };
-const all = () => new Promise<any>((r) => { const stop = chat.client.thread(main, (c) => { if (!c.working) { r(c.messages); setTimeout(() => stop()); } }); });
+const all = (thread = main) => new Promise<any>((r) => { const stop = chat.client.thread(thread, (c) => { if (!c.working) { r(c.messages); setTimeout(() => stop()); } }); });
+const pause = (seconds: number) => new Promise((r) => setTimeout(r, seconds * 1000));
+const wait = async () => { // for every bot, and then for what the main chat says about it
+  const chats = sql(`select distinct chat from bot_jobs where account_id = ${id}`).split("\n").filter(Boolean);
+  await Promise.race([Promise.all(chats.map((one) => all(one))), pause(90)]);
+  await pause(9);
+};
 let right = 0, total = 0;
 async function turn(name: string, text: string, asked, good) {
   const before = jobs(), start = Date.now();

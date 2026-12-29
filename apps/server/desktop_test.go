@@ -90,6 +90,32 @@ func TestComputer(t *testing.T) {
 	if works == 401 {
 		t.Error("the pass does not work")
 	}
+	catalog := a.envs.shared(id, "catalog")
+	os.MkdirAll(filepath.Join(catalog, "t3/programs"), 0o755)
+	os.WriteFile(filepath.Join(catalog, "t3/programs/kept.md"), []byte("sh /catalog/publish\nhttps://shop.example.com/catalog/shoes docs/catalog/x"), 0o600)
+	rules := "Read:\n/catalog/APPS.md, https://shop.example.com/catalog/shoes"
+	a.q.SetProfile(ctx, db.SetProfileParams{ID: id, Profile: rules})
+	if _, err := a.pool.Exec(ctx, `with c as (insert into connectors (slug, title, url, access, kind) values ('tide', 'Tide', '', 'open', 'cli') returning id),
+		t as (insert into tools (connector_id, command, description, body) select id, 'tide', '', '' from c returning connector_id)
+		insert into tool_builds (connector_id, arch, hash, content) select connector_id, '', 'x', 'program' from t`); err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Files map[string]string }
+	json.Unmarshal(call(routes, "GET", "/company/computer", first, "", "", nil).Body.Bytes(), &got)
+	for name := range got.Files {
+		if strings.HasPrefix(name, "programs/") || strings.HasPrefix(name, "bin/") {
+			t.Error("a program of the cloud:", name)
+		}
+	}
+	if text := got.Files["t3/programs/kept.md"]; text != "sh {catalog}/publish\nhttps://shop.example.com/catalog/shoes docs/catalog/x" {
+		t.Errorf("addresses in a file: %q", text)
+	}
+	if text := got.Files["codex.toml"]; !strings.Contains(text, `\n{catalog}/APPS.md, https://shop.example.com/catalog/shoes`) {
+		t.Errorf("addresses in JSON: %.3000s", text)
+	}
+	if !strings.Contains(got.Files["opencode.json"], `"{catalog}/RULES.md"`) {
+		t.Error(got.Files["opencode.json"])
+	}
 	want("a browser is not a computer", call(routes, "GET", "/company/computer", bruno, "", "", nil), 403)
 	a.Installers = t.TempDir()
 	os.WriteFile(filepath.Join(a.Installers, "App.dmg"), []byte("app"), 0o600)

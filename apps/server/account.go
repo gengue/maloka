@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"platform/db"
 )
@@ -95,7 +96,7 @@ func (a *App) changeMe(w http.ResponseWriter, r *http.Request, user db.User) err
 		}
 	}
 	if in.About != nil {
-		if len(*in.About) > 10_000 {
+		if utf8.RuneCountInString(*in.About) > 10_000 {
 			return problem{http.StatusBadRequest, "That is too long."}
 		}
 		if err := a.q.SetAbout(r.Context(), db.SetAboutParams{ID: user.ID, About: strings.TrimSpace(*in.About)}); err != nil {

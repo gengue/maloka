@@ -34,7 +34,7 @@ func (a *App) draftBot(w http.ResponseWriter, r *http.Request, user db.User) err
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	if in.Text = strings.TrimSpace(in.Text); in.Text == "" || len(in.Text) > 5_000 {
+	if in.Text = strings.TrimSpace(in.Text); in.Text == "" || utf8.RuneCountInString(in.Text) > 5_000 {
 		return problem{http.StatusBadRequest, "Say in a few words what the bot should do."}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)

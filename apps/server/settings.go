@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"platform/db"
 
@@ -114,7 +115,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		list := []Prompt{}
 		for _, p := range *in.Prompts {
 			p.Title, p.Text = strings.TrimSpace(p.Title), strings.TrimSpace(p.Text)
-			if p.Title == "" || p.Text == "" || len(p.Title) > 80 || len(p.Text) > 4000 {
+			if p.Title == "" || p.Text == "" || utf8.RuneCountInString(p.Title) > 80 || utf8.RuneCountInString(p.Text) > 4000 {
 				return problem{http.StatusBadRequest, "Each prompt needs a title and a text."}
 			}
 			list = append(list, p)
@@ -128,7 +129,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 	}
 	if in.Announcement != nil {
 		text := strings.TrimSpace(*in.Announcement)
-		if len(text) > 500 {
+		if utf8.RuneCountInString(text) > 500 {
 			return problem{http.StatusBadRequest, "That is too long."}
 		}
 		if err := save("announcement", Announcement{ID: strconv.FormatInt(time.Now().UnixMilli(), 36), Text: text}); err != nil {
@@ -137,7 +138,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 	}
 	if in.Company != nil {
 		company := Company{strings.TrimSpace(in.Company.Name), in.Company.Logo}
-		if len(company.Name) > 80 {
+		if utf8.RuneCountInString(company.Name) > 80 {
 			return problem{http.StatusBadRequest, "That name is too long."}
 		}
 		if company.Logo != "" && (len(company.Logo) > 60_000 || !logoFormat.MatchString(company.Logo)) {
@@ -233,7 +234,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			names = map[string]string{}
 		}
 		for id, name := range *in.ModelNames {
-			if name = strings.TrimSpace(name); len(name) > 60 {
+			if name = strings.TrimSpace(name); utf8.RuneCountInString(name) > 60 {
 				return problem{http.StatusBadRequest, "That name is too long."}
 			}
 			if name == "" {

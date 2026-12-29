@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -153,6 +154,10 @@ func (a *App) desktopSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// catalogPath finds our folder, and not the same word inside an address or another path. In JSON, a letter before it may be
+// the end of an escaped line break.
+var catalogPath = regexp.MustCompile(`(^|[^\pL\pN_.~/-]|\\(?:[nrt]|u[0-9a-f]{4}))/catalog/`)
+
 // computer is what an assistant on the person's own computer needs. The shell puts its own folders where {catalog} and
 // {work} stand.
 func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -170,15 +175,21 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	if err := a.envs.WriteCatalog(ctx, user.ID); err != nil {
 		return err
 	}
-	here := strings.NewReplacer("/catalog/", "{catalog}/", "http://platform:8090", a.AppURL+"/computer", "/home/node/work", "{work}")
+	here := strings.NewReplacer("http://platform:8090", a.AppURL+"/computer", "/home/node/work", "{work}")
 	root, files := a.envs.shared(user.ID, "catalog"), map[string]string{}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
 			return err
 		}
-		content, err := os.ReadFile(path)
 		name, _ := filepath.Rel(root, path)
-		files[name] = here.Replace(string(content))
+		if name == "programs" || name == "bin" { // made for the cloud's Linux, and too large for this answer
+			return filepath.SkipDir
+		}
+		if d.IsDir() {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		files[name] = here.Replace(catalogPath.ReplaceAllString(string(content), "${1}{catalog}/"))
 		return err
 	})
 	if err != nil {

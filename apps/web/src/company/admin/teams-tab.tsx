@@ -86,7 +86,7 @@ export function TeamsTab() {
                     variant="ghost-destructive"
                     onClick={() =>
                       confirm(
-                        `Delete the team ${group.name}? Its people keep its bots, skills and automation templates. Its instructions, notes, connections, programs and limit are deleted.`,
+                        `Delete the team ${group.name}? Its people keep its bots, skills and automation templates. Its instructions, notes, connections, programs and limit are deleted. A server that is only for this team is then for everyone.`,
                       ) && void act(`groups/${group.id}`, "DELETE")
                     }
                   >

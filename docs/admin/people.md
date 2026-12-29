@@ -43,6 +43,7 @@ models of all the teams that have a list. A team with **All models** does not wi
 **Delete team** leaves the team's bots, skills and automation templates with the people in it, for them alone: they keep using them, and the author and the
 team leads own them. If the author has left, whoever deletes the team owns them too. What waited for a review becomes its author's own copy. What someone shared with
 the team stays with its owner and with the people in the team. The team's limit, instructions, notes, connections and programs are deleted.
+A [server](../operate/servers.md) that was only for the team is then for everyone. To keep new people off it, choose another team for it before.
 
 ### Team leads
 

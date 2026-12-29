@@ -1,5 +1,5 @@
 // What each role may and may not do, asked of the server directly and then in Chrome. Needs tests/compose.yaml.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { APP, check, login, sql, t3For, type Person } from "./client.ts";
 
@@ -14,8 +14,8 @@ for (const name of ["Pier", "Dock"]) await ana.api("admin/groups", "POST", { nam
 const all = (await ana.api("teams")).body, pier = all.find((t) => t.name === "Pier").id, dock = all.find((t) => t.name === "Dock").id;
 for (const name of ["bruno", "carla", "olga", "pedro"]) { await role(ana, name, "member"); await teams(name, []); }
 
-// Every guarded address, as routes.go has them, so a new one is checked too. Nothing is changed: the bodies are not valid and nothing has the number 0.
-const routes = [...["routes", "desktop", "screen"].flatMap((file) => [...readFileSync(new URL(`../apps/server/${file}.go`, import.meta.url), "utf8")
+// Every guarded address, as the server has them, so a new one is checked too. Nothing is changed: the bodies are not valid and nothing has the number 0.
+const routes = [...readdirSync(new URL("../apps/server", import.meta.url)).filter((file) => /(?<!_test)\.go$/.test(file)).flatMap((file) => [...readFileSync(new URL(`../apps/server/${file}`, import.meta.url), "utf8")
   .matchAll(/"([A-Z]+) \/company\/(\S+)", a\.(admin|editor|owner)\(/g)])].map(([, method, path, needs]) => ({ method, needs, path: path.replace(/\{path\.\.\.\}/, ".none").replace(/\{\w+\}/g, "0") }));
 const refused = async (who: Person, needs) => {
   const out: any[] = [];

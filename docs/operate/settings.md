@@ -14,7 +14,7 @@ Models, limits, connections and chat apps are set in **Admin** instead.
 | `OPENROUTER_API_KEY` | Required | The key that pays for the models |
 | `MODELS` | Required | Models of a new installation, separated by commas, the default first. The list saved in **Admin**, **Models** replaces it |
 | `PRODUCT_NAME` | `Maloka` | The product's name. The company's own name and logo are set in [Admin](../admin/knowledge.md#home-screen) |
-| `TIME_ZONE` | `UTC` | Of automations and backups, like `Europe/Berlin` |
+| `TIME_ZONE` | `UTC` | Of automations, backups and the versions of a shared page, like `Europe/Berlin` |
 
 ## Sign-in
 

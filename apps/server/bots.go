@@ -226,6 +226,7 @@ func (a *App) giveJobs(ctx context.Context, account db.User, bots []db.CatalogFo
 	out, given := []string{}, map[string]string{} // by the job's id, the bot's name
 	for _, j := range jobs {
 		bot := bots[slices.IndexFunc(bots, func(b db.CatalogForRow) bool { return b.Slug == j.Bot })]
+		bot.Title = cmp.Or(bot.Title, bot.Slug) // T3 Code refuses a job without a title
 		job, err := a.giveJob(ctx, account, address, token, main, bot, j)
 		if err != nil {
 			if !errors.As(err, new(problem)) {

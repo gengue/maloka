@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"platform/db"
 	"platform/internal/docker"
@@ -631,7 +632,7 @@ type serverChange struct {
 }
 
 func (c *serverChange) check() error {
-	if c.Name = strings.TrimSpace(c.Name); c.Name == "" || len(c.Name) > 60 {
+	if c.Name = strings.TrimSpace(c.Name); c.Name == "" || utf8.RuneCountInString(c.Name) > 60 {
 		return problem{http.StatusBadRequest, "The server needs a name."}
 	}
 	return nil
