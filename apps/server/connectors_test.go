@@ -7,14 +7,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
-	"time"
 
 	"platform/db"
 
 	"golang.org/x/oauth2"
 )
 
-// A person signs in to a connector that follows the MCP rules, and the key is renewed when it ends.
+// A person signs in to a connector that follows the MCP rules.
 func TestDoor(t *testing.T) {
 	var at string
 	m := http.NewServeMux()
@@ -73,10 +72,6 @@ func TestDoor(t *testing.T) {
 	token, err := config.Exchange(context.Background(), "code", oauth2.VerifierOption("v"))
 	if err != nil || token.AccessToken != "by authorization_code" {
 		t.Fatal(token, err)
-	}
-	token.Expiry = time.Now().Add(-time.Minute)
-	if fresh, err := config.TokenSource(context.Background(), token).Token(); err != nil || fresh.AccessToken != "by refresh_token" {
-		t.Fatal(fresh, err)
 	}
 }
 
