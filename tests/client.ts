@@ -104,6 +104,13 @@ export function docker(...args: string[]): string {
     }
   }
 }
+/** Runs a command in someone's environment, waiting while that starts again. A command that fails gives "exit", its number and what it said. */
+export const inside = (id: string | number, command: string): string => {
+  for (let i = 0; ; i++) {
+    try { return docker("exec", environment(id), "sh", "-c", command); }
+    catch (e) { if (i === 40 || ![128, 137].includes(e.status) && !/is not running|No such container|is restarting/.test(e.stderr)) return `exit ${e.status} ${e.stdout}`; docker("version"); }
+  }
+};
 export const sql = (query: string) => docker("exec", `${PREFIX}-postgres-1`, "psql", "-U", "postgres", "-Atc", query);
 export function check(name: string, ok: unknown, detail?: unknown): void {
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : `: ${JSON.stringify(detail)?.slice(0, 600)}`}`);

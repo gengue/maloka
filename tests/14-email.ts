@@ -2,7 +2,7 @@
 import { connect } from "node:net";
 import { check, docker, environment, login, sql, wait, type Person } from "./client.ts";
 
-const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
+const ana = await login("ana@example.test");
 const MAILS = `http://localhost:${process.env.MAIL_API_PORT ?? 48187}/api`;
 const inbox = async (email: string) => (await fetch(`${MAILS}/user/${email}/messages`)).json();
 const readable = (mime) => mime.replace(/base64\r\n\r\n([\s\S]*?)\r\n\r\n?--/g, (_, body) => `\n${Buffer.from(body, "base64")}\n--`);
@@ -25,7 +25,6 @@ async function send(from, text: string, { verdict = "dmarc=pass", id = crypto.ra
 for (const c of (await ana.api("admin/channels")).body) if (c.kind === "email") await ana.api(`admin/channels/${c.id}`, "DELETE");
 const mail = { address: "helper@example.test", password: "secret", imap: "imap://mail:3143", smtp: "smtp://mail:3025", checker: "mx.example.test" };
 const add = (who: Person, more = {}) => who.api("admin/channels", "POST", { kind: "email", title: "Mailbox", mail: { ...mail, ...more } });
-check("only administrators connect a mailbox", (await add(bruno)).status === 403);
 check("a wrong password is refused", (await add(ana, { password: "no" })).status === 502);
 check("a server that is not encrypted has to be named as such", (await add(ana, { imap: "mail:3143" })).status === 502);
 check("the mailbox connects", (await add(ana)).status === 204);

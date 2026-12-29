@@ -1,6 +1,6 @@
 // Messages when an automation finishes, keys for programs, APIs, people's own integrations and feedback.
 // Needs tests/compose.yaml, after 5-company.ts.
-import { APP, call as callT3, check, docker, environment, login, outside, said, sql, t3For } from "./client.ts";
+import { APP, call as callT3, check, docker, environment, inside as insideOf, login, outside, said, sql, t3For, wait } from "./client.ts";
 
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
 const id = Object.fromEntries((await ana.api("admin/people")).body.people.map((p) => [p.email.split("@")[0], p.id]));
@@ -87,12 +87,7 @@ await ana.api(`spaces/${space}/members`, "PUT", { email: "bruno@example.test", r
 check("and stops when its author leaves", (await v1("messages", { text: "x" }, teamKey)).status === 401);
 
 // APIs that skills and scripts call. The environment may start again when integrations change.
-const inside = (script) => {
-  for (let i = 0; ; i++) {
-    try { return docker("exec", environment(id.bruno), "sh", "-c", script); }
-    catch (e) { if (i === 40 || ![128, 137].includes(e.status) && !/is not running|No such container|is restarting/.test(e.stderr)) return `${e.stdout}`; docker("version"); }
-  }
-};
+const inside = (script: string) => insideOf(id.bruno, script).replace(/^exit \d+ /, "");
 const call = (path: string, more = "") => inside(`curl -s -m 9 --path-as-is ${more} -H "Authorization: Bearer $OPENROUTER_API_KEY" 'http://platform:8090/${path}'`);
 for (const c of (await ana.api("admin/connectors")).body) await ana.api(`admin/connectors/${c.id}`, "DELETE");
 for (const c of (await bruno.api("connectors")).body) if (c.mine) await bruno.api(`connectors/${c.id}`, "DELETE");
@@ -121,13 +116,7 @@ check("a person adds their own", (await add({ title: "Example", url: "https://ex
 check("with the same name as the company's, too", (await add({ title: "Weather", url: "http://llm:8090/api/v3" })).status === 204);
 check("nobody else has it", !(await ana.api("connectors")).body.some((c) => c.title === "Example") && !(await ana.api("admin/connectors")).body.some((c) => c.title === "Example"));
 // His environment starts again to have them, more than once, and nothing answers meanwhile.
-const answered = async (path: string) => {
-  for (let i = 0; ; i++) {
-    const answer = call(path);
-    if ((answer && !/container .* is not running/.test(answer)) || i > 60) return answer;
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-};
+const answered = async (path: string) => (await wait(() => { const answer = call(path); return !/container .* is not running/.test(answer) && answer; })) ?? "";
 const example = await answered(`apis/example-${id.bruno}/`);
 check("it works", example.includes("Example Domain"), example);
 const within = await answered(`apis/weather-${id.bruno}/x`);
