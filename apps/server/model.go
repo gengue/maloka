@@ -508,8 +508,12 @@ func (a *App) hold(ctx context.Context, user int64, m model, request []byte, pro
 	input, _ := m.prices()
 	least := max(0, input*float64(len(inline.ReplaceAll(request, nil))/4)) // about four letters a token
 	// Calls wait here and not each with a connection. The lock in the database is for other copies of the server.
-	a.spending.Lock()
-	defer a.spending.Unlock()
+	select {
+	case a.spending <- struct{}{}:
+		defer func() { <-a.spending }()
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
 		if err := q.LockSpending(ctx); err != nil {

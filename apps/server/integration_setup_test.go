@@ -34,7 +34,8 @@ func newApp(ctx context.Context, shared string) *App {
 	if err := migrate(ctx, pool); err != nil {
 		panic(err)
 	}
-	a := &App{Config: config, pool: pool, q: db.New(pool), modelCalls: tunnel.NewQueue(), wayOut: tunnel.NewQueue()}
+	a := &App{Config: config, pool: pool, q: db.New(pool), modelCalls: tunnel.NewQueue(), wayOut: tunnel.NewQueue(),
+		spending: make(chan struct{}, 1)}
 	a.auth = &Auth{Config: config, q: a.q, provider: provider(os.Getenv("INTEG_SIM") + "/dcr")}
 	a.envs = newEnvironments(config, a.q)
 	a.envs.own.docker = &docker.Client{HTTP: &http.Client{Transport: noDocker{}}} // the tests start no environments

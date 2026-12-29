@@ -232,6 +232,7 @@ func TestSpendingQueue(t *testing.T) {
 		}
 	}
 
+	sql("truncate usage, spend_limits")
 	turn, err := two.pool.Begin(ctx) // the other copy has the turn and keeps it
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +244,8 @@ func TestSpendingQueue(t *testing.T) {
 	}
 	soon, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	many(one, int(one.pool.Config().MaxConns)+10)
+	calls := int(one.pool.Config().MaxConns) + 10
+	many(one, calls)
 	for waiting := false; !waiting; {
 		if err := two.pool.QueryRow(soon, "select exists (select 1 from pg_locks where locktype = 'advisory' and not granted)").Scan(&waiting); err != nil {
 			t.Fatal("no call waits for its turn:", err)
@@ -253,5 +255,27 @@ func TestSpendingQueue(t *testing.T) {
 		if err := one.pool.Ping(soon); err != nil {
 			t.Fatal("while calls wait for their turn, nothing else reaches the database:", err)
 		}
+	}
+
+	gone, leave := context.WithCancel(ctx)
+	left := make(chan error, 1)
+	wait.Go(func() {
+		_, err := one.hold(gone, user.ID, model{ID: "m/one"}, nil, nil)
+		left <- err
+	})
+	leave()
+	select {
+	case err := <-left:
+		if !errors.Is(err, context.Canceled) {
+			t.Error("a call that nobody waits for any more:", err)
+		}
+	case <-soon.Done():
+		t.Fatal("a call that nobody waits for any more keeps its place in the queue")
+	}
+	turn.Rollback(ctx)
+	wait.Wait()
+	var held int
+	if err := two.pool.QueryRow(ctx, "select count(*) from usage").Scan(&held); err != nil || held != calls {
+		t.Errorf("%d calls held instead of %d: %v", held, calls, err)
 	}
 }
