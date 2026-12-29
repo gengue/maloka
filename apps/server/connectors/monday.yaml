@@ -1,0 +1,10 @@
+name: monday.com
+about: Find, create and update boards and items
+kind: mcp
+address: https://mcp.monday.com/mcp
+sign-in: account
+help: https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors
+steps:
+  - Add it here, and then have an administrator of your monday.com account sign in first. When they choose Authorize, that also allows this site for everyone.
+  - If someone else asked first, approve this site in monday.com under Administration, Connections, AI connectors, Dynamic connectors, Pending requests.
+  - Admins and members can use it. Viewers cannot, and guests only on the Enterprise plan if an administrator turns that on.

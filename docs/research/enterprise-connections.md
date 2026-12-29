@@ -1,6 +1,6 @@
 # Research: more connections for companies
 
-Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Google Slides and Google Contacts.
+Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Google Slides, Google Contacts, Asana, monday.com, Miro, Zoom and Box.
 
 ## What makes a service easy
 
@@ -22,12 +22,12 @@ It is not easy if the vendor itself has to approve each callback. Every customer
 | Atlassian (Jira, Confluence) | `https://mcp.atlassian.com/v2/mcp` | B | Atlassian Administration, Connectors, Atlassian MCP server, Add domain | [address](https://github.com/atlassian/atlassian-mcp-server), [domains](https://support.atlassian.com/security-and-access-policies/docs/control-atlassian-mcp-server-settings/) |
 | Salesforce | `https://api.salesforce.com/platform/mcp/v1/platform/sobject-all` | C | Turns the server on and makes an External Client App with `mcp_api` and `refresh_token`. Enterprise Edition or above | [quick start](https://github.com/forcedotcom/mcp-hosted/wiki/Quick-Start-Guide) |
 | HubSpot | `https://mcp.hubspot.com` | C | Development, MCP Connectors, Create MCP connector | [guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server) |
-| Asana | `https://mcp.asana.com/v2/mcp` | C | Makes an "MCP app" and gives it to its workspace | [guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server) |
-| monday.com | `https://mcp.monday.com/mcp` | B | Approves the connector and its callback (early access) | [dynamic connectors](https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors) |
+| Asana | `https://mcp.asana.com/v2/mcp` | C | Makes an "MCP app" and allows its workspace under Manage distribution | [guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server) |
+| monday.com | `https://mcp.monday.com/mcp` | B | An administrator signs in first, or approves the request (early access) | [dynamic connectors](https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors) |
 | Airtable | `https://mcp.airtable.com/mcp` | A | Nothing. All plans | [other clients](https://airtable.com/developers/agents/mcp/other) |
-| Miro | `https://mcp.miro.com` | A | Nothing. On Enterprise, an administrator turns MCP on | [questions](https://developers.miro.com/docs/miro-mcp-server-frequently-asked-questions) |
-| Box | `https://mcp.box.com` | C | Admin Console, Integrations, Box MCP server, Add Integration Credentials | [guide](https://developer.box.com/guides/box-mcp/remote) |
-| Zoom | `https://mcp.zoom.us/mcp/zoom/streamable` | C | Makes a General app in the Marketplace | [guide](https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/) |
+| Miro | `https://mcp.miro.com/` | A | Nothing. On Enterprise, an administrator turns MCP on | [questions](https://developers.miro.com/docs/miro-mcp-server-frequently-asked-questions) |
+| Box | `https://mcp.box.com` | C | Admin Console, Integrations, Box MCP server, Configure, Add Integration Credentials | [guide](https://developer.box.com/guides/box-mcp/setup) |
+| Zoom | `https://mcp.zoom.us/mcp/zoom/streamable` | C | Makes a General app in the Marketplace and adds its scopes | [guide](https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/) |
 | Datadog | `https://mcp.datadoghq.com/v1/mcp` (EU: `mcp.datadoghq.eu`) | B | Organization Settings, MCP OAuth Redirect URLs | [setup](https://docs.datadoghq.com/mcp_server/setup/) |
 | Sentry | `https://mcp.sentry.dev/mcp` | A by its metadata | Nothing expected. Its rules for clients were not confirmed | endpoint only |
 | Grafana Cloud | `https://mcp.grafana.com/mcp` | A | Has Grafana Assistant on | [guide](https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/) |
@@ -36,6 +36,21 @@ It is not easy if the vendor itself has to approve each callback. Every customer
 **Grafana on one's own servers** uses the open source [mcp-grafana](https://github.com/grafana/mcp-grafana). It has no sign-in, but takes each person's service account token in `X-Grafana-Service-Account-Token`, which `sign-in: key` with `header` already covers. Tried with version 2.10.0 and a real Grafana.
 
 **Google Slides** and **Google contacts** are the cheapest of all: two more `parts` in `google-workspace.yaml`. Google lists both as [generally available](https://developers.google.com/workspace/guides/configure-mcp-servers): `https://slidesmcp.googleapis.com/mcp/v1` and `https://people.googleapis.com/mcp/v1`. The variant `/mcp/v1self` that we use for the others answers for Slides. Contacts does not have it, and its three tools only read.
+
+What the vendors' pages say about five of them, and what is still open:
+
+- **Asana**: its guide says to send the scope `default` or none, and further down that any scope gives an error. Its server declares `default`, so we send that. The guide has `https://mcp.asana.com/v2` as the
+  `resource`, but the server says `https://mcp.asana.com/v2/mcp`, and we send what the server says. If the sign-in fails, look at these two first.
+- **monday.com**: takes our client document as well as DCR, and [both need the approval](https://developer.monday.com/api-reference/docs/mcp-dynamic-client-registration). It declares no scopes: the assistant can do
+  what the person can. To limit it, the company makes [an app of its own](https://developer.monday.com/api-reference/docs/control-mcp-access-with-oauth-app) with fewer scopes.
+  Its [help](https://support.monday.com/hc/en-us/articles/35696101067154) says who can use it: admins and members, and guests on Enterprise if an administrator allows them. We read that only in a search result.
+- **Miro**: only DCR. `boards:write` also shares boards and changes who can do what in them. No list of allowed callbacks was found in its documentation. A person has [one connection at a time](https://developers.miro.com/docs/miro-mcp-server-faq-and-troubleshooting), also across AI tools.
+  Its [guide for administrators](https://help.miro.com/hc/en-us/articles/31625761037202) could not be opened. A search result of it says that Enterprise can allow only specific clients.
+- **Zoom**: the server declares 22 scopes, also to delete meetings and to control live ones. [Each tool has its scope](https://developers.zoom.us/docs/mcp/zoom/), and we ask for the five that read meetings, recordings
+  and notes. `agentic_search:read:search` is left out because it also searches chats, text messages and voicemail. Zoom says that a private app can be [shared within the account](https://developers.zoom.us/docs/distribute/sharing-private-and-beta-apps/).
+  Some posts in its forum say that people also need a developer role. Try it with a second person. The licence people need is on the page of
+  [Zoom's own integrations](https://developers.zoom.us/docs/mcp/plug-ins-and-connectors/), which use the same server.
+- **Box**: declares no scopes, so the ones chosen in the Admin Console count. A refresh token [works once and for 60 days](https://developer.box.com/guides/authentication/tokens/refresh).
 
 ## Second round
 
@@ -66,7 +81,7 @@ These offer CIMD or DCR and pass `findDoor`, but **their rules for unknown callb
 
 1. **CIMD needs a server that is reachable from the internet.** The vendor reads `/connected/application.json` from us. `findDoor` chooses CIMD whenever the vendor offers it and our address is https, and does not fall back to DCR. From the code, a server that is only inside a VPN would fail when the person signs in. This would already affect Linear and Notion. Not reproduced.
 2. **Microsoft needs its tenant.** Discovery fails with `metadata issuer "https://login.microsoftonline.com/{tenantid}/v2.0" does not match`. `oauth.authorize` and `oauth.token` have to be given, and the form has no field for the tenant. Today it works only as a file that each customer edits (**From a file**). A ready connection needs a small change: a tenant field.
-3. **The slash at the end matters.** `https://mcp.vercel.com` fails and `https://mcp.vercel.com/` works, because the address has to be the same as the `resource` that the server declares. An administrator who writes the address by hand can hit this.
+3. **The slash at the end matters.** `https://mcp.vercel.com` fails and `https://mcp.vercel.com/` works, because the address has to be the same as the `resource` that the server declares. At Miro the sign-in is found without the slash too, but then its scopes are not. An administrator who writes the address by hand can hit this.
 4. **Permissions.** Without `oauth.scopes` we ask for all that the server declares: 86 at PagerDuty, 71 at Ramp, 44 at Atlassian. Set them in the file. A server that names scopes in its refusal overrides ours.
 
 ## Draft for Microsoft 365

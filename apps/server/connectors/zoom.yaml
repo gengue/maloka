@@ -1,0 +1,15 @@
+name: Zoom
+about: Find meetings and recordings, and read their summaries, transcripts and notes
+kind: mcp
+address: https://mcp.zoom.us/mcp/zoom/streamable
+sign-in: account
+help: https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/
+oauth:
+  # The same as in the steps. Without these it asks for all it has, also deleting meetings and controlling live ones.
+  scopes: [meeting:read:search, meeting:read:assets, cloud_recording:read:list_user_recordings, cloud_recording:read:content, my_notes:read:content]
+steps:
+  - "You need to be an owner or admin of your Zoom account, or have the role Zoom for developers. In the Zoom App Marketplace, under Developers, build an app of the type General app, managed by users: https://marketplace.zoom.us/"
+  - "Under Basic Information, add this as the OAuth redirect URL and to the OAuth allow list: {callback}"
+  - "Under Scopes, add these five: meeting:read:search, meeting:read:assets, cloud_recording:read:list_user_recordings, cloud_recording:read:content and my_notes:read:content"
+  - Paste its client ID and secret here. They are in Basic Information, under App Credentials.
+  - People need a licence of Zoom Workplace Pro or above, and Meeting summary or Smart Recording on for their meetings.
