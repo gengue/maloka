@@ -44,7 +44,7 @@ var commandFormat = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
 // upload is what an administrator sent.
 type upload struct {
 	Definition
-	skill  *Skill            //
+	skill  *Skill
 	builds map[string][]byte // by processor; "" is a script, for any
 	from   source            // where it was fetched from, if it was not sent
 }

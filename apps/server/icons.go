@@ -232,7 +232,7 @@ func (a *App) smallest(ctx context.Context, user db.User) (string, error) {
 	return best, nil
 }
 
-// pickIcons is for what was there before icons were chosen. It stops when several in a row fail, because the next would too.
+// pickIcons tries again those for which no icon could be chosen. It stops when several in a row fail, because the next would too.
 func (a *App) pickIcons(ctx context.Context) {
 	list, err := a.q.WithoutIcon(ctx)
 	if err != nil {
