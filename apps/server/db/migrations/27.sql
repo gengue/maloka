@@ -4,6 +4,8 @@ alter table notes
   add kept_at timestamptz,                        -- when somebody chose it over one that contradicted it
   add by_assistant boolean not null default false; -- an assistant saved it. Of those from before nobody knows, so they count as written by a person
 update notes set said_at = created_at;
--- The choices already made. One whose time was over was not chosen against.
-update notes n set kept_at = o.ended_at from notes o
-where n.ended_at is null and o.ended_at is not null and o.replaced_by is null and o.until is null and (n.against = o.id or o.against = n.id);
+-- The choices already made, the last one of each. A rival that was gone because its time was over is no choice.
+update notes n set kept_at = (
+  select max(o.ended_at) from notes o
+  where o.replaced_by is null and (o.until is null or o.ended_at::date <= o.until) and (n.against = o.id or o.against = n.id)
+) where n.ended_at is null;
