@@ -116,9 +116,7 @@ func (a *App) write(ctx context.Context, channel int64, m incoming) error {
 	if m.Text == "" || m.Conversation == "" || m.Delivery == "" {
 		return nil
 	}
-	if len(m.Text) > 20_000 {
-		m.Text = strings.ToValidUTF8(m.Text[:20_000], "") + "…"
-	}
+	m.Text = shortened(m.Text, 20_000)
 	added, err := a.q.AddChannelMessage(ctx, db.AddChannelMessageParams{ChannelID: channel, Delivery: m.Delivery, Conversation: m.Conversation, Payload: encode(m)})
 	if added > 0 {
 		go a.answerNext(context.WithoutCancel(ctx), channel, m.Conversation)
@@ -185,9 +183,8 @@ func (a *App) answerNext(ctx context.Context, channel int64, conversation string
 	}
 	state, note := "answered", ""
 	for try := time.Duration(1); ; try++ {
-		var no refusal
 		err = a.answer(ctx, row)
-		if errors.As(err, &no) {
+		if no, ok := errors.AsType[refusal](err); ok {
 			state, note, err = "refused", string(no), nil
 		}
 		if err == nil || try == 3 || ctx.Err() != nil {
@@ -549,8 +546,7 @@ func fetch(ctx context.Context, method, address, authorization string, body, int
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		var where *url.Error
-		if errors.As(err, &where) {
+		if where, ok := errors.AsType[*url.Error](err); ok {
 			err = where.Err // the address may hold more than a log should
 		}
 		return err

@@ -151,7 +151,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		"disabled_providers": []string{"opencode"}, // its free models are not among those the company allows, and may learn from what they read
 		"model":              "openrouter/" + models[0], "instructions": []string{"/catalog/RULES.md", memoryFile},
 		"mcp":       map[string]any{"servers": opencode},
-		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]string{"baseURL": "http://platform:8090/api/v1"}, "models": names}},
+		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]string{"baseURL": ourAddress + "/api/v1"}, "models": names}},
 	})
 	files["environment"] = []byte(strings.Join(cliEnv(connectors), "\n")) // what it was started with, or will be
 	start, err := setting[Start](ctx, e.q, "start")
@@ -184,8 +184,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		if err == nil && string(old) == string(content) {
 			continue
 		}
-		// An environment from before there was such a file has none, and may be on without these variables.
-		if (err == nil && name == "opencode.json" || name == "environment" && (err == nil || len(content) > 0)) && !env.stale.Swap(true) {
+		if err == nil && (name == "opencode.json" || name == "environment") && !env.stale.Swap(true) {
 			go e.look(context.WithoutCancel(ctx), id, e.Idle)
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

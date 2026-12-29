@@ -130,8 +130,7 @@ func (a *App) update(ctx context.Context, was db.Tool, from source) error {
 		return err // an address that was never saved has nothing to tell
 	}
 	said := "Something went wrong on this server."
-	var told problem
-	if errors.As(err, &told) {
+	if told, ok := errors.AsType[problem](err); ok {
 		said = told.message
 	}
 	return errors.Join(err, a.q.SetToolTrouble(ctx, db.SetToolTroubleParams{ConnectorID: c.ID, Trouble: said}))

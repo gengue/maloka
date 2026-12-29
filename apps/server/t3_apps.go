@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -148,29 +146,15 @@ func (a *App) connectApp(w http.ResponseWriter, r *http.Request, user db.User) e
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", "http://"+address+"/api/auth/pairing-token", bytes.NewReader([]byte("{}")))
+	code, until, err := t3.Pair(ctx, address, token)
 	if err != nil {
 		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	res, err := (&http.Client{Transport: t3.Transport}).Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	var code struct {
-		Credential string    `json:"credential"`
-		ExpiresAt  time.Time `json:"expiresAt"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&code); err != nil || code.Credential == "" {
-		return errors.New("T3 Code gave no code: " + res.Status)
 	}
 	if err := a.q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "connect app", Target: user.Email}); err != nil {
 		return err
 	}
-	link := a.appsURL(own) + "/pair#token=" + url.QueryEscape(code.Credential)
-	return reply(w, map[string]any{"link": link, "open": "t3code://pair?pairingUrl=" + url.QueryEscape(link), "until": code.ExpiresAt})
+	link := a.appsURL(own) + "/pair#token=" + url.QueryEscape(code)
+	return reply(w, map[string]any{"link": link, "open": "t3code://pair?pairingUrl=" + url.QueryEscape(link), "until": until})
 }
 
 // disconnectApps ends every app's access: their address is gone, and the next one is another.
@@ -179,9 +163,5 @@ func (a *App) disconnectApps(w http.ResponseWriter, r *http.Request, user db.Use
 		return err
 	}
 	a.envs.PartWith(user.ID, user.ID)
-	if err := a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &user.ID, Action: "disconnect apps", Target: user.Email}); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return a.noted(w, r, user, "disconnect apps", user.Email)
 }

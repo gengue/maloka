@@ -69,6 +69,8 @@ type Part struct {
 
 func (p Part) validKind() bool { return p.Kind == "" || p.Kind == "mcp" || p.Kind == "api" }
 
+var signIns = []string{"open", "company", "key", "account", "shared"}
+
 //go:embed connectors/*.yaml
 var known embed.FS
 
@@ -82,7 +84,7 @@ func readDefinition(raw []byte) (d Definition, err error) {
 	switch {
 	case d.Command != "" || len(d.Hosts) > 0 || len(d.Settings) > 0 || len(d.Environments) > 0:
 		return d, errors.New("command, hosts, settings and environments are for a program.yaml")
-	case d.Name == "", !slices.Contains([]string{"mcp", "api", "cli"}, d.Kind), !slices.Contains([]string{"open", "company", "key", "account", "shared"}, d.SignIn):
+	case d.Name == "", !slices.Contains([]string{"mcp", "api", "cli"}, d.Kind), !slices.Contains(signIns, d.SignIn):
 		return d, errors.New("name, kind or sign-in is missing or wrong")
 	case err != nil || at.Host == "" || at.Scheme != "https" && at.Scheme != "http" || at.User != nil:
 		return d, errors.New("address is wrong")
@@ -109,7 +111,7 @@ func readProgramFile(raw []byte) (d Definition, err error) {
 		return d, err
 	}
 	switch {
-	case !slices.Contains([]string{"open", "company", "key", "account", "shared"}, d.SignIn):
+	case !slices.Contains(signIns, d.SignIn):
 		return d, errors.New("sign-in is missing or wrong")
 	case d.Address != "" || d.Header != "" || d.OpenAPI != "" || len(d.Parts) > 0 || d.OwnAddress || d.SelfHosted || d.Kind != "" && d.Kind != "cli":
 		return d, errors.New("it has something that is not for programs")

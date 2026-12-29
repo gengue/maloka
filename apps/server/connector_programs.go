@@ -48,8 +48,7 @@ func wordOf(c db.ConnectorsForRow) string {
 }
 
 // Variables that would change how the environment itself works.
-var reservedEnv = []string{"PATH", "HOME", "SHELL", "USER", "TZ", "NODE_OPTIONS", "OPENROUTER_API_KEY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "LD_PRELOAD", "BASH_ENV", "ENV",
-	"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"}
+var reservedEnv = append([]string{"PATH", "HOME", "SHELL", "USER", "TZ", "NODE_OPTIONS", "OPENROUTER_API_KEY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "LD_PRELOAD", "BASH_ENV", "ENV"}, trustNames...)
 
 // Where programs look for the authorities to trust.
 var trustNames = []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"}

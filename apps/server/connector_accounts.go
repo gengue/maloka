@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"log"
 	"net/http"
@@ -55,7 +54,7 @@ func (a *App) signInTo(w http.ResponseWriter, r *http.Request, user db.User) err
 		}
 	}
 	way := connecting{c.ID, person(r, user).ID, user.ID, rand.Text(), oauth2.GenerateVerifier(), time.Now().Add(10 * time.Minute)}
-	http.SetCookie(w, a.auth.cookie(connectCookie+"_"+way.State, base64.RawURLEncoding.EncodeToString(a.seal(way, connectCookie)), 10*time.Minute))
+	http.SetCookie(w, a.auth.cookie(connectCookie+"_"+way.State, a.sealText(way, connectCookie), 10*time.Minute))
 	http.Redirect(w, r, door.config(a.AppURL).AuthCodeURL(way.State, append(append(door.extra(), door.consent()...), oauth2.S256ChallengeOption(way.Verifier), oauth2.AccessTypeOffline)...), http.StatusFound)
 	return nil
 }
@@ -85,8 +84,7 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 	}
 	http.SetCookie(w, a.auth.cookie(name, "", 0))
 	var way connecting
-	raw, _ := base64.RawURLEncoding.DecodeString(saved.Value)
-	if err := a.unseal(raw, connectCookie, &way); err != nil || way.User != user.ID || way.State != r.URL.Query().Get("state") || time.Now().After(way.Until) {
+	if err := a.unsealText(saved.Value, connectCookie, &way); err != nil || way.User != user.ID || way.State != r.URL.Query().Get("state") || time.Now().After(way.Until) {
 		return page, "again", nil
 	}
 	if way.Account != user.ID {

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -219,10 +220,7 @@ func (b *Backups) backUp(ctx context.Context, state *backupState) error {
 			places[s.id], err = b.openOther(ctx, state, s, s.id)
 		}
 		if err != nil {
-			delete(homes, s.id)
-			if s != b.envs.own {
-				delete(places, s.id)
-			}
+			delete(places, s.id)
 			wrong = append(wrong, fmt.Errorf("%s: %w", one.Name, err))
 		}
 	}
@@ -564,18 +562,13 @@ func (e *Environments) restore(ctx context.Context, pool *pgxpool.Pool, before t
 			return err
 		}
 	}
-	paths := []string{}
-	for path := range found {
-		paths = append(paths, path)
-	}
-	slices.Sort(paths)
-	for _, path := range paths {
+	for _, path := range slices.Sorted(maps.Keys(found)) {
 		volume, label := e.volumeAt(path)
 		if volume == "" {
 			continue
 		}
 		if label != "" {
-			if err := e.own.docker.Do(ctx, "POST", "/volumes/create", map[string]any{"Name": volume, "Labels": map[string]string{e.Prefix: label}}, nil); err != nil {
+			if err := e.own.makeVolume(ctx, volume, map[string]string{e.Prefix: label}); err != nil {
 				return err
 			}
 		}
@@ -807,7 +800,6 @@ func (r *restic) restore(ctx context.Context, id, volume, path string) error {
 	return err
 }
 
-// copy makes a copy of a volume.
 func (r *restic) copy(ctx context.Context, volume, path string, inUse bool) error {
 	command := []string{"restic", "backup", "--quiet", copiesOf,
 		"--exclude", "/homes/*/.cache", "--exclude", "/shared/*/handoff", "--exclude", "/shared/apps/*/copies",
