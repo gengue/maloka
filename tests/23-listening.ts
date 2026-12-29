@@ -89,6 +89,7 @@ await until(() => live().length === 3);
 check("what matters is saved, with what the thread was about", live().join("|") === "The harbor office closes at five|Agreed: Shall we paint the lighthouse white?|The crane is out of order", live());
 const notes = (await bruno.api("notes")).body, five = notes.find((n) => n.text.includes("five"));
 check("everyone sees it, with its group and a link to the message", five.author === "Harbor news" && five.source === "https://chat.google.com/room/news/a/a" && !five.canChange, five);
+check("its date is the message's, not that of the reading", Math.abs(Date.parse(five.at) - Date.now() + 100 * 3600_000) < 10 * 60_000, five);
 check("some are only for some time", sql("select until from notes where text like 'The crane%'") === ago(-240).slice(0, 10));
 const [first] = (await list()).groups;
 check("the page says what was read and what it cost", first.messages === 6 && first.notes === 3 && first.usd > 0, first);
@@ -114,14 +115,22 @@ check("when the model does not answer it says so, and tries later", (await list(
 await say("j.j", "FACT Ropes are in shed four");
 check("then nothing is lost", live().includes("Ropes are in shed four") && (await list()).groups[0].trouble === "", live());
 
+// What is read late can be older than what is known.
+await groups(group("late", "Late news", anyone, [write("late", "a.a", 5, "FACT Ropes are in shed nine"), write("late", "b.b", 4, "FACT The harbor office closes at noon")]));
+await turn(ana, "late"); await quiet();
+check("an older message never ends newer news", await until(() => !live().includes("Ropes are in shed nine")) && live().includes("Ropes are in shed four"), live());
+check("nor contradicts what a person wrote after it", await until(() => !live().some((t) => t.endsWith("noon"))) && (await named("half past six")).against === null, live());
+await turn(ana, "late", false);
+
 // It stays small.
 sql("update notes set until = current_date - 1 where text like 'The crane%'"); sql("update notes set text = 'STALE ' || text where text like 'Agreed%'");
 sql("update settings set value = to_jsonb('2020-01-01T00:00:00Z'::text) where key = 'memory-tidied'");
-sql("insert into notes (text, author_id) values ('STALE but written by a person', " + boss + ")");
+sql("insert into notes (text, author_id, by_assistant) values ('STALE but written by a person', " + boss + ", false), ('STALE from an assistant', " + boss + ", true)");
 await readAgain();
 check("every week what nobody needs goes, but not what people wrote", await until(() => !live().some((t) => t.startsWith("STALE Agreed"))) && live().includes("STALE but written by a person"), live());
+check("nor stays what an assistant saved", !live().includes("STALE from an assistant"), live());
 check("what is past goes too", await until(() => !live().some((t) => t.startsWith("The crane"))), live());
-check("both can come back", (await ana.api("admin/listening/removed")).body.some((n) => n.text.startsWith("STALE Agreed")));
+check("both can come back", (await ana.api("admin/listening/removed")).body.filter((n) => /^STALE (Agreed|from)/.test(n.text)).length === 2);
 
 // The group closes, or the connection ends.
 await say("k.k", "FACT We are closing", { accessState: "PRIVATE" }); news.pop();
@@ -172,6 +181,12 @@ check("what is on and what is not", await page.getByRole("switch", { name: "Harb
 await page.getByRole("button", { name: "Keep this" }).first().waitFor(); await shot(page, "contradiction", { fullPage: true });
 const kept = await page.getByRole("listitem").filter({ hasText: "per booking" }).getByRole("button", { name: "Keep this" }).click().then(() => until(() => !live().some((t) => t.endsWith("per traveler"))));
 check("one click keeps one", kept && live().some((t) => t.endsWith("per booking")) && await until(async () => (await named("per booking")).against === null));
+await groups(group("late", "Late news", anyone, [write("late", "c.c", 0.01, "FACT The gift is 20 euros per ship")]));
+sql("update listened set read_to = now() - interval '1 hour' where place = 'spaces/late'"); await turn(ana, "late"); await quiet();
+check("what was said before the choice does not open it again", await until(() => !live().some((t) => t.endsWith("per ship"))) && (await named("per booking")).against === null, live());
+await turn(ana, "late", false);
+await say("q.q", "FACT The gift is 30 euros");
+check("a later decision takes the place of what was chosen", await until(() => !live().some((t) => t.endsWith("per booking"))) && live().includes("The gift is 30 euros"), live());
 check("each app has its own list", await page.getByRole("list").filter({ hasText: "Slack" }).getByRole("switch").count() === 2 && await page.getByRole("list").filter({ hasText: "Google Chat" }).getByRole("switch", { name: "#deck" }).count() === 0);
 await page.getByRole("button", { name: "Edit: Ropes are in shed four" }).click();
 const editing = page.getByRole("textbox", { name: "Note", exact: true }); await editing.fill("Ropes are in shed five");

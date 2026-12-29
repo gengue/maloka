@@ -264,7 +264,7 @@ type Move struct {
 	ID         int64      `json:"id"`
 	UserID     int64      `json:"userId"`
 	FromServer int64      `json:"fromServer"`
-	ToServer   int64      `json:"toServer"`
+	ToServer   *int64     `json:"toServer"`
 	StartedAt  time.Time  `json:"startedAt"`
 	MovedAt    *time.Time `json:"movedAt"`
 	Problem    *string    `json:"problem"`
@@ -272,19 +272,22 @@ type Move struct {
 }
 
 type Note struct {
-	ID         int64       `json:"id"`
-	GroupID    *int64      `json:"groupId"`
-	Text       string      `json:"text"`
-	Meaning    []byte      `json:"meaning"`
-	AuthorID   int64       `json:"authorId"`
-	CreatedAt  time.Time   `json:"createdAt"`
-	EndedAt    *time.Time  `json:"endedAt"`
-	ReplacedBy *int64      `json:"replacedBy"`
-	ListenedID *int64      `json:"listenedId"`
-	Source     string      `json:"source"`
-	Until      pgtype.Date `json:"until"`
-	FoundAt    *time.Time  `json:"foundAt"`
-	Against    *int64      `json:"against"`
+	ID          int64       `json:"id"`
+	GroupID     *int64      `json:"groupId"`
+	Text        string      `json:"text"`
+	Meaning     []byte      `json:"meaning"`
+	AuthorID    int64       `json:"authorId"`
+	CreatedAt   time.Time   `json:"createdAt"`
+	EndedAt     *time.Time  `json:"endedAt"`
+	ReplacedBy  *int64      `json:"replacedBy"`
+	ListenedID  *int64      `json:"listenedId"`
+	Source      string      `json:"source"`
+	Until       pgtype.Date `json:"until"`
+	FoundAt     *time.Time  `json:"foundAt"`
+	Against     *int64      `json:"against"`
+	SaidAt      time.Time   `json:"saidAt"`
+	KeptAt      *time.Time  `json:"keptAt"`
+	ByAssistant bool        `json:"byAssistant"`
 }
 
 type Notice struct {
@@ -417,4 +420,5 @@ type User struct {
 	Profile    string     `json:"profile"`
 	Space      bool       `json:"space"`
 	RecordedAt time.Time  `json:"recordedAt"`
+	Deleted    bool       `json:"deleted"`
 }

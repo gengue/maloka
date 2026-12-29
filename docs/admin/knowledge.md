@@ -56,8 +56,9 @@ such as rules, prices, dates and who is responsible. Messages are not kept. Each
 - Everyone in the company sees these notes.
 - Groups are read with the connection of whoever turned them on, and the cost counts for that person's spending and limits. If they leave the group or stop being an administrator,
   the page says so. Another administrator turns the group off and on again.
-- These notes never replace what a person wrote. If one contradicts it, both stay until someone chooses.
-- Once a week, the same model removes notes that nobody needs any more. What it removed is under **Removed** for 30 days, with **Restore**.
+- These notes never replace what a person wrote. If a later message contradicts it, both stay until someone chooses.
+- What counts is when a message was written. An old message that is read late never replaces newer notes.
+- Once a week, the same model removes company notes that nobody needs any more, from chats and from assistants. It leaves what people wrote by hand. What it removed is under **Removed** for 30 days, with **Restore**.
 - When you turn a group off, its notes stay. The button beside it, such as **Remove its 12 notes**, takes them away.
 - In Slack, answers are missed if their thread began more than two weeks before the last reading.
 

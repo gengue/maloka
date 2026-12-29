@@ -14,7 +14,7 @@ import (
 )
 
 const accountByApps = `-- name: AccountByApps :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at from users u join environments e on e.user_id = u.id where e.apps = $1 and e.apps <> '' and u.disabled_at is null
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted from users u join environments e on e.user_id = u.id where e.apps = $1 and e.apps <> '' and u.disabled_at is null
 `
 
 func (q *Queries) AccountByApps(ctx context.Context, apps string) (User, error) {
@@ -32,6 +32,7 @@ func (q *Queries) AccountByApps(ctx context.Context, apps string) (User, error) 
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -215,7 +216,7 @@ func (q *Queries) AddFeedbackImage(ctx context.Context, arg AddFeedbackImagePara
 }
 
 const addHeardNote = `-- name: AddHeardNote :one
-insert into notes (text, author_id, listened_id, source, until) values ($1, $2, $3, $4, $5) returning id
+insert into notes (text, author_id, listened_id, source, until, said_at) values ($1, $2, $3, $4, $5, $6) returning id
 `
 
 type AddHeardNoteParams struct {
@@ -224,6 +225,7 @@ type AddHeardNoteParams struct {
 	ListenedID *int64      `json:"listenedId"`
 	Source     string      `json:"source"`
 	Until      pgtype.Date `json:"until"`
+	SaidAt     time.Time   `json:"saidAt"`
 }
 
 func (q *Queries) AddHeardNote(ctx context.Context, arg AddHeardNoteParams) (int64, error) {
@@ -233,6 +235,7 @@ func (q *Queries) AddHeardNote(ctx context.Context, arg AddHeardNoteParams) (int
 		arg.ListenedID,
 		arg.Source,
 		arg.Until,
+		arg.SaidAt,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -359,17 +362,23 @@ func (q *Queries) AddKey(ctx context.Context, arg AddKeyParams) error {
 }
 
 const addNote = `-- name: AddNote :one
-insert into notes (group_id, text, author_id) values ($1, $2, $3) returning id
+insert into notes (group_id, text, author_id, by_assistant) values ($1, $2, $3, $4) returning id
 `
 
 type AddNoteParams struct {
-	GroupID  *int64 `json:"groupId"`
-	Text     string `json:"text"`
-	AuthorID int64  `json:"authorId"`
+	GroupID     *int64 `json:"groupId"`
+	Text        string `json:"text"`
+	AuthorID    int64  `json:"authorId"`
+	ByAssistant bool   `json:"byAssistant"`
 }
 
 func (q *Queries) AddNote(ctx context.Context, arg AddNoteParams) (int64, error) {
-	row := q.db.QueryRow(ctx, addNote, arg.GroupID, arg.Text, arg.AuthorID)
+	row := q.db.QueryRow(ctx, addNote,
+		arg.GroupID,
+		arg.Text,
+		arg.AuthorID,
+		arg.ByAssistant,
+	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -481,7 +490,7 @@ func (q *Queries) AddToolBuild(ctx context.Context, arg AddToolBuildParams) erro
 }
 
 const administrators = `-- name: Administrators :many
-select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at from users where role in ('admin', 'owner') and not space and disabled_at is null
+select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted from users where role in ('admin', 'owner') and not space and disabled_at is null
 `
 
 func (q *Queries) Administrators(ctx context.Context) ([]User, error) {
@@ -505,6 +514,7 @@ func (q *Queries) Administrators(ctx context.Context) ([]User, error) {
 			&i.Profile,
 			&i.Space,
 			&i.RecordedAt,
+			&i.Deleted,
 		); err != nil {
 			return nil, err
 		}
@@ -1563,7 +1573,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 }
 
 const createSpace = `-- name: CreateSpace :one
-insert into users (email, name, space) values ($1, $2, true) returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at
+insert into users (email, name, space) values ($1, $2, true) returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted
 `
 
 type CreateSpaceParams struct {
@@ -1586,6 +1596,7 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (User,
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -1840,8 +1851,8 @@ func (q *Queries) EndHookCall(ctx context.Context, arg EndHookCallParams) error 
 }
 
 const endMove = `-- name: EndMove :execrows
-with done as (update moves set moved_at = case when $1::bool then 'infinity' else now() end where moves.id = $2 and problem is null returning user_id, to_server),
-  back as (update moves m set tidy = true from done where m.user_id = done.user_id and m.from_server = done.to_server and m.moved_at = 'infinity')
+with done as (update moves set moved_at = case when $1::bool then 'infinity' else now() end where moves.id = $2 and problem is null and to_server is not null returning user_id, to_server),
+  back as (update moves m set tidy = true from done where m.user_id = done.user_id and m.from_server = done.to_server and m.moved_at is not null)
 update environments set server_id = done.to_server from done where environments.user_id = done.user_id
 `
 
@@ -1850,7 +1861,7 @@ type EndMoveParams struct {
 	ID   int64 `json:"id"`
 }
 
-// "keep": their old files are not in any copy, so they stay until the account is deleted. What was kept where they go now is gone.
+// What was kept where they go now is gone. If that server was removed meanwhile, they did not go.
 func (q *Queries) EndMove(ctx context.Context, arg EndMoveParams) (int64, error) {
 	result, err := q.db.Exec(ctx, endMove, arg.Keep, arg.ID)
 	if err != nil {
@@ -2324,44 +2335,6 @@ func (q *Queries) Groups(ctx context.Context) ([]Group, error) {
 	return items, nil
 }
 
-const heardNotes = `-- name: HeardNotes :many
-select n.id, n.text, n.created_at, n.found_at from notes n where n.listened_id is not null and n.ended_at is null
-  and not exists (select 1 from notes o where o.ended_at is null and (o.id = n.against or o.against = n.id)) order by n.id
-`
-
-type HeardNotesRow struct {
-	ID        int64      `json:"id"`
-	Text      string     `json:"text"`
-	CreatedAt time.Time  `json:"createdAt"`
-	FoundAt   *time.Time `json:"foundAt"`
-}
-
-// Without those of an open contradiction: which one goes is for a person to say.
-func (q *Queries) HeardNotes(ctx context.Context) ([]HeardNotesRow, error) {
-	rows, err := q.db.Query(ctx, heardNotes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []HeardNotesRow{}
-	for rows.Next() {
-		var i HeardNotesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Text,
-			&i.CreatedAt,
-			&i.FoundAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const holdMarket = `-- name: HoldMarket :exec
 select pg_advisory_xact_lock_shared(19)
 `
@@ -2401,7 +2374,7 @@ func (q *Queries) HoldUsage(ctx context.Context, arg HoldUsageParams) (int64, er
 }
 
 const holder = `-- name: Holder :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null
 `
 
 type HolderRow struct {
@@ -2424,6 +2397,7 @@ func (q *Queries) Holder(ctx context.Context, userID int64) (HolderRow, error) {
 		&i.User.Profile,
 		&i.User.Space,
 		&i.User.RecordedAt,
+		&i.User.Deleted,
 		&i.Generation,
 	)
 	return i, err
@@ -2725,6 +2699,16 @@ func (q *Queries) KeepFeedback(ctx context.Context) error {
 	return err
 }
 
+const keepOldFiles = `-- name: KeepOldFiles :exec
+update moves set moved_at = 'infinity' where user_id = $1 and moved_at is not null and not tidy
+`
+
+// They are not in any copy, so they stay until the account is deleted: those of every server where someone was.
+func (q *Queries) KeepOldFiles(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, keepOldFiles, userID)
+	return err
+}
+
 const keepOnUserIDs = `-- name: KeepOnUserIDs :many
 select e.user_id from environments e join users u on u.id = e.user_id where e.keep_on and u.disabled_at is null
 `
@@ -2747,6 +2731,16 @@ func (q *Queries) KeepOnUserIDs(ctx context.Context) ([]int64, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const keepRival = `-- name: KeepRival :exec
+update notes set kept_at = now() where ended_at is null and (against = $1::bigint or id = (select o.against from notes o where o.id = $1))
+`
+
+// Of two that contradict each other, who takes one away chooses the other.
+func (q *Queries) KeepRival(ctx context.Context, gone int64) error {
+	_, err := q.db.Exec(ctx, keepRival, gone)
+	return err
 }
 
 const keepsFiles = `-- name: KeepsFiles :one
@@ -3119,6 +3113,16 @@ func (q *Queries) ListenedNow(ctx context.Context, id int64) (bool, error) {
 	return active, err
 }
 
+const lockAlwaysOn = `-- name: LockAlwaysOn :exec
+select pg_advisory_xact_lock(4)
+`
+
+// Before anything else in what changes which apps are always on. Several at once would all count the same free place as theirs.
+func (q *Queries) LockAlwaysOn(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockAlwaysOn)
+	return err
+}
+
 const lockConnection = `-- name: LockConnection :one
 select secret from connections where connector_id = $1 and user_id is not distinct from $2 for update
 `
@@ -3223,6 +3227,45 @@ select id from users where id = $1 for update
 func (q *Queries) LockUser(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, lockUser, id)
 	return err
+}
+
+const looseNotes = `-- name: LooseNotes :many
+select n.id, n.text, greatest(n.said_at, n.kept_at)::timestamptz as said_at, n.found_at from notes n
+where n.ended_at is null and n.group_id is null and (n.listened_id is not null or n.by_assistant)
+  and not exists (select 1 from notes o where o.ended_at is null and (o.id = n.against or o.against = n.id)) order by n.id
+`
+
+type LooseNotesRow struct {
+	ID      int64      `json:"id"`
+	Text    string     `json:"text"`
+	SaidAt  time.Time  `json:"saidAt"`
+	FoundAt *time.Time `json:"foundAt"`
+}
+
+// The company's that nobody wrote by hand. Without those of an open contradiction: which one goes is for a person to say.
+func (q *Queries) LooseNotes(ctx context.Context) ([]LooseNotesRow, error) {
+	rows, err := q.db.Query(ctx, looseNotes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LooseNotesRow{}
+	for rows.Next() {
+		var i LooseNotesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Text,
+			&i.SaidAt,
+			&i.FoundAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const loseItem = `-- name: LoseItem :exec
@@ -3470,7 +3513,7 @@ func (q *Queries) NoPlaceAlwaysOn(ctx context.Context, arg NoPlaceAlwaysOnParams
 }
 
 const noteFor = `-- name: NoteFor :one
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by, n.listened_id, n.source, n.until, n.found_at, n.against from notes n
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by, n.listened_id, n.source, n.until, n.found_at, n.against, n.said_at, n.kept_at, n.by_assistant from notes n
 where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $2))
 `
 
@@ -3497,31 +3540,35 @@ func (q *Queries) NoteFor(ctx context.Context, arg NoteForParams) (Note, error) 
 		&i.Until,
 		&i.FoundAt,
 		&i.Against,
+		&i.SaidAt,
+		&i.KeptAt,
+		&i.ByAssistant,
 	)
 	return i, err
 }
 
 const notesFor = `-- name: NotesFor :many
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
   coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
 from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
 where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
-order by n.id desc
+order by n.said_at desc, n.id desc
 `
 
 type NotesForRow struct {
-	ID         int64     `json:"id"`
-	GroupID    *int64    `json:"groupId"`
-	Text       string    `json:"text"`
-	Meaning    []byte    `json:"meaning"`
-	AuthorID   int64     `json:"authorId"`
-	CreatedAt  time.Time `json:"createdAt"`
-	Author     string    `json:"author"`
-	Role       string    `json:"role"`
-	ListenedID *int64    `json:"listenedId"`
-	Source     string    `json:"source"`
-	Against    *int64    `json:"against"`
-	Before     string    `json:"before"`
+	ID         int64      `json:"id"`
+	GroupID    *int64     `json:"groupId"`
+	Text       string     `json:"text"`
+	Meaning    []byte     `json:"meaning"`
+	AuthorID   int64      `json:"authorId"`
+	SaidAt     time.Time  `json:"saidAt"`
+	KeptAt     *time.Time `json:"keptAt"`
+	Author     string     `json:"author"`
+	Role       string     `json:"role"`
+	ListenedID *int64     `json:"listenedId"`
+	Source     string     `json:"source"`
+	Against    *int64     `json:"against"`
+	Before     string     `json:"before"`
 }
 
 // What an account may see: the company's, and those of the teams it is in now.
@@ -3540,7 +3587,8 @@ func (q *Queries) NotesFor(ctx context.Context, userID int64) ([]NotesForRow, er
 			&i.Text,
 			&i.Meaning,
 			&i.AuthorID,
-			&i.CreatedAt,
+			&i.SaidAt,
+			&i.KeptAt,
 			&i.Author,
 			&i.Role,
 			&i.ListenedID,
@@ -3595,7 +3643,7 @@ func (q *Queries) Notice(ctx context.Context, arg NoticeParams) (bool, error) {
 }
 
 const notices = `-- name: Notices :many
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, n.since from notices n join users u on u.id = n.user_id
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, n.since from notices n join users u on u.id = n.user_id
 where n.account_id = $1 and u.disabled_at is null
   and (n.user_id = n.account_id or exists (select 1 from space_members m where m.space_id = n.account_id and m.user_id = n.user_id))
 `
@@ -3627,6 +3675,7 @@ func (q *Queries) Notices(ctx context.Context, accountID int64) ([]NoticesRow, e
 			&i.User.Profile,
 			&i.User.Space,
 			&i.User.RecordedAt,
+			&i.User.Deleted,
 			&i.Since,
 		); err != nil {
 			return nil, err
@@ -3774,8 +3823,7 @@ select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
   coalesce((select l.at from usage l where l.user_id = u.id order by l.at desc limit 1), 'epoch')::timestamptz as last_at
 from users u left join environments e on e.user_id = u.id
-where not u.space or u.disabled_at is null or not exists (select 1 from audit a where a.at >= u.disabled_at
-  and (a.action = 'delete team space' and a.target = u.name and a.at < u.disabled_at + interval '1 hour' or a.action = 'delete data' and a.target = u.email))
+where not u.deleted
 order by u.space, u.email
 `
 
@@ -3799,7 +3847,7 @@ type PeopleRow struct {
 	LastAt      time.Time `json:"lastAt"`
 }
 
-// A deleted team space is not here, unless its deletion stopped halfway: the activity log only has those that ended.
+// A deleted team space is not here, unless its deletion stopped halfway.
 func (q *Queries) People(ctx context.Context) ([]PeopleRow, error) {
 	rows, err := q.db.Query(ctx, people)
 	if err != nil {
@@ -3892,7 +3940,7 @@ func (q *Queries) PeopleOnly(ctx context.Context, ids []int64) ([]PeopleOnlyRow,
 }
 
 const personByEmail = `-- name: PersonByEmail :one
-select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at from users where email = $1 and not space and disabled_at is null
+select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted from users where email = $1 and not space and disabled_at is null
 `
 
 func (q *Queries) PersonByEmail(ctx context.Context, email string) (User, error) {
@@ -3910,6 +3958,7 @@ func (q *Queries) PersonByEmail(ctx context.Context, email string) (User, error)
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -4556,8 +4605,9 @@ func (q *Queries) RemoveNotice(ctx context.Context, arg RemoveNoticeParams) erro
 }
 
 const removedNotes = `-- name: RemovedNotes :many
-select n.id, n.text, n.ended_at, l.name from notes n join listened l on l.id = n.listened_id
-where n.ended_at is not null and n.replaced_by is null order by n.ended_at desc, n.id desc limit 200
+select n.id, n.text, n.ended_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as name
+from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
+where n.ended_at is not null and n.replaced_by is null and n.group_id is null and (n.listened_id is not null or n.by_assistant) order by n.ended_at desc, n.id desc limit 200
 `
 
 type RemovedNotesRow struct {
@@ -4567,7 +4617,7 @@ type RemovedNotesRow struct {
 	Name    string     `json:"name"`
 }
 
-// Of the groups, those that were taken away and did not give way to another.
+// Of the same, those that were taken away and did not give way to another.
 func (q *Queries) RemovedNotes(ctx context.Context) ([]RemovedNotesRow, error) {
 	rows, err := q.db.Query(ctx, removedNotes)
 	if err != nil {
@@ -4814,7 +4864,7 @@ func (q *Queries) Servers(ctx context.Context) ([]ServersRow, error) {
 }
 
 const sessionUser = `-- name: SessionUser :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at from sessions s join users u on u.id = s.user_id
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted from sessions s join users u on u.id = s.user_id
 where s.token_hash = $1 and s.expires_at > now() and u.disabled_at is null
 `
 
@@ -4833,6 +4883,7 @@ func (q *Queries) SessionUser(ctx context.Context, tokenHash []byte) (User, erro
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -5644,7 +5695,7 @@ const signIn = `-- name: SignIn :one
 insert into users (email, name, role) values ($1, $2, $3)
 on conflict (email) do update set name = excluded.name,
   role = case when excluded.role = 'owner' or excluded.role = 'admin' and users.role <> 'owner' then excluded.role else users.role end
-returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at
+returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted
 `
 
 type SignInParams struct {
@@ -5668,6 +5719,7 @@ func (q *Queries) SignIn(ctx context.Context, arg SignInParams) (User, error) {
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -5675,7 +5727,7 @@ func (q *Queries) SignIn(ctx context.Context, arg SignInParams) (User, error) {
 const signInAgain = `-- name: SignInAgain :one
 update users set name = $2,
   role = case when $3::text = 'owner' or $3::text = 'admin' and role <> 'owner' then $3::text else role end
-where email = $1 returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at
+where email = $1 returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted
 `
 
 type SignInAgainParams struct {
@@ -5699,6 +5751,7 @@ func (q *Queries) SignInAgain(ctx context.Context, arg SignInAgainParams) (User,
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -5713,8 +5766,18 @@ func (q *Queries) SignOut(ctx context.Context, tokenHash []byte) error {
 	return err
 }
 
+const spaceDeleted = `-- name: SpaceDeleted :exec
+update users set disabled_at = coalesce(disabled_at, now()), deleted = true where id = $1 and space
+`
+
+// Nothing is left of it.
+func (q *Queries) SpaceDeleted(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, spaceDeleted, id)
+	return err
+}
+
 const spaceFor = `-- name: SpaceFor :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, m.role from users u join space_members m on m.space_id = u.id
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, m.role from users u join space_members m on m.space_id = u.id
 where u.id = $1 and m.user_id = $2 and u.space and u.disabled_at is null
 `
 
@@ -5743,6 +5806,7 @@ func (q *Queries) SpaceFor(ctx context.Context, arg SpaceForParams) (SpaceForRow
 		&i.User.Profile,
 		&i.User.Space,
 		&i.User.RecordedAt,
+		&i.User.Deleted,
 		&i.Role,
 	)
 	return i, err
@@ -5784,9 +5848,9 @@ insert into moves (user_id, from_server, to_server) values ($1, $2, $3) returnin
 `
 
 type StartMoveParams struct {
-	UserID     int64 `json:"userId"`
-	FromServer int64 `json:"fromServer"`
-	ToServer   int64 `json:"toServer"`
+	UserID     int64  `json:"userId"`
+	FromServer int64  `json:"fromServer"`
+	ToServer   *int64 `json:"toServer"`
 }
 
 func (q *Queries) StartMove(ctx context.Context, arg StartMoveParams) (int64, error) {
@@ -5885,9 +5949,10 @@ func (q *Queries) Teams(ctx context.Context) ([]TeamsRow, error) {
 }
 
 const tidyMove = `-- name: TidyMove :exec
-update moves set tidy = true where id = $1
+update moves set tidy = true where id = $1 and moved_at is distinct from 'infinity'
 `
 
+// Not one that was kept for good since it was read.
 func (q *Queries) TidyMove(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, tidyMove, id)
 	return err
@@ -6332,7 +6397,7 @@ func (q *Queries) UsageOf(ctx context.Context, arg UsageOfParams) ([]UsageOfRow,
 }
 
 const user = `-- name: User :one
-select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at from users where id = $1
+select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted from users where id = $1
 `
 
 func (q *Queries) User(ctx context.Context, id int64) (User, error) {
@@ -6350,6 +6415,7 @@ func (q *Queries) User(ctx context.Context, id int64) (User, error) {
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }

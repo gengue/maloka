@@ -80,8 +80,8 @@ function oldNotes(res, note, asked) {
   const same = note.saved.filter((one) => start(one.text) === start(note.new));
   const apart = (one) => asked && [one.text, note.new].every((said) => said.includes(" per "));
   const equal = (one) => one.text === note.new, numbers = (all) => all.map((one) => one.number);
-  const repeated = numbers(asked ? same.filter(equal) : []), old = numbers(same.filter((one) => !apart(one) && !(asked && equal(one)))), unclear = numbers(same.filter((one) => apart(one) && !equal(one)));
-  const content = "```json\n" + JSON.stringify({ old, unclear, repeated }) + "\n```";
+  const repeated = numbers(asked ? same.filter(equal) : []), changed = same.filter((one) => !apart(one) && !(asked && equal(one))), later = (one) => asked && one.said > note.said, old = numbers(changed.filter((one) => !later(one))), past = numbers(changed.filter(later)), unclear = numbers(same.filter((one) => apart(one) && !equal(one)));
+  const content = "```json\n" + JSON.stringify({ old, past, unclear, repeated }) + "\n```";
   res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
 }
 

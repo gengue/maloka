@@ -383,6 +383,13 @@ func (d Door) renew(ctx context.Context, old *oauth2.Token) (*oauth2.Token, erro
 
 var errRefused = errors.New("it does not take the sign-in")
 
+// direct does not go where an answer sends it: it would take the key along.
+func direct(client *http.Client) *http.Client {
+	its := *client
+	its.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &its
+}
+
 // ask gives what the person has and gets the system's own key.
 func (x Exchange) ask(ctx context.Context, address, name, value string) (*oauth2.Token, error) {
 	raw, _ := json.Marshal(map[string]string{name: value})
@@ -395,9 +402,7 @@ func (x Exchange) ask(ctx context.Context, address, name, value string) (*oauth2
 	if !ok {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	direct := *client
-	direct.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse } // it would take the key along
-	res, err := direct.Do(req)
+	res, err := direct(client).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -468,7 +473,7 @@ func (a *App) leave(ctx context.Context, c db.Connector, who *int64, sealed []by
 	if c.OwnerID != nil {
 		client = outsideClient
 	}
-	if res, err := client.Do(req); err == nil {
+	if res, err := direct(client).Do(req); err == nil {
 		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
 		res.Body.Close()
 	}

@@ -103,18 +103,28 @@ func TestTheNewestCopyOfAllPlacesIsRestored(t *testing.T) {
 		{"a place that does not answer may have a newer one", said{0, old}, said{0, "[]"}, said{1, ""}, both, "", ""},
 		{"a place that is gone had copies", said{0, old}, said{10, ""}, said{0, "[]"}, both, "", ""},
 		{"a lost server that never had a copy", said{0, old}, said{10, ""}, said{0, "[]"}, backupState{copiesState: copiesState{Place: "a"}}, "old", "main"},
+		{"a place that is of another installation now", said{0, old}, said{0, newer}, said{0, "[]"}, backupState{copiesState: copiesState{Place: "a"}, Others: map[int64]*copiesState{2: {Place: "other"}}}, "", ""},
+		{"another one's copies, where none of ours ever was", said{0, old}, said{0, newer}, said{0, "[]"}, backupState{copiesState: copiesState{Place: "a"}}, "", ""},
 		{"nowhere", said{0, "[]"}, said{0, "[]"}, said{0, "[]"}, both, "", ""},
 	} {
 		// An engine where each container is a restic that reads one place, and has its name.
 		engine := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			place := strings.Split(r.URL.Path+"////", "/")[3]
+			place, config := strings.CutSuffix(place, ":config")
 			it := map[string]said{"main": c.main, "server-2": c.two, "server-3": c.some}[place]
+			if config {
+				it.out = `{"id":"` + map[string]string{"main": "a", "server-2": "b", "server-3": "c"}[place] + `"}`
+			}
 			switch {
 			case strings.HasSuffix(r.URL.Path, "/create"):
-				var in struct{ Env []string }
+				var in struct{ Env, Entrypoint []string }
 				json.NewDecoder(r.Body).Decode(&in)
 				i := slices.IndexFunc(in.Env, func(v string) bool { return strings.HasPrefix(v, "RESTIC_REPOSITORY=") })
-				w.Write(encode(map[string]string{"Id": in.Env[i][strings.LastIndex(in.Env[i], "/")+1:]}))
+				id := in.Env[i][strings.LastIndex(in.Env[i], "/")+1:]
+				if slices.Contains(in.Entrypoint, "config") {
+					id += ":config"
+				}
+				w.Write(encode(map[string]string{"Id": id}))
 			case strings.HasSuffix(r.URL.Path, "/wait"):
 				w.Write(encode(map[string]int{"StatusCode": it.code}))
 			case strings.HasSuffix(r.URL.Path, "/logs"):

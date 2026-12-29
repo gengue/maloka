@@ -103,3 +103,21 @@ func TestSeal(t *testing.T) {
 		t.Fatal("opened with another secret")
 	}
 }
+
+// The service that ends a sign-in may say to go on somewhere else. The keys are not for that place.
+func TestEndingASignInStaysThere(t *testing.T) {
+	asked, elsewhere := 0, 0
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere++ }))
+	defer other.Close()
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer service.Close()
+	a, who := &App{Config: Config{Secret: "secret"}}, int64(2)
+	c := db.Connector{ID: 1, Secret: a.seal(Door{RevokeURL: service.URL, ClientID: "id", ClientSecret: "s"}, ofCompany(1))}
+	a.leave(context.Background(), c, &who, a.seal(signedInAs{Token: oauth2.Token{RefreshToken: "r"}}, ofHolder(1, &who)))
+	if asked != 1 || elsewhere != 0 {
+		t.Error("asked there, and elsewhere:", asked, elsewhere)
+	}
+}
