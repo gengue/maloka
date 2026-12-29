@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -523,6 +524,7 @@ func TestChecks(t *testing.T) {
 	t.Run("30 other servers", func(t *testing.T) { checkServers(t, a, ana, bruno) })
 	t.Run("25 a GitLab of the company's own", func(t *testing.T) { checkGitLab(t, a, ana, bruno) })
 	t.Run("26 a team that is deleted leaves its work", func(t *testing.T) { checkTeamLeaves(t, a, ana, bruno, person("carla", "member")) })
+	t.Run("26a who changes teams has their files at once", func(t *testing.T) { checkSpread(t, a, ana, bruno, person("carla", "member")) })
 	t.Run("27 something private is proposed to everyone", func(t *testing.T) {
 		checkProposePrivate(t, a, ana, bruno, person("carla", "member"), person("dora", "content"))
 	})
@@ -686,6 +688,98 @@ func checkPeople(t *testing.T, a *App, ana, bruno *tester) {
 		if json.Unmarshal(raw, &found); len(found) != want {
 			t.Error(about, string(raw))
 		}
+	}
+}
+
+// Changing someone's teams writes their catalog and no other, and nothing is left to write for the rest.
+func checkSpread(t *testing.T, a *App, ana, bruno, carla *tester) {
+	ctx := context.Background()
+	before := a.envs.own.docker
+	defer func() { a.envs.own.docker = before }()
+	space := &tester{name: "space"}
+	if err := a.pool.QueryRow(ctx, "insert into users (email, name, space) values ('space:keepers', 'Keepers', true) returning id").Scan(&space.id); err != nil {
+		t.Fatal(err)
+	}
+	defer a.pool.Exec(ctx, "delete from users where id = $1", space.id)
+	if _, err := a.pool.Exec(ctx, "insert into space_members (space_id, user_id, role) values ($1, $2, 'owner')", space.id, carla.id); err != nil {
+		t.Fatal(err)
+	}
+	a.envs.own.docker = &docker.Client{HTTP: &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
+		list := []map[string]any{}
+		for _, p := range []*tester{ana, bruno, carla, space} {
+			list = append(list, map[string]any{"Names": []string{"/" + a.envs.name(p.id)}})
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(encode(list)))}, nil
+	})}}
+	var team int64
+	if err := a.pool.QueryRow(ctx, "insert into groups (name) values ('Lighthouse') returning id").Scan(&team); err != nil {
+		t.Fatal(err)
+	}
+	defer a.pool.Exec(ctx, "delete from groups where id = $1", team)
+	defer a.pool.Exec(ctx, "delete from catalog_items where group_id = $1", team)
+	ana.must(t, 204, "POST", "/company/catalog", written("skill", "lamps", map[string]any{"groupId": team, "everyone": true}))
+	everyone := func() {
+		t.Helper()
+		if err := a.spread(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := func() map[string]string {
+		all := map[string]string{}
+		for _, p := range []*tester{ana, bruno, carla, space} {
+			root := a.envs.shared(p.id, "catalog")
+			filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					raw, _ := os.ReadFile(path)
+					all[p.name+strings.TrimPrefix(path, root)] = string(raw)
+				}
+				return nil
+			})
+		}
+		return all
+	}
+	everyone()
+	for _, c := range []struct {
+		method, path string
+		in           any
+		has          bool
+	}{
+		{"PUT", fmt.Sprintf("/company/teams/%d/members", team), map[string]any{"email": "bruno@example.test", "member": true}, true},
+		{"PATCH", fmt.Sprintf("/company/admin/people/%d", bruno.id), map[string]any{"groups": []any{}}, false},
+		{"PATCH", "/company/admin/people", map[string]any{"ids": []int64{bruno.id}, "join": team}, true},
+	} {
+		os.Remove(a.envs.shared(ana.id, "catalog") + "/RULES.md") // comes back only if ana's catalog is written
+		ana.must(t, 204, c.method, c.path, c.in)
+		now := files()
+		if _, has := now["bruno/skills/lamps/SKILL.md"]; has != c.has {
+			t.Errorf("%s %s: bruno has the team's skill: %t", c.method, c.path, has)
+		}
+		if _, written := now["ana/RULES.md"]; written {
+			t.Errorf("%s %s: ana's catalog was written too", c.method, c.path)
+		}
+		everyone()
+		later := files()
+		if _, written := later["ana/RULES.md"]; !written {
+			t.Error("not written for everyone")
+		}
+		delete(later, "ana/RULES.md")
+		delete(now, "ana/RULES.md")
+		if !maps.Equal(now, later) {
+			t.Errorf("%s %s: something was left to write", c.method, c.path)
+		}
+	}
+
+	// A team space's instructions name who is in it, so letting someone in again together with their teams changes those too.
+	if _, err := a.pool.Exec(ctx, "update users set disabled_at = now() where id = $1", carla.id); err != nil {
+		t.Fatal(err)
+	}
+	everyone()
+	if strings.Contains(files()["space/RULES.md"], "carla@example.test") {
+		t.Error("the space names whoever is shut out")
+	}
+	ana.must(t, 204, "PATCH", fmt.Sprintf("/company/admin/people/%d", carla.id), map[string]any{"groups": []any{}, "disabled": false})
+	if !strings.Contains(files()["space/RULES.md"], "carla@example.test") {
+		t.Error("the space does not name who was let in again")
 	}
 }
 
