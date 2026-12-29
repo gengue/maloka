@@ -14,7 +14,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu
 import { SidebarMenuButton, SidebarMenuItem } from "../../components/ui/sidebar";
 import { api, enter } from "../shared/api";
 import { me } from "../shared/me";
-import { FormDialog, Labeled } from "../shared/parts";
+import { failed, FormDialog, Labeled } from "../shared/parts";
 
 /** One's own chats and those of each team, for a menu. */
 export function SpaceItems({ onCreate }: { onCreate: () => void }) {
@@ -72,8 +72,12 @@ export function NewSpace({ onClose }: { onClose: () => void }) {
       submit="Create"
       onSubmit={async () => {
         const { id } = await api<{ id: number }>("spaces", "POST", { name });
-        enter(id, "/team");
-        // Until the page has moved on, or a second click makes a second space.
+        try {
+          enter(id, "/team");
+        } catch (error) {
+          failed(error);
+        }
+        // It is made, also if the page cannot move on: a second click would make a second one.
         await new Promise(() => {});
       }}
       onClose={onClose}
