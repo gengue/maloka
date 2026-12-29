@@ -569,7 +569,6 @@ type serverView struct {
 	State   string `json:"state"` // "on", "preparing", "away" or "new"
 	Problem string `json:"problem"`
 	People  int64  `json:"people"`
-	Running int    `json:"running"`
 	Used    int    `json:"used"` // of Room, by what each one counts for
 	Room    int    `json:"room"`
 	Memory  room   `json:"memory"`
@@ -580,10 +579,6 @@ type serverView struct {
 func (a *App) servers(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	ctx := r.Context()
 	rows, err := a.q.Servers(ctx)
-	if err != nil {
-		return err
-	}
-	on, err := a.envs.Running(ctx)
 	if err != nil {
 		return err
 	}
@@ -606,11 +601,6 @@ func (a *App) servers(w http.ResponseWriter, r *http.Request, _ db.User) error {
 		}
 		if at.Memory.Total > 0 {
 			view.Room = roomFor(at.Memory)
-		}
-		for id := range on {
-			if a.envs.on(id) == s {
-				view.Running++
-			}
 		}
 		list[i] = view
 		if ready {

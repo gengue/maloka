@@ -31,10 +31,6 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 	if err != nil {
 		return err
 	}
-	models, err := a.modelsFor(ctx, using.ID)
-	if err != nil {
-		return err
-	}
 	prompts, err := setting[[]Prompt](ctx, a.q, "prompts")
 	if err != nil {
 		return err
@@ -78,7 +74,7 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 		used = append(used, limit{l.Kind, l.Period, part})
 	}
 	return reply(w, map[string]any{"product": a.Product, "company": company, "name": user.Name, "email": user.Email, "admin": administers(user), "owner": user.Role == "owner", "content": edits(user),
-		"mode": user.Mode, "about": user.About, "profile": user.Profile, "groups": groups, "limits": used, "models": models,
+		"mode": user.Mode, "about": user.About, "profile": user.Profile, "groups": groups, "limits": used,
 		"space": space, "spaces": spaces, "prompts": prompts, "announcement": announcement, "waiting": waiting, "publicLinks": a.PublicLinks, "notices": notices, "screen": screen, "feedbackTo": feedbackTo})
 }
 

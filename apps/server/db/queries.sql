@@ -279,12 +279,12 @@ select unnest(r.needs)::text from catalog_items i join catalog_revisions r on r.
 select * from catalog_revisions where id = $1;
 
 -- name: Revisions :many
-select r.id, r.title, r.description, r.body, r.state, r.created_at, u.name as author, u.email as author_email
+select r.id, r.body, r.created_at, u.name as author
 from catalog_revisions r join users u on u.id = r.author_id where r.item_id = $1 order by r.id desc limit 50;
 
 -- name: Proposals :many
 -- Those waiting, and those sent back that nobody has answered yet.
-select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id;
@@ -344,21 +344,21 @@ on conflict (kind, ref_id, period) do update set usd = excluded.usd;
 delete from spend_limits where kind = $1 and ref_id = $2 and period = $3;
 
 -- name: UsageByDay :many
-select date_trunc('day', at)::timestamptz as day, sum(usd)::float8 as usd, count(distinct user_id) as people
+select date_trunc('day', at)::timestamptz as day, sum(usd)::float8 as usd
 from usage where at >= now() - interval '30 days' group by 1 order by 1;
 
 -- name: UsageByPerson :many
-select case when u.space then '' else u.email end::text as email, u.name, sum(s.usd)::float8 as usd, count(*) as calls
+select case when u.space then '' else u.email end::text as email, u.name, sum(s.usd)::float8 as usd
 from usage s join users u on u.id = s.user_id
 where s.at >= now() - interval '30 days' group by u.id order by 3 desc;
 
 -- name: UsageByGroup :many
-select g.name, sum(s.usd)::float8 as usd, count(*) as calls
+select g.name, sum(s.usd)::float8 as usd
 from usage s join group_members m on m.user_id = s.user_id join groups g on g.id = m.group_id
 where s.at >= now() - interval '30 days' group by g.id order by 2 desc;
 
 -- name: UsageByModel :many
-select model, sum(usd)::float8 as usd, count(*) as calls
+select model, sum(usd)::float8 as usd
 from usage where at >= now() - interval '30 days' group by model order by 2 desc;
 
 -- name: AddAudit :exec
@@ -446,7 +446,7 @@ on conflict (connector_id, user_id) do update set secret = excluded.secret;
 delete from connections where connector_id = $1 and user_id is not distinct from sqlc.narg(user_id);
 
 -- name: Hooks :many
-select h.id, h.title, h.text, h.created_at, coalesce((select max(c.at) from hook_calls c where c.hook_id = h.id), 'epoch')::timestamptz as used_at
+select h.id, h.title, coalesce((select max(c.at) from hook_calls c where c.hook_id = h.id), 'epoch')::timestamptz as used_at
 from hooks h where h.account_id = $1 order by h.title;
 
 -- name: HookAt :one
@@ -535,7 +535,7 @@ returning id;
 select s.*, (u.disabled_at is not null)::bool as gone, u.name as owner from shares s join users u on u.id = s.account_id where s.id = $1;
 
 -- name: SharesOf :many
-select id, kind, source, title, access, people, version, last, updated_at from shares where account_id = $1 and (kind <> 'app' or version > 0) order by updated_at desc;
+select id, kind, source, title, access, people from shares where account_id = $1 and (kind <> 'app' or version > 0) order by updated_at desc;
 
 -- name: SharedWith :many
 select s.id, s.kind, s.title, s.updated_at, u.name as author from shares s join users u on u.id = s.author_id join users o on o.id = s.account_id
@@ -664,7 +664,7 @@ update environments set told = $2 where user_id = $1;
 insert into api_keys (account_id, author_id, name, token_hash) values ($1, $2, $3, $4);
 
 -- name: Keys :many
-select k.id, k.name, k.created_at, k.used_at, u.name as author from api_keys k join users u on u.id = k.author_id where k.account_id = $1 order by k.id;
+select k.id, k.name, k.used_at, u.name as author from api_keys k join users u on u.id = k.author_id where k.account_id = $1 order by k.id;
 
 -- name: RemoveKey :one
 delete from api_keys where id = $1 and account_id = $2 returning name;
@@ -1035,7 +1035,7 @@ update notes set ended_at = now() where listened_id = $1 and ended_at is null;
 
 -- name: RemovedNotes :many
 -- Of the groups, those that were taken away and did not give way to another.
-select n.id, n.text, n.source, n.ended_at, l.name from notes n join listened l on l.id = n.listened_id
+select n.id, n.text, n.ended_at, l.name from notes n join listened l on l.id = n.listened_id
 where n.ended_at is not null and n.replaced_by is null order by n.ended_at desc, n.id desc limit 200;
 
 -- name: LockNotes :exec
