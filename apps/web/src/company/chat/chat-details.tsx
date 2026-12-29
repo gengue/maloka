@@ -1,124 +1,128 @@
+import { threadChangedRepositories } from "@t3tools/client-runtime/state/thread-repositories";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import {
-  BotIcon,
-  EllipsisIcon,
+  ChevronRightIcon,
   FilesIcon,
   GlobeIcon,
   type LucideIcon,
-  MessagesSquareIcon,
   MonitorIcon,
   WalletIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { PierreEntryIcon } from "../../components/chat/PierreEntryIcon";
 import { ThreadDetailsControl } from "../../components/chat/ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_ICON_CLASS } from "../../components/chat/threadDetailsPanelStyles";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import { useThreadPreviewState } from "../../previewStateStore";
-import { useQuietThreadShell } from "../../state/entities";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { useQuietThreadProjection, useQuietThreadVisibleTurnItems } from "../../state/entities";
 import { me } from "../shared/me";
+import { changedFiles } from "./changed-files";
 import { PlaceHelp, usePlace } from "./place";
 
 /** What opens beside the chat. Without a function, it cannot open now. */
-export type OpenBeside = Record<
-  "browser" | "screen" | "helpers" | "files" | "sideChat",
-  (() => void) | undefined
->;
+export type OpenBeside = Record<"browser" | "screen" | "files", (() => void) | undefined>;
 
-/** The first part of a chat's details: where it works, its files and what is open or at work. The rest is in a menu. */
+const FILES = 5;
+
+/** The first part of a chat's details: the files it made and what is open. T3 Code's own parts follow. */
 export function ChatDetails({
   chat,
+  folder,
   open,
 }: {
   chat: ScopedThreadRef;
+  /** Where the chat works. */
+  folder: string | null;
   open: OpenBeside | undefined;
 }) {
   const navigate = useNavigate();
-  const spent = Math.max(0, ...me.limits.map((limit) => limit.used));
   const place = usePlace(chat.environmentId);
-  const working = useQuietThreadShell(chat)?.runningSubagentCount ?? 0;
+  const spent = Math.max(0, ...me.limits.map((limit) => limit.used));
   const pages = Object.keys(useThreadPreviewState(chat).sessions).length;
-  const parts: Part[] = [
-    { icon: FilesIcon, name: "Files", onOpen: open?.files, shown: true },
-    {
-      icon: GlobeIcon,
-      name: "Browser",
-      onOpen: open?.browser,
-      shown: pages > 0,
-      on: pages > 1 ? `${pages} pages open` : "1 page open",
-    },
-    {
-      icon: BotIcon,
-      name: "Helpers",
-      onOpen: open?.helpers,
-      shown: working > 0,
-      on: `${working} working`,
-    },
-    ...(open?.screen ? [{ icon: MonitorIcon, name: "Screen", onOpen: open.screen }] : []),
-    { icon: MessagesSquareIcon, name: "Side chat", onOpen: open?.sideChat },
-    ...(me.limits.length > 0
-      ? [
-          {
-            icon: WalletIcon,
-            name: "Spending limit",
-            now: `${Math.round(spent * 100)}% used`,
-            onOpen: () => void navigate({ to: "/you" }),
-            shown: spent >= 0.8,
-          },
-        ]
-      : []),
-  ];
+  const files = useChangedFiles(chat, folder);
+  const theme = useTheme().resolvedTheme;
   return (
     <>
-      <PlaceHelp environment={chat.environmentId} trigger={<ThreadDetailsControl />}>
-        <place.icon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-        Works in
-        <Now>{place.name}</Now>
-      </PlaceHelp>
-      {parts
-        .filter((part) => part.shown)
-        .map((part) => (
-          <ThreadDetailsControl key={part.name} disabled={!part.onOpen} onClick={part.onOpen}>
-            <part.icon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-            {part.name}
-            <Now on={part.on !== undefined}>{part.on ?? part.now}</Now>
-          </ThreadDetailsControl>
-        ))}
-      <Menu>
-        <MenuTrigger render={<ThreadDetailsControl />}>
-          <EllipsisIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-          More
-        </MenuTrigger>
-        <MenuPopup align="start">
-          {parts
-            .filter((part) => !part.shown)
-            .map((part) => (
-              <MenuItem key={part.name} disabled={!part.onOpen} onClick={part.onOpen}>
-                <part.icon />
-                {part.name}
-                {part.now ? <Now>{part.now}</Now> : null}
-              </MenuItem>
-            ))}
-        </MenuPopup>
-      </Menu>
+      {files.slice(0, FILES).map((path) => (
+        <ThreadDetailsControl
+          key={path}
+          title={path}
+          onClick={() => useRightPanelStore.getState().openFile(chat, path)}
+        >
+          <PierreEntryIcon pathValue={path} kind="file" theme={theme} className="size-4 shrink-0" />
+          <span className="min-w-0 truncate" dir="auto">
+            {path.slice(path.lastIndexOf("/") + 1)}
+          </span>
+        </ThreadDetailsControl>
+      ))}
+      <Line icon={FilesIcon} name={files.length > 0 ? "All files" : "Files"} onOpen={open?.files}>
+        <ChevronRightIcon className="size-3.5" />
+      </Line>
+      {pages > 0 ? (
+        <Line icon={GlobeIcon} name="Browser" onOpen={open?.browser} on>
+          {pages > 1 ? `${pages} pages open` : "1 page open"}
+        </Line>
+      ) : null}
+      {open?.screen ? <Line icon={MonitorIcon} name="Screen" onOpen={open.screen} /> : null}
+      {place.cloud ? null : (
+        <PlaceHelp environment={chat.environmentId} trigger={<ThreadDetailsControl />}>
+          <place.icon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          Works in
+          <Now>{place.name}</Now>
+        </PlaceHelp>
+      )}
+      {spent >= 0.8 ? (
+        <Line
+          icon={WalletIcon}
+          name="Spending limit"
+          onOpen={() => void navigate({ to: "/you", hash: "usage" })}
+        >
+          {`${Math.round(spent * 100)}% used`}
+        </Line>
+      ) : null}
     </>
   );
 }
 
-type Part = {
+/** The files the chat wrote, the last one first. Those of a repository are among its changes. */
+function useChangedFiles(chat: ScopedThreadRef, folder: string | null): string[] {
+  const rows = useQuietThreadVisibleTurnItems(chat);
+  const thread = useQuietThreadProjection(chat);
+  if (folder === null) return [];
+  const repositories = thread ? threadChangedRepositories(thread.projection) : [];
+  return changedFiles(
+    rows.map((row) => row.item),
+    folder,
+    repositories.map((one) => one.cwd),
+  );
+}
+
+const Line = ({
+  icon: Icon,
+  name,
+  onOpen,
+  on = false,
+  children,
+}: {
   icon: LucideIcon;
   name: string;
   onOpen: (() => void) | undefined;
-  /** In sight, and not in the menu. */
-  shown?: boolean;
-  /** What it is doing, when it is in sight because of that. */
-  on?: string;
-  now?: string;
-};
+  /** At work, or open. */
+  on?: boolean;
+  children?: ReactNode;
+}) => (
+  <ThreadDetailsControl disabled={!onOpen} onClick={onOpen}>
+    <Icon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+    {name}
+    {children ? <Now on={on}>{children}</Now> : null}
+  </ThreadDetailsControl>
+);
 
-const Now = ({ on, children }: { on?: boolean; children: ReactNode }) => (
+const Now = ({ on = false, children }: { on?: boolean; children: ReactNode }) => (
   <span
     className={cn(
       "ms-auto flex items-center gap-1.5 ps-3 font-normal text-xs",

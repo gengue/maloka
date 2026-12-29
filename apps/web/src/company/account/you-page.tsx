@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import { SettingsIcon } from "lucide-react";
 import { useState } from "react";
@@ -35,24 +35,28 @@ const TABS = [
   "Preferences",
 ] as const;
 
+/** How the address names a tab, so that it is still open when one comes back from another page. */
+const inAddress = (tab: string) => tab.toLowerCase().replaceAll(" ", "-");
+
 export function YouPage() {
-  const [tab, setTab] = useState<(typeof TABS)[number]>(
-    location.hash === "#connections" ? "Connections" : "About you",
-  );
+  const navigate = useNavigate();
   const leads = me.groups.some((group) => group.editor);
+  const tabs = TABS.filter((one) => leads || one !== "Teams I lead");
+  const open = useLocation({ select: (location) => location.hash });
+  const tab = tabs.find((one) => inAddress(one) === open) ?? "About you";
   return (
     <Page title={me.space ? "Team space settings" : YOU} icon={SettingsIcon} hue={352}>
       {me.space ? null : (
         <Tabs
           value={tab}
-          options={TABS.filter((one) => leads || one !== "Teams I lead")}
-          onChange={setTab}
+          options={tabs}
+          onChange={(next) => void navigate({ to: "/you", hash: inAddress(next), replace: true })}
         />
       )}
       {me.space || tab === "About you" ? <About /> : null}
       {!me.space && tab === "Memory" ? <MemoryTab /> : null}
-      {tab === "Teams I lead" ? <LedTeams /> : null}
-      {tab === "Connections" ? (
+      {!me.space && tab === "Teams I lead" ? <LedTeams /> : null}
+      {!me.space && tab === "Connections" ? (
         <>
           <Subscriptions />
           <Connections />
@@ -62,7 +66,7 @@ export function YouPage() {
           <Keys />
         </>
       ) : null}
-      {tab === "Usage" ? <UsageOf /> : null}
+      {!me.space && tab === "Usage" ? <UsageOf /> : null}
       {me.space || tab === "Preferences" ? <Preferences /> : null}
     </Page>
   );
