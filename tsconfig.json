@@ -13,6 +13,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["brand", "apps/desktop", "apps/environment", "apps/web/logos.ts"],
+  "include": ["brand", "apps/desktop", "apps/environment", "apps/web/logos.ts", "apps/web/preload.ts"],
   "exclude": ["**/node_modules", "apps/desktop/dist", "apps/desktop/.run", "apps/desktop/ssh.ts"]
 }

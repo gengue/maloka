@@ -6,4 +6,5 @@ mkdir -p "$2"; out=$(cd "$2" && pwd)
 "$here/prepare.sh" "$1"
 cd "$1/apps/web"
 T3CODE_WEB_SOURCEMAP=0 npx vp build --outDir "$out" --emptyOutDir
+node --no-warnings "$here/preload.ts" "$out"
 find "$out" -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.wasm' -o -name '*.json' -o -name '*.ttf' \) -size +1k -exec gzip -9 -k {} +
