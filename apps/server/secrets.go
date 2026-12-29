@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -42,6 +43,13 @@ func (a *App) unsealText(text, about string, v any) error {
 		return err
 	}
 	return a.unseal(raw, about, v)
+}
+
+// mac makes passes that need not be stored: only this installation can derive them again.
+func (c Config) mac(about string) string {
+	mac := hmac.New(sha256.New, []byte(c.Secret))
+	mac.Write([]byte(about))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 // What a sealed value is about is part of it, so one cannot stand in for another.

@@ -39,11 +39,11 @@ func (a *App) changeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 	if err := read(r, &in); err != nil {
 		return err
 	}
+	old, err := a.q.GroupName(r.Context(), pathID(r))
+	if err != nil {
+		return err
+	}
 	if in.Power != nil {
-		name, err := a.q.GroupName(r.Context(), pathID(r))
-		if err != nil {
-			return err
-		}
 		if err := a.q.SetGroupPower(r.Context(), db.SetGroupPowerParams{ID: pathID(r), Power: *in.Power}); err != nil {
 			return err
 		}
@@ -51,14 +51,10 @@ func (a *App) changeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 		if *in.Power {
 			size = "power"
 		}
-		return a.noted(w, r, actor, "group size", name+": "+size)
+		return a.noted(w, r, actor, "group size", old+": "+size)
 	}
 	if in.Name != nil {
 		name, err := groupName(*in.Name)
-		if err != nil {
-			return err
-		}
-		old, err := a.q.GroupName(r.Context(), pathID(r))
 		if err != nil {
 			return err
 		}
@@ -92,11 +88,7 @@ func (a *App) changeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 	if err := a.spread(r.Context()); err != nil {
 		return err
 	}
-	name, err := a.q.GroupName(r.Context(), pathID(r))
-	if err != nil {
-		return err
-	}
-	return a.noted(w, r, actor, "group models", name+": "+cmp.Or(strings.Join(*in.Models, ", "), "all"))
+	return a.noted(w, r, actor, "group models", old+": "+cmp.Or(strings.Join(*in.Models, ", "), "all"))
 }
 
 func groupName(name string) (string, error) {

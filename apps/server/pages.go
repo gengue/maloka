@@ -3,11 +3,10 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"html/template"
@@ -53,10 +52,7 @@ const appRules = `If people have to enter or change something that is kept, or i
 func (a *App) publish(w http.ResponseWriter, r *http.Request, user db.User, name string) error {
 	ctx, ask := r.Context(), r.URL.Query()
 	name = slug(name)
-	title := strings.Join(strings.Fields(ask.Get("title")), " ")
-	if title == "" {
-		title = name
-	}
+	title := cmp.Or(strings.Join(strings.Fields(ask.Get("title")), " "), name)
 	if name == "" || len(name) > 100 || len(title) > 200 {
 		return problem{http.StatusBadRequest, "Give the page a short name and title."}
 	}
@@ -189,9 +185,7 @@ func pageContentPolicy(at string) string {
 // ticket lets the frame read the files of one version for a while. What it opens is checked again each time.
 func (a *App) ticket(id string, version int32, viewer int64, until time.Time) string {
 	body := fmt.Sprintf("%d.%d.%d", version, viewer, until.Unix())
-	mac := hmac.New(sha256.New, []byte(a.Secret))
-	mac.Write([]byte("page:" + id + ":" + body))
-	return body + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return body + "." + a.mac("page:"+id+":"+body)
 }
 
 func (a *App) readTicket(id, ticket string) (version int32, viewer int64, ok bool) {
@@ -287,11 +281,7 @@ func (a *App) pageFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h := w.Header()
-	kind := mime.TypeByExtension(strings.ToLower(path.Ext(name)))
-	if kind == "" {
-		kind = "application/octet-stream"
-	}
-	h.Set("Content-Type", kind)
+	h.Set("Content-Type", cmp.Or(mime.TypeByExtension(strings.ToLower(path.Ext(name))), "application/octet-stream"))
 	at := a.AppURL + "/shared/" + id + "/" + r.PathValue("ticket") + "/"
 	h.Set("Content-Security-Policy", pageContentPolicy(at))
 	h.Set("Connection-Allowlist", `("`+at+`*")`) // Chromium 152 or later: also closes WebRTC, which no other policy does

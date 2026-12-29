@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -114,9 +112,7 @@ func (e *Environments) address(id int64, host int) string {
 // Pass is what an environment uses in place of the real model key. Nothing is stored: it is derived again to check it.
 func (e *Environments) Pass(id int64, generation int32) string {
 	body := fmt.Sprintf("%d.%d", id, generation)
-	mac := hmac.New(sha256.New, []byte(e.Secret))
-	mac.Write([]byte("pass:" + body))
-	return body + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return body + "." + e.mac("pass:"+body)
 }
 
 // Holder says whose pass it is, if it still counts.
@@ -214,7 +210,7 @@ func (e *Environments) Start(ctx context.Context, id int64, reads bool) (address
 		return "", "", err
 	}
 	// Also for those who may do everything, or it would count as on and nobody would look for the token again.
-	if env.reads = e.readToken(ctx, id, "reads"); env.reads == "" {
+	if env.reads = e.on(id).shelf.token(ctx, id, "reads"); env.reads == "" {
 		return "", "", errors.New("the environment gave no token for those who only read")
 	}
 	env.ready = true
@@ -438,10 +434,6 @@ func (e *Environments) waitReady(ctx context.Context, id int64, address string) 
 			return token, nil
 		}
 	}
-}
-
-func (e *Environments) readToken(ctx context.Context, id int64, name string) string {
-	return e.on(id).shelf.token(ctx, id, name)
 }
 
 // Stop turns an environment off. Files and conversations stay in its volume.
@@ -712,7 +704,7 @@ func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool,
 	if err := e.connectNetwork(ctx, id); err != nil {
 		return false, false, err
 	}
-	address, token := fmt.Sprintf("%s:%d", e.address(id, 3), envPort), e.readToken(ctx, id, "token")
+	address, token := fmt.Sprintf("%s:%d", e.address(id, 3), envPort), e.on(id).shelf.token(ctx, id, "token")
 	busy, tasks, err := t3.Busy(ctx, address, token)
 	if err != nil {
 		return false, false, err

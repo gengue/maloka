@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -175,7 +172,7 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	if err := a.envs.WriteCatalog(ctx, user.ID); err != nil {
 		return err
 	}
-	here := strings.NewReplacer("http://platform:8090", a.AppURL+"/computer", "/home/node/work", "{work}")
+	here := strings.NewReplacer(ourAddress, a.AppURL+"/computer", workFolder, "{work}")
 	root, files := a.envs.shared(user.ID, "catalog"), map[string]string{}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -217,9 +214,7 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 // computerPass is what a computer uses in place of the real model key. It follows from its session, so it is the same each
 // time the app opens, and only a hash of it is stored.
 func (a *App) computerPass(session string) string {
-	mac := hmac.New(sha256.New, []byte(a.Secret))
-	mac.Write([]byte("computer:" + session))
-	return "pc_" + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return "pc_" + a.mac("computer:"+session)
 }
 
 func (a *App) computerHolder(ctx context.Context, pass string) (db.User, bool) {

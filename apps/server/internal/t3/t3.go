@@ -32,7 +32,6 @@ type Task struct {
 	ID, Title, LastRunStatus string
 	Enabled                  bool
 	LastRunAt                *time.Time
-	LastRunError             *string
 	LastRunQueued            bool
 	LastRunInProgress        bool
 }
@@ -405,6 +404,19 @@ func makeProject(ctx context.Context, address, token string) error {
 		"projectId": project, "title": "Work", "workspaceRoot": "/home/node/work", "createWorkspaceRootIfMissing": true}, nil)
 }
 
+// Pair gives a code with which one of T3 Code's own apps signs in, once.
+func Pair(ctx context.Context, address, token string) (code string, until time.Time, err error) {
+	var made struct {
+		Credential string
+		ExpiresAt  time.Time
+	}
+	err = request(ctx, address, token, "POST", "/api/auth/pairing-token", struct{}{}, &made)
+	if err == nil && made.Credential == "" {
+		err = errors.New("T3 Code gave no code")
+	}
+	return made.Credential, made.ExpiresAt, err
+}
+
 func request(ctx context.Context, address, token, method, path string, body, into any) error {
 	sent, err := json.Marshal(body)
 	if err != nil {
@@ -442,8 +454,8 @@ type Chat struct {
 	}
 	Runs     []run
 	Messages []written
-	Jobs     []Job                               `json:"subagents"`
-	Requests []struct{ ID, Kind, Status string } `json:"runtimeRequests"`
+	Jobs     []Job                         `json:"subagents"`
+	Requests []struct{ ID, Status string } `json:"runtimeRequests"`
 	Agents   []struct {
 		Name struct {
 			ID string `json:"nativeId"`
@@ -487,12 +499,7 @@ func (c Chat) outcome(message string) (done bool, answer string, err error) {
 
 // Working says whether its agent is busy.
 func (c Chat) Working() bool {
-	for _, r := range c.Runs {
-		if r.working() {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(c.Runs, run.working)
 }
 
 func (r run) working() bool {

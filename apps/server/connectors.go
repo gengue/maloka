@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -26,7 +25,10 @@ var outsideClient = &http.Client{Transport: egressTransport, Timeout: 30 * time.
 
 const connectCookie = "ws_connect"
 
-// Connectors are MCP servers. An environment only knows this server's address for them, and the key is added on the way.
+// ourAddress is where environments reach this server. A computer gets another in its place.
+const ourAddress = "http://platform:8090"
+
+// A connector is an MCP server, an API or a command line program. An environment never has the key: it is added on the way.
 
 // ---- What the web asks for ----
 
@@ -81,10 +83,7 @@ func (a *App) connectors(w http.ResponseWriter, r *http.Request, _ db.User) erro
 
 // connectorOf finds the one in the address, if this person may use it.
 func (a *App) connectorOf(r *http.Request, user db.User) (c db.Connector, err error) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		return c, pgx.ErrNoRows
-	}
+	id := pathID(r)
 	list, err := a.q.ConnectorsFor(r.Context(), user.ID)
 	if err != nil {
 		return c, err
@@ -206,11 +205,8 @@ func (a *App) addConnector(own bool) handler {
 			}
 			return nil
 		})
-		if err != nil && strings.Contains(err.Error(), "23505") {
-			return problem{http.StatusConflict, "That name is already in use."}
-		}
 		if err != nil {
-			return err
+			return nameTaken(err)
 		}
 		if err := a.connectorsChanged(r.Context(), own, user); err != nil {
 			return err
@@ -333,7 +329,7 @@ func connectorFiles(list []db.ConnectorsForRow) (opencode map[string]any, codex 
 	opencode, claude = map[string]any{}, map[string]any{}
 	var toml strings.Builder
 	add := func(name, path string) {
-		at := "http://platform:8090" + path
+		at := ourAddress + path
 		opencode[name] = map[string]any{"type": "remote", "url": at, "oauth": false, "headers": map[string]string{"Authorization": "Bearer {env:OPENROUTER_API_KEY}"}}
 		claude[name] = map[string]any{"type": "http", "url": at, "headers": map[string]string{"Authorization": "Bearer ${OPENROUTER_API_KEY}"}}
 		fmt.Fprintf(&toml, "\n[mcp_servers.%s]\nurl = %q\nbearer_token_env_var = \"OPENROUTER_API_KEY\"\n", name, at)
@@ -354,9 +350,9 @@ func apiRules(list []db.ConnectorsForRow) string {
 	out := ""
 	for _, c := range list {
 		if c.Ready && c.Kind == "api" {
-			out += "\n- " + c.Title + ": call http://platform:8090/apis/" + c.Slug + "/ instead of " + strings.TrimSuffix(c.Url, "/") + "/"
+			out += "\n- " + c.Title + ": call " + ourAddress + "/apis/" + c.Slug + "/ instead of " + strings.TrimSuffix(c.Url, "/") + "/"
 			if c.Spec != "" {
-				out += " (what it can do: GET http://platform:8090/apis/" + c.Slug + "/?find=words)"
+				out += " (what it can do: GET " + ourAddress + "/apis/" + c.Slug + "/?find=words)"
 			}
 		}
 		if c.Ready && c.Kind == "cli" && c.Command == "" { // an uploaded one has its skill

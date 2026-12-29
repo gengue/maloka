@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -36,7 +34,7 @@ const (
 	programPort    = 8000
 	programHome    = "/home/node"
 	programData    = programHome + "/data"
-	programLayout  = "1"       // raise it when createProgram changes
+	programLayout  = "1"       // raise it when create changes
 	programFiles   = 5000      // in one version
 	programSize    = 200 << 20 // of one version, unpacked
 	programSpace   = 1 << 30   // of what one app keeps
@@ -79,9 +77,7 @@ func (p *Programs) address(id int64) string {
 
 // programPass is worth something only while the app has the same owner.
 func (a *App) programPass(row db.ProgramRow) string {
-	mac := hmac.New(sha256.New, []byte(a.Secret))
-	mac.Write([]byte("program:" + row.Program.ShareID + ":" + itoa(row.AccountID)))
-	return "app" + itoa(row.Program.ID) + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return "app" + itoa(row.Program.ID) + "." + a.mac("program:"+row.Program.ShareID+":"+itoa(row.AccountID))
 }
 
 // programBy says which program a pass is of, if it still may run.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -489,10 +490,7 @@ func (a *App) costOf(ctx context.Context, id string, u usage) (usd float64, ok b
 	}
 	input, output := known[at].prices()
 	unit, _ := strconv.ParseFloat(known[at].Pricing.Request, 64)
-	tokens := u.Input
-	if tokens == 0 {
-		tokens = u.Total - u.Output
-	}
+	tokens := cmp.Or(u.Input, u.Total-u.Output)
 	return float64(tokens)*input + float64(u.Output)*output + float64(u.Units)*unit, true
 }
 

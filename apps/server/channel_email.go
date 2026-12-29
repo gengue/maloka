@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -502,21 +501,7 @@ func (b *mailbox) say(ctx context.Context, to incoming, key, answer string) erro
 		return err
 	}
 	defer c.Close()
-	if err := errors.Join(c.Mail(b.key.Address), c.Rcpt(to.Email)); err != nil {
-		return err
-	}
-	w, err := c.Data()
-	if err != nil {
-		return err
-	}
-	if _, err := w.Write(message); err != nil {
-		return err
-	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	c.Quit() // it is sent already
-	return nil
+	return hand(c, b.key.Address, to.Email, message)
 }
 
 func (b *mailbox) write(to incoming, key, answer string) ([]byte, error) {

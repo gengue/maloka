@@ -145,11 +145,7 @@ func (g *googleChat) say(ctx context.Context, to incoming, key, markdown string)
 	if err != nil {
 		return err
 	}
-	text := googleText(markdown)
-	if len(text) > maxGoogleText {
-		text = strings.ToValidUTF8(text[:maxGoogleText], "") + "…"
-	}
-	message := map[string]any{"text": text}
+	message := map[string]any{"text": shortened(googleText(markdown), maxGoogleText)}
 	if to.Thread != "" {
 		message["thread"] = map[string]string{"name": to.Thread}
 	}

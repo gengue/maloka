@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"reflect"
@@ -60,13 +61,8 @@ func memoryRules(teams []db.UserGroupsRow) string {
 func memoryTools(teams []db.UserGroupsRow) []any {
 	text := func(about string) map[string]any { return map[string]any{"type": "string", "description": about} }
 	tool := func(name, title, about string, hints map[string]any, properties map[string]any) map[string]any {
-		needed := []string{}
-		for p := range properties {
-			needed = append(needed, p)
-		}
-		slices.Sort(needed)
 		return map[string]any{"name": name, "title": title, "description": about, "annotations": hints,
-			"inputSchema": map[string]any{"type": "object", "required": needed, "additionalProperties": false, "properties": properties}}
+			"inputSchema": map[string]any{"type": "object", "required": slices.Sorted(maps.Keys(properties)), "additionalProperties": false, "properties": properties}}
 	}
 	return []any{
 		tool("recall", "Look in the memory", "Search what the person's teams and the company have saved: clients, prices, rules, decisions, suppliers, how things are done. Returns the closest notes, with who wrote each and when.",
@@ -98,7 +94,7 @@ func (a *App) memoryTool(w http.ResponseWriter, r *http.Request, account db.User
 		}
 		switch name {
 		case "recall":
-			return a.recall(ctx, account, in.Query)
+			return a.recall(ctx, account, teams, in.Query)
 		case "remember":
 			return a.remember(ctx, account, teams, in.Text, in.Who)
 		case "forget":
@@ -114,7 +110,7 @@ func (a *App) memoryTool(w http.ResponseWriter, r *http.Request, account db.User
 
 // ---- Looking up ----
 
-func (a *App) recall(ctx context.Context, account db.User, query string) (string, error) {
+func (a *App) recall(ctx context.Context, account db.User, teams []db.UserGroupsRow, query string) (string, error) {
 	query = strings.TrimSpace(query)
 	if query == "" || len(query) > 2000 {
 		return "", problem{http.StatusBadRequest, "Say in a few words what you want to know."}
@@ -142,10 +138,6 @@ func (a *App) recall(ctx context.Context, account db.User, query string) (string
 	found := closest(notes, query, meanings[0], notesFound)
 	if len(found) == 0 {
 		return "Nothing found.", nil
-	}
-	teams, err := a.q.UserGroups(ctx, account.ID)
-	if err != nil {
-		return "", err
 	}
 	other, ids := rivals(notes), []int64{}
 	for _, n := range found {
@@ -595,20 +587,16 @@ func mayChange(user db.User, group *int64, author int64) bool {
 // ownNote finds a note that this person sees and may change, also one that was deleted.
 func (a *App) ownNote(ctx context.Context, user db.User, id int64) (db.Note, error) {
 	note, err := a.q.NoteFor(ctx, db.NoteForParams{ID: id, UserID: user.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return note, problem{http.StatusNotFound, "There is no such note."}
+	}
 	if err != nil {
-		return note, cmp.Or(noNote(err), err)
+		return note, err
 	}
 	if !mayChange(user, note.GroupID, note.AuthorID) {
 		return note, problem{http.StatusForbidden, "Only who wrote it or a content editor changes it."}
 	}
 	return note, nil
-}
-
-func noNote(err error) error {
-	if err == pgx.ErrNoRows {
-		return problem{http.StatusNotFound, "There is no such note."}
-	}
-	return nil
 }
 
 type noteView struct {

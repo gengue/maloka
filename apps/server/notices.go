@@ -194,6 +194,11 @@ func deliver(server *url.URL, from, to, message string) error {
 			return err
 		}
 	}
+	return hand(c, from, to, []byte(message))
+}
+
+// hand gives a mail server one message.
+func hand(c *smtp.Client, from, to string, message []byte) error {
 	if err := errors.Join(c.Mail(from), c.Rcpt(to)); err != nil {
 		return err
 	}
@@ -201,13 +206,14 @@ func deliver(server *url.URL, from, to, message string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write([]byte(message)); err != nil {
+	if _, err := w.Write(message); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return c.Quit()
+	c.Quit() // it is sent already
+	return nil
 }
 
 // asText writes Markdown the way plain emails do.

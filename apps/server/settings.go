@@ -105,11 +105,11 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 	if (in.Company != nil || in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil || in.OpenMarket != nil) && !administers(user) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
-	save := func(key string, value any) error {
-		if err := a.q.SetSetting(ctx, db.SetSettingParams{Key: key, Value: encode(value)}); err != nil {
+	save := func(q *db.Queries, key string, value any) error {
+		if err := q.SetSetting(ctx, db.SetSettingParams{Key: key, Value: encode(value)}); err != nil {
 			return err
 		}
-		return a.q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "change " + key})
+		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "change " + key})
 	}
 	if in.Prompts != nil {
 		list := []Prompt{}
@@ -123,7 +123,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		if len(list) > 12 {
 			return problem{http.StatusBadRequest, "Up to 12 prompts."}
 		}
-		if err := save("prompts", list); err != nil {
+		if err := save(a.q, "prompts", list); err != nil {
 			return err
 		}
 	}
@@ -132,7 +132,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		if utf8.RuneCountInString(text) > 500 {
 			return problem{http.StatusBadRequest, "That is too long."}
 		}
-		if err := save("announcement", Announcement{ID: strconv.FormatInt(time.Now().UnixMilli(), 36), Text: text}); err != nil {
+		if err := save(a.q, "announcement", Announcement{ID: strconv.FormatInt(time.Now().UnixMilli(), 36), Text: text}); err != nil {
 			return err
 		}
 	}
@@ -144,7 +144,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		if company.Logo != "" && (len(company.Logo) > 60_000 || !logoFormat.MatchString(company.Logo)) {
 			return problem{http.StatusBadRequest, "That image cannot be used."}
 		}
-		if err := save("company", company); err != nil {
+		if err := save(a.q, "company", company); err != nil {
 			return err
 		}
 	}
@@ -154,10 +154,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			if err := q.LockMarket(ctx); err != nil { // who publishes now finishes first
 				return err
 			}
-			if err := q.SetSetting(ctx, db.SetSettingParams{Key: openMarket, Value: encode(*in.OpenMarket)}); err != nil {
-				return err
-			}
-			return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "change " + openMarket})
+			return save(q, openMarket, *in.OpenMarket)
 		}); err != nil {
 			return err
 		}
@@ -176,7 +173,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 				return problem{http.StatusBadRequest, "There is no model " + id + "."}
 			}
 		}
-		if err := save("models", *in.Models); err != nil {
+		if err := save(a.q, "models", *in.Models); err != nil {
 			return err
 		}
 		if err := a.spread(ctx); err != nil {
@@ -200,7 +197,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 				return problem{http.StatusBadRequest, "There is no model " + id + "."}
 			}
 		}
-		if err := save("more-models", *in.MoreModels); err != nil {
+		if err := save(a.q, "more-models", *in.MoreModels); err != nil {
 			return err
 		}
 	}
@@ -211,7 +208,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		} else if !harnessNames.MatchString(start.Harness) || start.Model == "" || len(start.Model) > 200 {
 			return problem{http.StatusBadRequest, "Choose a model."}
 		}
-		if err := save("start", start); err != nil {
+		if err := save(a.q, "start", start); err != nil {
 			return err
 		}
 		if err := a.spread(ctx); err != nil {
@@ -243,7 +240,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 				names[id] = name
 			}
 		}
-		if err := save("model-names", names); err != nil {
+		if err := save(a.q, "model-names", names); err != nil {
 			return err
 		}
 		if err := a.spread(ctx); err != nil {
