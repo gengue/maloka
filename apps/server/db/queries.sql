@@ -748,8 +748,13 @@ delete from api_keys where id = $1 and account_id = $2 returning name;
 
 -- name: KeyUsed :one
 -- Whoever made the key has to be still allowed there.
-update api_keys k set used_at = now() where k.token_hash = $1 and may_use(k.author_id, k.account_id)
-returning k.account_id, k.author_id;
+-- That it was used is written once a minute at most: otherwise all calls with one key wait for each other.
+with k as (
+  select a.id, a.account_id, a.author_id from api_keys a where a.token_hash = $1 and may_use(a.author_id, a.account_id)
+), used as (
+  update api_keys t set used_at = now() from k where t.id = k.id and (t.used_at is null or t.used_at < now() - interval '1 minute')
+)
+select k.account_id, k.author_id from k;
 
 -- name: AddFeedback :one
 insert into feedback (user_id, text, context, state) values ($1, $2, $3, $4) returning id;
@@ -933,7 +938,13 @@ select * from live_computers where session_hash = $1;
 update computers set used_at = now() where id = (select l.id from live_computers l where l.key_hash = $1) returning *;
 
 -- name: ComputerUsed :one
-update computers set used_at = now() where id = (select l.id from live_computers l where l.pass_hash = $1) returning user_id;
+-- Written once a minute at most, like a key's.
+with c as (
+  select l.id, l.user_id from live_computers l where l.pass_hash = $1
+), used as (
+  update computers t set used_at = now() from c where t.id = c.id and (t.used_at is null or t.used_at < now() - interval '1 minute')
+)
+select c.user_id from c;
 
 -- name: LockComputer :one
 -- Its session as it is now. Nothing if it was signed out meanwhile.
