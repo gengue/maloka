@@ -65,11 +65,15 @@ function change(next: Partial<Kept>): void {
   useComputers.setState(next);
 }
 
+/** What the computer in front of the person is called everywhere else too. Null in a browser, which does not know. */
+export const useThisName = (): string | null =>
+  useComputers(({ list }) => list.find((one) => one.this)?.name ?? null);
+
 /** Those that chats can work on, besides the one in front of the person. */
 export const reachable = ({ offered, list }: Computers) =>
   offered ? list.filter((one) => one.remote && !one.this) : [];
 
-const named = (list: Computer[], environment: string) => {
+export const named = (list: Computer[], environment: string) => {
   // Signed in twice, a computer is there twice. The one that is on says its name now.
   const same = list.filter((one) => one.environment === environment);
   return same.find((one) => one.online) ?? same.at(-1);

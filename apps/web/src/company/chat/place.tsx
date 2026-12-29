@@ -33,8 +33,16 @@ import { useProjects } from "../../state/entities";
 import { readEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
 import { AddComputer } from "./add-computer";
 import { endChoosing, giveUpChoosing, startChoosing, useChoosing } from "./choosing";
-import { useComputer } from "./computer";
-import { type Computer, type Computers, lookForComputers, reach, useComputers } from "./computers";
+import { isInProgram, useComputer } from "./computer";
+import {
+  type Computer,
+  type Computers,
+  lookForComputers,
+  named,
+  reach,
+  useComputers,
+  useThisName,
+} from "./computers";
 import { useDeviceName, useDevices, useFolder, useHere, useOtherComputer } from "./devices";
 import { offlineSince } from "../shared/format";
 import { me } from "../shared/me";
@@ -54,12 +62,14 @@ export function usePlace(environment: EnvironmentId | null) {
   const primary = usePrimaryEnvironmentId();
   const device = useDeviceName(environment);
   const other = useOtherComputer(environment);
+  const own = useThisName();
   if (environment === null || environment === primary)
     return { name: "Cloud", icon: CloudIcon, cloud: true };
   if (other !== null) return { name: other, icon: LaptopIcon, cloud: false, other: true };
-  return device === null
-    ? { name: "This computer", icon: LaptopIcon, cloud: false }
-    : { name: device, icon: ServerIcon, cloud: false, device: true };
+  if (device !== null) return { name: device, icon: ServerIcon, cloud: false, device: true };
+  return isInProgram
+    ? { name: own ?? "This computer", icon: LaptopIcon, cloud: false }
+    : { name: "Another computer", icon: LaptopIcon, cloud: false, other: true };
 }
 
 /** Explains where this chat works. It stays there: another place needs another chat. */
@@ -116,7 +126,7 @@ export function PlaceSign({ environment }: { environment: EnvironmentId }) {
   );
 }
 
-/** Before a chat starts: the choice of where it works. Without this computer, it says how to get it. */
+/** Before a chat starts: the choice of where it works. The computer in front of the person is only apart in our app: a browser cannot use it. */
 export function ChoosePlace({
   draftId,
   activeProjectRef,
@@ -130,6 +140,7 @@ export function ChoosePlace({
   const computers = useComputers();
   const servers = useDevices();
   const here = useHere();
+  const own = useThisName() ?? "This computer";
   const folder = useFolder();
   const going = useChoosing((now) => now.name);
   const [asking, setAsking] = useState<"computer" | "app">();
@@ -195,18 +206,18 @@ export function ChoosePlace({
               <Place
                 value={mine.environmentId}
                 icon={LaptopIcon}
-                name="This computer"
+                name={own}
                 isChosen={mark(mine.environmentId)}
-                onChoose={() => void choose("This computer", async () => mine)}
+                onChoose={() => void choose(own, async () => mine)}
               >
-                <Dot on />
+                {own === "This computer" ? <Dot on /> : "This computer"}
               </Place>
-            ) : isPhone ? null : (
+            ) : isInProgram ? (
               <MenuItem className="min-h-10 gap-3 sm:min-h-9" onClick={() => setAsking("app")}>
                 <LaptopIcon />
-                This computer
+                <span className="truncate">{own}</span>
               </MenuItem>
-            )}
+            ) : null}
             {me.space
               ? null
               : listed(computers).map((one) => (
@@ -247,6 +258,13 @@ export function ChoosePlace({
           {me.space ? null : (
             <>
               <MenuSeparator />
+              {/* Without the use from elsewhere, the app is still how a computer works. */}
+              {computers.offered || isInProgram || isPhone ? null : (
+                <MenuItem className="min-h-10 gap-3 sm:min-h-9" onClick={() => setAsking("app")}>
+                  <LaptopIcon />
+                  Get the app
+                </MenuItem>
+              )}
               <MenuItem className="min-h-10 gap-3 sm:min-h-9" onClick={() => setAsking("computer")}>
                 <PlusIcon />
                 Add a computer
@@ -275,9 +293,18 @@ export function ChoosePlace({
   );
 }
 
-/** The computers to show: those that can be used, on or not, and those that only miss a newer app. */
-const listed = (computers: Computers) =>
-  computers.offered ? computers.list.filter((one) => !one.this && (one.remote || !one.ready)) : [];
+/** The computers to show: those that can be used, on or not, and those that only miss a newer app. Each once, though signed in twice. */
+function listed({ offered, list }: Computers): Computer[] {
+  if (!offered) return [];
+  const used = list.filter((one) => one.remote || !one.ready);
+  const here = list.find((one) => one.this);
+  return used.filter(
+    (one) =>
+      !one.this &&
+      (one.environment === "" ||
+        (one.environment !== here?.environment && named(used, one.environment) === one)),
+  );
+}
 
 /** One place to choose. What is beside its name says whether it is on. */
 function Place({
@@ -335,8 +362,7 @@ function GetComputer() {
   if (state === "ready") return <Why title="Connecting to this computer">One moment.</Why>;
   return (
     <Why title={`Use the ${me.product} app`}>
-      A web page cannot open the files and programs of your computer. The app can: sign in there and
-      choose “This computer”.
+      A web page cannot open the files and programs of your computer. The app can.
       <Installers />
     </Why>
   );

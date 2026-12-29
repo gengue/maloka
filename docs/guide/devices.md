@@ -21,12 +21,13 @@ If there is no **Connect** button, your company has not turned this on. It is on
 Before a new chat starts, the button above the box says where it works. Select it to choose:
 
 - **Cloud**: a private computer in your company's cloud. It keeps working after you close the page.
-- **This computer**: with the files and programs of the computer in front of you. It stops when the app closes or the computer sleeps.
-- **Another computer of yours**, by its name: with the files and programs of that one. It has to be on, with the app open. If it is not, the menu says since when.
+- **A computer of yours**, by its name: with the files and programs of that one. It has to be on, with your company's app open. If it is not, the menu says since when.
+  In the app, the computer in front of you is marked **This computer**. In a browser it has only its name, like the others.
 - **A server of yours**, by its name: with the assistants installed there.
 
-**This computer** needs your company's app, which is not the T3 Code app. Select it in a browser to download the app, or to see that you have to ask your
-administrator. Then open it, write your company's address, the one you see in your browser, sign in there, and confirm with **Continue**. Only continue if you have just opened the app.
+A web page cannot open the files of a computer, so each one needs your company's app, which is not the T3 Code app. In a browser, select **Add a computer** to get it
+(**Get the app**, if your company does not let you use a computer from other devices). Then open it, write your company's address, the one you see in your browser, sign in there, and
+confirm with **Continue**. Only continue if you have just opened the app.
 
 On a computer the assistant works in the folder `Maloka` in your home folder, and starts with **Ask every time**. It can reach your other files too,
 so read what it asks before you agree.
@@ -38,10 +39,10 @@ A chat stays where it started. Team spaces always work in the cloud.
 You can ask from your phone, a browser or another computer, and the assistant works on the computer you choose. It has the same models, skills and connections there as in the cloud.
 
 1. In a new chat, open the menu of places and select **Add a computer**.
-2. On the other computer, install the app from the address it shows and sign in with the same account.
+2. On the computer you want to use, which can be the one in front of you, install the app from the address it shows and sign in with the same account.
 3. There, the app asks if your other devices may use that computer. Select **Allow**.
 
-The first computer then says that the other one is ready. You can allow it only on the computer itself, and nobody else can use it.
+The page where you started then says that it is ready. You can allow it only on the computer itself, and nobody else can use it.
 
 **Settings**, **Devices**, **Computers** lists them all:
 

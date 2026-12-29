@@ -139,6 +139,20 @@ try {
   check("and says where", await here.getByRole("button", { name: "Works in: MacBook Air" }).waitFor().then(() => true));
   check("it is on that computer and not in the cloud", docker("exec", laptop, "sh", "-c", "cat .t3/userdata/*.sqlite* | grep -ac 'count my files'").trim() !== "0");
   await shot(here, "computers-chat");
+
+  // ---- One name for each computer, also the one in front of the person ----
+  await app.goto(APP);
+  await app.getByRole("group", { name: "Where it works" }).getByRole("button", { name: /^Works in: / }).click();
+  const own = app.getByRole("menuitemradio", { name: /MacBook Air/ });
+  check("the app shows its computer once, by its name", await own.filter({ hasText: "This computer" }).waitFor().then(async () => (await own.count()) === 1));
+  await shot(app, "computers-menu-app");
+  await own.click();
+  check("and it can be chosen there", await app.getByRole("button", { name: "Works in: MacBook Air" }).waitFor().then(() => true));
+  await here.goto(APP);
+  await places.getByRole("button", { name: /^Works in: / }).click();
+  check("a browser shows it once too", await here.getByRole("menuitemradio", { name: /MacBook Air/ }).waitFor().then(async () => (await here.getByRole("menu").getByText(/MacBook Air|This computer/).count()) === 1));
+  await shot(here, "computers-menu-browser");
+  await here.keyboard.press("Escape");
   check("the use counts for the person", Number(sql("select count(*) from computers where used_at is not null")) > 0);
 
   await here.goto(`${APP}/you#devices`);

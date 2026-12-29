@@ -53,7 +53,7 @@ run for three days.
 
 ## Offer it
 
-Put the installers in the folder of [`INSTALLERS_DIR`](../operate/settings.md). People see them at `/get`, and under **This computer** in a new chat.
+Put the installers in the folder of [`INSTALLERS_DIR`](../operate/settings.md). People see them at `/get`, and from **Add a computer** in a new chat.
 
 For updates, put everything from `dist` that starts with `Maloka-` or ends in `.yml` in the folder of `MALOKA_UPDATES`. On a Mac they need a signed app.
 

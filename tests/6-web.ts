@@ -71,10 +71,12 @@ await button(page, "Side panel").click();
 
 await page.goto(APP);
 await button(page, "Works in: Cloud").click();
-await page.getByRole("menuitem", { name: "This computer" }).click();
-check("a browser says why this computer cannot be chosen", await page.getByText("Use the Maloka app").waitFor().then(() => true));
+await page.getByRole("menuitem", { name: "Add a computer" }).waitFor();
+check("a browser does not offer the computer it is on, which it cannot use", (await page.getByRole("menu").getByText("This computer").count()) === 0);
+await page.getByRole("menuitem", { name: "Add a computer" }).click();
+check("it says how to add one, also this one", await page.getByText("this one or another").waitFor().then(() => true));
 await page.keyboard.press("Escape");
-await page.getByText("Use the Maloka app").waitFor({ state: "detached" }); // until then a click only closes it
+await page.getByText("this one or another").waitFor({ state: "detached" }); // until then a click only closes it
 
 const rename = page.getByText("Rename", { exact: true });
 for (let n = 0; n < 5 && !(await rename.isVisible()); n++) { // the note above can still be closing, and takes the menu with it

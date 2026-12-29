@@ -14,6 +14,7 @@ import {
 import { Spinner } from "../../components/ui/spinner";
 import { me } from "../shared/me";
 import { copy, failed, Hint, Tile, useEvery } from "../shared/parts";
+import { isInProgram } from "./computer";
 import { type Computer, lookForComputers, reachable, useComputers } from "./computers";
 import { ConnectServer } from "./connect-server";
 
@@ -78,10 +79,22 @@ export function AddComputer({
               <DialogTitle>Add a computer</DialogTitle>
             </DialogHeader>
             <DialogPanel>
-              <p className="text-muted-foreground text-sm">On your other computer</p>
+              <p className="text-muted-foreground text-sm">
+                {isInProgram
+                  ? "On your other computer"
+                  : "On the computer to use, this one or another"}
+              </p>
               <ol className="flex flex-col gap-2 text-sm">
                 <Step number={1}>
-                  Get {me.product} at <b className="font-semibold">{location.host}/get</b>
+                  Get {me.product} at{" "}
+                  <a
+                    href="/get"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold underline underline-offset-4"
+                  >
+                    {location.host}/get
+                  </a>
                   <Hint text="Copy">
                     <Button
                       size="icon-xs"
