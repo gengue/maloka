@@ -55,7 +55,7 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 	if err != nil {
 		return err
 	}
-	screen, err := a.hasScreen(ctx, using)
+	_, screen, err := a.envs.imageOf(ctx, using)
 	if err != nil {
 		return err
 	}

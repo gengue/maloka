@@ -215,7 +215,7 @@ func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User
 		}); err != nil {
 			return err
 		}
-		return a.noted(w, r, user, "allow app", strings.TrimSpace(row.Title+": "+allowed.words()))
+		return a.noted(w, r, user, "allow app", row.Title+": "+allowed.words())
 	case in.Off != nil:
 		return a.turnProgram(w, r, user, row, *in.Off)
 	case in.Version != nil:

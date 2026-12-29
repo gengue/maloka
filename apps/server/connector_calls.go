@@ -77,7 +77,7 @@ func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.U
 	if c.OwnerID != nil {
 		way.next = egressTransport
 	}
-	if c.Access == "account" || c.Access == "shared" {
+	if whichSignsIn(c.Access) {
 		way.again = func(ctx context.Context, refused string) (string, error) {
 			return p.tokenOf(ctx, c, holder(c.Access, user.ID), refused)
 		}
@@ -115,9 +115,6 @@ func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.U
 // (github.com/pingdotgg/t3code/issues/51303), and the agent would wait for hours. Now the server says at once that it cannot.
 // ponytail: delete this when T3 Code shows them.
 func withoutForms(r *http.Request) error {
-	if r.Body == nil {
-		return nil
-	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxRepeated+1))
 	if err != nil {
 		return err

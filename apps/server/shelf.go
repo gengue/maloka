@@ -9,13 +9,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
-	"strconv"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -44,7 +45,7 @@ type localShelf struct {
 }
 
 func (s localShelf) of(id int64, name string) string {
-	return filepath.Join(s.dir, strconv.FormatInt(id, 10), name)
+	return filepath.Join(s.dir, itoa(id), name)
 }
 
 func (s localShelf) prepare(_ context.Context, id int64) error {
@@ -87,7 +88,7 @@ func (s localShelf) token(_ context.Context, id int64, name string) string {
 }
 
 func (s localShelf) remove(_ context.Context, id int64) error {
-	return os.RemoveAll(filepath.Join(s.dir, strconv.FormatInt(id, 10)))
+	return os.RemoveAll(filepath.Join(s.dir, itoa(id)))
 }
 
 func (s localShelf) state(context.Context) (serverState, error) {
@@ -155,7 +156,6 @@ type paper struct {
 	Path string `json:"path"`
 	Size int64  `json:"size"`
 	Time int64  `json:"time"`
-	Runs bool   `json:"runs"`
 }
 
 // send makes a folder on the other server equal to ours. Only what changed travels.
@@ -176,7 +176,7 @@ func (s remoteShelf) send(ctx context.Context, dir, folder string) error {
 			return err
 		}
 		name, _ := filepath.Rel(root, at)
-		list = append(list, paper{name, info.Size(), info.ModTime().UnixNano(), info.Mode()&0o111 != 0})
+		list = append(list, paper{name, info.Size(), info.ModTime().UnixNano()})
 		return nil
 	})
 	if err != nil {
@@ -264,11 +264,7 @@ func compare(root string, list []paper) ([]string, error) {
 		}
 		return nil
 	})
-	missing := []string{}
-	for name := range want {
-		missing = append(missing, name)
-	}
-	return missing, err
+	return slices.Collect(maps.Keys(want)), err
 }
 
 // unwrap writes files where they were missing. In place, because a running OpenCode notices that, but not another file
