@@ -434,7 +434,7 @@ function PersonRow({
           {person.role !== "member" ? <Badge variant="secondary">{roleOf(person)[0]}</Badge> : null}
           {person.power ? <Badge variant="secondary">Power</Badge> : null}
           {person.disabled ? (
-            <Badge variant="outline">No access</Badge>
+            <Badge variant="outline">{person.space ? "Not fully deleted" : "No access"}</Badge>
           ) : !person.space && !signedIn(person) ? (
             <Badge variant="outline">Not signed in yet</Badge>
           ) : null}
@@ -462,6 +462,7 @@ function PersonForm({
   act: Act;
   on: boolean;
 }) {
+  const label = person.space ? person.name : person.email;
   const change = (body: object) => void act(`people/${person.id}`, "PATCH", body);
   const join = (id: number, member: boolean, editor: boolean) =>
     change({ groups: teamsWith(person, id, member, editor) });
@@ -571,11 +572,11 @@ function PersonForm({
             variant="destructive-outline"
             onClick={() =>
               prompt(
-                `This deletes the chats, files and automations of ${person.email} for good. Type their email to confirm.`,
-              ) === person.email && void act(`people/${person.id}/data`, "DELETE")
+                `This deletes the chats, files and automations of ${label} for good. Type ${person.space ? "its name" : "their email"} to confirm.`,
+              ) === label && void act(`people/${person.id}/data`, "DELETE")
             }
           >
-            Delete their data
+            {person.space ? "Finish deleting" : "Delete their data"}
           </Button>
         ) : null}
         <Button

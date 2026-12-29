@@ -3677,7 +3677,9 @@ select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
   coalesce((select l.at from usage l where l.user_id = u.id order by l.at desc limit 1), 'epoch')::timestamptz as last_at
 from users u left join environments e on e.user_id = u.id
-where not (u.space and u.disabled_at is not null) order by u.space, u.email
+where not u.space or u.disabled_at is null or not exists (select 1 from audit a where a.at >= u.disabled_at
+  and (a.action = 'delete team space' and a.target = u.name and a.at < u.disabled_at + interval '1 hour' or a.action = 'delete data' and a.target = u.email))
+order by u.space, u.email
 `
 
 type PeopleRow struct {
@@ -3700,6 +3702,7 @@ type PeopleRow struct {
 	LastAt      time.Time `json:"lastAt"`
 }
 
+// A deleted team space is not here, unless its deletion stopped halfway: the activity log only has those that ended.
 func (q *Queries) People(ctx context.Context) ([]PeopleRow, error) {
 	rows, err := q.db.Query(ctx, people)
 	if err != nil {

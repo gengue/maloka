@@ -32,7 +32,7 @@ In the same place, **Instructions for the assistant** says what the assistant sh
 ## Leave or delete
 
 - **Leave** is under **Members and settings**. The last owner has to make someone else **Owner** first.
-- **Delete team space** is for owners. It deletes the space's chats, files, automations and apps for all members, for good.
+- **Delete team space** is for owners. It deletes the space's chats, files, automations and apps for all members, for good. If it stops halfway, choose it again. A space that is already gone from the list and shows **Not fully deleted** in **Admin**, **People** is finished there by an owner of the company, with **Finish deleting**.
 
 ## Teams
 

@@ -66,6 +66,7 @@ update users set disabled_at = null where id = $1;
 select count(*) from users where role = 'owner' and disabled_at is null and id <> $1;
 
 -- name: People :many
+-- A deleted team space is not here, unless its deletion stopped halfway: the activity log only has those that ended.
 select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen, coalesce(e.size, '') as size, (u.id in (select user_id from power_users))::bool as power,
   coalesce(e.server_id, 0)::bigint as server_id, coalesce((select m.to_server from moves m where m.user_id = u.id and m.moved_at is null and m.problem is null), 0)::bigint as moving_to,
   coalesce((select m.problem from moves m where m.user_id = u.id and m.started_at > now() - interval '1 day' order by m.id desc limit 1), '')::text as move_problem,
@@ -74,7 +75,9 @@ select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
   coalesce((select l.at from usage l where l.user_id = u.id order by l.at desc limit 1), 'epoch')::timestamptz as last_at
 from users u left join environments e on e.user_id = u.id
-where not (u.space and u.disabled_at is not null) order by u.space, u.email;
+where not u.space or u.disabled_at is null or not exists (select 1 from audit a where a.at >= u.disabled_at
+  and (a.action = 'delete team space' and a.target = u.name and a.at < u.disabled_at + interval '1 hour' or a.action = 'delete data' and a.target = u.email))
+order by u.space, u.email;
 
 -- name: Environment :one
 insert into environments (user_id) values ($1)
