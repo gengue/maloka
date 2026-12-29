@@ -1,0 +1,14 @@
+name: tl;dv
+about: Find meetings, and read their notes, highlights and transcripts
+kind: mcp
+address: https://mcp.tldv.io/mcp
+sign-in: account
+help: https://intercom.help/tldv/en/articles/15322415-mcp
+oauth:
+  # Its server offers both ways. Registering does not need it to read anything from us.
+  register: true
+  # What its server calls itself, with the slash.
+  resource: https://mcp.tldv.io/
+steps:
+  - Nothing to prepare. Add it, and each person signs in with their own tl;dv account.
+  - Both the person who connects and the organizer of each meeting need tl;dv's Pro plan or a higher one.

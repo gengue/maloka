@@ -1,0 +1,13 @@
+name: Wispr Flow
+about: Find meetings, read their notes and transcripts, look at the calendar, and add and change tasks
+kind: mcp
+address: https://api.wisprflow.ai/connect/mcp
+sign-in: account
+help: https://docs.wisprflow.ai/articles/4759919286-how-to-connect-wispr-flow-to-claude-chatgpt-and-other-ai-tools-mcp
+oauth:
+  # Its server offers both ways. Registering does not need it to read anything from us.
+  register: true
+steps:
+  - Nothing to prepare. Add it, and each person signs in with their own Wispr Flow account. They need its Notetaker. An admin there can turn MCP off for the company. Turning only Notetaker off does not stop assistants from reading the meetings there are.
+  - Assistants see all of the person's meetings, Scratchpad notes and tasks, and the calendar connected in Wispr Flow, but not what people dictate. Nobody is asked for each meeting.
+  - On its free plan and with a Limited seat, only the meetings of the last 30 days can be read.
