@@ -141,6 +141,10 @@ func (p *Programs) copies(id int64) []programCopy {
 	return list
 }
 
+// unfinished is what there was before a restore, until it ends. The copy from before the last one is not touched until then,
+// because it may be the one to go back to.
+const unfinished = "unfinished-restore"
+
 // restore goes back to a copy, and keeps what there was as one more. After one that did not finish, that is there already.
 func (p *Programs) restore(ctx context.Context, id, account int64, name string) error {
 	if !slices.ContainsFunc(p.copies(id), func(c programCopy) bool { return c.Name == name }) {
@@ -150,19 +154,22 @@ func (p *Programs) restore(ctx context.Context, id, account int64, name string) 
 		if err := p.stop(ctx, id); err != nil {
 			return err
 		}
-		// Going back to "before-restore" has to read it before it is written.
-		chosen := p.folder(id, "copies", "chosen.tar.gz")
-		os.Remove(chosen)
-		if err := os.Link(p.folder(id, "copies", name+".tar.gz"), chosen); err != nil {
-			return err
-		}
-		defer os.Remove(chosen)
 		if !p.isHalfway(id) {
-			if _, _, err := p.keepFirst(ctx, row, row.Version, manifestOf(row.Program.Manifest), "before-restore"); err != nil {
+			if _, _, err := p.keepFirst(ctx, row, row.Version, manifestOf(row.Program.Manifest), unfinished); err != nil {
 				return err
 			}
 		}
-		return p.putBack(ctx, row, "chosen")
+		if err := p.putBack(ctx, row, name); err != nil {
+			return err
+		}
+		was := p.folder(id, "copies", unfinished+".tar.gz")
+		if name == unfinished { // it is what there is now
+			return os.Remove(was)
+		}
+		if err := os.Rename(was, p.folder(id, "copies", "before-restore.tar.gz")); !errors.Is(err, os.ErrNotExist) { // there may have been nothing
+			return err
+		}
+		return nil
 	})
 }
 

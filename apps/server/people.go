@@ -91,6 +91,9 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 			if err := q.LockAlwaysOn(ctx); err != nil {
 				return err
 			}
+			if person, err = q.User(ctx, person.ID); err != nil { // someone may have shut them out while this waited
+				return err
+			}
 		}
 		if losesOwner {
 			if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock(2)"); err != nil {

@@ -131,6 +131,7 @@ export function AppSettings({ id, access }: { id: string; access: Audience }) {
 const COPIES: Record<string, string> = {
   "before-update": "Before the last update",
   "before-restore": "Before the last restore",
+  "unfinished-restore": "Before the restore that did not finish",
 };
 
 const Allow = ({
