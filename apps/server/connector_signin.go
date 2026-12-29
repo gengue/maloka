@@ -242,7 +242,7 @@ func announced(ctx context.Context, client *http.Client, address string) (rules,
 // comesFrom checks who an answer says it is from (RFC 9207), so one system cannot pass off another's code as its own.
 func (d Door) comesFrom(answer url.Values) bool {
 	said := answer.Get("iss")
-	return said == d.Issuer || said == "" && !d.NamesIssuer || d.Issuer == "" // doors from before this was kept
+	return said == d.Issuer || said == "" && !d.NamesIssuer || d.Issuer == "" // or nobody said who it is: the addresses were given by hand
 }
 
 // consent: Google only gives a renewal key while it asks, so it has to ask each time.
