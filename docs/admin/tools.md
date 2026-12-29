@@ -6,7 +6,7 @@ A connection lets assistants use another system, such as Notion or Google Worksp
 
 ### Add one
 
-1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Amplitude, Asana, Atlassian, BigQuery, Box, Calendly, ClickUp, Datadog, Fireflies, Front, GitHub, GitLab, Gong, Google Workspace, Grafana, Grafana Cloud, HubSpot, Klaviyo, Linear, Mailchimp, Microsoft 365, Miro, Mixpanel, monday.com, Notion, Outline, PagerDuty, PostHog, Salesforce, Slack, Smartsheet, Todoist, Typeform and Zoom.
+1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Amplitude, Asana, Atlassian, BigQuery, Box, Calendly, Canva, ClickUp, Datadog, Dropbox, Fireflies, Front, GitHub, GitLab, Gong, Google Workspace, Grafana, Grafana Cloud, HubSpot, Klaviyo, Linear, Mailchimp, Microsoft 365, Miro, Mixpanel, monday.com, Notion, Outline, PagerDuty, PostHog, Salesforce, Sentry, Slack, Smartsheet, Snowflake, Todoist, Typeform, Vercel and Zoom.
 2. Follow the steps in the form. Some systems want an app made there first: copy the **Redirect address** from the form, and paste the app's **Client ID** and **Client secret** back into it.
 3. Under **Who can see it?** choose everyone or one team, then **Add**.
 4. If each person signs in, tell them to do it in **Marketplace** or in **Settings**, **Connections**. The list under **In use** shows how many have connected.
@@ -34,6 +34,15 @@ About some of them:
   In production Salesforce needs usage-based billing and may charge for the use.
 - **Datadog** can change and delete what the person's role allows, such as monitors and notebooks. A Datadog administrator allows this site there first, and can turn off **MCP Write Access**
   so that it only reads. That counts for every AI tool the company connects to Datadog.
+- **Sentry** asks each person what to allow when they sign in. At first it marks reading and Seer, Sentry's own AI, which spends your company's Seer credit. People can also allow changes there.
+- **Vercel** can do there what the person can: change projects, deploy, change settings and buy domains, which costs money. We found no way to ask it only for reading, so what limits it is the person's role in Vercel.
+  Vercel has to be able to read this site from the internet.
+- **Snowflake** has the tools that you put in its MCP server. The one for SQL only reads unless you change that, and agents work with the person's role. A stored procedure
+  normally [runs with the rights of its owner](https://docs.snowflake.com/en/developer-guide/stored-procedure/stored-procedures-rights), so it can change data that the person's role cannot. Look at what it does and whose rights it has before you offer one, also
+  through an agent. Snowflake charges for the use, such as the warehouse and the tokens of its agents.
+- **Canva** can create and edit designs, and some of that uses the person's Canva credits. It does not ask to upload pictures, write comments or change folders, so tools for that may fail.
+  On plans other than Enterprise, try it with a second person before you announce it.
+- **Dropbox** is a beta and only asks to read. When 50 people have connected to your app there, Dropbox has to approve it within two weeks, or no more can connect.
 - **Amplitude**, **Calendly**, **PagerDuty**, **PostHog** and **Typeform** are asked only for reading. Some tools of PostHog use its own AI, which PostHog may charge for.
 - **Klaviyo** only reads because its address ends in `?read-only=true`. Do not take that out under **Details**: without it, assistants can also change your data there and send campaigns.
 - **Mailchimp** is asked only for reading, but each person sees the permissions **Write** and **Send** when they sign in, and can turn them on. Tell people to leave both off, and to check it at every sign-in,

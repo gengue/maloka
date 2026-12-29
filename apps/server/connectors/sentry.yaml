@@ -1,0 +1,11 @@
+name: Sentry
+about: Look into errors, issues, traces and releases, and change what the person allows
+kind: mcp
+address: https://mcp.sentry.dev/mcp
+sign-in: account
+help: https://mcp.sentry.dev/
+# There are no scopes here because they do not limit it: what counts is what the person marks when they sign in.
+steps:
+  - When people sign in, Sentry asks what to allow. Inspect Issues & Events only reads. Triage Issues, Manage Projects & Teams and Approve Snapshots can change things, and are not marked at first.
+  - Seer is Sentry's own AI and is marked at first. Using it spends your company's Seer credit. People can unmark it.
+  - This is for sentry.io, not for a Sentry on your own servers. People sign in again at least every 30 days.

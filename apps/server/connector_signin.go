@@ -301,12 +301,18 @@ func (d Door) comesFrom(answer url.Values) bool {
 	return said == d.Issuer || said == "" && !d.NamesIssuer || d.Issuer == "" // or nobody said who it is: the addresses were given by hand
 }
 
-// consent: Google only gives a renewal key while it asks, so it has to ask each time.
+// consent: Google only gives a renewal key while it asks, so it has to ask each time. Dropbox wants a word of its own for one.
 func (d Door) consent() []oauth2.AuthCodeOption {
-	if at, err := url.Parse(d.AuthURL); err != nil || d.Exchange != nil || at.Host != "accounts.google.com" {
+	at, err := url.Parse(d.AuthURL)
+	switch {
+	case err != nil || d.Exchange != nil:
 		return nil
+	case at.Host == "accounts.google.com":
+		return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "consent")}
+	case strings.HasPrefix(d.Resource, "https://mcp.dropbox.com/"): // and not an application of the company's own
+		return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("token_access_type", "offline")}
 	}
-	return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "consent")}
+	return nil
 }
 
 // sameAs: a sign-in at one is also good for the other.
