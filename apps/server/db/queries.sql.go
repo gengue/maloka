@@ -911,7 +911,8 @@ func (q *Queries) ChannelPerson(ctx context.Context, userID int64) (ChannelPerso
 
 const channels = `-- name: Channels :many
 select c.id, c.kind, c.title, c.address, c.members_only, coalesce(u.name, '')::text as space, coalesce(r.title, i.slug, '')::text as bot,
-  coalesce((select max(m.at) from channel_messages m where m.channel_id = c.id), 'epoch')::timestamptz as last_at,
+  -- Messages are forgotten after 30 days, and their chats are not.
+  coalesce(greatest((select max(m.at) from channel_messages m where m.channel_id = c.id), (select max(h.at) from channel_chats h where h.channel_id = c.id)), 'epoch')::timestamptz as last_at,
   coalesce((select m.note from channel_messages m where m.channel_id = c.id and m.state <> 'waiting' order by m.id desc limit 1), '')::text as note
 from channels c left join users u on u.id = c.space_id left join catalog_items i on i.id = c.item_id left join catalog_revisions r on r.id = i.current_revision
 order by c.title, c.id
@@ -1814,11 +1815,11 @@ func (q *Queries) EndNotes(ctx context.Context, arg EndNotesParams) (int64, erro
 }
 
 const endPastNotes = `-- name: EndPastNotes :exec
-update notes set ended_at = now() where until < current_date and ended_at is null
+update notes set ended_at = now() where until < $1::date and ended_at is null
 `
 
-func (q *Queries) EndPastNotes(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, endPastNotes)
+func (q *Queries) EndPastNotes(ctx context.Context, today pgtype.Date) error {
+	_, err := q.db.Exec(ctx, endPastNotes, today)
 	return err
 }
 
@@ -4142,7 +4143,7 @@ func (q *Queries) Proposals(ctx context.Context) ([]ProposalsRow, error) {
 
 const proposalsWaiting = `-- name: ProposalsWaiting :one
 select count(*) from catalog_revisions r join catalog_items i on i.id = r.item_id
-where r.state = 'proposed' and ($1::bool or i.group_id in (select m.group_id from group_members m where m.user_id = $2 and m.editor))
+where r.state = 'proposed' and ($1::bool or not i.private and i.group_id in (select m.group_id from group_members m where m.user_id = $2 and m.editor))
 `
 
 type ProposalsWaitingParams struct {
@@ -4150,7 +4151,7 @@ type ProposalsWaitingParams struct {
 	Person     int64 `json:"person"`
 }
 
-// Those that this person can decide on: all of them if they edit everything, or those of the teams they run.
+// Those that this person can decide on: all of them if they edit everything, or those of the teams they run that are not private.
 func (q *Queries) ProposalsWaiting(ctx context.Context, arg ProposalsWaitingParams) (int64, error) {
 	row := q.db.QueryRow(ctx, proposalsWaiting, arg.Everything, arg.Person)
 	var count int64
@@ -4592,7 +4593,7 @@ func (q *Queries) ReviveNote(ctx context.Context, id int64) (int64, error) {
 }
 
 const reviveReplaced = `-- name: ReviveReplaced :execrows
-update notes set ended_at = null, replaced_by = null where replaced_by = $1
+update notes set ended_at = null, replaced_by = null, until = null where replaced_by = $1
 `
 
 func (q *Queries) ReviveReplaced(ctx context.Context, replacedBy *int64) (int64, error) {
@@ -4773,23 +4774,26 @@ func (q *Queries) SetApps(ctx context.Context, arg SetAppsParams) error {
 }
 
 const setChannelChat = `-- name: SetChannelChat :exec
-insert into channel_chats (channel_id, conversation, account_id, thread_id) values ($1, $2, $3, $4)
-on conflict (channel_id, conversation) do update set account_id = excluded.account_id, thread_id = excluded.thread_id, at = now()
+insert into channel_chats (channel_id, conversation, account_id, thread_id, at) values ($1, $2, $3, $4, $5)
+on conflict (channel_id, conversation) do update set account_id = excluded.account_id, thread_id = excluded.thread_id, at = excluded.at
 `
 
 type SetChannelChatParams struct {
-	ChannelID    int64  `json:"channelId"`
-	Conversation string `json:"conversation"`
-	AccountID    int64  `json:"accountId"`
-	ThreadID     string `json:"threadId"`
+	ChannelID    int64     `json:"channelId"`
+	Conversation string    `json:"conversation"`
+	AccountID    int64     `json:"accountId"`
+	ThreadID     string    `json:"threadId"`
+	At           time.Time `json:"at"`
 }
 
+// "at" is until when the assistant knows what was written around it.
 func (q *Queries) SetChannelChat(ctx context.Context, arg SetChannelChatParams) error {
 	_, err := q.db.Exec(ctx, setChannelChat,
 		arg.ChannelID,
 		arg.Conversation,
 		arg.AccountID,
 		arg.ThreadID,
+		arg.At,
 	)
 	return err
 }

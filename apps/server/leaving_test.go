@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"platform/db"
 )
 
 type catalogSeen struct {
@@ -231,6 +233,19 @@ func checkProposePrivate(t *testing.T, a *App, ana, bruno, carla, dora *tester) 
 	}
 	if n, _, _, _ := waiting(carla); n != 0 {
 		t.Error("whoever may change it was asked too")
+	}
+	// It once was of a team, whose lead cannot open it.
+	var team int64
+	if err := a.pool.QueryRow(t.Context(), "with g as (insert into groups (name) values ('Compass') returning id), m as (insert into group_members (group_id, user_id, editor) select id, $2, true from g), i as (update catalog_items set group_id = (select id from g) where id = $1) select id from g", id, carla.id).Scan(&team); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := a.q.ProposalsWaiting(t.Context(), db.ProposalsWaitingParams{Person: carla.id}); n != 0 || err != nil {
+		t.Error("the team's lead is told to review it:", n, err)
+	}
+	for _, undo := range []string{"update catalog_items set group_id = null where group_id = $1", "delete from groups where id = $1"} {
+		if _, err := a.pool.Exec(t.Context(), undo, team); err != nil {
+			t.Fatal(err)
+		}
 	}
 	decide := func(revision int64, how string) string { return fmt.Sprintf("/company/revisions/%d/%s", revision, how) }
 	bruno.must(t, 403, "POST", decide(first, "publish"), nil)

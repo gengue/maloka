@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"log"
 	"mime"
@@ -16,7 +15,6 @@ import (
 	"net/http"
 	"net/smtp"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -210,6 +208,7 @@ func (a *App) lookAt(ctx context.Context, c db.Channel) error {
 		return err
 	}
 	uids := found.AllUIDs()
+	var failed error
 	for _, uid := range uids[:min(len(uids), 20)] {
 		m, why, err := b.message(in, uid)
 		if err != nil {
@@ -218,14 +217,15 @@ func (a *App) lookAt(ctx context.Context, c db.Channel) error {
 		if why != "" {
 			log.Printf("channel %d: a message was left out: %s", c.ID, why)
 		} else if err := a.write(ctx, c.ID, m); err != nil {
-			return err
+			failed = err // it stays unread, for the next time, and those after it do not wait
+			continue
 		}
 		// Marked only once it is written down here, so nothing is lost in between.
 		if err := in.Store(imap.UIDSetNum(uid), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close(); err != nil {
 			return err
 		}
 	}
-	return nil
+	return failed
 }
 
 func fetchMail(in *imapclient.Client, uid imap.UID) ([]byte, error) {
@@ -303,7 +303,7 @@ func readMail(raw []byte, key mailboxKey) (m incoming, why string) {
 			rich = text
 		}
 	}
-	m.Text = strings.TrimSpace(strings.ReplaceAll(cmp.Or(strings.TrimSpace(plain), withoutTags(rich)), "\r\n", "\n"))
+	m.Text = strings.TrimSpace(strings.ReplaceAll(cmp.Or(strings.TrimSpace(plain), richtext.WithoutTags(rich)), "\r\n", "\n"))
 	if len(before) > 0 {
 		m.Text = withoutQuote(m.Text)
 	} else {
@@ -468,19 +468,6 @@ func bare(header string) string {
 		}
 	}
 	return out.String()
-}
-
-var (
-	unseen = regexp.MustCompile(`(?is)<(style|script|head)\b.*?</(style|script|head)>`)
-	breaks = regexp.MustCompile(`(?i)<(br|/p|/div|/tr|/li|/h[1-6])\b[^>]*>`)
-	tags   = regexp.MustCompile(`(?s)<[^>]*>`)
-	blanks = regexp.MustCompile(`\n\s*\n\s*`)
-)
-
-func withoutTags(rich string) string {
-	rich = unseen.ReplaceAllString(rich, "")
-	rich = tags.ReplaceAllString(breaks.ReplaceAllString(rich, "\n"), "")
-	return strings.TrimSpace(blanks.ReplaceAllString(html.UnescapeString(rich), "\n\n"))
 }
 
 // withoutQuote leaves out the earlier message that mail programs put below an answer.

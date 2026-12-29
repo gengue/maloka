@@ -21,6 +21,7 @@ import (
 	"platform/internal/t3"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Channels are chat apps outside where an assistant answers. In a room it is a team space's assistant, so everyone there
@@ -110,7 +111,7 @@ func (a *App) hear(w http.ResponseWriter, r *http.Request) {
 
 // write puts a message in line to be answered.
 func (a *App) write(ctx context.Context, channel int64, m incoming) error {
-	m.Text = strings.TrimSpace(m.Text)
+	m.Text, m.Subject = strings.TrimSpace(storable(m.Text)), storable(m.Subject)
 	if m.Text == "" || m.Conversation == "" || m.Delivery == "" {
 		return nil
 	}
@@ -121,7 +122,18 @@ func (a *App) write(ctx context.Context, channel int64, m incoming) error {
 	if added > 0 {
 		go a.answerNext(context.WithoutCancel(ctx), channel, m.Conversation)
 	}
+	var no *pgconn.PgError
+	if errors.As(err, &no) && (strings.HasPrefix(no.Code, "22") || strings.HasPrefix(no.Code, "54")) {
+		// Its data is not valid, or over a limit such as that of an index. It would be refused each time that it is sent.
+		log.Printf("channel %d: a message was left out: %v", channel, err)
+		return nil
+	}
 	return err
+}
+
+// storable leaves out what Postgres refuses in a text.
+func storable(text string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(text, ""), "\x00", "")
 }
 
 // resume answers what was left waiting when the server stopped.
@@ -158,7 +170,7 @@ func (a *App) resume(ctx context.Context) {
 
 var conversations sync.Map // one answer at a time in each
 
-// answerNext answers the oldest message that waits in a conversation, and says whether there was one.
+// answerNext answers the oldest message that waits in a conversation, and says whether to go on with the next.
 func (a *App) answerNext(ctx context.Context, channel int64, conversation string) bool {
 	lock, _ := conversations.LoadOrStore(fmt.Sprint(channel, " ", conversation), &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
@@ -190,8 +202,9 @@ func (a *App) answerNext(ctx context.Context, channel int64, conversation string
 		log.Printf("channel %d: %v", channel, err)
 		state, note = "failed", err.Error()
 	}
-	if err := a.q.FinishChannelMessage(ctx, db.FinishChannelMessageParams{ID: row.ID, State: state, Note: note[:min(len(note), 300)]}); err != nil {
+	if err := a.q.FinishChannelMessage(ctx, db.FinishChannelMessageParams{ID: row.ID, State: state, Note: shortened(storable(note), 300)}); err != nil {
 		log.Printf("channel %d: %v", channel, err)
+		return false // it still waits, and would be answered again at once
 	}
 	return true
 }
@@ -261,9 +274,12 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 		if err != nil {
 			return err
 		}
-		if see, err := a.canSee(ctx, account, item.GroupID); err != nil {
+		// What its assistant gets, which is less than what an administrator may open.
+		seen, err := a.q.CatalogFor(ctx, account.ID)
+		if err != nil {
 			return err
-		} else if !see || item.CurrentRevision == nil {
+		}
+		if !slices.ContainsFunc(seen, func(i db.CatalogForRow) bool { return i.ID == item.ID }) || item.CurrentRevision == nil {
 			return refuse("no access to the bot", "You do not have access to this bot.")
 		}
 		if err := a.q.Install(ctx, db.InstallParams{UserID: account.ID, ItemID: item.ID}); err != nil {
@@ -280,6 +296,7 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 		return err
 	}
 	first := err != nil || chat.AccountID != account.ID
+	known := time.Now() // what others write while it answers is for the next time
 	around, err := s.around(ctx, m, chat.At)
 	if err != nil {
 		return err
@@ -288,15 +305,15 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 	if !m.Private {
 		text = cmp.Or(who.Name, who.Email) + ": " + text
 	}
-	text += around
+	files := ""
 	if m.Files > 0 {
 		names, err := a.keepFiles(ctx, account, s.(*mailbox), m, key)
 		if err != nil {
 			return err
 		}
-		text += "\n\nAttached files: " + strings.Join(names, ", ")
+		files = "\n\nAttached files: " + strings.Join(names, ", ")
 	}
-	opening := bot + text + "\n\n(Written " + cmp.Or(map[string]string{"email": "by email. Your answer is sent back as one email."}[c.Kind], "in "+services[c.Kind]+". Your answer is sent there as one short message.") + " If you need to ask something, ask it in your answer.)"
+	ending := files + "\n\n(Written " + cmp.Or(map[string]string{"email": "by email. Your answer is sent back as one email."}[c.Kind], "in "+services[c.Kind]+". Your answer is sent there as one short message.") + " If you need to ask something, ask it in your answer.)"
 
 	// If it takes a while, people should know that they were heard.
 	slow := time.AfterFunc(20*time.Second, func() {
@@ -311,11 +328,18 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 	thread := chat.ThreadID
 	var reply string
 	if !first {
-		reply, err = a.ask(ctx, account, false, t3.Question{Thread: thread, Message: key, Text: text})
+		reply, err = a.asks(ctx, account, false, t3.Question{Thread: thread, Message: key, Text: text + around + files})
+		if errors.Is(err, t3.ErrChatGone) {
+			// What the old chat knew of the place is gone with it.
+			first, known = true, time.Now()
+			if around, err = s.around(ctx, m, time.Time{}); err != nil {
+				return err
+			}
+		}
 	}
-	if first || errors.Is(err, t3.ErrChatGone) {
+	if first {
 		thread = numbered(a.Secret, "chat", row.ID)
-		reply, err = a.ask(ctx, account, true, t3.Question{Thread: thread, Message: key, Title: title(m.Text), Text: opening})
+		reply, err = a.asks(ctx, account, true, t3.Question{Thread: thread, Message: key, Title: title(m.Text), Text: bot + text + around + ending})
 	}
 	slow.Stop()
 	failed := err
@@ -327,7 +351,7 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 	case err != nil:
 		return err
 	}
-	if err := a.q.SetChannelChat(ctx, db.SetChannelChatParams{ChannelID: c.ID, Conversation: m.Conversation, AccountID: account.ID, ThreadID: thread}); err != nil {
+	if err := a.q.SetChannelChat(ctx, db.SetChannelChatParams{ChannelID: c.ID, Conversation: m.Conversation, AccountID: account.ID, ThreadID: thread, At: known}); err != nil {
 		return err
 	}
 	if err := s.say(ctx, m, key, reply); err != nil {
@@ -428,9 +452,9 @@ func (a *App) addChannel(w http.ResponseWriter, r *http.Request, user db.User) e
 		if err != nil {
 			return err
 		}
-		if see, err := a.canSee(ctx, space, item.GroupID); err != nil {
+		if role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: item.ID, Person: space.ID}); err != nil {
 			return err
-		} else if !see || item.Kind != "bot" || item.CurrentRevision == nil {
+		} else if role == "" || item.Kind != "bot" || item.CurrentRevision == nil {
 			return problem{http.StatusBadRequest, "That team space does not have this bot."}
 		}
 	}

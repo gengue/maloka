@@ -145,7 +145,7 @@ func (l *Listening) Watch(ctx context.Context) {
 		case <-time.After(time.Minute):
 		}
 		all := l.all.Swap(false)
-		if err := l.q.EndPastNotes(ctx); err != nil {
+		if err := l.q.EndPastNotes(ctx, pgtype.Date{Time: time.Now().In(zone), Valid: true}); err != nil {
 			log.Println("listening:", err)
 		}
 		groups, err := l.q.Listened(ctx)
@@ -230,7 +230,7 @@ func (l *Listening) readGroup(ctx context.Context, g db.ListenedRow, zone *time.
 		if from, err = l.sourceOf(ctx, app, user.ID); err != nil {
 			return err
 		}
-		if err := l.learn(ctx, from, g, user, part, written); err != nil {
+		if err := l.learn(ctx, from, g, user, part, written, zone); err != nil {
 			return err
 		}
 	}
@@ -254,7 +254,7 @@ func inParts(all []chatMessage, zone *time.Location) (parts [][]chatMessage) {
 }
 
 // learn saves what one part has. The notes and how far the group was read go together, so that nothing is read twice.
-func (l *Listening) learn(ctx context.Context, from chatSource, g db.ListenedRow, user db.User, part, written []chatMessage) error {
+func (l *Listening) learn(ctx context.Context, from chatSource, g db.ListenedRow, user db.User, part, written []chatMessage, zone *time.Location) error {
 	spent := 0.0
 	ctx = context.WithValue(ctx, spentKey{}, &spent)
 	type message struct {
@@ -269,10 +269,10 @@ func (l *Listening) learn(ctx context.Context, from chatSource, g db.ListenedRow
 		return err
 	}
 	for _, m := range before[:min(len(before), 40)] {
-		said = append(said, message{-1, m.At, shortened(m.Text, 1000), true})
+		said = append(said, message{-1, m.At.In(zone), shortened(m.Text, 1000), true})
 	}
 	for i, m := range part {
-		said = append(said, message{i, m.At, shortened(m.Text, longestRead), false})
+		said = append(said, message{i, m.At.In(zone), shortened(m.Text, longestRead), false})
 	}
 	var found struct {
 		Notes []struct {
@@ -286,7 +286,7 @@ func (l *Listening) learn(ctx context.Context, from chatSource, g db.ListenedRow
 		err = l.askJSON(ctx, user, nightTask, about, &found)
 	}
 	if err == errNoJSON { // one strange day must not stop those after it
-		log.Printf("listening: %s: %s is left out: %v", g.Name, part[0].At.Format(time.DateOnly), err)
+		log.Printf("listening: %s: %s is left out: %v", g.Name, part[0].At.In(zone).Format(time.DateOnly), err)
 	} else if err != nil {
 		return err
 	}

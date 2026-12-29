@@ -11,6 +11,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -529,9 +530,12 @@ func (a *App) askModel(ctx context.Context, user db.User, model, task string, ab
 	}
 	said := answer.Choices[0].Message.Content
 	from, to := strings.Index(said, "{"), strings.LastIndex(said, "}") // some put it in a block of code
-	if from < 0 || to < from || json.Unmarshal([]byte(said[from:to+1]), into) != nil {
+	// A wrong type leaves the rest filled in, and that is not an answer.
+	whole := reflect.New(reflect.TypeOf(into).Elem())
+	if from < 0 || to < from || json.Unmarshal([]byte(said[from:to+1]), whole.Interface()) != nil {
 		return errNoJSON
 	}
+	reflect.ValueOf(into).Elem().Set(whole.Elem())
 	return nil
 }
 

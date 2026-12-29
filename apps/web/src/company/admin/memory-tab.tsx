@@ -38,7 +38,7 @@ type Removed = { id: number; text: string; source: string; endedAt: string; name
 /** What the company remembers, and the chat groups it learns from. */
 export function MemoryTab() {
   const [read, reload] = useApi<Read>("admin/listening");
-  const [sources] = useApi<Source[]>("admin/listening/open");
+  const [sources, reloadSources] = useApi<Source[]>("admin/listening/open");
   useEvery(5, reload);
   if (!read || !sources) return null;
   const known = new Map(read.groups.map((group) => [group.place, group]));
@@ -53,7 +53,12 @@ export function MemoryTab() {
       !confirm(`Can everyone in the company join ${name}? Everyone will see its notes.`)
     )
       return;
-    void act("admin/listening", "PUT", { place, on, everyone: true });
+    // Only what was asked is confirmed. If who can join has changed since, the server refuses, and
+    // the next time this asks.
+    void api("admin/listening", "PUT", { place, on, everyone: !everyone }).then(reload, (error) => {
+      failed(error);
+      return reloadSources();
+    });
   };
   const state = read.groups.map((one) => `${one.notes} ${one.readAt}`).join();
   return (
