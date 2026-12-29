@@ -450,9 +450,9 @@ type Chat struct {
 		} `json:"nativeThreadRef"`
 	} `json:"providerThreads"`
 	Items []struct {
-		Type, RequestID string
-		Failure         struct{ Message string }
-		Questions       []struct {
+		Type, RunID, RequestID string
+		Failure                struct{ Message string }
+		Questions              []struct {
 			Question string
 			Options  []struct{ Label string }
 		}
@@ -477,7 +477,7 @@ func (c Chat) outcome(message string) (done bool, answer string, err error) {
 		return false, "", nil
 	}
 	if status != "completed" {
-		return true, "", fmt.Errorf("%w: %s", ErrAsked, cmp.Or(c.failure(), status))
+		return true, "", fmt.Errorf("%w: %s", ErrAsked, cmp.Or(c.failure(run), status))
 	}
 	if answer = c.answer(run); answer == "" {
 		err = fmt.Errorf("%w: it gave no answer", ErrAsked)
@@ -527,9 +527,9 @@ func (c Chat) answer(run string) (text string) {
 	return text
 }
 
-func (c Chat) failure() (text string) {
+func (c Chat) failure(run string) (text string) {
 	for _, item := range c.Items {
-		if item.Type == "error" {
+		if item.Type == "error" && item.RunID == run {
 			text = item.Failure.Message
 		}
 	}

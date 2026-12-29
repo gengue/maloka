@@ -45,7 +45,11 @@ func (e *Environments) imageOf(ctx context.Context, user db.User) (image string,
 	if !record.Screen || user.Space {
 		return image, false, nil
 	}
-	if screen, err = e.on(user.ID).hasImage(ctx, image+screenImage); err != nil {
+	s := e.on(user.ID)
+	if s != e.own && s.linked() == nil {
+		return image + screenImage, true, nil // nobody can ask it now, and it is asked before anything starts there
+	}
+	if screen, err = s.hasImage(ctx, image+screenImage); err != nil {
 		return "", false, err
 	}
 	if !screen {

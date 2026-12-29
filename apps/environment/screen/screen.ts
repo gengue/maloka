@@ -39,9 +39,13 @@ async function start() {
   const lock = `/tmp/.X${NUMBER}-lock`;
   if (existsSync(lock)) {
     // Left by a service that ended before its display did.
+    // After the container starts again, another program may have its number.
     try {
-      process.kill(Number(readFileSync(lock, "utf8")));
-      await sleep(500);
+      const old = Number(readFileSync(lock, "utf8"));
+      if (readFileSync(`/proc/${old}/comm`, "utf8").trim() === "Xvnc") {
+        process.kill(old);
+        await sleep(500);
+      }
     } catch {}
   }
   for (const left of [lock, `/tmp/.X11-unix/X${NUMBER}`, `${DIR}/vnc`]) rmSync(left, { force: true });
@@ -274,7 +278,7 @@ async function call(chat: string, name: string, args: Record<string, unknown>, s
     await before;
     signal.throwIfAborted();
     check(chat, tool);
-    if (turn.chat !== chat) unseen = turn.chat !== null;
+    if (turn.chat !== chat) unseen = true; // also after a chat that finished
     if (unseen && !tool.looks && !tool.blind) {
       keepTurn(chat);
       throw new Refused("The screen changed since you last saw it. Nothing was done. Take a screenshot first.");

@@ -25,3 +25,16 @@ func TestChatModel(t *testing.T) {
 		t.Errorf("a subscription's chat went on: %v", err)
 	}
 }
+
+func TestARunFailsForItsOwnReason(t *testing.T) {
+	var c Chat
+	if err := json.Unmarshal([]byte(`{"runs":[{"id":"r1","userMessageId":"m1","status":"failed"},{"id":"r2","userMessageId":"m2","status":"interrupted"}],
+		"turnItems":[{"type":"error","runId":"r1","failure":{"message":"over the limit"}}]}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	for message, want := range map[string]string{"m1": ErrAsked.Error() + ": over the limit", "m2": ErrAsked.Error() + ": interrupted"} {
+		if _, _, err := c.outcome(message); err == nil || err.Error() != want {
+			t.Errorf("%s: %v", message, err)
+		}
+	}
+}

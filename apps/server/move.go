@@ -257,21 +257,52 @@ func (e *Environments) copyFiles(ctx context.Context, id int64, from *Server, vo
 	return nil
 }
 
-// fromCopies brings someone's files from the last copy of a server that is lost. Only our own server opens those copies,
-// because everyone else who was on it is in them too.
-func (e *Environments) fromCopies(ctx context.Context, id int64, lost, to *Server) error {
-	r, err := e.restic(ctx, e.own, lost.id)
-	if err != nil {
-		return err
+// lastCopy finds the newest copy of someone's files, and where it is. They may have come to the lost server after the last
+// copies were made, so it looks in the place of every server. One that cannot be read may have a newer copy, and then it
+// is better to stop than to bring older files.
+func (e *Environments) lastCopy(ctx context.Context, state backupState, path string, lost int64) (*restic, snapshot, error) {
+	places := map[int64]string{ownServer: state.Place, lost: ""}
+	for id, its := range state.Others {
+		places[id] = its.Place
 	}
-	copies, err := r.copies(ctx)
+	var all []snapshot
+	in := map[string]*restic{}
+	for id, known := range places {
+		r, err := e.restic(ctx, e.own, id)
+		if err != nil {
+			return nil, snapshot{}, err
+		}
+		copies, err := r.copies(ctx)
+		var ended exited
+		if known == "" && errors.As(err, &ended) && ended.code == 10 {
+			continue // nothing was ever copied there
+		}
+		if err != nil {
+			return nil, snapshot{}, fmt.Errorf("The copies of server %d cannot be read, and they may have the newest files: %w", id, err)
+		}
+		for _, one := range copies {
+			in[one.ID] = r
+		}
+		all = append(all, copies...)
+	}
+	last, ok := latest(all, time.Now())[path]
+	if !ok {
+		return nil, snapshot{}, errors.New("There is no copy of their files.")
+	}
+	return in[last.ID], last, nil
+}
+
+// fromCopies brings someone's files from their last copy, because their server is lost. Only our own server opens those
+// copies, because everyone else who was there is in them too.
+func (e *Environments) fromCopies(ctx context.Context, id int64, lost, to *Server) error {
+	state, err := setting[backupState](ctx, e.q, "backup")
 	if err != nil {
 		return err
 	}
 	path := volumeKinds[0].path(id)
-	last, ok := latest(copies, time.Now())[path]
-	if !ok {
-		return errors.New("There is no copy of their files.")
+	r, last, err := e.lastCopy(ctx, state, path, lost.id)
+	if err != nil {
+		return err
 	}
 	if to == e.own {
 		if err := e.freshVolume(ctx, id, to); err != nil {

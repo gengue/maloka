@@ -1,7 +1,7 @@
 // Runs inside the image: docker run --rm -v "$PWD/apps/environment/screen/screen.test.ts:/opt/screen/screen.test.ts:ro" -e SCREEN_TURN_MS=3000 <image>-screen node --test /opt/screen/screen.test.ts
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -51,6 +51,15 @@ before(async () => {
 });
 after(() => service.kill());
 
+test("turning on ends nothing but an old display", async () => {
+  const other = spawn("sleep", ["60"]);
+  writeFileSync("/tmp/.X101-lock", String(other.pid).padStart(10) + "\n");
+  assert.ok((await ask("a", "screenshot")).image);
+  assert.equal(other.signalCode, null);
+  other.kill();
+  await ask("a", "finish");
+});
+
 test("only its token opens it, and no display port is open", async () => {
   assert.equal(statSync(TOKEN).mode & 0o777, 0o600);
   for (const wrong of ["", "Bearer x", `Bearer ${"0".repeat(64)}`]) await assert.rejects(look(wrong).open, /401/);
@@ -82,6 +91,8 @@ test("a chat that comes after another looks before it acts", async () => {
   await ask("b", "screenshot");
   assert.equal((await ask("b", "click", { x: 700, y: 300 })).text, "ok");
   await ask("b", "finish");
+  assert.match((await ask("a", "click", { x: 1, y: 1 })).error, /Take a screenshot first/);
+  await ask("a", "finish");
 });
 
 test("a chat stopped in the middle of its turn stops acting, and lets go after the timeout", async () => {

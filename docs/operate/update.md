@@ -29,6 +29,7 @@ The first name in `ENVIRONMENT_IMAGES` is the default. An assistant changes to i
 working. Apps use the default too.
 
 Before T3 Code's version changes, the assistant copies T3 Code's data to `~/.t3-copies`. That takes space from the space for the person's files.
+The next update deletes that copy after making its own, so an assistant can only go back to the version it had before the last update.
 
 ## One person first
 
@@ -43,7 +44,8 @@ The web pages are always those of the Maloka that is running.
 ## Go back
 
 **The assistants:** put the old name first in `ENVIRONMENT_IMAGES` and run `docker compose up -d`. If T3 Code's version changes, its data goes back to the copy
-made before the update. Chats made in between are set aside in `~/.t3-copies`. Files in `~/work` stay as they are.
+made before the update. Chats made in between are set aside in `~/.t3-copies`. They stay there until the assistant leaves
+the version they were made with for a later one. Files in `~/work` stay as they are.
 
 **Maloka:** the database only moves forward. If files were added to `apps/server/db/migrations` since your old version, the old version may not work with the
 changed database. The safe way back is to [restore](backups.md#bring-everything-back) the copy from step 1 with the old version, on an empty
