@@ -23,7 +23,7 @@ import (
 // What a copy is put back with, next to the folder of the copies.
 const (
 	// The copy that is going to be the data. While it is there, what is in the volume is not good for anything else, and
-	// whatever needs the data finishes that first. It is in the nightly copies, which leave out the others.
+	// whatever needs the data finishes that first, also the nightly copy. That has this one too, and none of the others.
 	halfway = "halfway.tar.gz"
 	chosen  = "chosen.tar.gz" // the same, before anything was changed
 	// What there was before a restore, until the volume is changed. Then it is "before-restore".
@@ -211,8 +211,11 @@ func (p *Programs) setAside(id int64) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err
 	}
-	os.Remove(to)
-	return os.Link(p.folder(id, halfway), to)
+	os.Remove(to + ".new")
+	if err := os.Link(p.folder(id, halfway), to+".new"); err != nil {
+		return err
+	}
+	return os.Rename(to+".new", to)
 }
 
 // daily keeps a copy a day of what has been on, and the last few of them.

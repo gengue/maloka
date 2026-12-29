@@ -354,9 +354,15 @@ func TestAnAppKeepsItsData(t *testing.T) {
 		e.volumes[volume], e.refuses = "a part", false
 	}
 	stops("the last", "before-update") // "votes"
-	if !a.programs.isHalfway(1) || !(&Backups{App: a}).homeOf(a.envs.own, volumeKinds[1], 1).moved() {
-		t.Error("a part of the data goes to the nightly copies")
+	delete(e.volumes, volume)          // it stopped before there was one again
+	nightly, err := (&Backups{App: a}).appData(ctx)
+	if err != nil || len(nightly) != 1 {
+		t.Fatal("what goes to the nightly copy:", nightly, err)
 	}
+	if there, err := nightly[0].isThere(ctx, a.envs.own); err != nil || !there || e.volumes[volume] != "votes" || a.programs.isHalfway(1) {
+		t.Errorf("a part of the data goes to the nightly copy: %v %q", err, e.volumes)
+	}
+	stops("the last", "before-update")
 	if a.programs.Start(ctx, 1); a.programs.isHalfway(1) || data("before-restore") != "the last" {
 		t.Error("starting it does not finish it:", data("before-restore"))
 	}
