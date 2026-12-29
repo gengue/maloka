@@ -726,6 +726,85 @@ func TestAnAppThatHangsDoesNotDelayTheOthers(t *testing.T) {
 	defer a.programs.of(1).lock.Unlock()
 }
 
+// An app that is broken is tried again later each time, and not on every look.
+func TestAnAppThatCrashesWaits(t *testing.T) {
+	a, e, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	for _, one := range []string{
+		"insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ('s', $1, $1, 'app', 'votes', 'Votes', '', 'private', '{}', 1, 1)",
+		`insert into programs (id, share_id, manifest, allowed) select 1, 's', m, m from (select '{"start": "x", "alwaysOn": true}'::jsonb m) m where $1 > 0`,
+	} {
+		if _, err := a.pool.Exec(ctx, one, ana.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.q.AddPageFile(ctx, db.AddPageFileParams{ShareID: "s", Version: 1, Path: "app.tar.gz", Content: packedApp("x")}); err != nil {
+		t.Fatal(err)
+	}
+	starts, running := make(chan bool, 10), false
+	a.envs.own.docker.HTTP.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "-app-1/start") {
+			starts <- true
+		}
+		if running && strings.HasSuffix(r.URL.Path, "-app-1/json") {
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"State": {"Running": true}}`))}, nil
+		}
+		return e.RoundTrip(r)
+	})
+	env := a.programs.of(1)
+	started := func(within time.Duration) bool {
+		t.Helper()
+		if err := a.programs.sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-starts:
+			env.lock.Lock() // until it gave up
+			defer env.lock.Unlock()
+			return true
+		case <-time.After(within):
+			return false
+		}
+	}
+	// It started after the list was made, which does not have it.
+	if env.ready, running = true, true; started(300*time.Millisecond) || env.tries != 0 || !env.ready {
+		t.Error("one that is on counts as crashed:", env.tries, env.ready)
+	}
+	running = false
+	for i, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute, 5 * time.Minute} {
+		env.ready, env.failed = true, time.Time{} // it started, and its container is off
+		if started(300 * time.Millisecond) {
+			t.Fatal("started again at once, after crash", i+1)
+		}
+		if env.down = env.down.Add(time.Second - wait); started(300 * time.Millisecond) {
+			t.Error("did not wait, after crash", i+1)
+		}
+		if env.down = env.down.Add(-time.Second); !started(5 * time.Second) {
+			t.Fatal("not started after its wait, after crash", i+1)
+		}
+	}
+	row, err := a.q.Program(ctx, db.ProgramParams{ID: &env.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ago, want := range map[time.Duration]int{14 * time.Minute: 4, 16 * time.Minute: 0} { // the last wait was 5 minutes
+		env.down, env.tries = time.Now().Add(-ago), 4
+		if a.programs.look(ctx, row, true); env.tries != want {
+			t.Error("on for a while, it counts", env.tries, "crashes and not", want)
+		}
+	}
+	// A new version does not wait for what the one before did.
+	if err := a.programs.use(ctx, 1, ana.ID, 1, nil); err == nil || len(starts) != 1 {
+		t.Error("a new version waits:", len(starts), err)
+	}
+	<-starts
+	// Someone turned it off: that is not a crash.
+	env.ready, env.failed, env.down, env.tries = true, time.Time{}, time.Time{}, 0
+	if a.programs.stop(ctx, 1); !started(5 * time.Second) {
+		t.Error("it waits after it was turned off")
+	}
+}
+
 // An environment on another server is only reached through that server's tunnel, which t3.Transport knows.
 func TestAnEnvironmentStaysOnWhenTheBrowserGivesUp(t *testing.T) {
 	a, _, person := withEngine(t)

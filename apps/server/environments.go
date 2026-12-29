@@ -81,6 +81,9 @@ type environment struct {
 	// Only of an app: when it last failed to start.
 	failed time.Time
 	here   map[int64]map[*context.CancelFunc]bool // in a team space, how to close what each member has open
+	// Only of an app: when the sweep last saw that it had failed or crashed, and how often in a row.
+	down  time.Time
+	tries int
 }
 
 func newEnvironments(c Config, q *db.Queries) *Environments {

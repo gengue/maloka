@@ -40,9 +40,13 @@ const (
 	programSpace   = 1 << 30   // of what one app keeps
 	programsEach   = 20        // that one account may have
 	programCopies  = 7         // daily ones
-	programRetry   = time.Minute
+	programSettled = 10 * time.Minute
 	addressesInUse = 4096 // of 8192: accounts count from the first, programs back from the last
 )
+
+// programWaits is how long an app that is always on stays off after it failed or crashed, by how often in a row.
+// Once it has been on for programSettled, that is forgotten.
+var programWaits = [...]time.Duration{0, time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute}
 
 //go:embed apps.md
 var programRules string
@@ -360,7 +364,8 @@ func (p *Programs) remove(ctx context.Context, row db.ProgramRow) error {
 	if err := os.RemoveAll(p.folder(id)); err != nil {
 		return err
 	}
-	p.of(id).failed = time.Time{} // the next one with this number is another
+	env := p.of(id)
+	env.failed, env.tries = time.Time{}, 0 // the next one with this number is another
 	_, err := p.q.Unshare(ctx, db.UnshareParams{ID: row.Program.ShareID, AccountID: row.AccountID})
 	return err
 }
@@ -434,8 +439,20 @@ func (p *Programs) sweep(ctx context.Context) error {
 		if !env.lock.TryLock() { // it is starting, or changing
 			continue
 		}
+		// Whoever turns one off says that it is not ready, so this one ended by itself, or started after the list was made.
+		if env.ready {
+			var found struct{ State struct{ Running bool } }
+			err := p.envs.own.docker.Do(ctx, "GET", "/containers/"+p.name(id)+"/json", nil, &found)
+			if err != nil && !docker.Missing(err) || found.State.Running {
+				env.lock.Unlock()
+				continue
+			}
+		}
+		if env.ready || env.failed.After(env.down) {
+			env.down, env.tries = time.Now(), min(env.tries+1, len(programWaits)-1)
+		}
 		env.ready = false
-		due := time.Since(env.failed) > programRetry
+		due := time.Since(env.down) > programWaits[env.tries]
 		env.lock.Unlock()
 		if always && due {
 			go func() { // one that never answers would keep the others from being looked at
@@ -456,6 +473,9 @@ func (p *Programs) look(ctx context.Context, row db.ProgramRow, always bool) err
 		return nil
 	}
 	defer env.lock.Unlock()
+	if time.Since(env.down) > programWaits[env.tries]+programSettled {
+		env.tries = 0
+	}
 	if row.Program.Off || row.Gone {
 		return p.stop(ctx, id)
 	}
