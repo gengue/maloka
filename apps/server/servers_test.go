@@ -358,6 +358,11 @@ func TestStartingWithEmptyFiles(t *testing.T) {
 		t.Error("they have no place for files:", e.volumes)
 	}
 
+	// The server where they went to is removed, and they are elsewhere: what is on the lost one is still all there is.
+	exec("insert into servers (id, name) values (3, 'Between')")
+	exec("update moves set to_server = 3")
+	exec("delete from servers where id = 3")
+
 	// It comes back. Neither time nor a move there takes the files, until they are removed by hand or the account's data is.
 	lost.ready = true
 	delete(e.volumes, theirs) // nothing can be copied here
@@ -378,5 +383,46 @@ func TestStartingWithEmptyFiles(t *testing.T) {
 	a.envs.tidyMoves(ctx)
 	if _, there := far.volumes[theirs]; there {
 		t.Error("the files of a deleted account stay")
+	}
+}
+
+// They went to a server that is lost before anything there was copied. What they had is where they were before.
+func TestStartingWithEmptyFilesAfterAMove(t *testing.T) {
+	a, e, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	exec := func(what string, with ...any) {
+		t.Helper()
+		if _, err := a.pool.Exec(ctx, what, with...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("delete from servers where id <> 1")
+	exec("insert into servers (id, name) values (2, 'Lost')")
+	exec("insert into environments (user_id, server_id) values ($1, 2)", ana.ID)
+	exec("insert into moves (user_id, from_server, to_server, moved_at) values ($1, 1, 2, now() - interval '8 days')", ana.ID)
+	a.envs.of(ana.ID).server.Store(2)
+	theirs := a.envs.volume(ana.ID)
+	e.volumes[theirs] = "of a week ago"
+	a.envs.server(2).ready = false
+	a.envs.tidyMoves(ctx)
+	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"empty": true}`))
+	r.SetPathValue("id", itoa(ana.ID))
+	if err := a.movePerson(httptest.NewRecorder(), r, ana); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		if !a.envs.isLeaving(ana.ID) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var problem string
+	if err := a.pool.QueryRow(ctx, "select coalesce(problem, '') from moves order by id desc limit 1").Scan(&problem); err != nil || !strings.Contains(problem, theirs) {
+		t.Error("it does not say where the files are:", problem, err)
+	}
+	a.envs.server(2).ready = true
+	a.envs.tidyMoves(ctx)
+	if e.volumes[theirs] != "of a week ago" {
+		t.Error("the last files they had are gone:", e.volumes)
 	}
 }

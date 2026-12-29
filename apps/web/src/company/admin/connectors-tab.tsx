@@ -128,6 +128,19 @@ export function ConnectorsTab() {
                         Connect
                       </Button>
                     ) : null}
+                    {one.access === "shared" && one.people > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          confirm(
+                            `Disconnect ${one.family || one.title}? Nobody can use it until an administrator connects it again.`,
+                          ) && void api(`connectors/${one.id}/key`, "DELETE").then(reload, failed)
+                        }
+                      >
+                        Disconnect
+                      </Button>
+                    ) : null}
                     <Button
                       size="sm"
                       variant="ghost-destructive"

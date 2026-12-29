@@ -14,7 +14,7 @@ import (
 )
 
 const accountByApps = `-- name: AccountByApps :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at from users u join environments e on e.user_id = u.id where e.apps = $1 and e.apps <> '' and u.disabled_at is null
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted from users u join environments e on e.user_id = u.id where e.apps = $1 and e.apps <> '' and u.disabled_at is null
 `
 
 func (q *Queries) AccountByApps(ctx context.Context, apps string) (User, error) {
@@ -32,6 +32,7 @@ func (q *Queries) AccountByApps(ctx context.Context, apps string) (User, error) 
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -481,7 +482,7 @@ func (q *Queries) AddToolBuild(ctx context.Context, arg AddToolBuildParams) erro
 }
 
 const administrators = `-- name: Administrators :many
-select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at from users where role in ('admin', 'owner') and not space and disabled_at is null
+select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted from users where role in ('admin', 'owner') and not space and disabled_at is null
 `
 
 func (q *Queries) Administrators(ctx context.Context) ([]User, error) {
@@ -505,6 +506,7 @@ func (q *Queries) Administrators(ctx context.Context) ([]User, error) {
 			&i.Profile,
 			&i.Space,
 			&i.RecordedAt,
+			&i.Deleted,
 		); err != nil {
 			return nil, err
 		}
@@ -1456,7 +1458,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 }
 
 const createSpace = `-- name: CreateSpace :one
-insert into users (email, name, space) values ($1, $2, true) returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at
+insert into users (email, name, space) values ($1, $2, true) returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted
 `
 
 type CreateSpaceParams struct {
@@ -1479,6 +1481,7 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (User,
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -1715,8 +1718,8 @@ func (q *Queries) EndHookCall(ctx context.Context, arg EndHookCallParams) error 
 }
 
 const endMove = `-- name: EndMove :execrows
-with done as (update moves set moved_at = case when $1::bool then 'infinity' else now() end where moves.id = $2 and problem is null returning user_id, to_server),
-  back as (update moves m set tidy = true from done where m.user_id = done.user_id and m.from_server = done.to_server and m.moved_at = 'infinity')
+with done as (update moves set moved_at = case when $1::bool then 'infinity' else now() end where moves.id = $2 and problem is null and to_server is not null returning user_id, to_server),
+  back as (update moves m set tidy = true from done where m.user_id = done.user_id and m.from_server = done.to_server and m.moved_at is not null)
 update environments set server_id = done.to_server from done where environments.user_id = done.user_id
 `
 
@@ -1725,7 +1728,7 @@ type EndMoveParams struct {
 	ID   int64 `json:"id"`
 }
 
-// "keep": their old files are not in any copy, so they stay until the account is deleted. What was kept where they go now is gone.
+// What was kept where they go now is gone. If that server was removed meanwhile, they did not go.
 func (q *Queries) EndMove(ctx context.Context, arg EndMoveParams) (int64, error) {
 	result, err := q.db.Exec(ctx, endMove, arg.Keep, arg.ID)
 	if err != nil {
@@ -2221,7 +2224,7 @@ func (q *Queries) HoldUsage(ctx context.Context, arg HoldUsageParams) (int64, er
 }
 
 const holder = `-- name: Holder :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null
 `
 
 type HolderRow struct {
@@ -2244,6 +2247,7 @@ func (q *Queries) Holder(ctx context.Context, userID int64) (HolderRow, error) {
 		&i.User.Profile,
 		&i.User.Space,
 		&i.User.RecordedAt,
+		&i.User.Deleted,
 		&i.Generation,
 	)
 	return i, err
@@ -2542,6 +2546,16 @@ update feedback set state = 'kept', problem = '' where state = 'waiting'
 // No app gets it anymore.
 func (q *Queries) KeepFeedback(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, keepFeedback)
+	return err
+}
+
+const keepOldFiles = `-- name: KeepOldFiles :exec
+update moves set moved_at = 'infinity' where user_id = $1 and moved_at is not null and not tidy
+`
+
+// They are not in any copy, so they stay until the account is deleted: those of every server where someone was.
+func (q *Queries) KeepOldFiles(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, keepOldFiles, userID)
 	return err
 }
 
@@ -2947,6 +2961,16 @@ func (q *Queries) ListenedNow(ctx context.Context, id int64) (bool, error) {
 	var active bool
 	err := row.Scan(&active)
 	return active, err
+}
+
+const lockAlwaysOn = `-- name: LockAlwaysOn :exec
+select pg_advisory_xact_lock(4)
+`
+
+// Before anything else in what changes which apps are always on. Several at once would all count the same free place as theirs.
+func (q *Queries) LockAlwaysOn(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockAlwaysOn)
+	return err
 }
 
 const lockConnection = `-- name: LockConnection :one
@@ -3469,7 +3493,7 @@ func (q *Queries) Notice(ctx context.Context, arg NoticeParams) (bool, error) {
 }
 
 const notices = `-- name: Notices :many
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, n.since from notices n join users u on u.id = n.user_id
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, n.since from notices n join users u on u.id = n.user_id
 where n.account_id = $1 and u.disabled_at is null
   and (n.user_id = n.account_id or exists (select 1 from space_members m where m.space_id = n.account_id and m.user_id = n.user_id))
 `
@@ -3501,6 +3525,7 @@ func (q *Queries) Notices(ctx context.Context, accountID int64) ([]NoticesRow, e
 			&i.User.Profile,
 			&i.User.Space,
 			&i.User.RecordedAt,
+			&i.User.Deleted,
 			&i.Since,
 		); err != nil {
 			return nil, err
@@ -3648,8 +3673,7 @@ select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
   coalesce((select l.at from usage l where l.user_id = u.id order by l.at desc limit 1), 'epoch')::timestamptz as last_at
 from users u left join environments e on e.user_id = u.id
-where not u.space or u.disabled_at is null or not exists (select 1 from audit a where a.at >= u.disabled_at
-  and (a.action = 'delete team space' and a.target = u.name and a.at < u.disabled_at + interval '1 hour' or a.action = 'delete data' and a.target = u.email))
+where not u.deleted
 order by u.space, u.email
 `
 
@@ -3673,7 +3697,7 @@ type PeopleRow struct {
 	LastAt      time.Time `json:"lastAt"`
 }
 
-// A deleted team space is not here, unless its deletion stopped halfway: the activity log only has those that ended.
+// A deleted team space is not here, unless its deletion stopped halfway.
 func (q *Queries) People(ctx context.Context) ([]PeopleRow, error) {
 	rows, err := q.db.Query(ctx, people)
 	if err != nil {
@@ -3766,7 +3790,7 @@ func (q *Queries) PeopleOnly(ctx context.Context, ids []int64) ([]PeopleOnlyRow,
 }
 
 const personByEmail = `-- name: PersonByEmail :one
-select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at from users where email = $1 and not space and disabled_at is null
+select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted from users where email = $1 and not space and disabled_at is null
 `
 
 func (q *Queries) PersonByEmail(ctx context.Context, email string) (User, error) {
@@ -3784,6 +3808,7 @@ func (q *Queries) PersonByEmail(ctx context.Context, email string) (User, error)
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -4675,7 +4700,7 @@ func (q *Queries) Servers(ctx context.Context) ([]ServersRow, error) {
 }
 
 const sessionUser = `-- name: SessionUser :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at from sessions s join users u on u.id = s.user_id
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted from sessions s join users u on u.id = s.user_id
 where s.token_hash = $1 and s.expires_at > now() and u.disabled_at is null
 `
 
@@ -4694,6 +4719,7 @@ func (q *Queries) SessionUser(ctx context.Context, tokenHash []byte) (User, erro
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -5477,7 +5503,7 @@ const signIn = `-- name: SignIn :one
 insert into users (email, name, role) values ($1, $2, $3)
 on conflict (email) do update set name = excluded.name,
   role = case when excluded.role = 'owner' or excluded.role = 'admin' and users.role <> 'owner' then excluded.role else users.role end
-returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at
+returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted
 `
 
 type SignInParams struct {
@@ -5501,6 +5527,7 @@ func (q *Queries) SignIn(ctx context.Context, arg SignInParams) (User, error) {
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -5508,7 +5535,7 @@ func (q *Queries) SignIn(ctx context.Context, arg SignInParams) (User, error) {
 const signInAgain = `-- name: SignInAgain :one
 update users set name = $2,
   role = case when $3::text = 'owner' or $3::text = 'admin' and role <> 'owner' then $3::text else role end
-where email = $1 returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at
+where email = $1 returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted
 `
 
 type SignInAgainParams struct {
@@ -5532,12 +5559,23 @@ func (q *Queries) SignInAgain(ctx context.Context, arg SignInAgainParams) (User,
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }
 
+const spaceDeleted = `-- name: SpaceDeleted :exec
+update users set disabled_at = coalesce(disabled_at, now()), deleted = true where id = $1 and space
+`
+
+// Nothing is left of it.
+func (q *Queries) SpaceDeleted(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, spaceDeleted, id)
+	return err
+}
+
 const spaceFor = `-- name: SpaceFor :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, m.role from users u join space_members m on m.space_id = u.id
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, m.role from users u join space_members m on m.space_id = u.id
 where u.id = $1 and m.user_id = $2 and u.space and u.disabled_at is null
 `
 
@@ -5566,6 +5604,7 @@ func (q *Queries) SpaceFor(ctx context.Context, arg SpaceForParams) (SpaceForRow
 		&i.User.Profile,
 		&i.User.Space,
 		&i.User.RecordedAt,
+		&i.User.Deleted,
 		&i.Role,
 	)
 	return i, err
@@ -5607,9 +5646,9 @@ insert into moves (user_id, from_server, to_server) values ($1, $2, $3) returnin
 `
 
 type StartMoveParams struct {
-	UserID     int64 `json:"userId"`
-	FromServer int64 `json:"fromServer"`
-	ToServer   int64 `json:"toServer"`
+	UserID     int64  `json:"userId"`
+	FromServer int64  `json:"fromServer"`
+	ToServer   *int64 `json:"toServer"`
 }
 
 func (q *Queries) StartMove(ctx context.Context, arg StartMoveParams) (int64, error) {
@@ -5708,9 +5747,10 @@ func (q *Queries) Teams(ctx context.Context) ([]TeamsRow, error) {
 }
 
 const tidyMove = `-- name: TidyMove :exec
-update moves set tidy = true where id = $1
+update moves set tidy = true where id = $1 and moved_at is distinct from 'infinity'
 `
 
+// Not one that was kept for good since it was read.
 func (q *Queries) TidyMove(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, tidyMove, id)
 	return err
@@ -6155,7 +6195,7 @@ func (q *Queries) UsageOf(ctx context.Context, arg UsageOfParams) ([]UsageOfRow,
 }
 
 const user = `-- name: User :one
-select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at from users where id = $1
+select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted from users where id = $1
 `
 
 func (q *Queries) User(ctx context.Context, id int64) (User, error) {
@@ -6173,6 +6213,7 @@ func (q *Queries) User(ctx context.Context, id int64) (User, error) {
 		&i.Profile,
 		&i.Space,
 		&i.RecordedAt,
+		&i.Deleted,
 	)
 	return i, err
 }

@@ -19,10 +19,24 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+var errHalfway = problem{http.StatusConflict, "Going back to a copy of the data did not finish. Choose a copy again, in the app's settings."}
+
+// halfway is a file that is there while the data is changed for a copy. If that stops before the end, what is in the volume
+// is only a part of it: the app does not run with that, and it does not take the place of a good copy.
+func (p *Programs) halfway(id int64) string { return p.folder(id, "halfway") }
+
+func (p *Programs) isHalfway(id int64) bool {
+	_, err := os.Stat(p.halfway(id))
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 func (p *Programs) volume(id int64) string { return fmt.Sprintf("%s-data-%d", p.Prefix, id) }
 
 // keep writes a copy of the data of a program that is off or paused. It says whether there was any.
 func (p *Programs) keep(ctx context.Context, id int64, name string) (bool, error) {
+	if p.isHalfway(id) {
+		return false, errHalfway
+	}
 	data, err := p.envs.own.docker.Open(ctx, "GET", "/containers/"+p.name(id)+"/archive?path="+programData, nil)
 	if docker.Missing(err) {
 		return false, nil
@@ -65,7 +79,10 @@ func (p *Programs) keepFirst(ctx context.Context, row db.ProgramRow, version int
 	if err = p.create(ctx, row, version, m); err != nil {
 		return false, true, err
 	}
-	kept, err = p.keep(ctx, id, name)
+	if kept, err = p.keep(ctx, id, name); err == nil && !kept {
+		// Only a container that is still there says that there is nothing to copy.
+		err = p.envs.own.docker.Do(ctx, "GET", "/containers/"+p.name(id)+"/json", nil, nil)
+	}
 	return kept, true, err
 }
 
@@ -90,13 +107,19 @@ func (p *Programs) putBack(ctx context.Context, row db.ProgramRow, name string) 
 		return err
 	}
 	defer from.Close()
+	if err := os.WriteFile(p.halfway(id), nil, 0o600); err != nil {
+		return err
+	}
 	if err := p.empty(ctx, id); err != nil {
 		return err
 	}
 	if err := p.create(ctx, row, row.Version, manifestOf(row.Program.Manifest)); err != nil {
 		return err
 	}
-	return p.envs.own.docker.Do(ctx, "PUT", "/containers/"+p.name(id)+"/archive?copyUIDGID=1&path="+programHome, from, nil)
+	if err := p.envs.own.docker.Do(ctx, "PUT", "/containers/"+p.name(id)+"/archive?copyUIDGID=1&path="+programHome, from, nil); err != nil {
+		return err
+	}
+	return os.Remove(p.halfway(id))
 }
 
 type programCopy struct {
@@ -118,7 +141,7 @@ func (p *Programs) copies(id int64) []programCopy {
 	return list
 }
 
-// restore goes back to a copy, and keeps what there was as one more.
+// restore goes back to a copy, and keeps what there was as one more. After one that did not finish, that is there already.
 func (p *Programs) restore(ctx context.Context, id, account int64, name string) error {
 	if !slices.ContainsFunc(p.copies(id), func(c programCopy) bool { return c.Name == name }) {
 		return pgx.ErrNoRows
@@ -134,8 +157,10 @@ func (p *Programs) restore(ctx context.Context, id, account int64, name string) 
 			return err
 		}
 		defer os.Remove(chosen)
-		if _, _, err := p.keepFirst(ctx, row, row.Version, manifestOf(row.Program.Manifest), "before-restore"); err != nil {
-			return err
+		if !p.isHalfway(id) {
+			if _, _, err := p.keepFirst(ctx, row, row.Version, manifestOf(row.Program.Manifest), "before-restore"); err != nil {
+				return err
+			}
 		}
 		return p.putBack(ctx, row, "chosen")
 	})

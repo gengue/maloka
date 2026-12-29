@@ -19,8 +19,6 @@ import (
 	"time"
 
 	"platform/db"
-
-	"github.com/jackc/pgx/v5"
 )
 
 func isProgram(raw []byte) bool { return bytes.HasPrefix(raw, []byte{0x1f, 0x8b}) }
@@ -126,8 +124,7 @@ func (p *Programs) use(ctx context.Context, id, account int64, version int32, op
 		}
 		wrong := p.run(ctx, row, version, m, true)
 		if wrong == nil {
-			err = pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
-				q := p.q.WithTx(tx)
+			err = p.oneByOne(ctx, func(q *db.Queries) error {
 				if n, err := q.OpenPageVersion(ctx, db.OpenPageVersionParams{ID: row.Program.ShareID, AccountID: account, Version: version}); err != nil || n == 0 {
 					return errors.Join(err, errors.New("the version is gone"))
 				}
