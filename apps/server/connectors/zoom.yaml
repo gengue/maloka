@@ -12,4 +12,4 @@ steps:
   - "Under Basic Information, add this as the OAuth redirect URL and to the OAuth allow list: {callback}"
   - "Under Scopes, add these five: meeting:read:search, meeting:read:assets, cloud_recording:read:list_user_recordings, cloud_recording:read:content and my_notes:read:content"
   - Paste its client ID and secret here. They are in Basic Information, under App Credentials.
-  - People need a licence of Zoom Workplace Pro or above, and Meeting summary or Smart Recording on for their meetings.
+  - People need a licence of Zoom Workplace Pro or above. In Zoom's settings, recordings need Cloud recording on, and summaries need Meeting summary with AI or Smart Recording.

@@ -4,7 +4,11 @@ kind: mcp
 address: https://mcp.monday.com/mcp
 sign-in: account
 help: https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors
+oauth:
+  # It reads our document only from a public address on the usual https port. Registering works from any other too.
+  register: true
 steps:
-  - Add it here, and then have an administrator of your monday.com account sign in first. When they choose Authorize, that also allows this site for everyone.
+  - In monday.com, open Administration, AI governance, AI permissions, and under AI Connectors allow external AI agents and Public Hosted MCP. Without these nobody can sign in.
+  - Add it here, and then have an administrator of your monday.com account sign in first. When they choose Authorize, that also allows this site for everyone who has MCP access.
   - If someone else asked first, approve this site in monday.com under Administration, Connections, AI connectors, Dynamic connectors, Pending requests.
-  - Admins and members can use it. Viewers cannot, and guests only on the Enterprise plan if an administrator turns that on.
+  - Admins and members can have MCP access. Viewers cannot, and guests only on the Enterprise plan if an administrator turns that on.

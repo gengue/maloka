@@ -20,8 +20,9 @@ About some of them:
 - **GitLab** gives assistants tools for issues and merge requests. **GitLab (glab)** is for people who write code: it covers git over https and the `glab` program. For your own GitLab, change the address in the form.
 - **GitHub (gh)** is the same for GitHub's `gh` program, with a key from each person.
 - **Atlassian** is Jira and Confluence. An Atlassian administrator allows this site there first, or nobody can sign in.
-- **monday.com** lets nobody sign in until one of its administrators has allowed this site there. The easiest way is that an administrator signs in first.
-- **Miro** keeps one connection for each person. If someone connects Miro to another AI tool, or to another team, this one stops until they sign in again.
+- **monday.com** lets nobody sign in until one of its administrators has turned on MCP access and allowed this site there. The easiest way to allow it is that an administrator signs in first.
+- **Miro** keeps one connection for each person. If someone connects Miro to another AI tool, or to another team, this one stops until they sign in again. On Enterprise, an administrator may have to add this
+  product to the allowed clients there, by its name: `PRODUCT_NAME` in the [settings](../operate/settings.md), or Maloka.
 - **Box** decides itself what assistants may do: in its Admin Console, under **Integrations**, **Box MCP Server**, you can allow only the tools that read. Not every plan has Box AI.
 - **Zoom** only reads. The app you make there only works for people of your own Zoom account.
 - **BigQuery** can run any SQL that the person's roles in Google Cloud allow, also SQL that changes data. Give roles that only read if that is what you want.

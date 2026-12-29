@@ -23,9 +23,9 @@ It is not easy if the vendor itself has to approve each callback. Every customer
 | Salesforce | `https://api.salesforce.com/platform/mcp/v1/platform/sobject-all` | C | Turns the server on and makes an External Client App with `mcp_api` and `refresh_token`. Enterprise Edition or above | [quick start](https://github.com/forcedotcom/mcp-hosted/wiki/Quick-Start-Guide) |
 | HubSpot | `https://mcp.hubspot.com` | C | Development, MCP Connectors, Create MCP connector | [guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server) |
 | Asana | `https://mcp.asana.com/v2/mcp` | C | Makes an "MCP app" and allows its workspace under Manage distribution | [guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server) |
-| monday.com | `https://mcp.monday.com/mcp` | B | An administrator signs in first, or approves the request (early access) | [dynamic connectors](https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors) |
+| monday.com | `https://mcp.monday.com/mcp` | B | An administrator turns on MCP access, and signs in first or approves the request (early access) | [dynamic connectors](https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors) |
 | Airtable | `https://mcp.airtable.com/mcp` | A | Nothing. If the company limits integrations, its administrator [allows ours by its client ID](https://support.airtable.com/docs/using-the-airtable-mcp-server). All plans | [other clients](https://airtable.com/developers/agents/mcp/other) |
-| Miro | `https://mcp.miro.com/` | A | Nothing. On Enterprise, an administrator turns MCP on | [questions](https://developers.miro.com/docs/miro-mcp-server-frequently-asked-questions) |
+| Miro | `https://mcp.miro.com/` | A | Nothing. On Enterprise, an administrator turns MCP on, and adds our client if only specific ones are allowed | [questions](https://developers.miro.com/docs/miro-mcp-server-frequently-asked-questions) |
 | Box | `https://mcp.box.com` | C | Admin Console, Integrations, Box MCP server, Configure, Add Integration Credentials | [guide](https://developer.box.com/guides/box-mcp/setup) |
 | Zoom | `https://mcp.zoom.us/mcp/zoom/streamable` | C | Makes a General app in the Marketplace and adds its scopes | [guide](https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/) |
 | Datadog | `https://mcp.datadoghq.com/v1/mcp` (EU: `mcp.datadoghq.eu`) | B | Organization Settings, MCP OAuth Redirect URLs | [setup](https://docs.datadoghq.com/mcp_server/setup/) |
@@ -41,14 +41,15 @@ What the vendors' pages say about five of them, and what is still open:
 
 - **Asana**: its guide says to send the scope `default` or none, and further down that any scope gives an error. Its server declares `default`, so we send that. The guide has `https://mcp.asana.com/v2` as the
   `resource`, but the server says `https://mcp.asana.com/v2/mcp`, and we send what the server says. If the sign-in fails, look at these two first.
-- **monday.com**: takes our client document as well as DCR, and [both need the approval](https://developer.monday.com/api-reference/docs/mcp-dynamic-client-registration). It declares no scopes: the assistant can do
+- **monday.com**: takes our client document as well as DCR, and [both need the approval](https://developer.monday.com/api-reference/docs/mcp-dynamic-client-registration). It recommends the document, but reads it only on the usual https port,
+  and we do not fall back to DCR. So the file has `register: true`, which also works for a server inside a VPN or on another port. The early access is of the approval, not of DCR alone. It declares no scopes: the assistant can do
   what the person can. To limit it, the company makes [an app of its own](https://developer.monday.com/api-reference/docs/control-mcp-access-with-oauth-app) with fewer scopes.
-  Its [help](https://support.monday.com/hc/en-us/articles/35696101067154) says who can use it: admins and members, and guests on Enterprise if an administrator allows them. We read that only in a search result.
+  Its [help](https://support.monday.com/hc/en-us/articles/35696101067154) says that MCP access is separate, under AI governance, AI permissions, and who can have it: admins and members, and guests on Enterprise if an administrator allows them. The page does not open for us: this is from a search result of it.
 - **Miro**: only DCR. `boards:write` also shares boards and changes who can do what in them. No list of allowed callbacks was found in its documentation. A person has [one connection at a time](https://developers.miro.com/docs/miro-mcp-server-faq-and-troubleshooting), also across AI tools.
-  Its [guide for administrators](https://help.miro.com/hc/en-us/articles/31625761037202) could not be opened. A search result of it says that Enterprise can allow only specific clients.
+  Its [guide for administrators](https://help.miro.com/hc/en-us/articles/31625761037202) does not open for us. A search result of it says that Enterprise can allow only specific clients, under Access control, and that an administrator adds others by name. We register with the product's name, `PRODUCT_NAME`.
 - **Zoom**: the server declares 22 scopes, also to delete meetings and to control live ones. [Each tool has its scope](https://developers.zoom.us/docs/mcp/zoom/), and we ask for the five that read meetings, recordings
   and notes. `agentic_search:read:search` is left out because it also searches chats, text messages and voicemail. Zoom says that a private app can be [shared within the account](https://developers.zoom.us/docs/distribute/sharing-private-and-beta-apps/).
-  Some posts in its forum say that people also need a developer role. Try it with a second person. The licence people need is on the page of
+  Some posts in its forum say that people also need a developer role. Try it with a second person. `recordings_list` needs a Pro plan and Cloud Recording on. The licence people need is on the page of
   [Zoom's own integrations](https://developers.zoom.us/docs/mcp/plug-ins-and-connectors/), which use the same server.
 - **Box**: declares no scopes, so the ones chosen in the Admin Console count. A refresh token [works once and for 60 days](https://developer.box.com/guides/authentication/tokens/refresh).
 
