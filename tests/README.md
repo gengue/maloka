@@ -33,6 +33,7 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `29-computers` | A person's other computer: allowing it, a chat there from a browser, and all that cuts it, in Chrome |
 | `30-library` | Who made each file, pictures of pages and apps, and the library itself, in Chrome |
 | `31-mail` | Automations that start when an email arrives, what they tell and when they keep quiet, chats that wait, and improving a bot, in Chrome |
+| `32-providers` | Other providers of models, the company's own address, and none, also in Chrome |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 
 By hand:

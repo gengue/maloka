@@ -97,3 +97,14 @@ export const READY_ASSISTANTS = ["claudeAgent", "codex", "cursor", "antigravity"
 
 /** The assistant the company pays for: its settings are locked, so there is nothing to change. */
 export const ofCompany = (instanceId: string) => instanceId === "opencode";
+
+/** Whether a chat has a model that the company paid for and does not any more. It goes on with the first one of now. */
+export const noLongerPaid = (
+  instanceId: string,
+  model: string | null | undefined,
+  models: readonly { slug: string }[],
+) =>
+  ofCompany(instanceId) &&
+  models.length > 0 &&
+  /^(openrouter|company)\//.test(model ?? "") &&
+  !models.some(({ slug }) => slug === model);

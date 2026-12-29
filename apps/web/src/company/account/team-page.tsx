@@ -126,7 +126,7 @@ function Team({ id }: { id: number }) {
           <About key={space.about + space.name} space={space} onSaved={() => void reload()} />
           <Memory />
           <Connections />
-          <Keys />
+          {me.ai ? <Keys /> : null}
         </>
       )}
       <UsageOf />

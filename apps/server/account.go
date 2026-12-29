@@ -59,6 +59,10 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 	if err != nil {
 		return err
 	}
+	models, err := a.envs.modelsFor(ctx, using.ID)
+	if err != nil {
+		return err
+	}
 	// Others' spending is not this person's business: for shared limits, only the share used.
 	type limit struct {
 		Kind   string  `json:"kind"`
@@ -75,7 +79,7 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 	}
 	return reply(w, map[string]any{"product": a.Product, "company": company, "name": user.Name, "email": user.Email, "admin": administers(user), "owner": user.Role == "owner", "content": edits(user),
 		"mode": user.Mode, "about": user.About, "profile": user.Profile, "groups": groups, "limits": used,
-		"space": space, "spaces": spaces, "prompts": prompts, "announcement": announcement, "waiting": waiting, "publicLinks": a.PublicLinks, "notices": notices, "screen": screen, "feedbackTo": feedbackTo})
+		"space": space, "spaces": spaces, "prompts": prompts, "announcement": announcement, "waiting": waiting, "publicLinks": a.PublicLinks, "notices": notices, "screen": screen, "feedbackTo": feedbackTo, "ai": len(models) > 0})
 }
 
 func (a *App) changeMe(w http.ResponseWriter, r *http.Request, user db.User) error {

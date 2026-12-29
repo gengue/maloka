@@ -178,6 +178,8 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /company/admin/people/{id}/stop", a.admin(a.stopPerson))
 	m.HandleFunc("DELETE /company/admin/people/{id}/data", a.owner(a.deleteData))
 	m.HandleFunc("GET /company/admin/models", a.admin(a.offeredModels))
+	m.HandleFunc("POST /company/admin/provider", a.admin(a.lookAtProvider))
+	m.HandleFunc("PUT /company/admin/provider", a.admin(a.changeProvider))
 	m.HandleFunc("GET /company/admin/settings", a.admin(a.settings))
 	m.HandleFunc("PUT /company/admin/settings", a.editor(a.changeSettings))
 	m.HandleFunc("POST /company/admin/groups", a.admin(a.addGroup))

@@ -46,6 +46,7 @@ import {
   type Found,
   type Item,
 } from "../shared/api";
+import { me } from "../shared/me";
 import { Avatar, colorOf } from "../shared/avatar";
 import { describe } from "../shared/format";
 import { Look } from "../shared/look";
@@ -141,9 +142,9 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
   };
   const open = catalog.items.find((item) => item.id === shown);
   const make = (kind: (typeof KINDS)[number]["kind"]) =>
-    kind === "bot"
+    kind === "bot" && me.ai
       ? setDescribing(true)
-      : kind === "skill"
+      : kind !== "routine"
         ? setDraft({ ...BLANK, kind })
         : void navigate({ to: "/automations" });
   // One of one's own is made there, where one also says when it runs.

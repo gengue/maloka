@@ -9,17 +9,18 @@ import { primaryServerProvidersAtom } from "../../state/server";
 import { List, Row, Section } from "../shared/parts";
 
 const COMPANY = ProviderInstanceId.make("opencode");
-const PREFIX = "openrouter/";
 
 export type Start = { harness: string; model: string };
 
 /** What new chats begin with: first the harness and then its model, with T3 Code's own picker. */
 export function StartWith({
   start,
+  prefix,
   models,
   onChange,
 }: {
   start: Start;
+  prefix: string;
   /** The company's, the first one first. */
   models: { id: string; name: string }[];
   onChange: (start: Start) => void;
@@ -29,7 +30,10 @@ export function StartWith({
   // Whoever chooses does not need an account in each harness, so here all of them are ready.
   const entries = deriveProviderInstanceEntries(
     providers
-      .filter((one) => one.enabled && one.models.length > 0)
+      .filter(
+        (one) =>
+          one.enabled && one.models.length > 0 && (one.instanceId !== COMPANY || models.length > 0),
+      )
       .map((one) => ({
         ...one,
         installed: true,
@@ -41,23 +45,29 @@ export function StartWith({
     entries.map((one) => [
       one.instanceId,
       one.instanceId === COMPANY
-        ? models.map(({ id, name }) => ({ slug: PREFIX + id, name }))
+        ? models.map(({ id, name }) => ({ slug: prefix + id, name }))
         : one.models,
     ]),
   );
   const own = start.harness !== "";
+  const nothing = !own && models.length === 0;
   if (entries.length === 0) return null;
   return (
     <Section title="New chats start with">
       <List>
         <Row>
           <span className="min-w-0 flex-1 text-muted-foreground">
-            {own ? "Each person signs in with their own account" : "Paid by the company"}
+            {own
+              ? "Each person signs in with their own account"
+              : models.length > 0
+                ? "Paid by the company"
+                : "What each person has"}
           </span>
           <ProviderModelPicker
             environmentId={environmentId}
             activeInstanceId={own ? ProviderInstanceId.make(start.harness) : COMPANY}
-            model={own ? start.model : PREFIX + (models[0]?.id ?? "")}
+            {...(nothing ? { triggerLabel: "Choose" } : {})}
+            model={own ? start.model : prefix + (models[0]?.id ?? "")}
             lockedProvider={null}
             instanceEntries={entries}
             modelOptionsByInstance={options}
@@ -66,7 +76,7 @@ export function StartWith({
             onInstanceModelChange={(harness, model) =>
               onChange({
                 harness,
-                model: harness === COMPANY ? model.slice(PREFIX.length) : model,
+                model: harness === COMPANY ? model.slice(prefix.length) : model,
               })
             }
           />

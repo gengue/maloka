@@ -310,6 +310,7 @@ type Note struct {
 	SaidAt      time.Time   `json:"saidAt"`
 	KeptAt      *time.Time  `json:"keptAt"`
 	ByAssistant bool        `json:"byAssistant"`
+	MeaningBy   string      `json:"meaningBy"`
 }
 
 type Notice struct {

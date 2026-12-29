@@ -39,6 +39,7 @@ type App struct {
 	reached     reached // people's computers that are on
 	profile     *Profile
 	catalogue   catalogue
+	earlier     earlier
 	renewals    singleflight.Group
 	icons       singleflight.Group                                                                    // one choice at a time for each item
 	hookTurns   sync.Map                                                                              // by account, a place for each hook's work at a time
@@ -90,6 +91,8 @@ func connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	if _, set := config.ConnConfig.RuntimeParams["jit"]; !set {
 		config.ConnConfig.RuntimeParams["jit"] = "off"
 	}
+	// Renewing a sign-in holds a connection while the other service answers. pgx's own limit is 4 on a small machine.
+	config.MaxConns = max(config.MaxConns, 20)
 	return pgxpool.NewWithConfig(ctx, config)
 }
 
