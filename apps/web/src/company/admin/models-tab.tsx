@@ -1,9 +1,10 @@
-import { PencilIcon } from "lucide-react";
+import { CircleDollarSignIcon, PencilIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { api, type Offer, type OtherOffer } from "../shared/api";
+import { PriceDialog, priceOf, type Price, type Provider, ProviderSection } from "./provider";
 import { StartWith, type Start } from "./start-with";
 import { failed, List, Note, Row, Section } from "../shared/parts";
 
@@ -14,8 +15,6 @@ const KINDS: Record<string, string> = {
   text: "Text",
 };
 
-const price = (usd: number) => `$${usd.toFixed(2)}`;
-
 type Models = {
   offered: Offer[];
   chosen: string[];
@@ -23,6 +22,10 @@ type Models = {
   more: string[];
   names: Record<string, string>;
   start: Start;
+  provider: Provider;
+  /** How T3 Code calls them: this and then the id. */
+  prefix: string;
+  silent: boolean;
 };
 
 /** Which models people can choose. */
@@ -33,9 +36,11 @@ export function ModelsTab() {
   useEffect(() => void api<Models>("admin/models").then(setData, failed), []);
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
+  const [pricing, setPricing] = useState<Offer>();
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   if (!data) return null;
-  const { chosen, more, names, offered, others, start } = data;
+  const { chosen, more, names, offered, others, start, provider, prefix, silent } = data;
+  const own = provider.kind === "custom";
   // One change at a time, because each one sends the whole list. If the new list does not come, nothing more can be changed here.
   const change = async (what: object) => {
     setSaving(true);
@@ -47,9 +52,10 @@ export function ModelsTab() {
       return;
     }
     setRenaming(undefined);
+    setPricing(undefined);
     await load().then(() => setSaving(false), failed);
   };
-  const save = (models: string[]) => void change({ models });
+  const save = (models: string[], prices?: Record<string, Price>) => change({ models, prices });
   const saveMore = (moreModels: string[]) => void change({ moreModels });
   const words = search.trim().toLowerCase();
   const found = [
@@ -80,7 +86,9 @@ export function ModelsTab() {
         {model ? (
           <span className="block truncate text-muted-foreground text-xs tabular-nums">
             {names[id] ? `${model.name} · ` : ""}
-            {price(model.input)} in, {price(model.output)} out
+            {model.input === null || model.output === null
+              ? null
+              : priceOf({ input: model.input, output: model.output })}
           </span>
         ) : null}
       </span>
@@ -88,8 +96,10 @@ export function ModelsTab() {
   };
   return (
     <fieldset disabled={saving} className="contents">
+      <ProviderSection provider={provider} silent={silent} onChanged={load} />
       <StartWith
         start={start}
+        prefix={prefix}
         models={chosen.map((id) => ({
           id,
           name: names[id] ?? offered.find((one) => one.id === id)?.name ?? id,
@@ -102,112 +112,138 @@ export function ModelsTab() {
           )
         }
       />
-      <Section
-        title="Paid by the company"
-        about="Prices are for a million tokens, about 750,000 words."
-      >
-        <List>
-          {chosen.map((id) =>
-            renaming?.id === id ? (
-              <Row key={id}>
-                <form
-                  className="flex w-full items-center gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void change({ modelNames: { [id]: renaming.name } });
-                  }}
-                >
-                  <Input
-                    autoFocus
-                    aria-label="Name"
-                    placeholder={offered.find((one) => one.id === id)?.name ?? id}
-                    maxLength={60}
-                    value={renaming.name}
-                    onChange={(event) => setRenaming({ id, name: event.target.value })}
-                  />
-                  <Button size="sm" variant="ghost" onClick={() => setRenaming(undefined)}>
-                    Cancel
-                  </Button>
-                  <Button size="sm" type="submit">
-                    Save
-                  </Button>
-                </form>
-              </Row>
+      {provider.kind === "none" ? null : (
+        <>
+          <Section
+            title="Paid by the company"
+            about="Prices are for a million tokens, about 750,000 words."
+          >
+            <List>
+              {chosen.map((id) =>
+                renaming?.id === id ? (
+                  <Row key={id}>
+                    <form
+                      className="flex w-full items-center gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void change({ modelNames: { [id]: renaming.name } });
+                      }}
+                    >
+                      <Input
+                        autoFocus
+                        aria-label="Name"
+                        placeholder={offered.find((one) => one.id === id)?.name ?? id}
+                        maxLength={60}
+                        value={renaming.name}
+                        onChange={(event) => setRenaming({ id, name: event.target.value })}
+                      />
+                      <Button size="sm" variant="ghost" onClick={() => setRenaming(undefined)}>
+                        Cancel
+                      </Button>
+                      <Button size="sm" type="submit">
+                        Save
+                      </Button>
+                    </form>
+                  </Row>
+                ) : (
+                  <Row key={id}>
+                    {about(id)}
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={`Rename ${id}`}
+                      title="Rename"
+                      onClick={() => setRenaming({ id, name: names[id] ?? "" })}
+                    >
+                      <PencilIcon />
+                    </Button>
+                    {own ? (
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={`Price of ${id}`}
+                        title="Price"
+                        onClick={() => setPricing(offered.find((one) => one.id === id))}
+                      >
+                        <CircleDollarSignIcon />
+                      </Button>
+                    ) : null}
+                    {chosen.length > 1 ? (
+                      <Button
+                        size="sm"
+                        variant="ghost-destructive"
+                        aria-label={`Remove ${id}`}
+                        onClick={() => void save(chosen.filter((one) => one !== id))}
+                      >
+                        Remove
+                      </Button>
+                    ) : null}
+                  </Row>
+                ),
+              )}
+            </List>
+          </Section>
+          {more.length > 0 ? (
+            <Section title="Not for chats" about="Assistants and other programs can call them.">
+              <List>
+                {more.map((id) => (
+                  <Row key={id}>
+                    {aboutOther(id)}
+                    <Button
+                      size="sm"
+                      variant="ghost-destructive"
+                      aria-label={`Remove ${id}`}
+                      onClick={() => saveMore(more.filter((one) => one !== id))}
+                    >
+                      Remove
+                    </Button>
+                  </Row>
+                ))}
+              </List>
+            </Section>
+          ) : null}
+          <Section title="Add a model">
+            <Input
+              type="search"
+              aria-label="Search models"
+              placeholder="Search models"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {words === "" ? null : found.length === 0 ? (
+              <Note>Nothing found</Note>
             ) : (
-              <Row key={id}>
-                {about(id)}
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={`Rename ${id}`}
-                  title="Rename"
-                  onClick={() => setRenaming({ id, name: names[id] ?? "" })}
-                >
-                  <PencilIcon />
-                </Button>
-                {chosen.length > 1 ? (
-                  <Button
-                    size="sm"
-                    variant="ghost-destructive"
-                    aria-label={`Remove ${id}`}
-                    onClick={() => save(chosen.filter((one) => one !== id))}
-                  >
-                    Remove
-                  </Button>
-                ) : null}
-              </Row>
-            ),
-          )}
-        </List>
-      </Section>
-      {more.length > 0 ? (
-        <Section title="Not for chats" about="Assistants and other programs can call them.">
-          <List>
-            {more.map((id) => (
-              <Row key={id}>
-                {aboutOther(id)}
-                <Button
-                  size="sm"
-                  variant="ghost-destructive"
-                  aria-label={`Remove ${id}`}
-                  onClick={() => saveMore(more.filter((one) => one !== id))}
-                >
-                  Remove
-                </Button>
-              </Row>
-            ))}
-          </List>
-        </Section>
-      ) : null}
-      <Section title="Add a model">
-        <Input
-          type="search"
-          aria-label="Search models"
-          placeholder="Search models"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
+              <List>
+                {found.slice(0, 20).map((one) => (
+                  <Row key={one.id}>
+                    {"gives" in one ? aboutOther(one.id) : about(one.id)}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        "gives" in one
+                          ? saveMore([...more, one.id])
+                          : own
+                            ? setPricing(one)
+                            : void save([...chosen, one.id])
+                      }
+                    >
+                      Add
+                    </Button>
+                  </Row>
+                ))}
+              </List>
+            )}
+          </Section>
+        </>
+      )}
+      {pricing ? (
+        <PriceDialog
+          model={pricing}
+          onSave={(price) => save([...new Set([...chosen, pricing.id])], { [pricing.id]: price })}
+          onClose={() => setPricing(undefined)}
         />
-        {words === "" ? null : found.length === 0 ? (
-          <Note>Nothing found</Note>
-        ) : (
-          <List>
-            {found.slice(0, 20).map((one) => (
-              <Row key={one.id}>
-                {"gives" in one ? aboutOther(one.id) : about(one.id)}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    "gives" in one ? saveMore([...more, one.id]) : save([...chosen, one.id])
-                  }
-                >
-                  Add
-                </Button>
-              </Row>
-            ))}
-          </List>
-        )}
-      </Section>
+      ) : null}
     </fieldset>
   );
 }

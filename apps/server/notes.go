@@ -34,9 +34,8 @@ const (
 	noteLength   = 600 // characters
 	notesFound   = 10
 
-	// Changing either makes the numbers of the notes that are there useless: empty notes.meaning with it.
-	meaningModel = "qwen/qwen3-embedding-8b"
-	meaningSize  = 512
+	// Changing it makes the numbers of the notes that are there useless: empty notes.meaning with it.
+	meaningSize = 512
 )
 
 // ---- What assistants are told ----
@@ -119,6 +118,11 @@ func (a *App) recall(ctx context.Context, account db.User, teams []db.UserGroups
 	if err != nil || len(notes) == 0 {
 		return "Nothing found.", err
 	}
+	provider, err := a.modelProvider(ctx, a.q)
+	if err != nil {
+		return "", err
+	}
+	comparable(notes, provider)
 	// Notes that were saved while the provider did not answer get their numbers now.
 	texts, missing := []string{"Instruct: Find the saved notes that help answer the request\nQuery: " + query}, []int{}
 	for i, n := range notes {
@@ -126,11 +130,11 @@ func (a *App) recall(ctx context.Context, account db.User, teams []db.UserGroups
 			texts, missing = append(texts, n.Text), append(missing, i)
 		}
 	}
-	meanings := a.meanings(ctx, account, texts)
+	meanings := a.meanings(ctx, provider, account, texts)
 	for at, i := range missing {
 		if meanings[at+1] != nil {
 			notes[i].Meaning = meanings[at+1]
-			if err := a.q.SetMeaning(ctx, db.SetMeaningParams{ID: notes[i].ID, Meaning: notes[i].Meaning}); err != nil {
+			if err := a.q.SetMeaning(ctx, db.SetMeaningParams{ID: notes[i].ID, Meaning: notes[i].Meaning, MeaningBy: meaningModels[provider.Kind]}); err != nil {
 				return "", err
 			}
 		}
@@ -266,9 +270,22 @@ func likeness(a, b []byte) float64 {
 	return float64(both) / math.Sqrt(float64(left)*float64(right))
 }
 
+// comparable leaves only the numbers that the provider's model gave.
+func comparable(notes []db.NotesForRow, p Provider) {
+	for i := range notes {
+		if notes[i].MeaningBy != meaningModels[p.Kind] {
+			notes[i].Meaning = nil
+		}
+	}
+}
+
 // meanings asks for the numbers of some texts. Without an answer they are nil, and the words have to do.
-func (a *App) meanings(ctx context.Context, account db.User, texts []string) [][]byte {
+func (a *App) meanings(ctx context.Context, p Provider, account db.User, texts []string) [][]byte {
 	out := make([][]byte, len(texts))
+	model := meaningModels[p.Kind]
+	if model == "" { // it has none
+		return out
+	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var answer struct {
@@ -277,14 +294,15 @@ func (a *App) meanings(ctx context.Context, account db.User, texts []string) [][
 			Embedding []float64
 		}
 	}
-	if err := a.askProvider(ctx, account, "embeddings", meaningModel, map[string]any{"input": texts, "dimensions": meaningSize}, &answer); err != nil {
+	if err := a.askProvider(ctx, p, account, "embeddings", model, map[string]any{"input": texts, "dimensions": meaningSize}, &answer); err != nil {
 		log.Println("memory:", err)
 		return out
 	}
 	for _, d := range answer.Data {
-		if d.Index < 0 || d.Index >= len(out) || len(d.Embedding) != meaningSize {
+		if d.Index < 0 || d.Index >= len(out) || len(d.Embedding) < meaningSize {
 			continue
 		}
+		d.Embedding = d.Embedding[:meaningSize] // of these models the first numbers say the most, so a longer list can be cut
 		most := 0.0
 		for _, x := range d.Embedding {
 			most = max(most, math.Abs(x))
@@ -411,9 +429,14 @@ func (a *App) tidyNotes(ctx context.Context, user db.User, id int64) error {
 	if at < 0 {
 		return nil // already gone
 	}
+	provider, err := a.modelProvider(ctx, a.q)
+	if err != nil {
+		return err
+	}
+	comparable(all, provider)
 	note := all[at]
-	if note.Meaning = a.meanings(ctx, user, []string{note.Text})[0]; note.Meaning != nil {
-		if err := a.q.SetMeaning(ctx, db.SetMeaningParams{ID: id, Meaning: note.Meaning}); err != nil {
+	if note.Meaning = a.meanings(ctx, provider, user, []string{note.Text})[0]; note.Meaning != nil {
+		if err := a.q.SetMeaning(ctx, db.SetMeaningParams{ID: id, Meaning: note.Meaning, MeaningBy: meaningModels[provider.Kind]}); err != nil {
 			return err
 		}
 	}
@@ -524,24 +547,37 @@ var errNoJSON = errors.New("the model did not answer in JSON")
 func (a *App) askJSON(ctx context.Context, user db.User, task string, about, into any) error {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute) // some think for long
 	defer cancel()
-	models, err := a.modelsFor(ctx, user.ID)
+	p, models, err := a.allowedNow(ctx, user)
 	if err != nil {
 		return err
 	}
-	if len(models) == 0 {
-		return errors.New("there is no model")
-	}
-	return a.askModel(ctx, user, models[0], task, about, into)
+	return a.askModel(ctx, p, user, models[0], task, about, into)
 }
 
-func (a *App) askModel(ctx context.Context, user db.User, model, task string, about, into any) error {
+var errNoAI = problem{http.StatusConflict, "There is no model you may use."}
+
+// allowedNow are the provider and at least one model that the person may use.
+func (a *App) allowedNow(ctx context.Context, user db.User) (Provider, []string, error) {
+	p, err := a.modelProvider(ctx, a.q)
+	if err != nil {
+		return p, nil, err
+	}
+	models, _, err := a.allowedOf(ctx, p, user.ID)
+	if err == nil && len(models) == 0 {
+		err = errNoAI
+	}
+	return p, models, err
+}
+
+func (a *App) askModel(ctx context.Context, p Provider, user db.User, model, task string, about, into any) error {
 	var answer struct {
 		Choices []struct{ Message struct{ Content string } }
 	}
-	err := a.askProvider(ctx, user, "chat/completions", model, map[string]any{
-		"messages": []map[string]string{{"role": "system", "content": task}, {"role": "user", "content": string(encode(about))}},
-		"provider": map[string]string{"data_collection": "deny"}, // only where it is not kept
-	}, &answer)
+	body := map[string]any{"messages": []map[string]string{{"role": "system", "content": task}, {"role": "user", "content": string(encode(about))}}}
+	if p.Kind == openRouter {
+		body["provider"] = map[string]string{"data_collection": "deny"} // only where it is not kept
+	}
+	err := a.askProvider(ctx, p, user, "chat/completions", model, body, &answer)
 	if err != nil {
 		return err
 	}
@@ -563,23 +599,25 @@ func (a *App) askModel(ctx context.Context, user db.User, model, task string, ab
 type spentKey struct{}
 
 // askProvider makes a short call for the platform itself, on the account's limits.
-func (a *App) askProvider(ctx context.Context, account db.User, path, model string, body map[string]any, into any) error {
+func (a *App) askProvider(ctx context.Context, p Provider, account db.User, path, model string, body map[string]any, into any) error {
 	body["model"] = model
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", a.OpenRouterURL+"/api/v1/"+path, bytes.NewReader(raw))
+	about, err := a.priced(ctx, p, model)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+a.OpenRouterKey)
-	req.Header.Set("Content-Type", "application/json")
-	held, err := a.hold(ctx, account.ID, model, raw, nil)
+	req, err := p.request(ctx, "POST", path, bytes.NewReader(raw), false)
+	if err != nil {
+		return err
+	}
+	held, err := a.hold(ctx, account.ID, about, raw, nil)
 	if err != nil {
 		return fmt.Errorf("user %d: %w", account.ID, err)
 	}
-	res, err := a.askHeld(req, held)
+	res, err := a.askHeld(p.client(), req, held)
 	if err != nil {
 		return err
 	}
@@ -590,16 +628,27 @@ func (a *App) askProvider(ctx context.Context, account db.User, path, model stri
 	if raw, err = io.ReadAll(io.LimitReader(res.Body, 8<<20)); err != nil {
 		return err
 	}
+	settle := func(u usage, usd float64) {
+		a.settle(ctx, held, u, usd)
+		if spent, ok := ctx.Value(spentKey{}).(*float64); ok {
+			*spent += usd
+		}
+	}
+	if p.Kind != openRouter {
+		counts := &meter{}
+		counts.Write(raw)
+		if u, usd, ok := about.paid(counts); ok {
+			settle(u, usd)
+		}
+		return json.Unmarshal(raw, into)
+	}
 	var paid struct{ Usage *usage }
 	if err := json.Unmarshal(raw, &paid); err != nil {
 		return err
 	}
 	if paid.Usage != nil {
-		if usd, known := a.costOf(ctx, model, *paid.Usage); known {
-			a.settle(ctx, held, *paid.Usage, usd)
-			if spent, ok := ctx.Value(spentKey{}).(*float64); ok {
-				*spent += usd
-			}
+		if usd, known := a.costOf(ctx, p, model, *paid.Usage); known {
+			settle(*paid.Usage, usd)
 		}
 	}
 	return json.Unmarshal(raw, into)

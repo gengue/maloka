@@ -25,11 +25,11 @@ Maloka gives each person's assistant a container of its own and keeps the keys o
 
 ## Keys
 
-- The model key stays on the server. An assistant has a pass that works only through Maloka and stops working when the person's access is removed.
-- Keys and sign-ins of connections, programs and chat apps are encrypted in the database with `APP_SECRET`. They never enter an assistant's container.
+- The key of the [model provider](../admin/tools.md#model-provider) stays on the server, and nobody can read it in Maloka, administrators neither. It is never sent to another address than the one it was given for. An assistant has a pass that works only through Maloka and stops working when the person's access is removed.
+- Keys and sign-ins of the model provider, connections, programs and chat apps are encrypted in the database with `APP_SECRET`. They never enter an assistant's container.
 - Sessions and API keys are stored only as hashes. A session ends 30 days after its last use.
 - Closing someone's company account does not end the sessions they have. [Remove their access](../admin/people.md) in Maloka too, which ends them at once.
-- `.env` holds `APP_SECRET`, the model key, the sign-in secret, and the passwords of the database and the backups. Let only the server's administrator read it.
+- `.env` holds `APP_SECRET`, the sign-in secret, OpenRouter's key if you wrote it there, and the passwords of the database and the backups. Let only the server's administrator read it.
 - [Other servers](servers.md) have a pass of their own and never get the database, `APP_SECRET` or the model key. While a copy is made, they hold the keys
   of the place for backups, and a password that only opens their own copies. Those keys can delete the copies of everyone.
 - Exception: a person's own Claude or ChatGPT subscription is signed in inside their assistant, and its key is in their files.

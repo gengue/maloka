@@ -158,10 +158,30 @@ messages and messages over 25 MB get no answer.
 
 **Admin**, **Models** decides which models the company pays for.
 
+### Model provider
+
+Under **Provider**, **Change** says who answers. There is one at a time, and Maloka asks it for its models before it saves.
+
+| Provider | What to know |
+| --- | --- |
+| **OpenRouter** | Models of nearly every maker with one key. The only one here with models for images and rerank |
+| **OpenAI**, **Anthropic**, **Gemini** | Your key of that maker. Maloka counts the cost of each call with the prices of [models.dev](https://models.dev), and offers only models that have one |
+| **Another address** | Any that speaks as OpenAI does (`/chat/completions` and `/models`), such as a gateway like LiteLLM, or a model on your own servers with vLLM or Ollama. Write what each model costs, or 0: limits count with it. Without https, only on a private network |
+| **Nobody** | Each person signs in to [their own account](../guide/connections.md#your-own-claude-or-chatgpt-subscription) |
+
+With **Nobody**, what works in the company's name is off: chat apps, webhooks, emails that start a task, [API](../develop/api.md) keys, AI in apps, drafts of bots and skills, and learning from
+chats. Chats, automations at set times and the memory that people write go on, and memory is then found by its words only.
+
+When you change it, assistants start again as soon as they finish what they are doing. Chats go on with the first model of the new list, and so do automations that used one of the company's. The
+lists of [teams](people.md#teams) name models of one provider: a team with a list has none of the new ones until you choose them. Each provider's list is kept for when you go back.
+
+### The list
+
 - **New chats start with** sets the tool and model that a new chat begins with. If you choose one that people use with their own Claude or ChatGPT account, each person has to sign in to it.
 - **Paid by the company** lists the models people can choose, with prices for a million tokens. **Rename** gives a model a name people understand.
+- The price of a model at **another address** can be changed beside its name.
 - **Add a model** searches what the provider offers. For chats it only finds models that can use tools.
-- **Not for chats** has the models for images, embeddings and rerank. Assistants, and programs that use the [API](../develop/api.md), can call them.
+- **Not for chats** has the models for images, embeddings and rerank, if the provider has them. Assistants, and programs that use the [API](../develop/api.md), can call them.
 
 The first model on the list also does work in the background, such as reading chat groups for the company's memory, and is the one that apps use. Choose one that is good and not too expensive.
 

@@ -50,7 +50,9 @@ type model struct {
 	About      struct {
 		Outputs []string `json:"output_modalities"`
 	} `json:"architecture"`
-	raw json.RawMessage
+	Rates   []rates `json:"rates,omitempty"`   // of direct providers, which do not say what a call cost
+	Context int     `json:"context,omitempty"` // tokens, if an address of the company's own says it
+	raw     json.RawMessage
 }
 
 // gives says whether any of these is among what the model answers with.
@@ -60,21 +62,33 @@ func (m model) gives(kinds ...string) bool {
 
 // prices are in dollars for one token.
 func (m model) prices() (input, output float64) {
+	if len(m.Rates) > 0 {
+		return m.Rates[0].Input, m.Rates[0].Output
+	}
 	input, _ = strconv.ParseFloat(m.Pricing.Prompt, 64)
 	output, _ = strconv.ParseFloat(m.Pricing.Completion, 64)
 	return input, output
 }
 
+// described is what programs that ask for the list get.
+func (m model) described() json.RawMessage {
+	if m.raw != nil {
+		return m.raw
+	}
+	return encode(map[string]string{"id": m.ID, "object": "model", "name": m.Name})
+}
+
 // catalogue keeps the provider's list of models for a while.
 type catalogue struct {
 	mu     sync.Mutex
+	of     Provider
 	models []model
-	at     time.Time
-	asking bool // for a new list, while the old one is in use
+	next   time.Time // when it is old
+	asking bool      // for a new list, while the old one is in use
 }
 
 func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	pass := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	pass := passIn(r)
 	var user db.User
 	var ok bool
 	var app *db.ProgramRow
@@ -125,27 +139,33 @@ func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusForbidden, "This app is not allowed to use AI")
 		return
 	}
-	models, err := p.modelsFor(r.Context(), user.ID)
+	provider, err := p.modelProvider(r.Context(), p.q) // from here on this one, even if another one is chosen meanwhile
 	if err != nil {
 		log.Println("models:", err)
 		refuse(w, http.StatusInternalServerError, "Try again")
 		return
 	}
-	more, err := p.moreModelsFor(r.Context(), user.ID)
+	models, more, err := p.allowedOf(r.Context(), provider, user.ID)
 	if err != nil {
 		log.Println("models:", err)
 		refuse(w, http.StatusInternalServerError, "Try again")
 		return
 	}
 	call, isCall := modelCalls[r.URL.Path]
+	how := modelCall{path: call}
+	if isCall {
+		isCall = provider.calls(call)
+	} else if !p.alone && app == nil { // assistants only
+		how, isCall = provider.nativeCall(r.URL.Path)
+	}
 	switch {
 	case r.Method == "GET" && (r.URL.Path == "/api/v1/models" || r.URL.Path == "/api/v1/models/user"):
 		if p.alone { // an assistant would offer them for its chats
 			models = slices.Concat(models, more)
 		}
-		p.models(w, r, models)
+		p.models(w, r, provider, models)
 	case r.Method == "POST" && isCall:
-		p.call(w, r, user, app, slices.Concat(models, more), call)
+		p.call(w, r, user, app, provider, slices.Concat(models, more), how)
 	default:
 		refuse(w, http.StatusNotFound, "Not available")
 	}
@@ -157,24 +177,32 @@ func refuse(w http.ResponseWriter, status int, message string) {
 	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": status, "message": message}})
 }
 
-// modelsFor joins the lists of the person's groups. Without any, the company's list applies.
-func (a *App) modelsFor(ctx context.Context, id int64) ([]string, error) {
+// allowedOf joins the lists of the person's groups. Without any, the company's applies. "More" are those that assistants do not
+// offer: for images, embeddings and the like.
+func (a *App) allowedOf(ctx context.Context, p Provider, id int64) (models, more []string, err error) {
 	groups, err := a.q.UserGroups(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	models, err := a.envs.AllModels(ctx)
-	return allowedTo(groups, models), err
+	if models, err = a.envs.modelsOf(ctx, p.Kind); err != nil {
+		return nil, nil, err
+	}
+	more, err = a.envs.moreModelsOf(ctx, p.Kind)
+	return allowedTo(groups, models), allowedTo(groups, more), err
 }
 
-// moreModelsFor are those that assistants do not offer: for images, embeddings and the like.
-func (a *App) moreModelsFor(ctx context.Context, id int64) ([]string, error) {
-	groups, err := a.q.UserGroups(ctx, id)
+// modelsFor are those that a person's chats can use, as T3 Code calls them.
+func (e *Environments) modelsFor(ctx context.Context, id int64) ([]string, error) {
+	p, err := e.modelProvider(ctx, e.q)
 	if err != nil {
 		return nil, err
 	}
-	models, err := a.envs.MoreModels(ctx)
-	return allowedTo(groups, models), err
+	groups, err := e.q.UserGroups(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	models, err := e.modelsOf(ctx, p.Kind)
+	return p.named(allowedTo(groups, models)), err
 }
 
 func allowedTo(groups []db.UserGroupsRow, models []string) []string {
@@ -190,8 +218,8 @@ func allowedTo(groups []db.UserGroupsRow, models []string) []string {
 	return slices.DeleteFunc(slices.Clone(models), func(m string) bool { return !slices.Contains(allowed, m) })
 }
 
-func (p *ModelProxy) models(w http.ResponseWriter, r *http.Request, allowed []string) {
-	all, err := p.catalogue.list(r.Context(), p.OpenRouterURL)
+func (p *ModelProxy) models(w http.ResponseWriter, r *http.Request, provider Provider, allowed []string) {
+	all, err := p.offeredBy(r.Context(), provider)
 	if err != nil {
 		log.Println("models:", err)
 		refuse(w, http.StatusBadGateway, "The model provider does not answer")
@@ -200,65 +228,89 @@ func (p *ModelProxy) models(w http.ResponseWriter, r *http.Request, allowed []st
 	out := []json.RawMessage{}
 	for _, m := range all {
 		if slices.Contains(allowed, m.ID) {
-			out = append(out, m.raw)
+			out = append(out, m.described())
 		}
 	}
 	reply(w, map[string]any{"data": out})
 }
 
-// list only makes people wait the first time. Later, the old list is in use until there is a new one, for what calls cost too.
-func (c *catalogue) list(ctx context.Context, provider string) ([]model, error) {
+// offeredBy only makes people wait the first time. Later, the old list is in use until there is a new one, for what calls cost too.
+func (a *App) offeredBy(ctx context.Context, p Provider) ([]model, error) {
+	c := &a.catalogue
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.turnTo(p)
 	if len(c.models) == 0 {
-		list, err := readModels(ctx, provider)
+		c.models = a.lastOffers(ctx, p)
+	}
+	if len(c.models) == 0 {
+		list, err := a.readOffers(ctx, p)
 		if err == nil {
-			c.models, c.at = list, time.Now()
+			c.keep(list)
 		}
 		return list, err
 	}
-	c.refresh(ctx, provider)
+	a.refresh(ctx)
 	return c.models, nil
 }
 
-// known is the list as it is now, maybe empty, for who cannot wait for the provider.
-func (c *catalogue) known(ctx context.Context, provider string) []model {
+// knownModels is the list as it is now, maybe empty, for who cannot wait for the provider.
+func (a *App) knownModels(ctx context.Context, p Provider) []model {
+	c := &a.catalogue
 	if !c.mu.TryLock() {
 		return nil
 	}
 	defer c.mu.Unlock()
-	c.refresh(ctx, provider)
+	c.turnTo(p)
+	a.refresh(ctx)
 	return c.models
 }
 
-// refresh asks for a new list in the background if this one is old. Whoever calls it has the lock.
-func (c *catalogue) refresh(ctx context.Context, provider string) {
-	if time.Since(c.at) >= 10*time.Minute && !c.asking {
-		c.asking = true
-		go c.renew(context.WithoutCancel(ctx), provider)
+// turnTo forgets the list of another provider. Whoever calls it has the lock.
+func (c *catalogue) turnTo(p Provider) {
+	if c.of != p {
+		c.of, c.models, c.next, c.asking = p, nil, time.Time{}, false
 	}
 }
 
-func (c *catalogue) renew(ctx context.Context, provider string) {
-	list, err := readModels(ctx, provider)
+// refresh asks for a new list in the background if this one is old. Whoever calls it has the lock.
+func (a *App) refresh(ctx context.Context) {
+	if c := &a.catalogue; time.Now().After(c.next) && !c.asking {
+		c.asking = true
+		go a.renew(context.WithoutCancel(ctx), c.of)
+	}
+}
+
+func (a *App) renew(ctx context.Context, p Provider) {
+	list, err := a.readOffers(ctx, p)
+	c := &a.catalogue
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.of != p { // it is another one's turn now
+		return
+	}
 	c.asking = false
 	if err != nil {
 		log.Println("models:", err)
-		c.at = time.Now().Add(-9 * time.Minute) // it asks again in a minute
+		c.next = time.Now().Add(time.Minute)
 		return
 	}
-	c.models, c.at = list, time.Now()
+	c.keep(list)
 }
 
-func readModels(ctx context.Context, provider string) ([]model, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", provider+"/api/v1/models?output_modalities=all", nil)
+func (c *catalogue) keep(list []model) {
+	c.models, c.next = list, time.Now().Add(10*time.Minute)
+	if len(list) > 0 && len(list[0].Rates) > 0 { // models.dev is large, and changes little
+		c.next = time.Now().Add(6 * time.Hour)
+	}
+}
+
+func readModels(ctx context.Context, p Provider) ([]model, error) {
+	req, err := p.request(ctx, "GET", "models?output_modalities=all", nil, false)
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Del("Authorization") // it is public
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -272,32 +324,44 @@ func readModels(ctx context.Context, provider string) ([]model, error) {
 	for _, raw := range body.Data {
 		m := model{raw: raw}
 		if json.Unmarshal(raw, &m) == nil {
+			m.Rates, m.Context = nil, 0
 			list = append(list, m)
 		}
 	}
 	if len(list) == 0 {
-		return nil, errors.New("the provider lists no models")
+		return nil, errNoModels
 	}
 	return list, nil
 }
 
-func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, app *db.ProgramRow, allowed []string, path string) {
+func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, app *db.ProgramRow, provider Provider, allowed []string, how modelCall) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
 	if err != nil {
 		refuse(w, http.StatusRequestEntityTooLarge, "The request is too large")
 		return
 	}
 	var body map[string]json.RawMessage
-	var model string
-	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(body["model"], &model) != nil {
+	model := how.model
+	if json.Unmarshal(raw, &body) != nil || body == nil || model == "" && json.Unmarshal(body["model"], &model) != nil {
 		refuse(w, http.StatusBadRequest, "The request is not valid")
 		return
 	}
-	// Both name further models, which would go around the list.
-	delete(body, "models")
-	delete(body, "preset")
+	if provider.Kind == openRouter {
+		// Both name further models, which would go around the list.
+		delete(body, "models")
+		delete(body, "preset")
+	} else if err := provider.clean(how.speaks, raw, body); err != nil {
+		refuse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if !slices.Contains(allowed, model) {
 		refuse(w, http.StatusForbidden, "This model is not allowed")
+		return
+	}
+	about, err := p.priced(r.Context(), provider, model)
+	if err != nil {
+		log.Println("models:", err)
+		refuse(w, http.StatusBadGateway, "This model is not available now")
 		return
 	}
 	var program *int64
@@ -318,8 +382,11 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 		}
 	}
 
+	if provider.Kind != openRouter && how.path == "chat/completions" && string(body["stream"]) == "true" {
+		body["stream_options"] = json.RawMessage(`{"include_usage":true}`) // or it would not say what it took
+	}
 	raw, _ = json.Marshal(body)
-	held, err := p.hold(r.Context(), user.ID, model, raw, program)
+	held, err := p.hold(r.Context(), user.ID, about, raw, program)
 	if errors.Is(err, errLimit) || errors.Is(err, errAppLimit) {
 		refuse(w, http.StatusPaymentRequired, err.Error())
 		return
@@ -332,15 +399,20 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 	// The call goes on if the person closes the page, because it is paid for and its cost comes at the end.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "POST", p.OpenRouterURL+"/api/v1/"+path, bytes.NewReader(raw))
+	req, err := provider.request(ctx, "POST", how.path, bytes.NewReader(raw), how.speaks != common)
 	if err != nil {
 		p.release(ctx, held)
 		refuse(w, http.StatusInternalServerError, "Try again")
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+p.OpenRouterKey)
-	req.Header.Set("Content-Type", "application/json")
-	res, err := p.askHeld(req, held)
+	if how.speaks == messages { // which of its newer abilities the assistant uses
+		for _, name := range []string{"Anthropic-Version", "Anthropic-Beta"} {
+			if v := r.Header.Values(name); len(v) > 0 {
+				req.Header[name] = v
+			}
+		}
+	}
+	res, err := p.askHeld(provider.client(), req, held)
 	if err != nil {
 		log.Println("model call:", err)
 		refuse(w, http.StatusBadGateway, "The model provider does not answer")
@@ -351,12 +423,14 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 	w.WriteHeader(res.StatusCode)
 	flush := http.NewResponseController(w)
 	var head, tail []byte // the cost comes after a picture or before it
+	counts := &meter{off: provider.Kind == openRouter, speaks: how.speaks, stream: strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream")}
 	chunk := make([]byte, 32<<10)
 	for {
 		n, err := res.Body.Read(chunk)
 		if n > 0 {
 			w.Write(chunk[:n])
 			flush.Flush()
+			counts.Write(chunk[:n])
 			head = append(head, chunk[:min(n, 64<<10-len(head))]...)
 			if tail = append(tail, chunk[:n]...); len(tail) > 128<<10 {
 				tail = slices.Clone(tail[len(tail)-64<<10:])
@@ -370,6 +444,14 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 		log.Printf("model call of user %d: %d", user.ID, res.StatusCode)
 		return
 	}
+	if provider.Kind != openRouter {
+		if u, usd, ok := about.paid(counts); ok {
+			p.settle(ctx, held, u, usd)
+		} else {
+			log.Println("model call: no usage reported by", model)
+		}
+		return
+	}
 	u, ok := lastUsage(tail)
 	if !ok {
 		u, ok = lastUsage(head)
@@ -378,7 +460,7 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 		log.Println("model call: no usage reported by", model)
 		return
 	}
-	if usd, known := p.costOf(ctx, model, u); known {
+	if usd, known := p.costOf(ctx, provider, model, u); known {
 		p.settle(ctx, held, u, usd)
 	}
 }
@@ -393,13 +475,9 @@ var (
 // hold writes a call down before it is made, with what it may cost, so that many at once cannot go over a limit.
 // It stays that way if the real cost never comes or cannot be saved.
 // ponytail: the last call can go over, and so can those that cost more than the latest ones, by the difference.
-func (a *App) hold(ctx context.Context, user int64, name string, request []byte, program *int64) (id int64, err error) {
-	least := 0.0
-	known := a.catalogue.known(ctx, a.OpenRouterURL)
-	if at := slices.IndexFunc(known, func(m model) bool { return m.ID == name }); at >= 0 {
-		input, _ := known[at].prices()
-		least = max(0, input*float64(len(inline.ReplaceAll(request, nil))/4)) // about four letters a token
-	}
+func (a *App) hold(ctx context.Context, user int64, m model, request []byte, program *int64) (id int64, err error) {
+	input, _ := m.prices()
+	least := max(0, input*float64(len(inline.ReplaceAll(request, nil))/4)) // about four letters a token
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
 		if err := q.LockSpending(ctx); err != nil {
@@ -419,7 +497,7 @@ func (a *App) hold(ctx context.Context, user int64, name string, request []byte,
 				return errAppLimit
 			}
 		}
-		id, err = q.HoldUsage(ctx, db.HoldUsageParams{UserID: user, Model: name, LeastUsd: least, ProgramID: program})
+		id, err = q.HoldUsage(ctx, db.HoldUsageParams{UserID: user, Model: m.ID, LeastUsd: least, ProgramID: program})
 		return err
 	})
 	return id, err
@@ -432,12 +510,12 @@ func (a *App) settle(ctx context.Context, id int64, u usage, usd float64) {
 }
 
 // askHeld makes the call that was held. If it never reached the provider it costs nothing, but without an answer it may have been paid for.
-func (a *App) askHeld(req *http.Request, held int64) (*http.Response, error) {
+func (a *App) askHeld(client *http.Client, req *http.Request, held int64) (*http.Response, error) {
 	var sent atomic.Bool
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
 		WroteRequest: func(wrote httptrace.WroteRequestInfo) { sent.Store(wrote.Err == nil) },
 	}))
-	res, err := http.DefaultClient.Do(req)
+	res, err := client.Do(req)
 	unsent := err != nil && !sent.Load() && req.Context().Err() == nil // when it ran out of time, nobody knows
 	if unsent || (err == nil && res.StatusCode != http.StatusOK) {
 		a.release(req.Context(), held)
@@ -474,12 +552,12 @@ type usage struct {
 
 // costOf is what the provider says a call cost. Some answers, such as embeddings, may only say how many tokens it took,
 // and then it is what they cost on the provider's list.
-func (a *App) costOf(ctx context.Context, id string, u usage) (usd float64, ok bool) {
+func (a *App) costOf(ctx context.Context, p Provider, id string, u usage) (usd float64, ok bool) {
 	if u.Cost != nil {
 		return *u.Cost, true
 	}
 	log.Println("model call: no cost reported by", id)
-	known, err := a.catalogue.list(ctx, a.OpenRouterURL)
+	known, err := a.offeredBy(ctx, p)
 	if err != nil {
 		log.Println("models:", err)
 		return 0, false
@@ -492,6 +570,19 @@ func (a *App) costOf(ctx context.Context, id string, u usage) (usd float64, ok b
 	unit, _ := strconv.ParseFloat(known[at].Pricing.Request, 64)
 	tokens := cmp.Or(u.Input, u.Total-u.Output)
 	return float64(tokens)*input + float64(u.Output)*output + float64(u.Units)*unit, true
+}
+
+// paid is what a call to a direct provider cost, by its prices, or as a gateway says itself.
+func (m model) paid(counts *meter) (u usage, usd float64, ok bool) {
+	took, said, ok := counts.took()
+	if input, output := m.prices(); !ok && (input > 0 || output > 0) {
+		return u, 0, false
+	}
+	u = usage{Input: took.input(), Output: took.output}
+	if said != nil && *said > 0 {
+		return u, *said, true
+	}
+	return u, took.cost(m.Rates), true
 }
 
 // lastUsage finds the last usage block, which the provider puts at the end of streams and of most plain answers.

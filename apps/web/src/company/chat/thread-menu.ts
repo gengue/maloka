@@ -38,12 +38,10 @@ export function forMode<T extends string>(
       ? []
       : [
           { id: SHARE as T, label: "Share a copy", icon: "user-plus" },
-          {
-            id: SKILL as T,
-            label: `Make a skill${how}`,
-            icon: "sparkles",
-          },
-          ...(bot && (bot.canPublish || !bot.private)
+          ...(me.ai
+            ? [{ id: SKILL as T, label: `Make a skill${how}`, icon: "sparkles" as const }]
+            : []),
+          ...(me.ai && bot && (bot.canPublish || !bot.private)
             ? [{ id: IMPROVE as T, label: `Improve this bot${how}`, icon: "sparkles" }]
             : []),
         ];

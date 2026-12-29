@@ -7,11 +7,12 @@ import (
 )
 
 func TestChatModel(t *testing.T) {
-	allowed := []string{"a/one", "b/two"}
+	allowed := []string{"openrouter/a/one", "openrouter/b/two"}
 	for has, want := range map[string]string{
 		"": `{"instanceId":"opencode","model":"openrouter/a/one"}`,
 		`{"instanceId":"opencode","model":"openrouter/b/two","options":[1]}`: `{"instanceId":"opencode","model":"openrouter/b/two","options":[1]}`,
 		`{"instanceId":"opencode","model":"openrouter/c/gone"}`:              `{"instanceId":"opencode","model":"openrouter/a/one"}`,
+		`{"instanceId":"opencode","model":"company/one","options":[1]}`:      `{"instanceId":"opencode","model":"openrouter/a/one"}`, // of another provider
 	} {
 		var c Chat
 		c.Thread.ModelSelection = json.RawMessage(has)
