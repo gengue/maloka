@@ -53,13 +53,17 @@ func (a *App) library(w http.ResponseWriter, r *http.Request, account db.User) e
 	if err != nil {
 		return err
 	}
-	chats, err := a.chatWork(ctx, account.ID, address, token)
+	chats, all, err := a.chatWork(ctx, account.ID, address, token)
 	if err != nil {
 		return err
 	}
+	there := map[string]bool{}
+	for _, file := range files {
+		there[file.Path] = true
+	}
 	people, gone := map[string]db.UploadsRow{}, []string{}
 	for _, one := range uploads {
-		if len(files) < maxListed && !slices.ContainsFunc(files, func(file workFile) bool { return file.Path == one.Path }) {
+		if len(files) < maxListed && !there[one.Path] {
 			gone = append(gone, one.Path)
 		}
 		people[one.Path] = one
@@ -75,7 +79,7 @@ func (a *App) library(w http.ResponseWriter, r *http.Request, account db.User) e
 		if by, ok := people[file.Path]; ok && by.At.Equal(file.Modified) {
 			listed[i].By = &maker{Person: cmp.Or(by.Name, by.Email)}
 		} else {
-			listed[i].By = madeBy(chats, file.Path, file.Modified)
+			listed[i].By = madeBy(chats, all, file.Path, file.Modified)
 		}
 	}
 	shares, err := a.q.SharesOf(ctx, account.ID)
@@ -87,7 +91,7 @@ func (a *App) library(w http.ResponseWriter, r *http.Request, account db.User) e
 		if one.Kind != "page" && one.Kind != "app" {
 			continue
 		}
-		if by := madeBy(chats, "", one.UpdatedAt); by != nil {
+		if by := madeBy(chats, all, "", one.UpdatedAt); by != nil {
 			published[one.ID] = by
 		}
 		if !one.Pictured {
@@ -99,17 +103,17 @@ func (a *App) library(w http.ResponseWriter, r *http.Request, account db.User) e
 
 const chatPatience = 4 * time.Second // the next visit reads the rest
 
-// chatWork is when each chat was working, after asking T3 Code about those that went on.
-func (a *App) chatWork(ctx context.Context, account int64, address, token string) ([]chatWorked, error) {
+// chatWork is when each chat was working, after asking T3 Code about those that went on, and whether they are all there.
+func (a *App) chatWork(ctx context.Context, account int64, address, token string) (map[string]chatWorked, bool, error) {
 	known, err := a.q.ChatWork(ctx, account)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	read, chats := map[string]time.Time{}, map[string]chatWorked{}
 	for _, one := range known {
 		var work []t3.Work
 		if err := json.Unmarshal(one.Runs, &work); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		read[one.Chat] = one.ReadTo
 		chats[one.Chat] = chatWorked{one.Chat, one.Parent, one.Bot, work}
@@ -130,11 +134,7 @@ func (a *App) chatWork(ctx context.Context, account int64, address, token string
 	if err != nil && ctx.Err() == nil {
 		log.Printf("chats of user %d: %v", account, err) // the files matter more than who made them
 	}
-	list := make([]chatWorked, 0, len(chats))
-	for _, one := range chats {
-		list = append(list, one)
-	}
-	return list, ctx.Err()
+	return chats, err == nil, ctx.Err()
 }
 
 var chatBot = regexp.MustCompile(`^\s*\$bot-([\w-]+)`)
@@ -144,38 +144,34 @@ type chatWorked struct {
 	work              []t3.Work
 }
 
-// madeBy finds the chat that was working when a file changed. If there were several, only one that named the file counts.
-func madeBy(chats []chatWorked, file string, at time.Time) *maker {
-	byID := map[string]chatWorked{}
-	for _, one := range chats {
-		byID[one.chat] = one
-	}
+// madeBy finds the chat that was working when a file changed. If there were several, or not all chats are known, only one
+// that named the file counts.
+func madeBy(chats map[string]chatWorked, all bool, file string, at time.Time) *maker {
 	then, named := map[string]bool{}, map[string]bool{}
 	for _, one := range chats {
 		for _, work := range one.work {
-			// The time of a file comes here in whole seconds.
-			if at.Before(work.From.Truncate(time.Second)) || work.To != nil && at.After(*work.To) {
+			if at.Before(work.From) || work.To != nil && at.After(*work.To) {
 				continue
 			}
-			who := visible(byID, one)
+			who := visible(chats, one)
 			then[who] = true
 			if file != "" && slices.ContainsFunc(work.Files, func(name string) bool { return path.Join(workFolder, file) == name || file == path.Clean(name) }) {
 				named[who] = true
 			}
 		}
 	}
-	if len(named) > 0 {
+	if len(named) > 0 || !all {
 		then = named
 	}
 	// The main chat waits while its bots work.
 	for who := range then {
-		delete(then, byID[who].parent)
+		delete(then, chats[who].parent)
 	}
 	if len(then) != 1 {
 		return nil
 	}
 	for who := range then {
-		return &maker{Chat: who, Bot: byID[who].bot}
+		return &maker{Chat: who, Bot: chats[who].bot}
 	}
 	return nil
 }
@@ -198,8 +194,9 @@ func visible(byID map[string]chatWorked, one chatWorked) string {
 // ---- Pictures of pages and apps ----
 
 const (
-	lookName = ".look.webp"
-	maxLook  = 500 << 10
+	lookName  = ".look.webp"
+	maxLook   = 500 << 10
+	lookAgain = time.Hour // for those that gave no picture
 )
 
 //go:embed look.mjs
@@ -207,12 +204,13 @@ var lookScript string
 
 var looks struct {
 	sync.Mutex          // one at a time, because each opens a browser
-	tried      sync.Map // id and version of those that were tried since the server started
+	tried      sync.Map // when each was last tried, by its id and version
 }
 
 // look takes the picture of a version in its account's environment, where the code of the page or app has been already.
 func (a *App) look(account int64, id string, version int32) {
-	if _, tried := looks.tried.LoadOrStore(id+":"+itoa(int64(version)), true); tried {
+	key, now := id+":"+itoa(int64(version)), time.Now()
+	if last, tried := looks.tried.LoadOrStore(key, now); tried && (now.Sub(last.(time.Time)) < lookAgain || !looks.tried.CompareAndSwap(key, last, now)) {
 		return
 	}
 	looks.Lock()
@@ -228,7 +226,7 @@ func (a *App) look(account int64, id string, version int32) {
 const takePicture = `at=$(mktemp -d) && mkdir "$at/page" "$at/data" || exit 1
 head -c "$2" | tar -x "$3" -f - -C "$at/page" && timeout -k 2 30 node --input-type=module -e "$1" "$at/page" "$at/data"
 said=$?
-for one in $(ps -o pid= -s $$); do [ "$one" = $$ ] || kill -KILL "$one" 2> /dev/null; done
+for one in $(ps -o pid= -s $$) $(grep -ls "$at/data" /proc/[0-9]*/environ | cut -d/ -f3); do [ "$one" = $$ ] || kill -KILL "$one" 2> /dev/null; done
 rm -rf "$at"
 exit $said`
 
@@ -287,7 +285,8 @@ func (a *App) showLook(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "image/webp")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Cache-Control", "private, max-age=3600") // its address has the version
+	h.Set("Cache-Control", "private, no-cache") // asks each time, because who may see it changes
+	h.Set("ETag", `"`+itoa(int64(s.Version))+`"`)
 	h.Set("X-Robots-Tag", "noindex")
-	w.Write(file.Content)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(file.Content))
 }

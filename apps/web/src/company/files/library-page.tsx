@@ -9,10 +9,12 @@ import { Dialog, DialogPopup, DialogTitle } from "../../components/ui/dialog";
 import { Spinner } from "../../components/ui/spinner";
 import { assetEnvironment } from "../../state/assets";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { projectEnvironment } from "../../state/projects";
+import { useEnvironmentQuery } from "../../state/query";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { api, type Library, type Shares, type Team } from "../shared/api";
 import { address } from "../shared/format";
-import { me } from "../shared/me";
+import { me, WORK_FOLDER } from "../shared/me";
 import {
   done,
   Empty,
@@ -26,6 +28,7 @@ import {
   useSome,
 } from "../shared/parts";
 import {
+  alsoThere,
   type Entry,
   everything,
   inFolder,
@@ -60,7 +63,11 @@ export function LibraryPage() {
   const [shares, reloadShares] = useApi<Shares>("shares");
   const [teams] = useApi<Team[]>("teams");
   const [library, reloadLibrary] = useApi<Library>("library");
-  const reload = async () => void (await Promise.all([reloadShares(), reloadLibrary()]));
+  const inside = useFolder(part === "Files" ? folder : undefined);
+  const reload = async () => {
+    await Promise.all([reloadShares(), reloadLibrary()]);
+    inside.refresh();
+  };
   useEvery(30, reload);
   const [changing, setChanging] = useState<Entry["shared"]>();
   const [shown, setShown] = useState<{ name: string; file: Blob }>();
@@ -75,7 +82,7 @@ export function LibraryPage() {
     ({ title, kind }) =>
       title.toLowerCase().includes(asked) && (part === "All" || `${kind}s` === part),
   );
-  const listed =
+  const named =
     part === "Apps" || part === "Pages"
       ? kept
       : asked
@@ -83,13 +90,17 @@ export function LibraryPage() {
         : part === "All"
           ? everything(kept, withoutSources(inFolder(files, "", shares), published))
           : inFolder(files, folder, shares);
+  const listed =
+    part === "Files" && !asked && library
+      ? [...named, ...alsoThere(inside.seen, named, shares)]
+      : named;
   const [some, more] = useSome(listed, `${part} ${folder} ${asked}`);
 
   const acts: Acts = {
     read,
-    open: ({ folder: inside, file }) => {
-      if (inside !== undefined) {
-        setFolder(inside);
+    open: ({ folder: next, file }) => {
+      if (next !== undefined) {
+        setFolder(next);
         go("Files");
       } else if (file) {
         void read(file.path)
@@ -233,6 +244,20 @@ const NOTHING: Record<Part, [string, string]> = {
   Files: ["No files yet", "The assistant can read what you add."],
   Shared: ["", ""],
 };
+
+/** What T3 Code sees in a folder of the work folder. */
+function useFolder(folder: string | undefined) {
+  const environmentId = usePrimaryEnvironmentId();
+  const listing = useEnvironmentQuery(
+    environmentId === null || folder === undefined
+      ? null
+      : projectEnvironment.listEntries({
+          environmentId,
+          input: { cwd: WORK_FOLDER, directoryPath: folder },
+        }),
+  );
+  return { seen: listing.data?.entries ?? [], refresh: listing.refresh };
+}
 
 /** The files of the work folder come through the environment, with an address that is good for a while. */
 function useWorkFiles() {

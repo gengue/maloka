@@ -12,7 +12,7 @@ const by = async (path: string) => (await library()).files.find((one) => one.pat
 // Files. The assistant makes them with a command, which T3 Code does not call a change of a file.
 const run = (command: string) => `CALL shell ${JSON.stringify({ command, description: "x" })}`;
 inside(id, "rm -rf /home/node/work/tides.csv /home/node/work/lib-page /home/node/work/votes /home/node/work/old.txt");
-const made = await chat.ask(`$bot-tide-keeper ${"\n"}${run("cd /home/node/work && echo a,b > tides.csv && mkdir -p lib-page/data && echo '{}' > lib-page/data/x.json && sleep 1")}`);
+const made = await chat.ask(`$bot-tide-keeper ${"\n"}${run("cd /home/node/work && echo a,b > tides.csv && mkdir -p nothing-yet lib-page/data && echo '{}' > lib-page/data/x.json && sleep 1")}`);
 const maker = await by("tides.csv");
 check("a file says which chat made it, and its bot", maker?.chat === made.id && maker.bot === "tide-keeper", { maker, made });
 check("one deep in a folder too", (await by("lib-page/data/x.json"))?.chat === made.id);
@@ -27,6 +27,7 @@ check("another person sees none of it", !(await library(carla)).files.some((one)
 
 // Pictures.
 execSync(`COPYFILE_DISABLE=1 tar -C tests/apps -cf - votes | docker exec -i ${environment(id)} tar -C /home/node/work -xf -`, { cwd: new URL("..", import.meta.url) });
+inside(id, `cd /home/node/work/votes && echo '{"start": "setsid -f sleep 987; node server.js"}' > app.json`);
 const published = await chat.ask(run(`cd /home/node/work && echo '<body style="background:teal"><h1 style="color:white">Tides</h1><script type=module>import "./m.js"</script>' > lib-page/index.html && echo 'document.body.append("ran")' > lib-page/m.js && sh /catalog/publish lib-page "Tides of May" && sh /catalog/publish votes "Lunch votes"`));
 const mine = async (title: string) => (await bruno.api("shares")).body.mine.find((one) => one.title === title);
 const pictured = async (title: string) => until(async () => (await mine(title))?.pictured, 40);
@@ -38,7 +39,7 @@ const look = (who, share = page) => fetch(`${APP}/shared/${share.id}/look`, { he
 const own = await look(bruno);
 check("it is a picture", own.headers.get("content-type") === "image/webp" && (await own.arrayBuffer()).byteLength > 200);
 check("only for those who may open the page", (await look(carla)).status === 404 && (await look(null)).status === 404);
-check("nothing that took it goes on", await until(() => !/chrome-headless|server\.js/.test(inside(id, "ps -eo args")) && inside(id, "ls /tmp | grep -c ^tmp\\. || true") === "0", 10), inside(id, "ps -eo args; ls /tmp"));
+check("nothing that took it goes on", await until(() => !/chrome-headless|server\.js|sleep 987/.test(inside(id, "ps -eo args")) && inside(id, "ls /tmp | grep -c ^tmp\\. || true") === "0", 10), inside(id, "ps -eo args; ls /tmp"));
 
 // The page.
 const browser = await chromium.launch({ channel: "chrome" });
@@ -64,6 +65,8 @@ await shot(web, "library-pages");
 await main.getByRole("button", { name: "Files", exact: true }).click();
 await main.getByRole("button", { name: /^lib-page/ }).click();
 check("folders open", await main.getByText("index.html").waitFor().then(() => true));
+await main.getByRole("button", { name: "Back" }).click();
+check("an empty folder is there too", await main.getByText("nothing-yet").waitFor().then(() => true));
 await main.getByRole("searchbox").fill("X.JSON");
 check("the search looks inside folders", await main.getByText("x.json").waitFor().then(() => true));
 await web.setViewportSize({ width: 390, height: 800 });

@@ -314,11 +314,12 @@ func filesIn(out string) []workFile {
 	for line := range strings.SplitSeq(out, "\x00") {
 		at, rest, _ := strings.Cut(line, " ")
 		size, name, ok := strings.Cut(rest, " ")
-		seconds, _, _ := strings.Cut(at, ".")
+		seconds, fraction, _ := strings.Cut(at, ".")
 		n, err1 := strconv.ParseInt(size, 10, 64)
 		s, err2 := strconv.ParseInt(seconds, 10, 64)
+		nano, _ := strconv.ParseInt((fraction + "000000000")[:9], 10, 64)
 		if ok && err1 == nil && err2 == nil && utf8.ValidString(name) {
-			files = append(files, workFile{name, n, time.Unix(s, 0).UTC()})
+			files = append(files, workFile{name, n, time.Unix(s, nano).UTC()})
 		}
 	}
 	slices.SortFunc(files, func(a, b workFile) int {

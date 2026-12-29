@@ -10,7 +10,8 @@ export type Entry = {
   icon: LucideIcon;
   hue: number;
   kind: string;
-  at: string;
+  /** Not there for the oldest, if there are thousands of files. */
+  at?: string;
   by: Maker | null | undefined;
   /** What is behind a link: a page or app, or the copy of a file. */
   shared?: Shared | undefined;
@@ -20,8 +21,8 @@ export type Entry = {
 
 export const nameIn = (path: string) => path.split("/").at(-1) ?? path;
 
-const latest = (entries: Entry[]) =>
-  entries.toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
+const time = ({ at }: Entry) => (at === undefined ? 0 : Date.parse(at));
+const latest = (entries: Entry[]) => entries.toSorted((a, b) => time(b) - time(a));
 
 export const publishedIn = (shares: Shares | undefined, library: Library | undefined): Entry[] =>
   latest(
@@ -55,6 +56,16 @@ const asEntry = (file: WorkFile, shares: Shares | undefined): Entry => {
   };
 };
 
+const asFolder = (path: string): Entry => ({
+  id: path,
+  title: nameIn(path),
+  icon: FolderIcon,
+  hue: 232,
+  kind: "Folder",
+  by: null,
+  folder: path,
+});
+
 /** What a folder has. A folder in it is as recent as the last file inside, and whose that one is. The files come newest first. */
 export function inFolder(files: WorkFile[], folder: string, shares: Shares | undefined): Entry[] {
   const start = folder ? `${folder}/` : "";
@@ -67,43 +78,51 @@ export function inFolder(files: WorkFile[], folder: string, shares: Shares | und
     const entry = asEntry(file, shares);
     found.set(
       path,
-      rest.length === 0
-        ? entry
-        : {
-            id: path,
-            title: name,
-            icon: FolderIcon,
-            hue: 232,
-            kind: "Folder",
-            at: file.modified,
-            by: file.by,
-            folder: path,
-          },
+      rest.length === 0 ? entry : { ...asFolder(path), at: file.modified, by: file.by },
     );
   }
   return [...found.values()];
 }
 
-/** The page or app itself stands for the folder it was made from. */
+/** What T3 Code sees in a folder and the server did not name: empty folders, and the oldest files when there are thousands. */
+export function alsoThere(
+  seen: readonly { path: string; kind: string }[],
+  named: Entry[],
+  shares: Shares | undefined,
+): Entry[] {
+  const known = new Set(named.map(({ id }) => id));
+  return seen
+    .filter(({ path }) => !known.has(path) && !/^(\..*|node_modules)$/.test(nameIn(path)))
+    .map(({ path, kind }) => {
+      if (kind === "directory") return asFolder(path);
+      const { at: _, ...entry } = asEntry({ path, size: Infinity, modified: "", by: null }, shares);
+      return entry;
+    });
+}
+
+/** The page or app itself stands for the folder, or the single file, that it was made from. */
 export const withoutSources = (entries: Entry[], published: Entry[]) => {
-  const made = new Set(published.map(({ shared }) => shared?.source));
-  return entries.filter(({ folder, title }) => {
-    // As the server names what is published from a folder.
-    const slug = title
+  const sources = new Set(published.map(({ shared }) => shared?.source));
+  // As the server names what is published.
+  const source = (name: string) =>
+    name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
-    return (
-      !(folder !== undefined && made.has(slug)) &&
-      !(kindOf(title)[2] === "Web page" && made.has(slug.replace(/-html?$/, "")))
-    );
+  const folders = new Set(
+    entries.flatMap(({ folder }) => (folder === undefined ? [] : source(folder))),
+  );
+  return entries.filter(({ folder, title }) => {
+    if (folder !== undefined) return !sources.has(source(title));
+    if (kindOf(title)[2] !== "Web page") return true;
+    const name = source(title.replace(/\.html?$/i, ""));
+    return folders.has(name) || !sources.has(name);
   });
 };
 
 export const matching = (files: WorkFile[], asked: string, shares: Shares | undefined): Entry[] =>
   files
     .filter(({ path }) => path.toLowerCase().includes(asked))
-    .slice(0, 200)
     .map((file) => asEntry(file, shares));
 
 export const everything = (published: Entry[], files: Entry[]) => latest([...published, ...files]);

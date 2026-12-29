@@ -6,7 +6,7 @@ ARG CLAUDE_VERSION=2.1.358
 # "t3 browser setup" only installs fonts during a build, so Chromium's libraries are named here.
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl procps ripgrep python3 \
   libglib2.0-0 libnspr4 libnss3 libatk1.0-0 libatk-bridge2.0-0 libdbus-1-3 libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
-  libxrandr2 libgbm1 libxcb1 libxkbcommon0 libasound2 libatspi2.0-0 libcups2 libpango-1.0-0 libcairo2 fonts-liberation \
+  libxrandr2 libgbm1 libxcb1 libxkbcommon0 libasound2 libatspi2.0-0 libcups2 libpango-1.0-0 libcairo2 fonts-liberation fonts-noto-color-emoji \
   && rm -r /var/lib/apt/lists/*
 RUN npm install -g @opencode/cli@${OPENCODE_VERSION} @openai/codex@${CODEX_VERSION} @anthropic-ai/claude-code@${CLAUDE_VERSION} && npm cache clean --force
 ARG T3_VERSION
@@ -15,6 +15,8 @@ RUN set -eu; \
   base="https://github.com/pingdotgg/t3code/releases/download/v${T3_VERSION}"; \
   cd /tmp; curl -fsSLO "$base/$f"; curl -fsSL "$base/SHA256SUMS" | grep -E "[ *]$f\$" | sha256sum -c -; \
   mkdir -p /opt/t3; tar -xzf "$f" -C /opt/t3 --strip-components=1; rm "$f"; ln -s /opt/t3/t3 /usr/local/bin/t3
+# Pages mostly ask for these names, and without this they get the letters of a typewriter.
+COPY fonts.conf /etc/fonts/local.conf
 # The browser that T3 Code downloads for each person when it is first needed, once for everyone. Its own code says which one, and its hash.
 RUN set -eu; \
   arch=$(uname -m | sed 's/x86_64/linux64/;s/aarch64/linux-arm64/'); f="chrome-headless-shell-$arch.zip"; cd /tmp; \

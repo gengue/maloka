@@ -54,7 +54,7 @@ export function EntryRow({ entry, acts, needs, teams }: Shown) {
       <State entry={entry} needs={needs} />
       <Audience entry={entry} teams={teams} />
       <span className="w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
-        <Ago at={Date.parse(entry.at)} />
+        {entry.at ? <Ago at={Date.parse(entry.at)} /> : null}
       </span>
       <More entry={entry} acts={acts} />
     </li>
@@ -152,6 +152,7 @@ function useImage(file: Entry["file"], read: Acts["read"]) {
     return () => {
       over = true;
       if (made) URL.revokeObjectURL(made);
+      setSrc(undefined);
     };
   }, [path, file?.modified]);
   return path === undefined ? undefined : src;
@@ -163,7 +164,7 @@ const Details = ({ entry, dated = false }: { entry: Entry; dated?: boolean }) =>
     {entry.by ? <By by={entry.by} /> : null}
     {dated ? (
       <span className="ml-auto shrink-0 tabular-nums">
-        <Ago at={Date.parse(entry.at)} />
+        {entry.at ? <Ago at={Date.parse(entry.at)} /> : null}
       </span>
     ) : null}
   </span>

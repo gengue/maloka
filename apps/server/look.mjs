@@ -28,6 +28,8 @@ if (manifest) {
   }
 }
 
+// As pages.go has it for a page that someone opens: nothing from another address, also not from a program of this environment.
+let policy;
 const server = createServer((asked, answer) => {
   if (app) {
     const { headers, method, url } = asked;
@@ -42,11 +44,13 @@ const server = createServer((asked, answer) => {
   let name = normalize(decodeURIComponent(new URL(asked.url, "http://page").pathname));
   if (name.endsWith("/")) name += "index.html";
   const content = read(name);
-  answer.writeHead(content ? 200 : 404, { "Content-Type": TYPES[extname(name).toLowerCase()] ?? "application/octet-stream", "Content-Security-Policy": "sandbox allow-scripts allow-forms", "Access-Control-Allow-Origin": "*" });
+  answer.writeHead(content ? 200 : 404, { "Content-Type": TYPES[extname(name).toLowerCase()] ?? "application/octet-stream", "Content-Security-Policy": policy, "Access-Control-Allow-Origin": "*" });
   answer.end(content);
 });
+const at = `http://127.0.0.1:${await listening(server)}`;
+policy = `sandbox allow-scripts allow-forms; default-src ${at} data: blob: 'unsafe-inline' 'unsafe-eval'; form-action 'none'; base-uri 'none'`;
 const picture = join(temporary, "look.webp");
 const shell = spawn(browser, ["--headless", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", `--user-data-dir=${join(temporary, "profile")}`,
-  "--window-size=1200,750", "--force-device-scale-factor=0.5", "--virtual-time-budget=4000", "--timeout=8000", `--screenshot=${picture}`, `http://127.0.0.1:${await listening(server)}/`], { stdio: "ignore" });
+  "--window-size=1200,750", "--force-device-scale-factor=0.5", "--virtual-time-budget=4000", "--timeout=8000", `--screenshot=${picture}`, `${at}/`], { stdio: "ignore" });
 await new Promise((done) => shell.on("exit", done));
 process.stdout.write(readFileSync(picture), () => process.exit());
