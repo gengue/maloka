@@ -183,7 +183,11 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 			return err
 		}
 	} else if in.Groups != nil {
-		if err := a.spread(ctx); err != nil {
+		only := []int64{person.ID}
+		if in.Disabled != nil {
+			only = nil // their team spaces name them again
+		}
+		if err := a.spread(ctx, only...); err != nil {
 			return err
 		}
 	}
@@ -328,7 +332,7 @@ func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User
 		return err
 	}
 	if in.Join != 0 || in.Leave != 0 {
-		if err := a.spread(ctx); err != nil {
+		if err := a.spread(ctx, in.IDs...); err != nil {
 			return err
 		}
 	}
