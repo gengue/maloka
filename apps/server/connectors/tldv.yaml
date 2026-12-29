@@ -11,4 +11,4 @@ oauth:
   resource: https://mcp.tldv.io/
 steps:
   - Nothing to prepare. Add it, and each person signs in with their own tl;dv account.
-  - People need tl;dv's Pro plan or a higher one.
+  - Both the person who connects and the organizer of each meeting need tl;dv's Pro plan or a higher one.

@@ -8,5 +8,6 @@ oauth:
   # Its server offers both ways. Registering does not need it to read anything from us.
   register: true
 steps:
-  - Nothing to prepare. Add it, and each person signs in with their own Wispr Flow account. They need its Notetaker, and an admin there can turn MCP off for the company.
-  - Assistants see meetings, notes, tasks and the calendar connected in Wispr Flow, but not what people dictate.
+  - Nothing to prepare. Add it, and each person signs in with their own Wispr Flow account. They need its Notetaker. An admin there can turn MCP off for the company. Turning only Notetaker off does not stop assistants from reading the meetings there are.
+  - Assistants see all of the person's meetings, Scratchpad notes and tasks, and the calendar connected in Wispr Flow, but not what people dictate. Nobody is asked for each meeting.
+  - On its free plan and with a Limited seat, only the meetings of the last 30 days can be read.

@@ -9,5 +9,5 @@ oauth:
   register: true
 steps:
   - Nothing to prepare. Add it, and each person signs in with their own Granola account.
-  - Besides reading, assistants can edit notes and summaries, put notes in folders that others see, and may be able to share them. It has no permission for only reading. On Granola's Enterprise plan, an admin can turn each of these off there, in Settings, Workspace, General, Apps & connectors, MCP access.
-  - Transcripts need a paid Granola plan. The free one only gives the notes of the last 30 days.
+  - Besides reading, assistants can add notes from a transcript, edit notes and summaries, put notes in folders that others see, and in some cases share them. They can also switch the person's active workspace, which changes it in Granola too. It has no permission for only reading. On Granola's Enterprise plan, an admin can turn off adding, editing, organizing and sharing there, in Settings, Workspace, General, Apps & connectors, MCP access.
+  - Reading transcripts, editing notes and managing folders need a paid Granola plan. The free one gives the notes of the last 30 days.
