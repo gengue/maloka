@@ -7,6 +7,12 @@ export const money = (usd: number): string =>
     maximumFractionDigits: usd > 0 && usd < 0.1 ? 4 : 2,
   }).format(usd);
 
+/** How much something takes. */
+export const size = (bytes: number): string =>
+  bytes < 2 ** 30
+    ? `${Math.ceil(bytes / 2 ** 20)} MB`
+    : `${Math.round((bytes / 2 ** 30) * 10) / 10} GB`;
+
 export const when = (iso: string): string =>
   new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", hour12: false });
 

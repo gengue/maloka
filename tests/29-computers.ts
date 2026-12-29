@@ -141,7 +141,7 @@ try {
   await shot(here, "computers-chat");
   check("the use counts for the person", Number(sql("select count(*) from computers where used_at is not null")) > 0);
 
-  await here.goto(`${APP}/you#connections`);
+  await here.goto(`${APP}/you#devices`);
   await here.getByText("MacBook Air").first().waitFor();
   await shot(here, "computers-settings", { fullPage: true });
 

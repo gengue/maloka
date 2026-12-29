@@ -53,6 +53,8 @@ check("and the door", (await carla.api("me", "GET", undefined, space)).status ==
 const tide = (await bruno.api("catalog")).body.items.find((i) => i.slug === "tide-table");
 await bruno.api(`catalog/${tide.id}/mine`, "PUT", undefined, space);
 check("a skill added in the space is the space's", inside(space, "ls /catalog/skills").includes("tide-table"));
+const room = await bruno.api("room", "GET", undefined, space);
+check("a member sees how much its files take, and nobody else", room.body.used > 0 && room.body.total >= 0 && (await carla.api("room", "GET", undefined, space)).status === 404, room);
 check("its spending is its own", Number(sql(`select count(*) from usage where user_id = ${space}`)) > 0 && (await bruno.api("usage", "GET", undefined, space)).body.some((day) => day.usd > 0));
 
 // Links.

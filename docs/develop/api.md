@@ -14,9 +14,9 @@ KEY=ws_...
 
 A key belongs to one account: a person's or a team space's. It uses that account's assistant, files, models and spending limits.
 
-- **Your own**: in the menu behind your name, **Settings**, **Connections**, **API keys**. In the advanced view: **Company**, **My account**,
-  **Connections**, **API keys**.
-- **A team space's**: switch to the space, then **Members and settings**, **API keys**. You need the role **Can chat and edit** or **Owner**.
+- **Your own**: in the menu behind your name, **Settings**, **For developers**. In the advanced view: **Company**, **My account**,
+  **For developers**.
+- **A team space's**: switch to the space, then **Team settings**, **API keys**. You need the role **Can chat and edit** or **Owner**.
 
 Write what it is for and press **Create key**. The key is shown once. An account can have 20.
 

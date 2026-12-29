@@ -50,7 +50,7 @@ A [server](../operate/servers.md) that was only for the team is then for everyon
 A team lead looks after one team, with any role. To make someone a lead, open them in **Admin**, **People**, and mark **Team lead** next to the team.
 
 They work in **Settings**, **Teams I lead**. There they add and remove people, write the team's instructions, and see roughly what the team spent this month. The amount is in
-whole dollars, and only appears from three people on. They also publish bots and skills for the team, and find the proposals for it in **Marketplace**, under **In review**. Only an administrator removes a team lead.
+whole dollars, and only appears from three people on. They also publish bots and skills for the team, and find the proposals for it in **Marketplace**, under **Review**. Only an administrator removes a team lead.
 
 ## Sizes
 
@@ -88,10 +88,10 @@ goes on changing it. Changes to the instructions and to what a team shares are s
 
 What nobody has looked at is under **Not verified** in **Reviews**. Open one and turn on **Verified** if it is good. Then:
 
-- It has a blue badge, comes first in the Marketplace and shows with the filter **Verified**.
+- It loses **Not verified** in the Marketplace, comes first there and shows with the filter **Only verified**.
 - This version stays in use. Later changes of its author wait for a review.
 
-What a content editor or an administrator publishes or approves is verified from the start. A bot can only be verified if the skills it needs are. If you take the badge away, its author can
+What a content editor or an administrator publishes or approves is verified from the start. A bot can only be verified if the skills it needs are. If you take that away, its author can
 change it again without a review.
 
 If you turn **Require review** on again, what is there stays in use. Its authors' changes wait for a review.

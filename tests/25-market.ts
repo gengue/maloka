@@ -34,15 +34,15 @@ check("icons without a model, and the author's own", chosen.github === "logo:git
 
 // Reviewed: nothing says verified, because all is.
 await bruno.page.goto(`${APP}/skills`);
-await bruno.page.getByRole("button", { name: "Invoice check" }).waitFor();
+await bruno.page.getByRole("button", { name: "Invoice check", exact: true }).waitFor();
 const drawn = (image: HTMLImageElement) => image.decode().then(() => image.naturalWidth > 0);
 check("the logo of a service is there", await bruno.page.locator('img[src="/assets/logos/github.svg"]').first().evaluate(drawn));
-check("while everything is reviewed, nothing says so", (await bruno.page.getByLabel("Verified").count()) === 0 && (await bruno.page.getByRole("button", { name: "Only verified" }).count()) === 0);
+check("while everything is reviewed, nothing says so", (await bruno.page.getByText(/verified/i).count()) === 0);
 await shot(bruno.page, "1-marketplace");
-await bruno.page.getByRole("button", { name: "Meeting minutes" }).click();
+await bruno.page.getByRole("button", { name: "Meeting minutes", exact: true }).click();
 await shot(bruno.page, "12-skill");
 await bruno.page.keyboard.press("Escape");
-await bruno.page.getByRole("button", { name: "Welcome guide" }).click();
+await bruno.page.getByRole("button", { name: "Welcome guide", exact: true }).click();
 await shot(bruno.page, "13-bot");
 await bruno.page.keyboard.press("Escape");
 
@@ -69,7 +69,7 @@ await shot(bruno.page, "2-choose-icon");
 await editor.getByRole("combobox", { name: "Who can see it?" }).click();
 await bruno.page.getByRole("option", { name: "Everyone" }).click();
 await editor.getByRole("button", { name: "Publish" }).click();
-await bruno.page.getByRole("button", { name: "Board tidy-up" }).waitFor();
+await bruno.page.getByRole("button", { name: "Board tidy-up", exact: true }).waitFor();
 const his = await item(ana, "Board tidy-up");
 check("it is published at once, with its icon and not verified", his?.revision > 0 && his.icon === "logo:trello" && !his.verified && !his.everyone, his);
 await add(bruno, "skill", "Travel report", "Write down the costs of a trip", {});
@@ -77,11 +77,13 @@ await add(bruno, "bot", "Lunch planner", "Finds a place for the whole team", { s
 
 // Now that there are both, the difference shows.
 await bruno.page.reload();
-await bruno.page.getByLabel("Verified", { exact: true }).first().waitFor();
+await bruno.page.getByText("Not verified").first().waitFor();
 await shot(bruno.page, "3-verified-first");
-await bruno.page.getByRole("button", { name: "Only verified" }).click();
-await bruno.page.getByRole("button", { name: "Board tidy-up" }).waitFor({ state: "detached" });
-check("the filter leaves only what is verified", (await bruno.page.getByRole("button", { name: "Invoice check" }).count()) === 1);
+await bruno.page.getByRole("button", { name: /^Filter/ }).click();
+await bruno.page.getByRole("menuitemcheckbox", { name: "Only verified" }).click();
+await bruno.page.keyboard.press("Escape");
+await bruno.page.getByRole("button", { name: "Board tidy-up", exact: true }).waitFor({ state: "detached" });
+check("the filter leaves only what is verified", (await bruno.page.getByRole("button", { name: "Invoice check", exact: true }).count()) === 1);
 await shot(bruno.page, "4-only-verified");
 
 // Whoever adds something that nobody verified is told so.
@@ -91,11 +93,11 @@ const carla = await open("carla");
 carla.page.on("dialog", (dialog) => { asked.push(dialog.message()); void dialog.accept(); });
 await carla.page.goto(`${APP}/skills#skills`);
 const card = (page: Page, title: string) => page.getByRole("listitem").filter({ has: page.getByRole("button", { name: title, exact: true }) });
-await card(carla.page, "Invoice check").getByRole("button", { name: "Add" }).click();
-await card(carla.page, "Invoice check").getByText("Added").waitFor();
+await card(carla.page, "Invoice check").getByRole("button", { name: /^Add:/ }).click();
+await card(carla.page, "Invoice check").getByRole("img", { name: "Added" }).waitFor();
 const before = asked.length;
-await card(carla.page, "Board tidy-up").getByRole("button", { name: "Add" }).click();
-await card(carla.page, "Board tidy-up").getByText("Added").waitFor();
+await card(carla.page, "Board tidy-up").getByRole("button", { name: /^Add:/ }).click();
+await card(carla.page, "Board tidy-up").getByRole("img", { name: "Added" }).waitFor();
 check("only what is not verified asks first", before === 0 && asked.length === 1 && asked[0]!.includes("A colleague made this"), asked);
 
 // An administrator verifies it, from the list or after a look.
@@ -124,8 +126,8 @@ for (const [words, title] of [["welc", "Welcome guide"], ["holi", "Holiday polic
 await ana.page.getByLabel("Add a bot or a skill").fill("");
 await shot(ana.page, "7-everyone-has");
 await carla.page.reload();
-await card(carla.page, "Holiday policy").getByText("For everyone").waitFor();
-check("everyone has it, and nobody adds or removes it", (await item(carla, "Holiday policy")).mine && (await card(carla.page, "Holiday policy").getByRole("button", { name: "Add" }).count()) === 0);
+await card(carla.page, "Holiday policy").getByRole("img", { name: "For everyone" }).waitFor();
+check("everyone has it, and nobody adds or removes it", (await item(carla, "Holiday policy")).mine && (await card(carla.page, "Holiday policy").getByRole("button", { name: /^Add:/ }).count()) === 0);
 await shot(carla.page, "8-for-everyone");
 await ana.page.getByRole("button", { name: "No longer for everyone: Pull request notes" }).click();
 await ana.page.getByRole("button", { name: "No longer for everyone: Pull request notes" }).waitFor({ state: "detached" });
@@ -139,7 +141,7 @@ await shot(ana.page, "9-connections");
 if (out) {
   const night = await open("bruno", "dark");
   await night.page.goto(`${APP}/skills`);
-  await night.page.getByRole("button", { name: "Invoice check" }).waitFor();
+  await night.page.getByRole("button", { name: "Invoice check", exact: true }).waitFor();
   await shot(night.page, "10-dark");
   await night.page.setViewportSize({ width: 390, height: 844 });
   await shot(night.page, "11-phone");

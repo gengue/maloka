@@ -313,6 +313,12 @@ func (a *App) ownUsage(w http.ResponseWriter, r *http.Request, user db.User) err
 	return reply(w, days)
 }
 
+// ownRoom says how much space the files take.
+func (a *App) ownRoom(w http.ResponseWriter, r *http.Request, user db.User) error {
+	used, total := a.envs.room(r.Context(), user.ID)
+	return reply(w, map[string]int64{"used": used, "total": total})
+}
+
 // export gives everything in the work folder, as a tar.
 func (a *App) export(w http.ResponseWriter, r *http.Request, user db.User) error {
 	defer a.envs.Use(user.ID)()

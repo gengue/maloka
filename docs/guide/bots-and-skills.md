@@ -16,8 +16,8 @@ In a [team space](teams.md), what you add is for that space.
 
 If a colleague made it, Maloka asks before adding it: it works with your files and connections, and its owner can change it later.
 
-A blue badge means that someone who looks after your company's bots and skills has seen this version. **Verified**, next to the search, shows only those. You only see the badge if
-your company also has some that nobody has verified.
+**Not verified** means that nobody who looks after your company's bots and skills has seen this version. The button next to the search leaves them out with **Only verified**. It also
+shows only what is for everyone, for your teams or for specific people.
 
 ## Give work to several bots
 
@@ -59,7 +59,7 @@ you, and its earlier versions are gone.
 
 ## Propose
 
-A proposal waits under **In review** until someone who looks after the company's or the team's bots and skills decides. If you see **Changes requested**, read
+A proposal waits under **Review**, at the top of the **Marketplace**, until someone who looks after the company's or the team's bots and skills decides. If you see **Changes requested**, read
 the note, select **Edit** and send it again.
 
 You can also propose a change to a bot or skill of the company: open it and select **Edit**. The current version stays in use until yours is published.

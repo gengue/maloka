@@ -9,8 +9,7 @@ The first time, choose how you want to work:
 - **Simple**: chats, skills and automations. This guide describes this view.
 - **Advanced**: the same, plus code and Git. It is the interface of T3 Code, for developers.
 
-You can change it later in **Settings**, **Preferences**, **View**. In the advanced view, **Settings** is called **My account**, and it is in the
-**Company** menu.
+You can change it later in the menu behind your name, with **Advanced view**. There, your own settings are in **Company**, **My account**.
 
 ## Ask
 
@@ -28,14 +27,23 @@ to **Ask every time**.
 
 The sidebar has, from top to bottom:
 
+- Where you are: **Personal**, or one of your [team spaces](teams.md#switch). Select it to go to another.
 - **Search**, for chats and pages.
 - **Assistant**, one chat that can give work to your bots. See [bots and skills](bots-and-skills.md#give-work-to-several-bots).
 - Your bots.
 - Your chats. Those under **Needs you** wait for your answer.
 - **Library**, with your [apps, pages and files](files-and-sharing.md), **[Automations](automations.md)**, and **Marketplace**, with [bots, skills and connections](bots-and-skills.md).
-- Your name. Behind it are your [team spaces](teams.md) and **Settings**, and **Admin** if you have that role. The icons
-  at the end are **Send feedback**, **Switch to advanced view** and **Sign out**. Administrators read the feedback, with your name and the page you were on.
-  You can paste screenshots into it.
+- Your name. Behind it are **Settings**, **Admin** if you have that role, **Send feedback**, **Advanced view** and **Sign out**. Administrators read the
+  feedback, with your name and the page you were on. You can paste screenshots into it.
+
+## Change how it works
+
+**Settings** has everything in one list: what is about you, how the assistant works, and how the app looks. **Find a setting** searches all of it. **More**,
+at the end of a page, shows what few people need.
+
+- **New chats**: the model, and how much the assistant may do before it asks you.
+- **Appearance**: light or dark, the theme and the text size. **Hide private details** covers addresses and keys when you share your screen.
+- **Usage**: what you spent, and how much space your files take.
 
 ## What a chat made
 
@@ -48,6 +56,6 @@ Point at a chat and select **✓** (**Done**) when you are finished with it. It 
 not use for seven days goes there by itself. Write in it again to bring it back.
 
 The **…** menu of a chat has the rest, such as **Pin**, **Rename**, **Remind me later**, [**Share a copy**](files-and-sharing.md),
-[**Make a skill**](bots-and-skills.md#make-one), **Archive** and **Delete**. Archived chats are in **Settings**, **Preferences**, **Archived chats**.
+[**Make a skill**](bots-and-skills.md#make-one), **Archive** and **Delete**. Archived chats are in **Settings**, **Archived chats**.
 
-To be told when a chat finishes or needs you, turn on **Notifications** in **Settings**, **Preferences**. It works on that device while the page is open.
+To be told when a chat finishes or needs you, turn on **Settings**, **Notifications**. It works on that device while the page is open.

@@ -1,13 +1,16 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   AlarmClockIcon,
-  BadgeCheckIcon,
   BotIcon,
   CheckIcon,
+  InboxIcon,
   LockIcon,
+  type LucideIcon,
+  MessageCircleIcon,
   PlusIcon,
+  SlidersHorizontalIcon,
   SparklesIcon,
-  StoreIcon,
+  UserIcon,
   UsersIcon,
 } from "lucide-react";
 import { type CSSProperties, type FormEvent, type ReactNode, useState } from "react";
@@ -23,8 +26,17 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
-import { Toggle } from "../../components/ui/toggle";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "../../components/ui/menu";
+import { cn } from "../../lib/utils";
 import { Connections } from "../account/connections";
 import {
   api,
@@ -36,16 +48,16 @@ import {
 } from "../shared/api";
 import { Avatar, colorOf } from "../shared/avatar";
 import { describe } from "../shared/format";
-import { Look, Verified } from "../shared/look";
+import { Look } from "../shared/look";
 import { DescribeBot } from "./describe-bot";
 import { BLANK, ItemEditor, slugOf } from "./item-editor";
 import { ItemView } from "./item-view";
 import { needsOf, trusted } from "./needs";
 import {
-  Choice,
   done,
   Empty,
   failed,
+  Hint,
   List,
   Note,
   Page,
@@ -61,26 +73,21 @@ import { Reviews } from "../admin/reviews";
 import { useNewChat } from "../chat/simple-sidebar";
 
 const PARTS = ["All", "Bots", "Skills", "Automations", "Connections", "Added"] as const;
-type Part = (typeof PARTS)[number];
+type Part = (typeof PARTS)[number] | typeof REVIEW;
+/** Has its own button, only while something waits. */
+const REVIEW = "Review" as const;
 
+/** With how many of each are shown next to the others. */
 const KINDS = [
-  { kind: "bot", part: "Bots", about: "Each one knows one job." },
-  {
-    kind: "skill",
-    part: "Skills",
-    about: "What your assistant can learn to do.",
-  },
-  { kind: "routine", part: "Automations", about: "Tasks your assistant does on its own." },
+  { kind: "bot", part: "Bots", some: 6 },
+  { kind: "skill", part: "Skills", some: 15 },
+  { kind: "routine", part: "Automations", some: 6 },
 ] as const;
 
 /** Everything the company shares, to add to one's own with a click. */
 export function SkillsPage() {
   const [catalog, reload] = useApi<Catalog>("catalog");
-  return catalog ? (
-    <Marketplace catalog={catalog} reload={reload} />
-  ) : (
-    <Page title="Marketplace" icon={StoreIcon} />
-  );
+  return catalog ? <Marketplace catalog={catalog} reload={reload} /> : <Page title="Marketplace" />;
 }
 
 /** Whether it works for this person already. */
@@ -88,7 +95,8 @@ const has = (item: Item) => item.mine || item.everyone || item.given;
 
 function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Promise<void> }) {
   const part = useLocation({
-    select: ({ hash }) => PARTS.find((one) => one.toLowerCase() === hash) ?? "All",
+    select: ({ hash }): Part =>
+      [...PARTS, REVIEW].find((one) => one.toLowerCase() === hash) ?? "All",
   });
   const navigate = useNavigate();
   const go = (next: Part) =>
@@ -98,13 +106,12 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
   const [checked, setChecked] = useState(false);
   const [draft, setDraft] = useState<Content & { id?: number }>();
   const [shown, setShown] = useState<number>();
-  const [sharing, setSharing] = useState(false);
   const [describing, setDescribing] = useState(false);
   const [importing, setImporting] = useState(false);
   const chat = useNewChat();
 
   const kinds = KINDS.filter((one) => part === "All" || part === "Added" || part === one.part);
-  const proposals = catalog.proposals.filter((one) => kinds.some(({ kind }) => kind === one.kind));
+  const proposals = catalog.proposals.filter((one) => KINDS.some(({ kind }) => kind === one.kind));
   const proposed = new Set(catalog.proposals.map((proposal) => proposal.itemId));
   const words = search.trim().toLowerCase();
   // While everything for the whole company is verified, saying so says nothing.
@@ -145,55 +152,59 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
   return (
     <Page
       title="Marketplace"
-      icon={StoreIcon}
       actions={
-        <Menu>
-          <MenuTrigger render={<Button size="sm" />}>
-            <PlusIcon />
-            Create
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItem onClick={() => make("bot")}>New bot</MenuItem>
-            <MenuItem onClick={() => make("skill")}>New skill</MenuItem>
-            <MenuItem onClick={() => setImporting(true)}>Import a skill</MenuItem>
-          </MenuPopup>
-        </Menu>
+        <>
+          {proposals.length > 0 ? (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-pressed={part === REVIEW}
+              onClick={() => go(part === REVIEW ? "All" : REVIEW)}
+            >
+              <InboxIcon />
+              <span className="max-sm:sr-only">Review</span>
+              <Badge size="sm">{proposals.length}</Badge>
+            </Button>
+          ) : null}
+          <Menu>
+            <MenuTrigger render={<Button size="sm" />}>
+              <PlusIcon />
+              Create
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={() => make("bot")}>New bot</MenuItem>
+              <MenuItem onClick={() => make("skill")}>New skill</MenuItem>
+              <MenuItem onClick={() => setImporting(true)}>Import a skill</MenuItem>
+            </MenuPopup>
+          </Menu>
+        </>
       }
     >
-      <div className="flex flex-col gap-3">
-        <div className="flex gap-3">
-          <Search label="Search the marketplace" value={search} onChange={setSearch} />
-          {part === "Connections" ? null : (
-            <div className="w-36 shrink-0 sm:w-44">
-              <Choice label="Shared with" value={whose} options={FROM} onChange={setWhose} />
-            </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Tabs value={part} options={PARTS} onChange={go} />
+        <div className="flex min-w-60 flex-1 gap-2">
+          <Search label="Search" value={search} onChange={setSearch} />
+          {part === "Connections" || part === REVIEW ? null : (
+            <Filter
+              whose={whose}
+              onWhose={setWhose}
+              {...(mixed ? { checked, onChecked: setChecked } : {})}
+            />
           )}
-          {mixed && part !== "Connections" ? (
-            <Toggle
-              variant="outline"
-              aria-label="Only verified"
-              pressed={checked}
-              onPressedChange={setChecked}
-            >
-              <BadgeCheckIcon className="text-info" />
-              <span className="max-sm:hidden">Verified</span>
-            </Toggle>
-          ) : null}
-        </div>
-        <div className="overflow-x-auto">
-          <Tabs value={part} options={PARTS} onChange={go} />
         </div>
       </div>
-      {proposals.length > 0 ? (
-        <Section title="In review">
+      {part === REVIEW ? (
+        proposals.length > 0 ? (
           <Reviews proposals={proposals} onChanged={() => void reload()} onEdit={setDraft} />
-        </Section>
+        ) : (
+          <Note>Nothing to review.</Note>
+        )
       ) : null}
-      {kinds.map(({ kind, part: name, about }) => (
+      {kinds.map(({ kind, part: name, some }) => (
         <Shelf
           key={kind}
           title={name}
-          about={about}
+          some={some}
           items={found.filter((item) => item.kind === kind)}
           of={`${part} ${words} ${whose} ${only}`}
           searching={words !== "" || whose !== "" || only}
@@ -205,13 +216,8 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
             <Card
               key={item.id}
               item={item}
-              verified={mixed && item.verified}
               group={catalog.groups.find((one) => one.id === item.groupId)?.name}
               onOpen={() => setShown(item.id)}
-              onShare={() => {
-                setSharing(true);
-                setShown(item.id);
-              }}
               onUse={() =>
                 kind === "routine"
                   ? copy(item)
@@ -232,7 +238,6 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
         <ItemView
           item={open}
           open={catalog.open}
-          share={sharing}
           uses={needsOf(open, catalog)}
           {...(open.kind === "bot"
             ? { onAsk: (text: string) => void start(open, text).catch(failed) }
@@ -240,10 +245,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
           {...(open.revision === 0 || open.everyone || open.given
             ? {}
             : { onChoose: () => (open.kind === "routine" ? copy(open) : void choose(open)) })}
-          onClose={() => {
-            setShown(undefined);
-            setSharing(false);
-          }}
+          onClose={() => setShown(undefined)}
           onChanged={() => void reload()}
           onEdit={() => {
             setShown(undefined);
@@ -292,7 +294,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
 /** One kind of thing. Next to others, only the most used of it. */
 function Shelf({
   title,
-  about,
+  some: few,
   items,
   of,
   searching,
@@ -302,7 +304,7 @@ function Shelf({
   children,
 }: {
   title: (typeof KINDS)[number]["part"];
-  about: string;
+  some: number;
   items: Item[];
   /** What is shown, to start from the top when it changes. */
   of: string;
@@ -312,14 +314,24 @@ function Shelf({
   onMake: () => void;
   children: (item: Item) => ReactNode;
 }) {
-  const [some, more] = useSome(items, of, onAll ? 6 : 24);
+  const [some, more] = useSome(items, of, onAll ? few : 48);
   const empty = EMPTY[title];
   // Next to the others, only what there is.
   if (title === "Automations" && onAll && items.length === 0) return null;
   return (
-    <Section title={title} about={about}>
+    <Section
+      title={title}
+      count={items.length}
+      actions={
+        onAll && items.length > few ? (
+          <Button size="xs" variant="ghost" aria-label={`See all: ${title}`} onClick={onAll}>
+            See all
+          </Button>
+        ) : null
+      }
+    >
       {items.length > 0 ? (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{some.map(children)}</ul>
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{some.map(children)}</ul>
       ) : searching || mine ? (
         <Note>{searching ? "Nothing found." : "Nothing added yet."}</Note>
       ) : (
@@ -335,13 +347,7 @@ function Shelf({
           {empty.about}
         </Empty>
       )}
-      {!onAll ? (
-        more
-      ) : items.length > 6 ? (
-        <Button className="self-start" size="sm" variant="outline" onClick={onAll}>
-          See all {items.length} {title.toLowerCase()}
-        </Button>
-      ) : null}
+      {onAll ? null : more}
     </Section>
   );
 }
@@ -371,110 +377,200 @@ const EMPTY = {
 
 function Card({
   item,
-  verified,
   group,
   onOpen,
-  onShare,
   onUse,
 }: {
   item: Item;
-  /** Whether to say so. */
-  verified: boolean;
   group: string | undefined;
   onOpen: () => void;
-  onShare: () => void;
   /** Starts a chat with a bot, or adds the rest. */
   onUse: () => void;
 }) {
-  const company = item.groupId === null;
-  const audience =
-    company && item.everyone
-      ? "Everyone"
-      : group || item.teams.length > 0
-        ? [group, ...item.teams].filter(Boolean).join(", ")
-        : !item.private
-          ? "Everyone"
-          : item.role === "own"
-            ? "Yours"
-            : "Shared with you";
+  const bot = item.kind === "bot";
+  const title = item.title || item.slug;
   return (
     <li
-      className={`company-lift relative flex flex-col overflow-hidden rounded-3xl border bg-card ${item.revision === 0 ? "opacity-60" : ""}`}
+      className={cn(
+        "company-lift relative flex items-center overflow-hidden rounded-2xl border bg-card",
+        bot ? "h-28" : "h-23 pl-4",
+        item.revision === 0 && "opacity-60",
+      )}
     >
-      {item.revision > 0 && has(item) ? (
-        <Badge variant="secondary" className="absolute top-3 right-3">
-          {item.everyone ? <LockIcon /> : <CheckIcon />}
-          {!item.everyone ? "Added" : company ? "For everyone" : "For the team"}
-        </Badge>
-      ) : null}
-      {item.kind === "bot" ? (
+      {bot ? (
         <div
-          className="company-tint flex justify-center pt-6 pb-4"
+          className="company-tint flex h-full w-26 shrink-0 items-center justify-center"
           style={{ "--tint": colorOf(item.settings.icon, item.slug) } as CSSProperties}
         >
-          <Avatar icon={item.settings.icon} name={item.slug} className="size-22" />
+          <Avatar icon={item.settings.icon} name={item.slug} className="size-18" />
         </div>
       ) : (
         <Look
           icon={item.icon}
           name={item.slug}
           {...(item.kind === "routine" ? { fallback: AlarmClockIcon } : {})}
-          className="mt-5 ml-5 size-11"
+          className="size-11"
         />
       )}
-      <div className="flex-1 px-5 pt-3.5">
-        <div className="flex items-center gap-1">
+      <div className="min-w-0 flex-1 px-3.5">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            className="min-w-0 cursor-pointer truncate text-left font-semibold after:absolute after:inset-0"
+            className="min-w-0 cursor-pointer truncate text-left font-semibold text-sm after:absolute after:inset-0"
             onClick={onOpen}
           >
-            {item.title || item.slug}
+            {title}
           </button>
-          {verified ? <Verified className="relative z-1" /> : null}
+          <Audience item={item} group={group} />
+          {item.kind === "routine" && has(item) ? (
+            <Mark
+              text="Added"
+              icon={CheckIcon}
+              className="relative z-1 size-3.5 text-muted-foreground"
+            />
+          ) : null}
+          {isUnverified(item) ? (
+            <Badge size="sm" variant="warning" className="shrink-0">
+              Not verified
+            </Badge>
+          ) : null}
         </div>
-        <p className="mt-0.5 line-clamp-2 min-h-10 text-muted-foreground text-sm">
+        <p
+          className={cn(
+            "text-muted-foreground text-sm leading-snug",
+            item.schedule ? "truncate" : "line-clamp-2",
+          )}
+        >
           {item.description}
         </p>
         {item.schedule ? (
-          <p className="mt-2 truncate text-muted-foreground text-xs">{describe(item.schedule)}</p>
+          <p className="truncate text-muted-foreground text-xs">{describe(item.schedule)}</p>
         ) : null}
       </div>
-      <div className="relative z-1 flex min-h-8 items-center justify-between gap-2 p-5 pt-3">
-        {item.role === "own" && item.revision > 0 ? (
-          <Button
-            size="xs"
-            variant="ghost"
-            className="-ml-2 min-w-0 font-normal text-muted-foreground"
-            aria-label={`Share: ${item.title}. ${audience}`}
-            onClick={onShare}
-          >
-            <UsersIcon />
-            <span className="truncate">{audience}</span>
-          </Button>
+      <div className="relative z-1 mr-3.5 flex w-8 shrink-0 justify-center">
+        {item.revision === 0 ? null : bot ? (
+          <Round text="Chat" name={title} icon={MessageCircleIcon} onClick={onUse} />
+        ) : !has(item) || item.kind === "routine" ? (
+          <Round text="Add" name={title} icon={PlusIcon} onClick={onUse} />
+        ) : item.everyone ? (
+          <Mark text={item.groupId === null ? "For everyone" : "For the team"} icon={LockIcon} />
         ) : (
-          <span className="min-w-0 truncate text-muted-foreground text-xs">{audience}</span>
-        )}
-        {!item.everyone && item.people > 1 ? (
-          <span className="ml-auto whitespace-nowrap text-muted-foreground text-xs">
-            {item.people} use it
-          </span>
-        ) : null}
-        {item.revision === 0 || (item.kind === "skill" && has(item)) ? null : (
-          <Button size="sm" variant="outline" className="rounded-full px-4" onClick={onUse}>
-            {item.kind === "bot" ? "Chat" : "Add"}
-          </Button>
+          <Mark text="Added" icon={CheckIcon} />
         )}
       </div>
     </li>
   );
 }
 
+/** Said only of what is not for the whole company. */
+function Audience({ item, group }: { item: Item; group: string | undefined }) {
+  const teams = [group, ...item.teams].filter(Boolean).join(", ");
+  if (!teams && !item.private) return null;
+  return (
+    <Mark
+      text={teams || (item.role === "own" ? "Yours" : "Shared with you")}
+      icon={teams || item.role !== "own" ? UsersIcon : UserIcon}
+      className="relative z-1 size-3.5 text-muted-foreground"
+    />
+  );
+}
+
+const Mark = ({
+  text,
+  icon: Icon,
+  className = "size-4.5 text-primary",
+}: {
+  text: string;
+  icon: LucideIcon;
+  className?: string;
+}) => (
+  <Hint text={text}>
+    <Icon role="img" aria-label={text} className={cn("shrink-0", className)} />
+  </Hint>
+);
+
+const Round = ({
+  text,
+  name,
+  icon: Icon,
+  onClick,
+}: {
+  text: string;
+  /** Of what it is done to. */
+  name: string;
+  icon: LucideIcon;
+  onClick: () => void;
+}) => (
+  <Hint text={text}>
+    <Button
+      size="icon-sm"
+      variant="outline"
+      className="rounded-full"
+      aria-label={`${text}: ${name}`}
+      onClick={onClick}
+    >
+      <Icon />
+    </Button>
+  </Hint>
+);
+
+/** Whose, and whether someone has looked at it. */
+function Filter({
+  whose,
+  onWhose,
+  checked,
+  onChecked,
+}: {
+  whose: string;
+  onWhose: (whose: string) => void;
+  /** Only while some are not verified. */
+  checked?: boolean;
+  onChecked?: (on: boolean) => void;
+}) {
+  const on = whose !== "" || checked === true;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            size="icon"
+            variant={on ? "secondary" : "outline"}
+            aria-label={on ? "Filter (on)" : "Filter"}
+          />
+        }
+      >
+        <SlidersHorizontalIcon />
+      </MenuTrigger>
+      <MenuPopup align="end" className="w-52">
+        <MenuRadioGroup value={whose} onValueChange={onWhose}>
+          {FROM.map(([value, label]) => (
+            <MenuRadioItem key={value} value={value}>
+              {label}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+        {onChecked ? (
+          <>
+            <MenuSeparator />
+            <MenuCheckboxItem
+              variant="switch"
+              checked={checked ?? false}
+              onCheckedChange={onChecked}
+            >
+              Only verified
+            </MenuCheckboxItem>
+          </>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 const FROM = [
   ["", "All"],
-  ["company", "Everyone"],
-  ["teams", "My teams"],
-  ["own", "Specific people"],
+  ["company", "For everyone"],
+  ["teams", "For my teams"],
+  ["own", "For specific people"],
 ] as const;
 const WHOSE: Record<string, (item: Item) => boolean> = {
   "": () => true,

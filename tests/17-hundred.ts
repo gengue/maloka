@@ -143,7 +143,7 @@ const arrived = async () => (await ana.api("catalog")).body.proposals.some((one)
 for (let i = 0; i < 20 && !(await arrived()); i++) await member.waitForTimeout(250); // another one can be in review already
 check("and an admin sees it", await arrived());
 await member.goto(`${APP}/you`);
-await member.getByRole("button", { name: "Connections", exact: true }).click();
+await member.getByRole("link", { name: "Connections", exact: true }).click();
 check("one sign-in for all of Google", await seen(member.getByText("Gmail, Google Calendar, Google Chat, Google Chat sending, Google Docs, Google Drive")) && (await member.getByRole("button", { name: "Connect", exact: true }).count()) >= 1);
 await shot(member, "connections");
 
