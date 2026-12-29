@@ -141,7 +141,7 @@ func checkListening(t *testing.T, a *App, ana *tester) {
 		return n
 	}
 	answer = `{"notes":[{"text":"The rent is 900 euros","message":"1","until":null}]}`
-	if err := l.learn(ctx, nil, groups[0], user, part, part, time.FixedZone("", -5*3600)); err != nil || heard() != 0 {
+	if err := l.learn(ctx, nil, groups[0], user, part, time.FixedZone("", -5*3600)); err != nil || heard() != 0 {
 		t.Error("a day that is left out saves notes:", heard(), err)
 	}
 	if !strings.Contains(seen, "2026-12-28T20:30:00-05:00") {

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -237,7 +236,7 @@ func (e *Environments) copyFiles(ctx context.Context, id int64, from *Server, vo
 	read := make(chan error, 1)
 	go func() {
 		err := from.docker.Pipe(ctx, e.mover(id).name, moveFiles, nil, in, packed...)
-		in.CloseWithError(cmp.Or(err, io.EOF))
+		in.CloseWithError(err)
 		read <- err
 	}()
 	err = to.docker.Pipe(ctx, e.mover(id).name, moveFiles, out, io.Discard, unpacked...)
@@ -535,7 +534,7 @@ func (a *App) moveEveryone(w http.ResponseWriter, r *http.Request, actor db.User
 	if err != nil {
 		return err
 	}
-	if _, err := a.q.PauseServer(ctx, id); err != nil {
+	if err := a.q.PauseServer(ctx, id); err != nil {
 		return err
 	}
 	people, err := a.q.PeopleOn(ctx, &id)

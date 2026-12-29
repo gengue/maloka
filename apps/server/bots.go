@@ -355,26 +355,14 @@ func botBrief(bot db.CatalogForRow) string {
 
 // ---- Who has a bot or a skill ----
 
-type itemPerson struct {
-	Email   string `json:"email"`
-	Name    string `json:"name"`
-	GroupID int64  `json:"groupId"`
-	Role    string `json:"role"`
-	Given   bool   `json:"given"` // a team's members have it without adding it
-}
-
 func (a *App) itemPeople(w http.ResponseWriter, r *http.Request, user db.User) error {
 	item, err := a.ownItem(r, user)
 	if err != nil {
 		return err
 	}
-	list, err := a.q.ItemPeople(r.Context(), item.ID)
+	people, err := a.q.ItemPeople(r.Context(), item.ID)
 	if err != nil {
 		return err
-	}
-	people := []itemPerson{}
-	for _, p := range list {
-		people = append(people, itemPerson{p.Email, p.Name, p.GroupID, p.Role, p.Given})
 	}
 	return reply(w, map[string]any{"private": item.Private, "people": people})
 }
@@ -387,7 +375,7 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 	}
 	var in struct {
 		Private bool
-		People  []itemPerson
+		People  []db.ItemPeopleRow
 	}
 	if err := read(r, &in); err != nil {
 		return err

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"net/http"
 	"net/mail"
 	"slices"
@@ -39,10 +40,8 @@ func (a *App) people(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	if err != nil {
 		return err
 	}
-	running := []int64{}
-	for id := range on {
-		running = append(running, id)
-	}
+	// Not slices.Collect: that gives null for none.
+	running := slices.AppendSeq([]int64{}, maps.Keys(on))
 	screens := false // whether this server has the programs for one
 	for _, image := range a.Images {
 		has, err := a.envs.own.hasImage(r.Context(), image+screenImage)
@@ -251,11 +250,12 @@ func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User
 	ctx := r.Context()
 	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
-		ids, err := q.PeopleOnly(ctx, in.IDs)
+		people, err := q.PeopleOnly(ctx, in.IDs)
 		if err != nil {
 			return err
 		}
-		for _, id := range ids {
+		for _, person := range people {
+			id := person.ID
 			if in.Join != 0 {
 				if err := q.EnterGroup(ctx, db.EnterGroupParams{GroupID: in.Join, UserID: id}); err != nil {
 					return noSuchTeam(err)
@@ -308,11 +308,7 @@ func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User
 		if in.Size != nil {
 			what = append(what, "size "+cmp.Or(*in.Size, "automatic"))
 		}
-		for _, id := range ids {
-			person, err := q.User(ctx, id)
-			if err != nil {
-				return err
-			}
+		for _, person := range people {
 			if err := q.AddAudit(ctx, db.AddAuditParams{ActorID: &actor.ID, Action: "change person", Target: person.Email + ": " + strings.Join(what, ", ")}); err != nil {
 				return err
 			}

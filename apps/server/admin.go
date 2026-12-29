@@ -62,24 +62,20 @@ func (a *App) setLimit(w http.ResponseWriter, r *http.Request, actor db.User) er
 }
 
 func (a *App) usage(w http.ResponseWriter, r *http.Request, _ db.User) error {
-	days, err := strconv.Atoi(r.URL.Query().Get("days"))
-	if err != nil || days < 1 || days > 366 {
-		days = 30
-	}
-	n, ctx := int32(days), r.Context()
-	byDay, err := a.q.UsageByDay(ctx, n)
+	ctx := r.Context()
+	byDay, err := a.q.UsageByDay(ctx)
 	if err != nil {
 		return err
 	}
-	byPerson, err := a.q.UsageByPerson(ctx, n)
+	byPerson, err := a.q.UsageByPerson(ctx)
 	if err != nil {
 		return err
 	}
-	byGroup, err := a.q.UsageByGroup(ctx, n)
+	byGroup, err := a.q.UsageByGroup(ctx)
 	if err != nil {
 		return err
 	}
-	byModel, err := a.q.UsageByModel(ctx, n)
+	byModel, err := a.q.UsageByModel(ctx)
 	if err != nil {
 		return err
 	}
