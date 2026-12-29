@@ -1,6 +1,6 @@
 # Research: more connections for companies
 
-Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Google Slides and Google Contacts.
+Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Salesforce, Datadog, Google Slides and Google Contacts.
 
 ## What makes a service easy
 
@@ -20,7 +20,7 @@ It is not easy if the vendor itself has to approve each callback. Every customer
 | --- | --- | --- | --- | --- |
 | Microsoft 365 (Work IQ) | `https://workiq.svc.cloud.microsoft/mcp` | C, see below | Entra app, admin consent and Copilot Credits billing | [Foundry guide](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/work-iq), [Claude guide](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/claude) |
 | Atlassian (Jira, Confluence) | `https://mcp.atlassian.com/v2/mcp` | B | Atlassian Administration, Connectors, Atlassian MCP server, Add domain | [address](https://github.com/atlassian/atlassian-mcp-server), [domains](https://support.atlassian.com/security-and-access-policies/docs/control-atlassian-mcp-server-settings/) |
-| Salesforce | `https://api.salesforce.com/platform/mcp/v1/platform/sobject-all` | C | Turns the server on and makes an External Client App with `mcp_api` and `refresh_token`. Enterprise Edition or above | [quick start](https://github.com/forcedotcom/mcp-hosted/wiki/Quick-Start-Guide) |
+| Salesforce | `https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads` | C | Turns the server on and registers an agent in the Headless Toolkit app. Enterprise Edition or above, and usage-based billing in production | [setup](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview.html) |
 | HubSpot | `https://mcp.hubspot.com` | C | Development, MCP Connectors, Create MCP connector | [guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server) |
 | Asana | `https://mcp.asana.com/v2/mcp` | C | Makes an "MCP app" and gives it to its workspace | [guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server) |
 | monday.com | `https://mcp.monday.com/mcp` | B | Approves the connector and its callback (early access) | [dynamic connectors](https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors) |
@@ -28,12 +28,20 @@ It is not easy if the vendor itself has to approve each callback. Every customer
 | Miro | `https://mcp.miro.com` | A | Nothing. On Enterprise, an administrator turns MCP on | [questions](https://developers.miro.com/docs/miro-mcp-server-frequently-asked-questions) |
 | Box | `https://mcp.box.com` | C | Admin Console, Integrations, Box MCP server, Add Integration Credentials | [guide](https://developer.box.com/guides/box-mcp/remote) |
 | Zoom | `https://mcp.zoom.us/mcp/zoom/streamable` | C | Makes a General app in the Marketplace | [guide](https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/) |
-| Datadog | `https://mcp.datadoghq.com/v1/mcp` (EU: `mcp.datadoghq.eu`) | B | Organization Settings, MCP OAuth Redirect URLs | [setup](https://docs.datadoghq.com/mcp_server/setup/) |
+| Datadog | `https://mcp.datadoghq.com/v1/mcp`, and one for each other site | B | Organization Settings, MCP, MCP OAuth Redirect URLs. People need a role with MCP Read | [setup](https://docs.datadoghq.com/mcp_server/setup/) |
 | Sentry | `https://mcp.sentry.dev/mcp` | A by its metadata | Nothing expected. Its rules for clients were not confirmed | endpoint only |
 | Grafana Cloud | `https://mcp.grafana.com/mcp` | A | Has Grafana Assistant on, and people have the role Assistant Cloud MCP User | [guide](https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/) |
 | BigQuery | `https://bigquery.googleapis.com/mcp` | C | Turns on the API, gives roles and makes a client in Google Cloud | [guide](https://docs.cloud.google.com/bigquery/docs/use-bigquery-mcp) |
 
 **Grafana on one's own servers** uses the open source [mcp-grafana](https://github.com/grafana/mcp-grafana). It has no sign-in, but takes each person's service account token in `X-Grafana-Service-Account-Token`, which `sign-in: key` with `header` already covers. Tried with version 2.10.0 and a real Grafana.
+
+**Salesforce** changed in December 2026. An administrator no longer makes an External Client App by hand: [registering an agent](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview.html) makes it, and the old ones [stop working on December 8, 2027](https://help.salesforce.com/s/articleView?id=005471176&language=en_US&type=1). The older [wiki](https://github.com/forcedotcom/mcp-hosted/wiki) still describes the old way.
+
+- Its metadata offers DCR, but Salesforce [does not support it for these servers](https://github.com/forcedotcom/mcp-hosted/wiki/Configuring-an-External-Client-App#why-not-dynamic-client-registration). So the form asks for a client ID and secret.
+- The file uses [the server that only reads](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/sobject-reads.html). `sobject-all` also creates, changes and deletes. The permissions we ask for are the same for both: `mcp_api` and `refresh_token`, and `offline_access`, which Salesforce lists together with `refresh_token`.
+- Sandboxes and companies that turned off login.salesforce.com have [other addresses](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/server-urls.html), such as `/v1/sandbox/platform/sobject-reads` and `/v1/d/<My Domain>/platform/sobject-reads`. `findDoor` finds the right place to sign in for each. The administrator changes the address under Details.
+
+**Datadog** has [an address for each site](https://docs.datadoghq.com/mcp_server/setup/): US1, US3, US5, EU1, AP1, AP2 and UK1. The government sites have none. All end in `/v1/mcp`, so `self-hosted` fits: the form shows the one of US1 and only the site has to be changed. The server says no permissions to ask for, so we ask for none and the person's role decides. Its usual tools can also change and delete. [What limits them](https://docs.datadoghq.com/account_management/rbac/mcp_access/) is MCP Write Access for the whole company, or the role.
 
 **Google Slides** and **Google contacts** are the cheapest of all: two more `parts` in `google-workspace.yaml`. Google lists both as [generally available](https://developers.google.com/workspace/guides/configure-mcp-servers): `https://slidesmcp.googleapis.com/mcp/v1` and `https://people.googleapis.com/mcp/v1`. The variant `/mcp/v1self` that we use for the others answers for Slides. Contacts does not have it, and its three tools only read.
 
