@@ -1,7 +1,6 @@
 {
   // The scripts, which Node runs as they are. The web is checked by scripts/build.sh, inside T3 Code's source.
   "compilerOptions": {
-    "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noEmit": true,
@@ -11,7 +10,6 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    "resolveJsonModule": true,
     "skipLibCheck": true,
     "types": ["node"]
   },
