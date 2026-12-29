@@ -41,12 +41,32 @@ check("it shows where this chat works", await button(page, "Works in: Cloud").is
 check("and how much it thinks, by the model", await page.getByRole("button", { name: /, Default$/ }).first().waitFor().then(() => true));
 await send(page, 'CALL subagent {"agent":"general","description":"Look up tides","prompt":"CALL shell {\\"command\\":\\"sleep 15\\",\\"description\\":\\"Wait\\"}"}');
 const details = page.locator("[data-thread-details-panel]").first();
-if (!(await details.isVisible())) await button(page, "Details").click();
+const showDetails = async () => { await button(page, "Details").waitFor(); await page.waitForTimeout(500); if (!(await details.isVisible())) await button(page, "Details").click(); };
+await showDetails();
 check("the details tell of a helper at work", await details.getByText("1 working").waitFor().then(() => true));
 check("and nothing of git", !/branch|worktree|commit|repositor/i.test(await details.innerText()), await details.innerText());
-await details.getByRole("button", { name: /^Helpers/ }).click();
+await details.getByRole("button", { name: "Open next to the chat" }).click();
 check("which opens beside the chat", await page.getByTestId("thread-subagents-panel").getByText("Look up tides").first().waitFor().then(() => true));
 await button(page, "Side panel").click();
+
+// What the chat wrote is in its details, and the code only when there is some.
+await page.goto(APP);
+await send(page, 'CALL write {"path":"/home/node/work/trip/ferries.md","content":"# Ferries"}');
+await showDetails();
+await details.getByRole("button", { name: "ferries.md" }).click();
+check("a file the chat wrote opens from its details", await page.getByRole("treeitem", { name: "ferries.md", selected: true }).waitFor().then(() => true));
+await button(page, "Side panel").click();
+const git = "git -c user.name=c -c user.email=c@example.test";
+await send(page, `CALL shell {"command":"git init -q -b main tides && cd tides && echo one > a.txt && git add . && ${git} commit -qm one","description":"Start"}`);
+await page.getByText("DONE (no output").first().waitFor();
+await send(page, 'CALL shell {"command":"cd tides && git checkout -qb better && echo two >> a.txt","description":"Change"}');
+await showDetails();
+const changes = details.getByRole("button", { name: /tides/ });
+check("a chat that changes code tells how much", await changes.filter({ hasText: "+1" }).waitFor().then(() => true));
+await changes.click();
+check("and shows the changes beside it", await page.getByText("a.txt").first().waitFor().then(() => true) && await page.getByText("Changes", { exact: true }).first().isVisible());
+await button(page, "Side panel").click();
+
 await page.goto(APP);
 await button(page, "This computer").click();
 check("a browser says why this computer cannot be chosen", await page.getByText("Use the Maloka app").waitFor().then(() => true));
@@ -251,7 +271,8 @@ await page.getByRole("button", { name: "Remove: My weather" }).waitFor({ state: 
 await button(page, "Preferences").click();
 await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "New chats" }).click();
 check("how new chats start is a setting in the simple view", await page.getByText("Permissions", { exact: true }).first().waitFor().then(() => true) && !(await page.locator("body").innerText()).includes("Clone"));
-await page.goto(`${APP}/you`);
+await page.keyboard.press("Escape");
+check("and closing it leads back to where one was", await page.getByRole("navigation", { name: "Settings" }).waitFor().then(() => true));
 await account(page, "Switch to advanced view");
 check("the advanced way is T3 Code's own", await page.locator("h1", { hasText: "What should we build" }).waitFor().then(() => true));
 check("a bot that was only opened is not among the drafts", (await page.getByTestId("sidebar-draft-row").filter({ hasText: /harbor/i }).count()) === 0);

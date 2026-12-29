@@ -8,22 +8,41 @@ const PANEL: Record<string, string> = {
   Terminal: "Terminal",
   Subagents: "Helpers",
   "Side chat": "Side chat",
+  Diff: "Changes",
+  "Pull request": "Pull request",
 };
+
+/** Only when the chat has some. */
+const OF_CODE = ["Diff", "Pull request"];
 
 const NO_HELPERS = { disabledReason: "None at work in this chat yet." };
 
-export function panelFor<T extends { label: string }>(actions: readonly T[]): T[] {
+export function panelFor<T extends { label: string; available: boolean }>(
+  actions: readonly T[],
+): T[] {
   if (!isSimple()) return [...actions];
   return actions
-    .filter((action) => action.label in PANEL)
+    .filter(({ label, available }) => label in PANEL && (available || !OF_CODE.includes(label)))
     .map((action) => {
       const label = PANEL[action.label]!;
       return { ...action, label, ...(label === "Helpers" ? NO_HELPERS : {}) };
     });
 }
 
-/** The parts of a chat's details that are not about code. */
-const DETAILS = ["environment", "automations", "sideChats", "tasks", "usage", "context"];
+/** The parts of a chat's details. Those about code only show in a chat that has some. */
+const DETAILS = [
+  "environment",
+  "branch",
+  "changes",
+  "repositories",
+  "servers",
+  "automations",
+  "lineage",
+  "sideChats",
+  "tasks",
+  "usage",
+  "context",
+];
 
 export const detailsFor = <T extends Record<string, boolean>>(visible: T): T =>
   isSimple()

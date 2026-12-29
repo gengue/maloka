@@ -178,6 +178,7 @@ html[data-mode="simple"] {
 
   /* The box to write is a pill. */
   & [data-slot="composer-host"],
+  & [data-slot="composer-host"]::before,
   & [data-slot="composer-shell"]::before,
   & [data-chat-composer-main-surface],
   & [data-chat-composer-surface] {

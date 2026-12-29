@@ -37,6 +37,11 @@ The sidebar has, from top to bottom:
   at the end are **Send feedback**, **Switch to advanced view** and **Sign out**. Administrators read the feedback, with your name and the page you were on.
   You can paste screenshots into it.
 
+## What a chat made
+
+**Details**, at the top right of a chat, has the files it wrote. Select one to open it next to the chat. If the assistant worked on code, its changes and
+pull requests are there too, and so are the helpers it gave work to. **Side panel**, next to it, opens the browser, all your files, a terminal and a side chat.
+
 ## Put chats in order
 
 Point at a chat and select **✓** (**Done**) when you are finished with it. It moves to the **Done** list at the end of the sidebar. A chat that you do
