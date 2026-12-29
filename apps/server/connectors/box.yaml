@@ -1,0 +1,11 @@
+name: Box
+about: Find, read and add files, and ask Box AI about them
+kind: mcp
+address: https://mcp.box.com
+sign-in: account
+help: https://developer.box.com/guides/box-mcp/setup
+steps:
+  - In the Box Admin Console, open Integrations, search for Box MCP server and choose Configure.
+  - "Under Additional Configuration, choose Add Integration Credentials, save it with a name, and give it this redirect address: {callback}"
+  - Under Access Scopes, choose reading and writing files (root_readwrite) and Box AI (ai.readwrite). Then save.
+  - Paste its client ID and secret here.

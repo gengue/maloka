@@ -321,7 +321,10 @@ type Part = {
   steps?: string[];
 };
 export type SignInAt = Partial<
-  Record<"issuer" | "authorize" | "token" | "revoke" | "clientId" | "clientSecret", string>
+  Record<
+    "issuer" | "authorize" | "token" | "revoke" | "clientId" | "clientSecret" | "tenant",
+    string
+  >
 > & { scopes?: string[] | null };
 export type Hook = { id: number; title: string; usedAt: string };
 export type Connector = {

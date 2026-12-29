@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -47,19 +48,57 @@ type Entry struct {
 	RevokeURL    string   `json:"revoke" yaml:"revoke"`
 	ClientID     string   `json:"clientId" yaml:"client-id"`
 	ClientSecret string   `json:"clientSecret" yaml:"-"`
+	Tenant       string   `json:"tenant" yaml:"-"` // of the company there, for {tenant} in the addresses
 	Scopes       []string `json:"scopes" yaml:"scopes"`
+	Register     bool     `json:"register,omitempty" yaml:"register"` // it says that it reads our document, but then refuses it
 
 	Exchange *Exchange `json:"exchange,omitempty" yaml:"exchange"`
 }
 
-// at completes the addresses that are only a path, for systems that each company can have on a site of its own.
+var tenantFormat = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+
+// With these, Microsoft signs in people of any company, or with an account of their own. The number is that of consumers.
+var anyTenant = []string{"common", "organizations", "consumers", "9188040d-6c67-4c5b-b112-36a304b66dad"}
+
+// at completes the addresses: with the company's tenant, and those that are only a path, for systems that each company can have
+// on a site of its own. Without a good tenant they stay unfinished, and findDoor does not take them.
 func (e Entry) at(site *url.URL) Entry {
-	for _, one := range []*string{&e.AuthURL, &e.TokenURL, &e.RevokeURL} {
-		if strings.HasPrefix(*one, "/") {
-			*one = site.JoinPath(*one).String()
+	tenant := strings.TrimSpace(e.Tenant)
+	good := tenantFormat.MatchString(tenant) && !slices.Contains(anyTenant, strings.ToLower(tenant))
+	for _, one := range []*string{&e.Issuer, &e.AuthURL, &e.TokenURL, &e.RevokeURL} {
+		if good {
+			*one = strings.ReplaceAll(*one, "{tenant}", tenant)
+		}
+		if strings.HasPrefix(*one, "/") && !inBraces(*one) { // or the braces would be hidden as %7B
+			path, query, _ := strings.Cut(*one, "?")
+			to := site.JoinPath(path)
+			to.RawQuery = query
+			*one = to.String()
 		}
 	}
 	return e
+}
+
+// inBraces: something in braces still has to be put in its place in one of them, also if the braces are written as %7B.
+func inBraces(addresses ...string) bool {
+	return slices.ContainsFunc(addresses, func(one string) bool {
+		if strings.ContainsAny(one, "{}") {
+			return true
+		}
+		at, err := url.Parse(one)
+		if err != nil {
+			return false // not an address, which others say
+		}
+		query, _ := url.QueryUnescape(at.RawQuery) // may have braces of its own, such as JSON
+		return strings.ContainsAny(at.Path, "{}") || strings.Contains(query, "{tenant}")
+	})
+}
+
+func (e Entry) inBraces() bool {
+	if x := e.Exchange; x != nil && inBraces(x.Address, x.Renew) {
+		return true
+	}
+	return inBraces(e.Issuer, e.AuthURL, e.TokenURL, e.RevokeURL)
 }
 
 // Exchange is for a system where people sign in with an account of somewhere else, and that gives its own key for it. Both
@@ -77,6 +116,8 @@ func (d Door) config(app string) *oauth2.Config {
 
 // errNeedsApplication: it neither knows us nor lets us introduce ourselves.
 var errNeedsApplication = errors.New("it needs an application made there by hand")
+
+var errTenant = errors.New("its addresses need the company's tenant")
 
 // Where other systems read who we are, instead of registering us (OAuth Client ID Metadata Documents).
 const aboutUs = "/connected/application.json"
@@ -96,6 +137,9 @@ func (a *App) whoWeAre(w http.ResponseWriter, _ *http.Request) {
 // hand if there is one, or else our document, or else we register, which those rules keep only for older systems.
 func findDoor(ctx context.Context, client *http.Client, address, app, product string, by Entry) (Door, error) {
 	d := Door{Issuer: by.Issuer, Resource: address, Scopes: by.Scopes, ClientID: by.ClientID, ClientSecret: by.ClientSecret, Style: styleOf(by.ClientSecret, nil), Exchange: by.Exchange}
+	if by.inBraces() {
+		return d, errTenant
+	}
 	if by.AuthURL != "" && by.TokenURL != "" {
 		d.AuthURL, d.TokenURL, d.RevokeURL, d.Resource = by.AuthURL, by.TokenURL, by.RevokeURL, ""
 		all := []string{by.AuthURL, by.TokenURL, by.RevokeURL}
@@ -127,6 +171,9 @@ func findDoor(ctx context.Context, client *http.Client, address, app, product st
 	if server == nil {
 		return d, errors.New("it does not say how to sign in")
 	}
+	if inBraces(d.Issuer, server.AuthorizationEndpoint, server.TokenEndpoint, server.RevocationEndpoint, server.RegistrationEndpoint) {
+		return d, errors.New("it gives addresses that are not finished")
+	}
 	if offered := server.CodeChallengeMethodsSupported; len(offered) > 0 && !slices.Contains(offered, "S256") {
 		return d, errors.New("it does not support PKCE")
 	}
@@ -139,7 +186,7 @@ func findDoor(ctx context.Context, client *http.Client, address, app, product st
 	case d.ClientID != "":
 		d.Style = styleOf(d.ClientSecret, offered)
 		return d, nil
-	case server.ClientIDMetadataDocumentSupported && strings.HasPrefix(app, "https://"):
+	case !by.Register && server.ClientIDMetadataDocumentSupported && strings.HasPrefix(app, "https://"):
 		d.ClientID, d.Style = app+aboutUs, oauth2.AuthStyleInParams
 		return d, nil
 	case server.RegistrationEndpoint == "":

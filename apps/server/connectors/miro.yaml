@@ -1,0 +1,12 @@
+name: Miro
+about: Read, create, change and share boards
+kind: mcp
+address: https://mcp.miro.com/
+sign-in: account
+help: https://developers.miro.com/docs/miro-mcp-server-frequently-asked-questions
+oauth:
+  # It also has two that say who the person is, which we do not need.
+  scopes: ["boards:read", "boards:write"]
+steps:
+  - Only on Miro's Enterprise plan, an administrator has to turn it on first, in Admin settings, Apps and integrations, MCP. If only specific clients are allowed there, under Access control, they also add this one by the name of this product.
+  - When people sign in, they choose one team. The assistant sees only the boards of that team, unless your Enterprise settings for app data access allow others that the person can see.

@@ -1,0 +1,11 @@
+name: Asana
+about: Find, create and update tasks and projects
+kind: mcp
+address: https://mcp.asana.com/v2/mcp
+sign-in: account
+help: https://developers.asana.com/docs/integrating-with-asanas-mcp-server
+steps:
+  - "Open the developer console and create an app of the type MCP app: https://app.asana.com/0/my-apps"
+  - "In the app, under OAuth, add this redirect address: {callback}"
+  - Under Manage distribution, choose Specific workspaces, add your company's and save. Without this nobody can sign in.
+  - Paste its client ID and secret here.

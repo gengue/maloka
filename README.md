@@ -22,8 +22,8 @@ OpenCode, Codex and Claude Code inside. It is not an official T3 Code product.
   you close the page, and with the [desktop app](docs/guide/devices.md) it can work on your own computer.
 - **[Bots and skills](docs/guide/bots-and-skills.md).** A skill teaches a task, and a bot has one job. Add them from the Marketplace, or
   describe the bot you need and share it.
-- **[Connections](docs/guide/connections.md).** Google Workspace, Notion, Linear, ClickUp, Slack, GitHub, GitLab, Outline, and any MCP server
-  or API. With your own sign-in, the assistant can do there what you can, and it never sees the key.
+- **[Connections](docs/guide/connections.md).** Google Workspace, Atlassian, Notion, Linear, ClickUp, Slack, GitHub, GitLab, HubSpot, Airtable, BigQuery,
+  Grafana, Outline, and any MCP server or API. With your own sign-in, the assistant can do there what you can, and it never sees the key.
 - **[Automations](docs/guide/automations.md).** Tasks at set times, or when another app calls.
 - **[Pages and apps](docs/guide/files-and-sharing.md#pages).** Ask for a report or a small [app](docs/guide/apps.md), and share it with a link.
 - **[Memory](docs/guide/memory.md).** Assistants remember what matters to you, your team and the company, and you can correct it.

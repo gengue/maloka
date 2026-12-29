@@ -54,3 +54,16 @@ parts:
     scopes: [https://www.googleapis.com/auth/drive.readonly, https://www.googleapis.com/auth/drive.file, https://www.googleapis.com/auth/spreadsheets]
     steps: ["Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=sheets.googleapis.com,sheetsmcp.googleapis.com"]
     off: true
+  - name: Google Slides
+    about: Read and edit presentations
+    address: https://slidesmcp.googleapis.com/mcp/v1self
+    scopes: [https://www.googleapis.com/auth/drive.readonly, https://www.googleapis.com/auth/drive.file, https://www.googleapis.com/auth/presentations]
+    steps: ["Turn on its APIs: https://console.cloud.google.com/flows/enableapi?apiid=slides.googleapis.com,slidesmcp.googleapis.com"]
+    off: true
+  - name: Google Contacts
+    about: Find people in your company and in your contacts
+    # It only reads, so it has no /mcp/v1self.
+    address: https://people.googleapis.com/mcp/v1
+    scopes: [https://www.googleapis.com/auth/directory.readonly, https://www.googleapis.com/auth/contacts.readonly, https://www.googleapis.com/auth/userinfo.profile]
+    steps: ["Turn on its API: https://console.cloud.google.com/flows/enableapi?apiid=people.googleapis.com"]
+    off: true

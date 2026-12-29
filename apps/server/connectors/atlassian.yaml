@@ -1,0 +1,12 @@
+name: Atlassian
+about: Find, create and update Jira issues and Confluence pages
+kind: mcp
+address: https://mcp.atlassian.com/v2/mcp
+sign-in: account
+help: https://support.atlassian.com/security-and-access-policies/docs/control-atlassian-mcp-server-settings/
+oauth:
+  # Without these it asks for all it has, also deleting and what other Atlassian products know.
+  scopes: [offline_access, read:me, read:account, "read:jira:agent-interface", "write:jira:agent-interface", "search:jira:agent-interface", "read:confluence:agent-interface", "write:confluence:agent-interface", "search:confluence:agent-interface"]
+steps:
+  - In Atlassian Administration, open Connectors, Atlassian MCP server, and choose Add domain.
+  - Add the address of this site with /** at the end, with https in front

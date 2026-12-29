@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -484,9 +485,11 @@ func TestChecks(t *testing.T) {
 		if files == "" {
 			t.Error("no files to look in")
 		}
-		for _, word := range []string{"at-ana", "at-bruno", "rt-", "key-company", "manual-app-secret"} {
-			if strings.Contains(held+string(own)+string(all)+files, word) {
-				t.Errorf("found %q", word)
+		// A renewal key by its shape, also cut short: "rt-" alone turns up by chance in what is encrypted.
+		secrets := regexp.MustCompile(`at-ana|at-bruno|rt-[A-Z2-7]{4}|key-company|manual-app-secret`)
+		for place, text := range map[string]string{"the database": held, "the person's list": string(own), "the administrator's list": string(all), "the files": files} {
+			for _, at := range secrets.FindAllStringIndex(text, -1) {
+				t.Errorf("%s: found %q at %d of %d", place, text[at[0]:at[0]+3], at[0], len(text)) // only its beginning: this is a secret
 			}
 		}
 	})
