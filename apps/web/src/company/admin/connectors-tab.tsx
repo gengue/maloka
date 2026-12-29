@@ -3,15 +3,6 @@ import { Fragment, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import {
   api,
@@ -30,6 +21,7 @@ import {
   count,
   failed,
   families,
+  FormDialog,
   Labeled,
   List,
   Note,
@@ -257,7 +249,6 @@ export function NewConnector({
   const [application, setApplication] = useState(
     (parts.length > 0 || steps.some((step) => step.includes("{callback}"))) && !more,
   );
-  const [busy, setBusy] = useState(false);
   const question = own ? "How do you connect?" : "How do people connect?";
   const possible = ([access]: [Access, string]) =>
     value.kind === "mcp" ||
@@ -347,136 +338,111 @@ export function NewConnector({
     </>
   );
   return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogPopup>
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setBusy(true);
-            const chosen = parts.filter((one) => on.includes(one.title));
-            api(own ? "connectors" : "admin/connectors", "POST", {
-              ...value,
-              url: siteOf(value.url) + path,
-              parts: chosen,
-            }).then(onClose, (error) => {
-              setBusy(false);
-              if (error instanceof Refused && error.status === 422 && !application)
-                setApplication(true);
-              else failed(error);
-            });
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{known ? known.title : "New connection"}</DialogTitle>
-            {about ? <DialogDescription>{about}</DialogDescription> : null}
-          </DialogHeader>
-          <DialogPanel>
-            {steps.length > 0 ? <Steps steps={steps} /> : null}
-            {parts.length > 0 ? (
-              <fieldset className="flex flex-col gap-2 text-sm">
-                <legend className="mb-1.5 font-medium">What to connect</legend>
-                {parts.map((part) => (
-                  <div key={part.title}>
-                    <label className="flex cursor-pointer items-center gap-3">
-                      <Checkbox
-                        checked={on.includes(part.title)}
-                        onCheckedChange={(yes) =>
-                          setOn(
-                            yes ? [...on, part.title] : on.filter((title) => title !== part.title),
-                          )
-                        }
-                      />
-                      <span>
-                        {part.title}
-                        <span className="text-muted-foreground"> · {part.about}</span>
-                      </span>
-                    </label>
-                    {on.includes(part.title) && part.steps ? (
-                      <ul className="list-disc space-y-1 py-1 pl-11 text-muted-foreground">
-                        {part.steps.map((step) => (
-                          <li key={step}>
-                            <Step text={step} />
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                ))}
-              </fieldset>
-            ) : null}
-            {ownAddress || selfHosted ? address : null}
-            {known ? (
-              <details className="text-sm" hidden={parts.length > 0}>
-                <summary className="cursor-pointer text-muted-foreground">Details</summary>
-                <div className="flex flex-col gap-4 pt-3">{technical}</div>
-              </details>
-            ) : (
-              technical
-            )}
-            {application && (value.access === "account" || value.access === "shared") ? (
-              <>
-                {steps.some((step) => step.includes("{callback}")) ? null : (
-                  <>
-                    <p className="text-sm">
-                      This service needs an app. Create one there with this redirect address, then
-                      paste its ID and secret.
-                    </p>
-                    <Callback />
-                  </>
-                )}
-                <SignInApp entry={value.entry} onChange={(entry) => set({ entry })} />
-              </>
-            ) : null}
-            {help && !more ? (
-              <a
-                className="self-start text-sm underline"
-                href={help}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {steps.length > 0 ? "More help" : "Where to get it"}
-              </a>
-            ) : null}
-            {value.access === "company" ? (
-              <Labeled label="Key">
-                <Input
-                  required
-                  type="password"
-                  autoComplete="off"
-                  value={value.key}
-                  onChange={(event) => set({ key: event.target.value })}
+    <FormDialog
+      title={known ? known.title : "New connection"}
+      about={about}
+      submit="Add"
+      disabled={parts.length > 0 && on.length === 0}
+      onSubmit={() =>
+        api(own ? "connectors" : "admin/connectors", "POST", {
+          ...value,
+          url: siteOf(value.url) + path,
+          parts: parts.filter((one) => on.includes(one.title)),
+        }).then(onClose, (error) => {
+          if (error instanceof Refused && error.status === 422 && !application)
+            setApplication(true);
+          else throw error;
+        })
+      }
+      onClose={onClose}
+    >
+      {steps.length > 0 ? <Steps steps={steps} /> : null}
+      {parts.length > 0 ? (
+        <fieldset className="flex flex-col gap-2 text-sm">
+          <legend className="mb-1.5 font-medium">What to connect</legend>
+          {parts.map((part) => (
+            <div key={part.title}>
+              <label className="flex cursor-pointer items-center gap-3">
+                <Checkbox
+                  checked={on.includes(part.title)}
+                  onCheckedChange={(yes) =>
+                    setOn(yes ? [...on, part.title] : on.filter((title) => title !== part.title))
+                  }
                 />
-              </Labeled>
-            ) : null}
-            {more ? (
-              <p className="text-muted-foreground text-sm">
-                People then connect again on their own page, to allow what is new.
+                <span>
+                  {part.title}
+                  <span className="text-muted-foreground"> · {part.about}</span>
+                </span>
+              </label>
+              {on.includes(part.title) && part.steps ? (
+                <ul className="list-disc space-y-1 py-1 pl-11 text-muted-foreground">
+                  {part.steps.map((step) => (
+                    <li key={step}>
+                      <Step text={step} />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ))}
+        </fieldset>
+      ) : null}
+      {ownAddress || selfHosted ? address : null}
+      {known ? (
+        <details className="text-sm" hidden={parts.length > 0}>
+          <summary className="cursor-pointer text-muted-foreground">Details</summary>
+          <div className="flex flex-col gap-4 pt-3">{technical}</div>
+        </details>
+      ) : (
+        technical
+      )}
+      {application && (value.access === "account" || value.access === "shared") ? (
+        <>
+          {steps.some((step) => step.includes("{callback}")) ? null : (
+            <>
+              <p className="text-sm">
+                This service needs an app. Create one there with this redirect address, then paste
+                its ID and secret.
               </p>
-            ) : null}
-            {groups.length > 0 && !more ? (
-              <Question
-                label="Who can see it?"
-                value={String(value.groupId ?? "")}
-                options={[
-                  ["", "Everyone"],
-                  ...groups.map((group) => [String(group.id), group.name] as const),
-                ]}
-                onChange={(id) => set({ groupId: id === "" ? null : Number(id) })}
-              />
-            ) : null}
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy || (parts.length > 0 && on.length === 0)}>
-              Add
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+              <Callback />
+            </>
+          )}
+          <SignInApp entry={value.entry} onChange={(entry) => set({ entry })} />
+        </>
+      ) : null}
+      {help && !more ? (
+        <a className="self-start text-sm underline" href={help} target="_blank" rel="noreferrer">
+          {steps.length > 0 ? "More help" : "Where to get it"}
+        </a>
+      ) : null}
+      {value.access === "company" ? (
+        <Labeled label="Key">
+          <Input
+            required
+            type="password"
+            autoComplete="off"
+            value={value.key}
+            onChange={(event) => set({ key: event.target.value })}
+          />
+        </Labeled>
+      ) : null}
+      {more ? (
+        <p className="text-muted-foreground text-sm">
+          People then connect again on their own page, to allow what is new.
+        </p>
+      ) : null}
+      {groups.length > 0 && !more ? (
+        <Question
+          label="Who can see it?"
+          value={String(value.groupId ?? "")}
+          options={[
+            ["", "Everyone"],
+            ...groups.map((group) => [String(group.id), group.name] as const),
+          ]}
+          onChange={(id) => set({ groupId: id === "" ? null : Number(id) })}
+        />
+      ) : null}
+    </FormDialog>
   );
 }
 

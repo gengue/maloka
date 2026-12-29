@@ -9,6 +9,15 @@ import {
 } from "react";
 
 import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../../components/ui/dialog";
 import { DraftInput } from "../../components/ui/draft-input";
 import { Input } from "../../components/ui/input";
 import {
@@ -173,6 +182,63 @@ export function Labeled({
       {label}
       {children}
     </label>
+  );
+}
+
+/** A dialog that asks for something and sends it. What fails is shown, and it stays open with what was written. */
+export function FormDialog({
+  title,
+  about,
+  submit,
+  working = submit,
+  disabled = false,
+  className,
+  onSubmit,
+  onClose,
+  children,
+}: {
+  title: string;
+  about?: ReactNode;
+  submit: string;
+  /** What the button says meanwhile. */
+  working?: string;
+  disabled?: boolean;
+  className?: string;
+  /** Nothing can be sent again until it settles. */
+  onSubmit: () => Promise<void>;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog open onOpenChange={(open) => open || onClose()}>
+      <DialogPopup className={className}>
+        <form
+          className="contents"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setBusy(true);
+            void onSubmit()
+              .catch(failed)
+              .finally(() => setBusy(false));
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            {about ? <DialogDescription>{about}</DialogDescription> : null}
+          </DialogHeader>
+          <DialogPanel>{children}</DialogPanel>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || disabled}>
+              {busy ? working : submit}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
   );
 }
 

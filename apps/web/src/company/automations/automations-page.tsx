@@ -7,14 +7,6 @@ import { AlarmClockIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Switch } from "../../components/ui/switch";
@@ -39,6 +31,7 @@ import {
   Choice,
   Empty,
   failed,
+  FormDialog,
   Labeled,
   List,
   Page,
@@ -415,7 +408,6 @@ function Editor({
   onSave: (draft: Draft) => Promise<void>;
 }) {
   const [value, setValue] = useState(draft);
-  const [busy, setBusy] = useState(false);
   const { schedule } = value;
   const set = (part: Partial<Draft>) => setValue({ ...value, ...part });
   const time = schedule.type === "fixed_time" ? schedule.timeOfDay : "09:00";
@@ -435,103 +427,81 @@ function Editor({
               },
     });
   return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogPopup className="max-w-2xl">
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setBusy(true);
-            onSave(value)
-              .catch(failed)
-              .finally(() => setBusy(false));
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{value.task ? value.title : "New automation"}</DialogTitle>
-          </DialogHeader>
-          <DialogPanel>
-            {!value.task && value.title === "" && value.prompt === "" ? (
-              <Examples onPick={setValue} />
-            ) : null}
-            <Labeled label="Name">
-              <Input
-                autoFocus
-                required
-                maxLength={100}
-                value={value.title}
-                onChange={(event) => set({ title: event.target.value })}
+    <FormDialog
+      className="max-w-2xl"
+      title={value.task ? value.title : "New automation"}
+      submit="Save"
+      onSubmit={() => onSave(value)}
+      onClose={onClose}
+    >
+      {!value.task && value.title === "" && value.prompt === "" ? (
+        <Examples onPick={setValue} />
+      ) : null}
+      <Labeled label="Name">
+        <Input
+          autoFocus
+          required
+          maxLength={100}
+          value={value.title}
+          onChange={(event) => set({ title: event.target.value })}
+        />
+      </Labeled>
+      <Labeled label="What should the assistant do?">
+        <Textarea
+          required
+          rows={6}
+          value={value.prompt}
+          onChange={(event) => set({ prompt: event.target.value })}
+        />
+      </Labeled>
+      <Needs items={items} value={value.needs} onChange={(needs) => set({ needs })} />
+      <div className="flex flex-col gap-1.5">
+        <span className="font-medium text-sm">When</span>
+        <div className="flex flex-wrap gap-2">
+          <div className="min-w-48 flex-1">
+            <Choice
+              label="When"
+              value={rhythm}
+              options={[
+                ["work", "Monday to Friday"],
+                ["day", "Every day"],
+                ["week", "Every week"],
+                ["hour", "Every hour"],
+                ...(rhythmOf(draft.schedule) === "own"
+                  ? [["own", describe(rhythm === "own" ? schedule : draft.schedule)] as const]
+                  : []),
+              ]}
+              onChange={change}
+            />
+          </div>
+          {schedule.type === "fixed_time" && rhythm === "week" ? (
+            <div className="min-w-36">
+              <Choice
+                label="Day"
+                value={String(schedule.weekdays?.[0])}
+                options={[1, 2, 3, 4, 5, 6, 0].map((day) => [String(day), weekday(day)])}
+                onChange={(day) => set({ schedule: { ...schedule, weekdays: [Number(day)] } })}
               />
-            </Labeled>
-            <Labeled label="What should the assistant do?">
-              <Textarea
-                required
-                rows={6}
-                value={value.prompt}
-                onChange={(event) => set({ prompt: event.target.value })}
-              />
-            </Labeled>
-            <Needs items={items} value={value.needs} onChange={(needs) => set({ needs })} />
-            <div className="flex flex-col gap-1.5">
-              <span className="font-medium text-sm">When</span>
-              <div className="flex flex-wrap gap-2">
-                <div className="min-w-48 flex-1">
-                  <Choice
-                    label="When"
-                    value={rhythm}
-                    options={[
-                      ["work", "Monday to Friday"],
-                      ["day", "Every day"],
-                      ["week", "Every week"],
-                      ["hour", "Every hour"],
-                      ...(rhythmOf(draft.schedule) === "own"
-                        ? [["own", describe(rhythm === "own" ? schedule : draft.schedule)] as const]
-                        : []),
-                    ]}
-                    onChange={change}
-                  />
-                </div>
-                {schedule.type === "fixed_time" && rhythm === "week" ? (
-                  <div className="min-w-36">
-                    <Choice
-                      label="Day"
-                      value={String(schedule.weekdays?.[0])}
-                      options={[1, 2, 3, 4, 5, 6, 0].map((day) => [String(day), weekday(day)])}
-                      onChange={(day) =>
-                        set({ schedule: { ...schedule, weekdays: [Number(day)] } })
-                      }
-                    />
-                  </div>
-                ) : null}
-                {schedule.type === "fixed_time" ? (
-                  <Input
-                    required
-                    type="time"
-                    className="w-32"
-                    aria-label="Time"
-                    value={schedule.timeOfDay}
-                    onChange={(event) =>
-                      set({ schedule: { ...schedule, timeOfDay: event.target.value } })
-                    }
-                  />
-                ) : null}
-              </div>
-              {zone && zone !== new Intl.DateTimeFormat().resolvedOptions().timeZone ? (
-                <span className="text-muted-foreground text-xs">{zone}</span>
-              ) : null}
             </div>
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy}>
-              Save
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+          ) : null}
+          {schedule.type === "fixed_time" ? (
+            <Input
+              required
+              type="time"
+              className="w-32"
+              aria-label="Time"
+              value={schedule.timeOfDay}
+              onChange={(event) =>
+                set({ schedule: { ...schedule, timeOfDay: event.target.value } })
+              }
+            />
+          ) : null}
+        </div>
+        {zone && zone !== new Intl.DateTimeFormat().resolvedOptions().timeZone ? (
+          <span className="text-muted-foreground text-xs">{zone}</span>
+        ) : null}
+      </div>
+    </FormDialog>
   );
 }
 
