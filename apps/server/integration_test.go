@@ -978,6 +978,24 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	// The same program in two environments: one sign-in, a key of its own in each, and none goes to the other's addresses.
 	delete(files, "other_linux.sh")
 	files["tide_linux.sh"] = "#!/bin/sh\necho \"$TOOL_PLACE $TOOL_TOKEN\"\n"
+	// Where a new version ends sign-ins is followed at the same service, and people stay connected.
+	files["program.yaml"] = about[:strings.Index(about, "  exchange:")]
+	if status, out := ana.upload(t, "POST", "/company/admin/tools", form, files); status/100 != 2 {
+		t.Fatal(status, out)
+	}
+	bruno.signIn(t, "Tide tool")
+	plain, ended := bruno.find(t, "Tide tool"), counts()["revoke"]
+	for revoke, want := range map[string]int{sim + "/manual/revoke": 204, "https://evil.test/revoke": 409} {
+		files["program.yaml"] = about[:strings.Index(about, "  exchange:")] + "  revoke: " + revoke + "\n"
+		if status, out := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", plain.ID), nil, files); status != want || !bruno.find(t, "Tide tool").Ready {
+			t.Error("another address to end sign-ins:", revoke, status, out)
+		}
+	}
+	if bruno.do(t, "DELETE", fmt.Sprintf("/company/connectors/%d/key", plain.ID), nil); counts()["revoke"] != ended+1 {
+		t.Error("the sign-in was not ended at the new address")
+	}
+	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", plain.ID), nil)
+
 	more := func(exchange string) string {
 		return about + "environments:\n  - name: Trial\n    hosts: [" + at + "/trial]\n    settings: {TOOL_PLACE: trial}\n    exchange: {address: \"" + exchange + "\", key: own_key}\n"
 	}

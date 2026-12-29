@@ -218,6 +218,7 @@ func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up u
 	}
 	places := append([]Environment{{Command: up.Command, Hosts: up.Hosts, Settings: up.Settings, Exchange: up.OAuth.Exchange}}, up.Environments...)
 	doors, fresh := map[int64]any{}, map[string]any{} // of those that change, and of those that are new
+	leaving := map[int64]Door{}                       // of those where only the address to end a sign-in changes
 	var kept, gone []db.ToolPartsRow
 	for _, part := range parts {
 		at := slices.IndexFunc(places, func(p Environment) bool { return p.Command == part.Tool.Command })
@@ -239,6 +240,18 @@ func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up u
 			if !same {
 				if doors[part.Connector.ID], err = doorTo(places[at]); err != nil {
 					return err
+				}
+			} else if whichSignsIn(c.Access) && up.OAuth.RevokeURL != "" {
+				var door Door
+				if err := a.unseal(part.Connector.Secret, ofCompany(part.Connector.ID), &door); err != nil {
+					return err
+				}
+				if door.RevokeURL != up.OAuth.RevokeURL {
+					if !sameHost(up.OAuth.RevokeURL, door.TokenURL) { // the client's secret goes there too
+						return problem{http.StatusConflict, "This version ends sign-ins at another address. Remove the program and add it again."}
+					}
+					door.RevokeURL = up.OAuth.RevokeURL
+					leaving[part.Connector.ID] = door
 				}
 			}
 		}
@@ -276,6 +289,11 @@ func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up u
 			if err := setTool(ctx, q, id, part.Tool.Command, up, part.Tool.Settings); err != nil {
 				return err
 			}
+			if door, ok := leaving[id]; ok {
+				if err := q.SetConnectorSecret(ctx, db.SetConnectorSecretParams{ID: id, Secret: a.seal(door, ofCompany(id))}); err != nil {
+					return err
+				}
+			}
 			if door := doors[id]; door != nil { // a key from the other place must not reach this one
 				if err := errors.Join(q.SetConnectorSecret(ctx, db.SetConnectorSecretParams{ID: id, Secret: a.seal(door, ofCompany(id))}), q.DisconnectAll(ctx, id)); err != nil {
 					return err
@@ -310,6 +328,12 @@ func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up u
 		return err
 	}
 	return a.connectorsChanged(ctx, false, db.User{})
+}
+
+func sameHost(one, other string) bool {
+	a, err := url.Parse(one)
+	b, wrong := url.Parse(other)
+	return err == nil && wrong == nil && a.Scheme == b.Scheme && a.Host == b.Host
 }
 
 // follow changes what a program runs with in one environment for what the program.yaml of a new version says. same: people are
