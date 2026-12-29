@@ -6,7 +6,7 @@ A connection lets assistants use another system, such as Notion or Google Worksp
 
 ### Add one
 
-1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Asana, Atlassian, BigQuery, Box, ClickUp, GitHub, GitLab, Google Workspace, Grafana, Grafana Cloud, HubSpot, Linear, Miro, monday.com, Notion, Outline, Slack and Zoom.
+1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Asana, Atlassian, BigQuery, Box, ClickUp, Datadog, GitHub, GitLab, Google Workspace, Grafana, Grafana Cloud, HubSpot, Linear, Miro, monday.com, Notion, Outline, Salesforce, Slack and Zoom.
 2. Follow the steps in the form. Some systems want an app made there first: copy the **Redirect address** from the form, and paste the app's **Client ID** and **Client secret** back into it.
 3. Under **Who can see it?** choose everyone or one team, then **Add**.
 4. If each person signs in, tell them to do it in **Marketplace** or in **Settings**, **Connections**. The list under **In use** shows how many have connected.
@@ -26,6 +26,10 @@ About some of them:
 - **Box** decides itself what assistants may do: in its Admin Console, under **Integrations**, **Box MCP Server**, you can allow only the tools that read. Not every plan has Box AI.
 - **Zoom** only reads. The app you make there only works for people of your own Zoom account.
 - **BigQuery** can run any SQL that the person's roles in Google Cloud allow, also SQL that changes data. Give roles that only read if that is what you want.
+- **Salesforce** only reads. To let assistants also create, change and delete records, activate SObject All there and write `sobject-all` instead of `sobject-reads` in the address, under **Details**.
+  In production Salesforce needs usage-based billing and may charge for the use.
+- **Datadog** can change and delete what the person's role allows, such as monitors and notebooks. A Datadog administrator allows this site there first, and can turn off **MCP Write Access**
+  so that it only reads. That counts for every AI tool the company connects to Datadog.
 - **Grafana Cloud** only reads, and people sign in.
 - **Grafana** is for one on your own servers. It needs [Grafana's MCP server](https://github.com/grafana/mcp-grafana) next to it, and each person adds the token of a service account
   as their key. Give it an https address that this server can reach. This is how to run it so that it only reads and never works without a person's key:
