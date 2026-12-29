@@ -1,0 +1,12 @@
+name: Calendly
+about: Look up meetings, event types and free times
+kind: mcp
+# With the slash at the end, as Calendly's server writes it.
+address: https://mcp.calendly.com/
+sign-in: account
+help: https://developer.calendly.com/docs/mcp/calendly-mcp-server
+oauth:
+  # It also has one to book, change and cancel, and others for contacts and recaps.
+  scopes: ["mcp:scheduling:read"]
+steps:
+  - Nothing to prepare. Add it, and each person signs in with their own Calendly account.
