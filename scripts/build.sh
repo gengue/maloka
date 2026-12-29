@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p .dev
+APP_VERSION=$(scripts/version.sh); export APP_VERSION # or the web says the one before
 if [ "${1:-web}" = web ]; then
   (cd .t3-source/apps/web && T3CODE_WEB_SOURCEMAP=0 npx vp build --outDir "$OLDPWD/.dev/web" --emptyOutDir > "$OLDPWD/.dev/build.log" 2>&1) & build=$!
   # Newer than the TypeScript in T3 Code's source, and ten times as fast.

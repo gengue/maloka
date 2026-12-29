@@ -7,7 +7,7 @@ RUN git clone -q --depth 1 --branch "v${T3_VERSION}" https://github.com/pingdotg
 # Apart from the build, so changing our pages does not download everything again.
 RUN cd /t3 && pnpm install --frozen-lockfile --filter '@t3tools/web...'
 COPY apps/web /ours
-RUN /ours/build.sh /t3 /web
+RUN APP_VERSION="${T3_VERSION}" /ours/build.sh /t3 /web
 
 FROM golang:1.27-alpine AS server
 WORKDIR /src

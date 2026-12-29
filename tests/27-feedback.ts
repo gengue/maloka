@@ -1,8 +1,9 @@
 // Feedback in Chrome: what goes with it, its screenshots, and the app of docs/develop/feedback that makes an issue of it. With OUT, screenshots go there.
 import { chromium, type Page } from "playwright-core";
 import { execSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { APP, PREFIX, check, docker, environment, login, sql } from "./client.ts";
+const version = readFileSync(new URL("../compose.yaml", import.meta.url), "utf8").match(/T3_VERSION: *([^ }]+)/)![1];
 const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
 const open = async (name: string) => {
@@ -67,7 +68,7 @@ check("screenshots are pasted, and taken out again", await until(async () => (aw
 await shot(page, "dialog");
 await dialog.getByRole("button", { name: "With your name, page and device" }).click();
 const details = await dialog.locator("dl").innerText();
-check("what goes with it is in sight", ["Administrators, Issues", "bruno", "Files, Personal", "Chrome", "T3 Code"].every((one) => details.includes(one)), details);
+check("what goes with it is in sight", ["Administrators, Issues", "bruno", "Files, Personal", "Chrome", `T3 Code ${version}`].every((one) => details.includes(one)), details);
 await shot(page, "details");
 await dialog.getByRole("button", { name: "Send" }).click();
 await page.getByText("Sent. Thank you!").first().waitFor();
