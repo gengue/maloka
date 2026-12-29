@@ -12,7 +12,7 @@ Memory is what assistants keep from one chat to the next. There are three kinds,
 
 ## Yours
 
-Your assistant writes down what it learns about you as you chat, and reads it at the start of each new chat. Correct or delete anything in the text, then choose **Save**. There is no way back to the earlier text.
+Your assistant writes down what it learns about you as you chat, and reads it at the start of each new chat. Correct or delete anything in the text, then choose **Save**. There is no way back to the earlier text. The assistant keeps it under 40 lines by joining and removing what is over.
 
 **Start a “Get to know me” chat** has the assistant ask you about your work.
 
@@ -26,7 +26,7 @@ You can also write one under **Add a note**. A note has up to 600 characters and
 
 Assistants refuse text that looks like a password or a key, but they do not recognize every one. Do not put secrets in notes.
 
-Some company notes come from group chats that an administrator chose. They show the name of the group and link to the message. See [Knowledge](../admin/knowledge.md).
+Some company notes come from group chats that an administrator chose. They show the name of the group and the day of the message, and link to it. See [Knowledge](../admin/knowledge.md).
 
 ## Correct, delete, bring back
 
@@ -38,7 +38,8 @@ Some company notes come from group chats that an administrator chose. They show 
 
 A new note replaces the notes it makes out of date, usually within seconds. If that check fails, both stay and assistants go by the newest. In the company's notes, only a content editor or administrator can replace what a content editor or administrator wrote. If the wrong one was replaced, use **Undo**.
 
-A note from a group chat does not replace one that a person wrote. Both appear at the top, marked **Contradicts another note**. Choose **Keep this** on the right one, and the other is deleted. You see the button only if you may change the other note.
+A note from a group chat does not replace one that a person wrote. Both appear at the top, marked **Contradicts another note**. Choose **Keep this** on the right one, and the other is deleted. You see the button only if you may change the other note. Messages from before your choice
+do not bring the question back, but a later decision in the group can still replace the note.
 
 ## In a team space
 

@@ -1,19 +1,10 @@
 import { useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
 import { Textarea } from "../../components/ui/textarea";
 import { api, type Catalog, type Item, type Revision } from "../shared/api";
 import { when } from "../shared/format";
-import { done, failed, List, Section, useApi } from "../shared/parts";
+import { done, failed, FormDialog, List, Section, useApi } from "../shared/parts";
 import { Reviews } from "./reviews";
 
 // What a good one says, for whoever does not know where to start.
@@ -247,45 +238,28 @@ function Suggest({
 }) {
   const [text, setText] = useState(body);
   return (
-    <Dialog open onOpenChange={(open) => open || onClose(false)}>
-      <DialogPopup className="max-w-2xl">
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            api("catalog", "POST", { groupId, kind: "context", body: text, publish: false }).then(
-              () => {
-                done("Sent for review");
-                onClose(true);
-              },
-              failed,
-            );
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Suggest a change</DialogTitle>
-            <DialogDescription>
-              Change the text. It is reviewed before anyone else gets it.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            <Textarea
-              aria-label="Instructions"
-              rows={14}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-            />
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onClose(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={text.trim() === body.trim()}>
-              Send
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+    <FormDialog
+      className="max-w-2xl"
+      title="Suggest a change"
+      about="Change the text. It is reviewed before anyone else gets it."
+      submit="Send"
+      disabled={text.trim() === body.trim()}
+      onSubmit={() =>
+        api("catalog", "POST", { groupId, kind: "context", body: text, publish: false }).then(
+          () => {
+            done("Sent for review");
+            onClose(true);
+          },
+        )
+      }
+      onClose={() => onClose(false)}
+    >
+      <Textarea
+        aria-label="Instructions"
+        rows={14}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+    </FormDialog>
   );
 }

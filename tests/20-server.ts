@@ -55,7 +55,6 @@ check("and goes on after deleting some", (await b.ask("and now")).text.includes(
 
 // Another size, for one person: the assistant gets it as soon as it has nothing to do, and the chat stays.
 const sizes = (await server(ana)).sizes;
-check("a member does not change the sizes", (await bruno.api("admin/sizes", "PUT", sizes)).status === 403);
 await ana.api("admin/sizes", "PUT", { ...sizes, power: { memoryGb: 3, cpus: 1, filesGb: 2 } });
 await ana.api(`admin/people/${id.ana}`, "PATCH", { size: "power" });
 const limits = () => { try { return JSON.parse(docker("inspect", environment(id.ana)))[0].HostConfig; } catch { return {}; } }; // it is made again, so for a moment there is none

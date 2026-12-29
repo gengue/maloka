@@ -189,13 +189,16 @@ on conflict (group_id, user_id) do update set editor = excluded.editor;
 
 -- name: CatalogFor :many
 -- What the person sees. "mine": given to everyone, added by the person, or needed by something of theirs.
-with seen as (
-  select i.* from catalog_items i where
-    not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $1))
-    or i.id in (select p.item_id from item_people p where p.user_id = $1 or p.group_id in (select m.group_id from group_members m where m.user_id = $1))
+-- With "everything", also what is not for them ("theirs") and is not private, at the end.
+with every as (
+  select i.*, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id)))
+    or i.id in (select p.item_id from item_people p where p.user_id = sqlc.arg(user_id) or p.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id))))::bool as theirs
+  from catalog_items i
+), seen as (
+  select * from every where theirs or sqlc.arg(everything)::bool and not private
 ), chosen as (
-  select s.id, s.current_revision from seen s where s.everyone or s.id in (select n.item_id from installs n where n.user_id = $1)
-    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given)
+  select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = sqlc.arg(user_id))
+    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = sqlc.arg(user_id) where p.given))
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
@@ -204,22 +207,11 @@ select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.ic
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
-  (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))::bool as given,
+  (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = sqlc.arg(user_id) where p.given))::bool as given,
   (select count(*) from installs n where n.item_id = i.id) as people,
-  (i.id in (select c.id from chosen c) or (i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine
+  (i.id in (select c.id from chosen c) or (i.theirs and i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine
 from seen i left join catalog_revisions r on r.id = i.current_revision
-order by i.group_id nulls first, i.kind, i.slug;
-
--- name: Catalog :many
-select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
-  coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
-  coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
-  coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
-  coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
-  false::bool as given,
-  (select count(*) from installs n where n.item_id = i.id) as people, false::bool as mine
-from catalog_items i left join catalog_revisions r on r.id = i.current_revision where not i.private
-order by i.group_id nulls first, i.kind, i.slug;
+order by i.theirs desc, i.group_id nulls first, i.kind, i.slug;
 
 -- name: Item :one
 select * from catalog_items where id = $1;
@@ -953,11 +945,11 @@ where c.id = $1 or c.part_of = $1 order by c.part_of nulls first, c.id;
 
 -- name: NotesFor :many
 -- What an account may see: the company's, and those of the teams it is in now.
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
   coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
 from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
 where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
-order by n.id desc;
+order by n.said_at desc, n.id desc;
 
 -- name: NoteFor :one
 -- Also one that was deleted, so that it can come back.
@@ -968,10 +960,10 @@ where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from
 select count(*) from notes where author_id = $1 and listened_id is null and created_at > now() - interval '1 hour';
 
 -- name: AddNote :one
-insert into notes (group_id, text, author_id) values ($1, $2, $3) returning id;
+insert into notes (group_id, text, author_id, by_assistant) values ($1, $2, $3, $4) returning id;
 
 -- name: AddHeardNote :one
-insert into notes (text, author_id, listened_id, source, until) values ($1, $2, $3, $4, $5) returning id;
+insert into notes (text, author_id, listened_id, source, until, said_at) values ($1, $2, $3, $4, $5, $6) returning id;
 
 -- name: SetMeaning :exec
 update notes set meaning = $2 where id = $1;
@@ -987,6 +979,10 @@ update notes set ended_at = null, replaced_by = null, until = null where replace
 
 -- name: ForgetNotes :exec
 delete from notes where ended_at < now() - interval '30 days';
+
+-- name: KeepRival :exec
+-- Of two that contradict each other, who takes one away chooses the other.
+update notes set kept_at = now() where ended_at is null and (against = sqlc.arg(gone)::bigint or id = (select o.against from notes o where o.id = sqlc.arg(gone)));
 
 -- name: Contradicts :exec
 update notes set against = $2 where id = $1;
@@ -1025,18 +1021,20 @@ update listened set tried_at = now(), trouble = $2, read_at = case when $2 = '' 
 -- name: AddReading :exec
 insert into readings (listened_id, messages, usd) values ($1, $2, $3);
 
--- name: HeardNotes :many
--- Without those of an open contradiction: which one goes is for a person to say.
-select n.id, n.text, n.created_at, n.found_at from notes n where n.listened_id is not null and n.ended_at is null
+-- name: LooseNotes :many
+-- The company's that nobody wrote by hand. Without those of an open contradiction: which one goes is for a person to say.
+select n.id, n.text, greatest(n.said_at, n.kept_at)::timestamptz as said_at, n.found_at from notes n
+where n.ended_at is null and n.group_id is null and (n.listened_id is not null or n.by_assistant)
   and not exists (select 1 from notes o where o.ended_at is null and (o.id = n.against or o.against = n.id)) order by n.id;
 
 -- name: EndHeardNotes :exec
 update notes set ended_at = now() where listened_id = $1 and ended_at is null;
 
 -- name: RemovedNotes :many
--- Of the groups, those that were taken away and did not give way to another.
-select n.id, n.text, n.ended_at, l.name from notes n join listened l on l.id = n.listened_id
-where n.ended_at is not null and n.replaced_by is null order by n.ended_at desc, n.id desc limit 200;
+-- Of the same, those that were taken away and did not give way to another.
+select n.id, n.text, n.ended_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as name
+from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
+where n.ended_at is not null and n.replaced_by is null and n.group_id is null and (n.listened_id is not null or n.by_assistant) order by n.ended_at desc, n.id desc limit 200;
 
 -- name: LockNotes :exec
 -- Until the transaction ends. In its own statement, so that what is read next is what the one before left.

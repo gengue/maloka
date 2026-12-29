@@ -1,6 +1,6 @@
 // The company's part: choosing an interface, what every chat knows, the shared folder, and skills, bots and routines that people add. Needs tests/compose.yaml.
 import { crc32, deflateRawSync } from "node:zlib";
-import { APP, check, docker, environment, login, t3For, type Person } from "./client.ts";
+import { APP, check, docker, environment, inside as insideOf, login, t3For, type Person } from "./client.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
@@ -8,13 +8,7 @@ const people = (await ana.api("admin/people")).body.people;
 const id = Object.fromEntries(people.map((p) => [p.email.split("@")[0], p.id]));
 const [a, b] = [t3For(ana.cookie), t3For(bruno.cookie)];
 await Promise.all([a.online, b.online]);
-// An environment starts again when its connectors change; this waits for it.
-const inside = (who: string, cmd: string) => {
-  for (let i = 0; ; i++) {
-    try { return docker("exec", environment(id[who]), "sh", "-c", cmd); }
-    catch (e) { if (i === 40 || ![128, 137].includes(e.status) && !/is not running|No such container|is restarting/.test(e.stderr)) return `exit ${e.status} ${e.stdout}`; docker("version"); }
-  }
-};
+const inside = (who: string, cmd: string) => insideOf(id[who], cmd);
 const rules = (who: string) => inside(who, "cat /etc/claude-code/CLAUDE.md");
 const catalog = async (who: Person) => (await who.api("catalog")).body;
 const find = async (who: Person, kind: string, slug: string) => (await catalog(who)).items.find((i) => i.kind === kind && i.slug === slug);

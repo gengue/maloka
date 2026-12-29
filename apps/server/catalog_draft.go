@@ -39,7 +39,7 @@ func (a *App) draftBot(w http.ResponseWriter, r *http.Request, user db.User) err
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
-	items, err := a.q.CatalogFor(ctx, user.ID)
+	items, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID})
 	if err != nil {
 		return err
 	}

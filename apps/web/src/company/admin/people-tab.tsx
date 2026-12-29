@@ -4,15 +4,6 @@ import { type ReactNode, useDeferredValue, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { api, type People, type Person } from "../shared/api";
@@ -26,7 +17,7 @@ import {
   Choice,
   count,
   done,
-  failed,
+  FormDialog,
   Hint,
   Labeled,
   List,
@@ -325,68 +316,47 @@ const PickTeam = ({
 function AddPeople({ data, act, onClose }: { data: People; act: Act; onClose: () => void }) {
   const [text, setText] = useState("");
   const [team, setTeam] = useState("");
-  const [busy, setBusy] = useState(false);
   // Also as mail programs copy them: Ana Example <ana@example.test>
   const emails = [...new Set(text.toLowerCase().match(/[^\s,;<>"']+@[^\s,;<>"']+/g) ?? [])];
   return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogPopup>
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setBusy(true);
-            api("admin/people", "POST", { emails, groupId: team ? Number(team) : null })
-              .then(() => {
-                done(`${count(emails.length)} added`);
-                onClose();
-                return act("people", "GET");
-              }, failed)
-              .finally(() => setBusy(false));
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Add people</DialogTitle>
-            <DialogDescription>
-              They sign in with their company account. No invitation is sent.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            <Labeled label="Email addresses">
-              <Textarea
-                autoFocus
-                required
-                rows={6}
-                placeholder="Paste as many as you want"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-              />
-            </Labeled>
-            {data.groups.length > 0 ? (
-              <Labeled label="Team">
-                <Choice
-                  label="Team"
-                  value={team}
-                  options={[
-                    ["", "None"],
-                    ...data.groups.map((group) => [String(group.id), group.name] as const),
-                  ]}
-                  onChange={setTeam}
-                />
-              </Labeled>
-            ) : null}
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy || emails.length === 0}>
-              {emails.length > 0 ? `Add ${count(emails.length)}` : "Add"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+    <FormDialog
+      title="Add people"
+      about="They sign in with their company account. No invitation is sent."
+      submit={emails.length > 0 ? `Add ${count(emails.length)}` : "Add"}
+      disabled={emails.length === 0}
+      onSubmit={() =>
+        api("admin/people", "POST", { emails, groupId: team ? Number(team) : null }).then(() => {
+          done(`${count(emails.length)} added`);
+          onClose();
+          return act("people", "GET");
+        })
+      }
+      onClose={onClose}
+    >
+      <Labeled label="Email addresses">
+        <Textarea
+          autoFocus
+          required
+          rows={6}
+          placeholder="Paste as many as you want"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+      </Labeled>
+      {data.groups.length > 0 ? (
+        <Labeled label="Team">
+          <Choice
+            label="Team"
+            value={team}
+            options={[
+              ["", "None"],
+              ...data.groups.map((group) => [String(group.id), group.name] as const),
+            ]}
+            onChange={setTeam}
+          />
+        </Labeled>
+      ) : null}
+    </FormDialog>
   );
 }
 

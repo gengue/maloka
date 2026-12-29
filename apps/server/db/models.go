@@ -249,19 +249,22 @@ type Move struct {
 }
 
 type Note struct {
-	ID         int64       `json:"id"`
-	GroupID    *int64      `json:"groupId"`
-	Text       string      `json:"text"`
-	Meaning    []byte      `json:"meaning"`
-	AuthorID   int64       `json:"authorId"`
-	CreatedAt  time.Time   `json:"createdAt"`
-	EndedAt    *time.Time  `json:"endedAt"`
-	ReplacedBy *int64      `json:"replacedBy"`
-	ListenedID *int64      `json:"listenedId"`
-	Source     string      `json:"source"`
-	Until      pgtype.Date `json:"until"`
-	FoundAt    *time.Time  `json:"foundAt"`
-	Against    *int64      `json:"against"`
+	ID          int64       `json:"id"`
+	GroupID     *int64      `json:"groupId"`
+	Text        string      `json:"text"`
+	Meaning     []byte      `json:"meaning"`
+	AuthorID    int64       `json:"authorId"`
+	CreatedAt   time.Time   `json:"createdAt"`
+	EndedAt     *time.Time  `json:"endedAt"`
+	ReplacedBy  *int64      `json:"replacedBy"`
+	ListenedID  *int64      `json:"listenedId"`
+	Source      string      `json:"source"`
+	Until       pgtype.Date `json:"until"`
+	FoundAt     *time.Time  `json:"foundAt"`
+	Against     *int64      `json:"against"`
+	SaidAt      time.Time   `json:"saidAt"`
+	KeptAt      *time.Time  `json:"keptAt"`
+	ByAssistant bool        `json:"byAssistant"`
 }
 
 type Notice struct {
