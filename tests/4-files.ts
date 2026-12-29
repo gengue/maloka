@@ -1,5 +1,5 @@
-// The simple web finds, opens and downloads files. Works on any running setup.
-import { APP, check, environment, docker, login, realFetch, sql, t3For } from "./client.ts";
+// A person's files can be found, opened and downloaded. Works on any running setup.
+import { APP, check, environment, docker, login, sql, t3For } from "./client.ts";
 
 const { cookie } = await login("carla@example.test");
 const { client, online } = t3For(cookie);
@@ -20,7 +20,7 @@ check("what a browser cannot show is refused", await get("list.csv", false).then
 check("a missing file is refused", await get("nothing.csv", true).then(() => false, () => true));
 const address = APP + (await client.fileAddress("list.csv", true));
 const other = await login("bruno@example.test");
-check("it does not open without signing in", (await realFetch(address, { redirect: "manual" })).status === 401);
-check("nor for another person", !(await (await realFetch(address, { headers: { cookie: other.cookie } })).text()).includes("a,b"));
+check("it does not open without signing in", (await fetch(address, { redirect: "manual" })).status === 401);
+check("nor for another person", !(await (await fetch(address, { headers: { cookie: other.cookie } })).text()).includes("a,b"));
 client.close();
 process.exit();

@@ -1,15 +1,14 @@
 // Apps that keep running: publishing, who gets in, what they reach, their data, and what happens when their owner leaves.
 import { execSync } from "node:child_process";
 import http from "node:http";
-import { APP, PREFIX, check, docker, environment, login, realFetch, sql, type Person } from "./client.ts";
+import { APP, PREFIX, check, docker, environment, login, sql, type Person } from "./client.ts";
 
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((n) => login(`${n}@example.test`)));
 const id = sql("select id from users where email = 'bruno@example.test'");
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Before the environment is on: it starts again when its integrations change.
-sql("delete from connectors where slug in ('tides', 'minetide')");
-const add = (who: Person, path: string, title: string) => who.api(path, "POST", { groupId: null, title, url: "http://llm:8090/mcp", access: path.startsWith("admin") ? "company" : "open", header: "Authorization", key: "the-key", kind: "mcp" });
-const added = await add(ana, "admin/connectors", "Tides");
+sql("delete from connectors where slug = 'tides'");
+await ana.api("admin/connectors", "POST", { groupId: null, title: "Tides", url: "http://llm:8090/mcp", access: "company", header: "Authorization", key: "the-key", kind: "mcp" });
 await ana.api(`admin/people/${id}/stop`, "POST"); // it starts again when its integrations change, so now and not later
 for (let n = 0; n < 5 && (await bruno.api("work/x.txt", "PUT", { x: 1 })).status >= 300; n++) await wait(2000);
 const inside = (command: string) => { try { return docker("exec", environment(id), "sh", "-c", command); } catch (e) { return `${e.stdout}${e.stderr}`; } };
@@ -27,7 +26,7 @@ const raw = (share, path: string, { method = "GET", headers = {}, body }: { meth
   });
   req.on("upgrade", (res, socket) => resolve({ status: res.statusCode, socket })).on("error", reject).end(body);
 });
-const page = (who: Person, share, more = "") => realFetch(`${APP}/shared/${share}${more}`, { redirect: "manual", headers: { cookie: who.cookie } });
+const page = (who: Person, share, more = "") => fetch(`${APP}/shared/${share}${more}`, { redirect: "manual", headers: { cookie: who.cookie } });
 const ticket = async (who: Person, share, more?: string) => (await (await page(who, share, more)).text()).match(/<iframe src="([^"]+)"/)?.[1].replaceAll("&amp;", "&");
 const visit = async (who: Person, share) => (await enter(who, share))!;
 /** A way to ask the app as this person, or nothing for whom it does not open. */
@@ -63,7 +62,7 @@ check("opened on its own, it goes to our page and back to the same place", (awai
 check("our page sends nobody elsewhere", new URL((await ticket(bruno, share, "?to=//evil.test"))!).searchParams.get("to") === "/");
 const neighbour = { "sec-fetch-site": "same-site", "sec-fetch-mode": "cors", origin: own("b".repeat(26)) };
 check("another app cannot act in it as the person", (await his("/api/votes", { method: "POST", body: "Fish", headers: neighbour })).status === 403 && (await his("/api/votes", { headers: { ...neighbour, origin: "" } })).status === 403);
-check("nor in the product", (await realFetch(`${APP}/company/me`, { method: "PATCH", body: "{}", headers: { cookie: bruno.cookie, ...neighbour } })).status === 403);
+check("nor in the product", (await fetch(`${APP}/company/me`, { method: "PATCH", body: "{}", headers: { cookie: bruno.cookie, ...neighbour } })).status === 403);
 await give("private");
 check("no longer shared, it closes at once", (await hers("/api/votes")).status === 401);
 
@@ -121,7 +120,7 @@ check("the assistant cannot allow it itself", inside(`curl -s -o /dev/null -w '%
 await allow({ hosts: ["example.com", "example.org"], integrations: ["tides"], ai: true, alwaysOn: false });
 check("allowed, it reaches that", (await code("https://example.com")).startsWith("200") && (await run(`curl -s ${tide}`)).includes("noon") && (await code(ai)).startsWith("200"), [await code("https://example.com"), await run(`curl -s ${tide}`), await code(ai)]);
 const itsPass = await run("echo $PLATFORM_KEY");
-check("its pass is worth nothing from outside", itsPass.startsWith("app") && (await realFetch(`${APP}/computer/api/v1/models`, { headers: { authorization: `Bearer ${itsPass}` } })).status === 401);
+check("its pass is worth nothing from outside", itsPass.startsWith("app") && (await fetch(`${APP}/computer/api/v1/models`, { headers: { authorization: `Bearer ${itsPass}` } })).status === 401);
 check("and nothing that it never asked for", (await code("https://example.org")).endsWith("403"));
 const before = Number(sql("select count(*) from usage where program_id is not null"));
 sql(`insert into usage (user_id, model, input_tokens, output_tokens, usd, program_id) select ${id}, 'x', 0, 0, 1, id from programs where share_id = '${its}'`);
@@ -130,7 +129,7 @@ sql("delete from usage where model = 'x'");
 for (const [name, command] of [
   ["the internet by itself", "curl -s -m 4 --noproxy '*' https://1.1.1.1 && echo OUT"],
   ["names outside, a way to send things out", "getent hosts example.com && echo OUT"],
-  ["the server's own services", "for h in postgres:5432 host.docker.internal:22; do curl -s -m 3 -p -x http://platform:8091 telnet://$h && echo OUT; done"],
+  ["the server's own services", "for h in postgres:5432 host.docker.internal:22; do curl -s -m 3 -o /dev/null -w '%{http_connect}\\n' https://$h | grep -x 200 && echo OUT; done"],
   ["another environment", `for n in $(seq 0 40); do curl -s -m 0.2 --noproxy '*' http://10.${process.env.SUBNET ?? 213}.0.$n:3773 && echo OUT; done`],
   ["what assistants can do", `curl -s --noproxy '*' ${auth} -T /app/app.json $PLATFORM_URL/pages/x | grep link && echo OUT`],
   ["the list of what assistants see", `curl -s --noproxy '*' ${auth} $PLATFORM_URL/pages/votes?code | grep -v error && echo OUT`],
@@ -139,9 +138,9 @@ for (const [name, command] of [
   ["files or secrets of the owner", "ls /handoff/token /catalog /company 2>/dev/null | grep . && echo OUT; env | grep -i -E 'openrouter|secret|postgres' && echo OUT"],
   ["root", "id -u | grep -x 0 && echo OUT; grep -E 'CapEff:.*[1-9a-f]' /proc/self/status && echo OUT"],
 ]) check(`it does not reach ${name}`, !(await run(command)).includes("OUT"), await run(command));
-check("it cannot take all the memory", !(await run(`node -e 'const a=[];for(;;)a.push(Buffer.alloc(1<<26,1))' ; echo end`)).includes("OUT") && Number(docker("inspect", "-f", "{{.HostConfig.Memory}}", `${PREFIX}-app-${sql(`select id from programs where share_id = '${its}'`)}`)) === 512 * 2 ** 20);
+check("it cannot take all the memory", (await run(`node -e 'const a=[];for(;;)a.push(Buffer.alloc(1<<26,1))' ; echo end`)).includes("end") && Number(docker("inspect", "-f", "{{.HostConfig.Memory}}", containerOf(its))) === 512 * 2 ** 20);
 
-const seen = JSON.parse((await see("/headers", { headers: { "x-user-email": "ana@example.test", x_user_email: "ana@example.test", cookie: "" } }).then((r) => (r.status === 401 ? visit(bruno, its).then((v) => v("/headers", { headers: { "x-user-email": "ana@example.test", x_user_email: "ana@example.test" } })) : r))).text);
+const seen = JSON.parse((await see("/headers", { headers: { "x-user-email": "ana@example.test", x_user_email: "ana@example.test" } })).text);
 check("nobody can say they are someone else", seen["x-user-email"] === "bruno@example.test" && !seen["x_user_email"], seen);
 check("it never sees our cookies", !JSON.stringify(seen).includes("ws_"), seen);
 const set = (await see("/set")).headers;
@@ -193,8 +192,7 @@ await manage({ off: false });
 check("turned on, it does", (await his("/api/votes")).status === 200);
 await give("company");
 const hersToo = await visit(carla, share);
-const container = `${PREFIX}-app-${sql(`select id from programs where share_id = '${its}'`)}`;
-const leftover = (command: string) => { try { return docker("exec", container, "sh", "-c", command); } catch (e) { return String(e.stdout); } };
+const leftover = (command: string) => { try { return docker("exec", containerOf(its), "sh", "-c", command); } catch (e) { return String(e.stdout); } };
 await see("/"); // on, or there would be nothing to try
 const passOf = (what) => docker("exec", containerOf(what), "sh", "-c", "echo $PLATFORM_KEY").trim();
 const oldPass = passOf(share);
@@ -209,6 +207,5 @@ check("deleting someone's data takes the apps they still had", !(await all()).so
 await carla.api(`shares/${share}`, "DELETE");
 check("deleted, nothing of it stays", !docker("ps", "-aq", "--filter", `label=${PREFIX}=app`) && !docker("volume", "ls", "-q", "--filter", `label=${PREFIX}=data`) && !docker("network", "ls", "-q", "--filter", `label=${PREFIX}=app`));
 await ana.api(`admin/people/${id}`, "PATCH", { disabled: false });
-if (added.body?.id) await ana.api(`admin/connectors/${added.body.id}`, "DELETE");
-sql("delete from connectors where slug in ('tides', 'minetide')");
+sql("delete from connectors where slug = 'tides'");
 process.exit();

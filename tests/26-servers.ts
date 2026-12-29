@@ -1,11 +1,9 @@
 // A second server, which here is a Docker inside Docker: connecting it, moving someone there and back with everything they have,
 // what happens when it goes away in the middle, its copies, and losing it, with a third one that takes its people.
 import { spawnSync } from "node:child_process";
-import { APP, PREFIX, check, docker, environment, login, realFetch, t3For } from "./client.ts";
+import { APP, PREFIX, check, docker, environment, login, sleep, t3For, until } from "./client.ts";
 
 const FAR = `${PREFIX}-far`, THIRD = `${PREFIX}-far-2`, WORKER = `${PREFIX}-worker`;
-const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
-const until = async (what, tries = 60, every = 1) => { for (let i = 0; i < tries; i++) { if (await what()) return true; await sleep(every); } return false; };
 const tried = (f) => { try { return f(); } catch { return ""; } };
 const farOn = (host: string) => (...args: string[]) => docker("exec", host, "docker", ...args);
 const far = farOn(FAR);
@@ -16,7 +14,7 @@ const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@e
 const servers = async () => (await ana.api("admin/servers")).body;
 const people = async () => (await ana.api("admin/people")).body.people;
 const id = Object.fromEntries((await people()).map((p) => [p.email.split("@")[0], p.id]));
-const opened = async () => { const r = await realFetch(`${APP}/.well-known/t3/environment`, { headers: { cookie: bruno.cookie } }); return `${r.status} ${await r.text()}`; };
+const opened = async () => { const r = await fetch(`${APP}/.well-known/t3/environment`, { headers: { cookie: bruno.cookie } }); return `${r.status} ${await r.text()}`; };
 const where = async (who) => (await people()).find((p) => p.id === who);
 
 const b = t3For(bruno.cookie);
@@ -47,7 +45,7 @@ await started(FAR, "192.168.80.0/20");
 check("a member cannot add a server", (await bruno.api("admin/servers", "POST", { name: "Mine" })).status === 403);
 const added = (await ana.api("admin/servers", "POST", { name: "Large" })).body;
 const large = added.id;
-const script = await realFetch(added.command.match(/http\S+/)[0]).then((r) => r.text());
+const script = await fetch(added.command.match(/http\S+/)[0]).then((r) => r.text());
 const joined = spawnSync("docker", ["exec", "-i", FAR, "sh"], { input: inside(script), encoding: "utf8" });
 check("one command connects a server", joined.status === 0 && joined.stdout.includes("Connected"), joined.stdout + joined.stderr);
 const again = spawnSync("docker", ["exec", "-i", FAR, "sh"], { input: inside(script), encoding: "utf8" });
@@ -76,7 +74,7 @@ check("every file is the same", there(id.bruno, list) === before, there(id.bruno
 check("the old ones are kept for some days", docker("volume", "ls", "-q").split("\n").includes(`${PREFIX}-home-${id.bruno}`));
 check("the way out works from there", there(id.bruno, "curl -s -o /dev/null -w '%{http_code}' http://platform:8090/api/v1/models") === "401");
 check("and nothing else is in reach", there(id.bruno, `curl -s --noproxy '*' -m 3 http://${address("platform")}:8080/healthz && echo reached || echo no`).endsWith("no"));
-await realFetch(`${APP}/company/work/sent.txt`, { method: "PUT", body: "sent", headers: { cookie: bruno.cookie, origin: APP } });
+await fetch(`${APP}/company/work/sent.txt`, { method: "PUT", body: "sent", headers: { cookie: bruno.cookie, origin: APP } });
 check("a file can be sent there", there(id.bruno, "cat ~/work/sent.txt; rm ~/work/sent.txt") === "sent");
 
 // ---- Going away in the middle ----
@@ -117,7 +115,7 @@ c.client.close();
 check("a server that answers is not given up", (await ana.api(`admin/servers/${large}/recover`, "POST")).status === 409);
 const next = (await ana.api("admin/servers", "POST", { name: "Next" })).body;
 await started(THIRD, "192.168.96.0/20");
-spawnSync("docker", ["exec", "-i", THIRD, "sh"], { input: inside(await realFetch(next.command.match(/http\S+/)[0]).then((r) => r.text())) });
+spawnSync("docker", ["exec", "-i", THIRD, "sh"], { input: inside(await fetch(next.command.match(/http\S+/)[0]).then((r) => r.text())) });
 check("a third one connects", await until(async () => (await state(next.id)) === "on", 300), (await servers())[2]);
 await ana.api("admin/servers/1", "PATCH", { name: "Main", paused: true }); // so that they go to the third
 docker("stop", "-t", "1", FAR);

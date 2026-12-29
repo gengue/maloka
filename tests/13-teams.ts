@@ -45,7 +45,6 @@ check("who runs the team may", (await share(bruno, lamp, [{ groupId: harbor.id, 
 await put("carla", [{ id: harbor.id, editor: false }]);
 const hers = await seen(carla, "Lamp");
 check("a new member already has it", hers.mine && hers.given, hers);
-await carla.api("wake", "POST").catch(() => {});
 await put("bruno", []);
 check("whoever owns it can still save the rest", (await share(bruno, lamp, [{ groupId: harbor.id, role: "use", given: true }], [{ email: "ana@example.test", role: "use" }])).status === 204);
 await put("carla", []);

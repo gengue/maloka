@@ -1,6 +1,6 @@
 // Turning off alone, routines that keep an environment on, and changing T3 Code's version and back. Takes about three minutes.
 import { execFileSync } from "node:child_process";
-import { call, check, environment, docker, login, t3For } from "./client.ts";
+import { call, check, environment, docker, login, sleep, t3For, threads } from "./client.ts";
 
 const NEW = execFileSync(new URL("../scripts/version.sh", import.meta.url).pathname, ["image"], { encoding: "utf8" }).trim(), OLD = "workspace-env:0.1.17";
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((n) => login(`${n}@example.test`)));
@@ -8,8 +8,6 @@ const people = (await ana.api("admin/people")).body.people;
 const id = Object.fromEntries(people.map((p) => [p.email.split("@")[0], p.id]));
 const on = (who: string) => docker("ps", "--format", "{{.Names}}").split("\n").includes(environment(id[who]));
 const inside = (who: string, cmd: string) => docker("exec", environment(id[who]), "sh", "-c", cmd);
-const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
-const threads = (c) => new Promise<any>((r) => { const stop = c.threads((l) => { r(l); setTimeout(() => stop()); }); });
 
 async function idle() {
   const { client, online, ask } = t3For(ana.cookie);

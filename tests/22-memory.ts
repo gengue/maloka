@@ -1,9 +1,7 @@
 // What teams and the company remember: who sees it, how it is saved with nobody's work, and its page in Chrome. Needs tests/compose.yaml. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
-import { mkdirSync } from "node:fs";
-import { APP, check, docker, environment, login, sql, t3For, type Person } from "./client.ts";
+import { APP, check, docker, environment, login, pageFor, shot, sql, t3For, type Person } from "./client.ts";
 
-const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((n) => login(`${n}@example.test`)));
 sql("delete from notes; delete from groups where name in ('Sail team', 'Dock team')");
 for (const name of ["Sail team", "Dock team"]) await ana.api("admin/groups", "POST", { name });
@@ -100,27 +98,24 @@ await bruno.api(`spaces/${space}`, "DELETE");
 // The page.
 await bruno.api("me", "PATCH", { mode: "simple" });
 const browser = await chromium.launch({ channel: "chrome" });
-const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 860 } });
-await context.addCookies([{ name: "ws_session", value: bruno.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-const page = await context.newPage(); page.setDefaultTimeout(45_000);
-const shot = async (name: string) => { if (out) { await page.waitForTimeout(400); await page.screenshot({ path: `${out}/${name}.png` }); } };
+const page = await pageFor(browser, bruno, { viewport: { width: 1280, height: 860 } });
 const troubles: string[] = []; page.on("pageerror", (e) => troubles.push(e.message));
 await page.goto(`${APP}/you`);
 const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
-await press("Memory"); await page.getByRole("textbox", { name: "Memory", exact: true }).waitFor(); await shot("me");
-await press("Sail team"); await page.getByText("leaves on Tuesday").waitFor(); await shot("team");
+await press("Memory"); await page.getByRole("textbox", { name: "Memory", exact: true }).waitFor(); await shot(page, "me");
+await press("Sail team"); await page.getByText("leaves on Tuesday").waitFor(); await shot(page, "team");
 check("it says what it was before", await page.getByText("Before: The red ship leaves on Monday").isVisible());
 await press("Undo"); await page.getByText("The red ship leaves on Monday").waitFor();
 check("one click brings it back", live().includes("The red ship leaves on Monday") && !live().includes("The red ship leaves on Tuesday"));
 await page.getByLabel("New note", { exact: true }).fill("Ropes are in shed four"); await press("Add"); await page.getByText("Ropes are in shed four").waitFor();
 await press("Edit: Ropes are in shed four"); await page.getByLabel("Note", { exact: true }).fill("Ropes are in shed five"); await press("Save"); await page.getByText("Ropes are in shed five").first().waitFor();
-await press("Delete: Ropes are in shed five"); await page.getByText("Deleted").waitFor(); await shot("deleted");
+await press("Delete: Ropes are in shed five"); await page.getByText("Deleted").waitFor(); await shot(page, "deleted");
 check("deleted it is gone", !live().includes("Ropes are in shed five"));
 await page.getByRole("button", { name: "Undo" }).last().click(); await page.getByText("Ropes are in shed five").first().waitFor();
 check("and comes back", live().includes("Ropes are in shed five"));
-await press("Company"); await page.getByText("closes at seven").waitFor(); await shot("company");
+await press("Company"); await page.getByText("closes at seven").waitFor(); await shot(page, "company");
 check("a colleague's note in the company has no buttons", (await page.getByRole("button", { name: /^Delete: / }).count()) === 0);
-await page.setViewportSize({ width: 390, height: 800 }); await press("Sail team"); await page.getByText("Ropes are in shed five").first().waitFor(); await shot("phone");
+await page.setViewportSize({ width: 390, height: 800 }); await press("Sail team"); await page.getByText("Ropes are in shed five").first().waitFor(); await shot(page, "phone");
 check("it fits a phone", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 check("the page has no errors", troubles.length === 0, troubles);
 

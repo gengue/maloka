@@ -1,7 +1,7 @@
-// What each role may and may not do, asked of the server directly and then in Chrome. Needs tests/compose.yaml.
+// What each role may and may not do, asked of the server directly and then in Chrome. Needs tests/compose.yaml. With OUT, screenshots go there.
 import { readdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { APP, check, login, sql, t3For, type Person } from "./client.ts";
+import { APP, check, login, pageFor, shot, sql, t3For, type Person } from "./client.ts";
 
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((name) => login(`${name}@example.test`)));
 sql("delete from groups where name in ('Pier', 'Dock')");
@@ -14,9 +14,9 @@ for (const name of ["Pier", "Dock"]) await ana.api("admin/groups", "POST", { nam
 const all = (await ana.api("teams")).body, pier = all.find((t) => t.name === "Pier").id, dock = all.find((t) => t.name === "Dock").id;
 for (const name of ["bruno", "carla", "olga", "pedro"]) { await role(ana, name, "member"); await teams(name, []); }
 
-// Every guarded address, as the server has them, so a new one is checked too. Nothing is changed: the bodies are not valid and nothing has the number 0.
+// Every address, as the server has them, so a new one is checked too, with the guard that it has. Nothing is changed: the bodies are not valid and nothing has the number 0.
 const routes = [...readdirSync(new URL("../apps/server", import.meta.url)).filter((file) => /(?<!_test)\.go$/.test(file)).flatMap((file) => [...readFileSync(new URL(`../apps/server/${file}`, import.meta.url), "utf8")
-  .matchAll(/"([A-Z]+) \/company\/(\S+)", a\.(admin|editor|owner)\(/g)])].map(([, method, path, needs]) => ({ method, needs, path: path.replace(/\{path\.\.\.\}/, ".none").replace(/\{\w+\}/g, "0") }));
+  .matchAll(/"([A-Z]+) \/company\/(\S+)", (?:a\.(admin|editor|owner)\()?/g)])].map(([, method, path, needs]) => ({ method, needs, path: path.replace(/\{path\.\.\.\}/, ".none").replace(/\{\w+\}/g, "0") }));
 const refused = async (who: Person, needs) => {
   const out: any[] = [];
   for (const one of routes.filter((one) => needs.includes(one.needs))) {
@@ -83,7 +83,7 @@ const hers = t3For(carla.cookie);
 await hers.online;
 const chat = await hers.ask("The password of the lighthouse is heron");
 for (const [name, who] of [["an owner", ana], ["an admin", bruno]] as const) {
-  const texts = await Promise.all(routes.filter((one) => one.method === "GET").map((one) => who.api(one.path.replace("people/0", `people/${id.carla}`)).then((r) => JSON.stringify(r.body))));
+  const texts = await Promise.all(routes.filter((one) => one.method === "GET" && one.needs).map((one) => who.api(one.path.replace("people/0", `people/${id.carla}`)).then((r) => JSON.stringify(r.body))));
   const link = await who.api(`shares?${new URLSearchParams({ kind: "chat", source: chat.id, title: "x", access: "company" })}`, "POST", { messages: [] });
   check(`${name} does not get a conversation of others`, chat.id && !texts.some((text) => text.includes("heron") || text.includes(chat.id)) && (await who.api("me", "GET", undefined, id.carla)).status !== 200, { link: link.status });
   if (link.body.id) await who.api(`shares/${link.body.id}`, "DELETE");
@@ -122,19 +122,15 @@ check("it is written down", (await ana.api("admin/audit?words=into%20Pier")).bod
 const browser = await chromium.launch({ channel: "chrome" }), troubles: any[] = [];
 const open = async (who: Person, path: string) => {
   await who.api("me", "PATCH", { mode: "simple" });
-  const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
-  await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage();
-  page.setDefaultTimeout(45_000);
+  const page = await pageFor(browser, who, { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
   page.on("pageerror", (e) => troubles.push(String(e)));
   page.on("response", (r) => r.url().includes("/company/") && r.status() === 403 && troubles.push(r.url()));
   await page.goto(`${APP}${path}`);
   return page;
 };
 const shown = (what) => what.first().waitFor().then(() => true, () => false);
-const shot = (page, name: string) => process.env.SHOTS && page.waitForTimeout(400).then(() => page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }));
 let page = await open(bruno, "/you");
-await page.getByRole("button", { name: "Teams I lead" }).or(page.getByRole("radio", { name: "Teams I lead" })).first().click();
+await page.getByRole("button", { name: "Teams I lead" }).click();
 check("a lead finds the team in Settings", (await shown(page.getByRole("button", { name: "Remove carla@example.test" }))) && (await shown(page.getByText("New pier rules."))));
 await page.getByRole("button", { name: /^Account:/ }).click();
 await page.getByRole("menuitem", { name: "Settings", exact: true }).waitFor();

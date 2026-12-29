@@ -1,16 +1,13 @@
-// The web in a real browser (Chrome has to be installed): choosing, the simple way and the advanced one. Needs tests/compose.yaml, after 5-company.ts.
+// The web in a real browser (Chrome has to be installed): choosing, the simple way and the advanced one. Needs tests/compose.yaml, after 5-company.ts. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
-import { APP, call, check, docker, environment, login, sql, t3For } from "./client.ts";
+import { APP, call, check, docker, environment, login, pageFor, shot, sql, t3For } from "./client.ts";
 
 const browser = await chromium.launch({ channel: "chrome" });
 const troubles: string[] = [];
 async function open(name: string, mode?: string) {
   const who = await login(`${name}@example.test`);
   if (mode) await who.api("me", "PATCH", { mode });
-  const context = await browser.newContext({ locale: "en-US" });
-  await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage();
-  page.setDefaultTimeout(45_000);
+  const page = await pageFor(browser, who);
   page.on("pageerror", (e) => troubles.push(String(e)));
   // Not ours: Chrome on Linux drops what it is loading when Docker makes a network, and T3 Code sends its measurements while the environment is still off.
   const known = (text: string) => text.includes("ERR_NETWORK_CHANGED") || /status of 503 .*\/api\/observability\//.test(text);
@@ -111,7 +108,7 @@ const theirs = t3For(who.cookie);
 await theirs.online;
 const asks = await theirs.client.start('CALL shell {"command":"echo tide > tide.txt","description":"Write"}', "deepseek/deepseek-v4.1-flash", "approval-required");
 check("and what waits for an answer", await news("Needs your OK").first().waitFor().then(() => true));
-if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/news.png` });
+await shot(page, "news");
 await theirs.client.archive(asks);
 theirs.client.close();
 
@@ -184,7 +181,7 @@ for (const [title, schedule] of Object.entries(OWN)) {
   await page.getByRole("main").getByRole("button", { name: `Menu: ${title}` }).click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
   await page.getByRole("dialog").locator("textarea").first().fill("Say hello twice");
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/automation-${schedule.type}.png` });
+  await shot(page, `automation-${schedule.type}`);
   await button(page, "Save").click();
   await page.getByRole("dialog").waitFor({ state: "detached" });
   const after = (await kept()).find((one) => one.id === title);
@@ -267,7 +264,7 @@ const admin = (await open("ana", "simple")).page;
 await admin.goto(`${APP}/admin`);
 const part = async (name: string) => { await admin.goto(`${APP}/admin`); await admin.getByRole("main").getByRole("link", { name, exact: true }).click(); };
 check("administration says what each part is for", await admin.getByText("Price lists, guides, policies.").waitFor().then(() => true));
-for (const [name, text] of [["People", "bruno@example.test"], ["Reviews", "Lantern"], ["Instructions", "For everyone"], ["Company files", "Add a folder"], ["Home screen", "Suggested prompts"], ["Connections", "Add connection"], ["Chat apps", "Connect"], ["Models", "Prices are for"], ["Usage and limits", "Whole company"], ["Activity log", "Signed in"]]) {
+for (const [name, text] of [["People", "bruno@example.test"], ["Reviews", "Lantern"], ["Instructions", "For everyone"], ["Company files", "Add a folder"], ["Home screen", "Suggested prompts"], ["Connections", "Add connection"], ["Chat apps", "Connect one, and people can ask"], ["Models", "Prices are for"], ["Usage and limits", "Whole company"], ["Activity log", "Signed in"]]) {
   await part(name);
   check(`administration shows ${name.toLowerCase()}`, await admin.getByText(text).first().waitFor().then(() => true));
 }
@@ -293,7 +290,7 @@ await admin.getByRole("button", { name: /^Rename / }).first().click();
 await admin.getByLabel("Name", { exact: true }).fill("Harbor AI");
 await admin.keyboard.press("Enter");
 check("a model takes the company's name", await admin.getByText("Harbor AI", { exact: true }).nth(1).waitFor().then(() => true));
-if (process.env.SHOTS) await admin.screenshot({ path: `${process.env.SHOTS}/models.png` });
+await shot(admin, "models");
 await page.goto(APP);
 check("which people see where they pick one", await page.getByRole("button", { name: /Harbor AI/ }).first().waitFor({ timeout: 60_000 }).then(() => true));
 // First the harness, then its model.
@@ -305,7 +302,7 @@ const pick = async (harness, model) => {
 };
 await pick("claudeAgent", /Opus/);
 check("new chats start with another harness, on each person's account", await startWith.getByText("Each person signs in with their own account").waitFor().then(() => true));
-if (process.env.SHOTS) await admin.screenshot({ path: `${process.env.SHOTS}/start-with.png` });
+await shot(admin, "start-with");
 await page.waitForTimeout(3000);
 await page.goto(APP);
 check("who has no account there starts with the company's model", await page.getByRole("button", { name: /Harbor AI/ }).first().waitFor({ timeout: 60_000 }).then(() => true) && await page.waitForTimeout(8000).then(() => page.getByRole("button", { name: /Harbor AI/ }).first().isVisible()));
@@ -342,7 +339,7 @@ check("and is answered", await page.getByText(/ECHO .*hello from here/).first().
 await pick("opencode", "Harbor AI");
 check("and everyone does again", await startWith.getByText("Paid by the company").waitFor().then(() => true));
 await page.goto(APP);
-if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/picker.png` });
+await shot(page, "picker");
 
 // A team, from nothing.
 await admin.evaluate(async () => { for (const t of await (await fetch("/company/teams")).json()) if (/^(Harbor|Night) crew$/.test(t.name)) await fetch(`/company/admin/groups/${t.id}`, { method: "DELETE" }); });
@@ -357,7 +354,7 @@ check("a team is made and filled in the app", await crew.getByText("1 person").w
 await crew.getByLabel("Team name").fill("Night crew");
 await crew.getByLabel("Team name").press("Enter");
 check("and gets another name", await crew.locator("summary").getByText("Night crew").waitFor().then(() => true));
-if (process.env.SHOTS) await admin.screenshot({ path: `${process.env.SHOTS}/teams.png` });
+await shot(admin, "teams");
 
 // Together, in the browser.
 const boss = await login("ana@example.test");
@@ -376,7 +373,7 @@ check("a colleague is added by name", await admin.getByRole("button", { name: "R
 // Its environment is off, as after a while without use: the message waits for it.
 const troublesBefore = troubles.length;
 docker("stop", "-t", "1", environment((await boss.api("me")).body.spaces.find((s) => s.name === "Night watch").id));
-await admin.getByRole("link", { name: "New chat" }).or(admin.getByRole("button", { name: "New chat" })).first().click();
+await admin.getByRole("button", { name: "New chat" }).first().click();
 await send(admin, "who keeps watch");
 check("a message in a space says who wrote it", await admin.getByText(/ECHO .*: who keeps watch/).waitFor({ timeout: 60_000 }).then(() => true));
 // Nor is it lost when written before the page knows what the assistant can do.
@@ -413,7 +410,6 @@ await memory.fill(note);
 await memory.locator("xpath=ancestor::section").getByRole("button", { name: "Save" }).click();
 await page.getByText("Saved").first().waitFor();
 check("the memory can be corrected by hand", docker("exec", environment(id), "cat", "/home/node/work/.memory.md").includes(note));
-await admin.goto(`${APP}/admin`);
 await part("Reviews");
 await admin.getByRole("listitem").filter({ hasText: "The lamp flickers" }).getByRole("button", { name: "Done" }).click();
 check("an administrator reads feedback and marks it as done", await admin.getByText("The lamp flickers").waitFor({ state: "detached" }).then(() => true));
@@ -440,13 +436,13 @@ await admin.getByRole("option", { name: "Another provider" }).click();
 await desk.getByLabel("Incoming server").fill("imap://mail:3143");
 await desk.getByLabel("Outgoing server").fill("smtp://mail:3025");
 await desk.getByLabel("First word of").fill("mx.example.test");
-if (process.env.SHOTS) await admin.screenshot({ path: `${process.env.SHOTS}/mailbox.png` });
+await shot(admin, "mailbox");
 await desk.getByRole("button", { name: "Connect", exact: true }).click();
 check("a mailbox is connected", await admin.getByText(/Email · Everyone/).waitFor().then(() => true));
 await page.goto(`${APP}/you`);
 await button(page, "Connections").click();
 check("and people see where to write", await page.getByText("Write to helper@example.test").waitFor().then(() => true));
-if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/connections.png` });
+await shot(page, "connections");
 
 // A T3 Code of the person's own. Here the environment of someone else plays that part, by its link.
 const elsewhere = await login("bruno@example.test");
@@ -499,7 +495,7 @@ check("a sign-in that is not known any more leads back to the connections, and s
 await page.goto(`${APP}/settings/appearance`);
 await page.getByText("Soft passion fruit").first().waitFor();
 check("two themes of ours to choose from", (await page.getByText("Maloka", { exact: true }).count()) > 0 && !/Guava|River|^Passion fruit/m.test(await page.locator("body").innerText()));
-if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/themes.png` });
+await shot(page, "themes");
 let lookups = 0;
 page.on("request", (r) => new URL(r.url()).pathname === "/company/catalog" && lookups++);
 const asked: any[] = [];

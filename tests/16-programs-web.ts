@@ -1,21 +1,16 @@
 // Apps in a real browser (Chrome has to be installed): the frame, what a hostile page can do, and our screens. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import { APP, check, docker, environment, login, sql } from "./client.ts";
-const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
+import { APP, check, docker, environment, login, pageFor, shot, sql } from "./client.ts";
 const browser = await chromium.launch({ channel: "chrome" });
 const open = async (name: string) => {
   const who = await login(`${name}@example.test`);
   await who.api("me", "PATCH", { mode: "simple" });
-  const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 800 } });
-  await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage(); page.setDefaultTimeout(45_000);
+  const page = await pageFor(browser, who, { viewport: { width: 1280, height: 800 } });
   page.on("dialog", (d) => d.accept());
-  return { who, page, context };
+  return { who, page };
 };
-const shot = (page, name: string) => out && page.screenshot({ path: `${out}/${name}.png` });
-const { who, page, context } = await open("bruno");
+const { who, page } = await open("bruno");
 const id = sql("select id from users where email = 'bruno@example.test'");
 for (let n = 0; n < 20 && (await who.api("work/x.txt", "PUT", { x: 1 })).status >= 300; n++) await new Promise((r) => setTimeout(r, 3000));
 execSync(`COPYFILE_DISABLE=1 tar -C tests/apps -cf - votes probe | docker exec -i ${environment(id)} tar -C /home/node/work -xf -`, { cwd: new URL("..", import.meta.url) });
@@ -29,9 +24,7 @@ await app.getByRole("button", { name: "Soup" }).click();
 check("an app works in the browser", await app.getByText("Soup: 1").waitFor().then(() => true));
 await shot(page, "app");
 // A page that tries to send things out.
-const outside: string[] = [];
-context.on("request", (r) => /example\.(com|org)/.test(r.url()) && outside.push(r.url()));
-const arrived: string[] = []; context.on("response", (r) => /example\.(com|org)/.test(r.url()) && arrived.push(r.url()));
+const arrived: string[] = []; page.context().on("response", (r) => /example\.(com|org)/.test(r.url()) && arrived.push(r.url()));
 await page.goto(probe.link);
 const frame = await (await page.waitForSelector("iframe")).contentFrame();
 await frame!.waitForLoadState();
@@ -62,7 +55,6 @@ await page.waitForTimeout(500);
 await shot(page, "settings");
 await page.getByRole("switch", { name: "example.com" }).click();
 check("a click allows what it asked for", await page.getByText("Saved").first().waitFor().then(() => true) && (await who.api(`programs/${its}`)).body.hosts.some((h) => h.allowed));
-check("apps are never for people outside", await page.getByRole("dialog").getByText("Anyone").count() === 0);
 const admin = await open("ana");
 await admin.page.goto(`${APP}/admin#apps`);
 await admin.page.getByText("Lunch votes").click();

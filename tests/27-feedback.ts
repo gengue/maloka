@@ -1,20 +1,16 @@
 // Feedback in Chrome: what goes with it, its screenshots, and the app of docs/develop/feedback that makes an issue of it. With OUT, screenshots go there.
-import { chromium, type Page } from "playwright-core";
+import { chromium } from "playwright-core";
 import { execSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
-import { APP, PREFIX, check, docker, environment, login, sql } from "./client.ts";
+import { readFileSync } from "node:fs";
+import { APP, PREFIX, check, docker, environment, login, pageFor, shot, sql } from "./client.ts";
 const version = readFileSync(new URL("../compose.yaml", import.meta.url), "utf8").match(/T3_VERSION: *([^ }]+)/)![1];
-const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
 const open = async (name: string) => {
   const who = await login(`${name}@example.test`);
   await who.api("me", "PATCH", { mode: "simple" });
-  const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 800 }, permissions: ["clipboard-read", "clipboard-write"] });
-  await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1]!, domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage(); page.setDefaultTimeout(45_000);
+  const page = await pageFor(browser, who, { viewport: { width: 1280, height: 800 }, permissions: ["clipboard-read", "clipboard-write"] });
   return { who, page };
 };
-const shot = async (page: Page, name: string) => { if (out) { await page.waitForTimeout(400); await page.screenshot({ path: `${out}/${name}.png` }); } };
 const until = async (is: () => Promise<boolean> | boolean, ms = 60_000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) if (await is()) return true; return false; };
 sql("delete from feedback; delete from settings where key = 'feedback-app'; delete from connectors where slug = 'tracker'");
 const [ana, bruno] = await Promise.all([open("ana"), open("bruno")]);

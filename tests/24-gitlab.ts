@@ -1,10 +1,8 @@
 // A company's own GitLab, in Chrome: an administrator adds it, someone signs in, and git, glab and T3 Code's own pages work with it.
 // Needs tests/compose.yaml, after 5-company.ts. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
-import { mkdirSync } from "node:fs";
-import { APP, check, docker, environment, login, realFetch, t3For, type Person } from "./client.ts";
+import { APP, check, docker, environment, login, pageFor, shot, t3For, type Person } from "./client.ts";
 
-const out = process.env.OUT; if (out) mkdirSync(out, { recursive: true });
 const site = "https://git.example.test", branch = `high-tide-${Date.now()}`;
 const folder = `tables-${Date.now()}`; // T3 Code remembers for a minute that a folder had no repository
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
@@ -13,14 +11,11 @@ const clean = async () => { for (const c of (await ana.api("admin/connectors")).
 await clean();
 const browser = await chromium.launch({ channel: "chrome", args: [`--host-resolver-rules=MAP git.example.test:443 127.0.0.1:${process.env.GITLAB_PORT ?? 48188}`] });
 const open = async (who: Person, path: string) => {
-  const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true });
-  await context.addCookies([{ name: "ws_session", value: who.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage(); page.setDefaultTimeout(45_000);
+  const page = await pageFor(browser, who, { viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true });
   page.on("dialog", (d) => d.accept());
   await page.goto(`${APP}/${path}`);
   return page;
 };
-const shot = async (page, name: string) => { if (out) { await page.waitForTimeout(500); await page.screenshot({ path: `${out}/${name}.png` }); } };
 
 // The administrator.
 await ana.api("me", "PATCH", { mode: "simple" });
@@ -47,7 +42,7 @@ await bruno.api("me", "PATCH", { mode: "simple" });
 const his = await open(bruno, "skills#connections");
 await his.getByText("GitLab (glab)").first().waitFor();
 await shot(his, "4-connect");
-await his.getByRole("listitem").filter({ hasText: "GitLab (glab)" }).getByRole("link", { name: "Connect" }).or(his.getByRole("listitem").filter({ hasText: "GitLab (glab)" }).getByRole("button", { name: "Connect" })).first().click();
+await his.getByRole("listitem").filter({ hasText: "GitLab (glab)" }).getByRole("button", { name: "Connect" }).first().click();
 await his.getByRole("link", { name: "Authorize" }).click();
 await his.waitForURL(`${APP}/**`);
 check("someone signs in with their own account", (await bruno.api("connectors")).body.some((c) => c.title === "GitLab (glab)" && c.ready) && !(await ana.api("connectors")).body.some((c) => c.title === "GitLab (glab)" && c.ready));
@@ -81,7 +76,7 @@ await shot(his, "8-request");
 
 // Skills come from there too.
 await bruno.api("me", "PATCH", { mode: "simple" });
-const from = (who: Person) => realFetch(`${APP}/company/catalog/found?from=${encodeURIComponent(`${site}/tides/tables/-/tree/main/skills`)}`, { method: "POST", headers: { cookie: who.cookie } });
+const from = (who: Person) => fetch(`${APP}/company/catalog/found?from=${encodeURIComponent(`${site}/tides/tables/-/tree/main/skills`)}`, { method: "POST", headers: { cookie: who.cookie } });
 const found = await from(bruno);
 check("skills are read from it, by who has access", found.ok && (await found.text()).includes('"Tide"') && !(await from(ana)).ok, found.status);
 
@@ -89,5 +84,4 @@ await clean();
 await starts((env) => !env.includes("GITLAB_HOST"));
 const after = await run(`cd ~/work/${folder} && git ls-remote origin 2>&1 | head -3; rm -rf ~/work/${folder}`);
 check("once removed, nothing gets in", !after.includes("refs/heads"), after);
-await bruno.api("me", "PATCH", { mode: "simple" });
 await browser.close(); process.exit();

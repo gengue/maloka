@@ -1,9 +1,7 @@
 // The assistant's screen: who can open it, who has control, that an open one keeps the environment on, and the viewer in Chrome (it has to be installed). Needs
 // tests/compose.yaml and an image from scripts/images.sh screen. Takes about four minutes. With OUT, screenshots go there.
-import { mkdirSync } from "node:fs";
-import { APP, check, docker, environment, login, RealSocket, sql, t3For, type Person } from "./client.ts";
+import { APP, check, docker, environment, login, pageFor, shot, sleep, sql, t3For, type Person } from "./client.ts";
 
-const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((n) => login(`${n}@example.test`)));
 const id = Object.fromEntries((await ana.api("admin/people")).body.people.map((p) => [p.email.split("@")[0], p.id]));
 const on = (who: string) => docker("ps", "--format", "{{.Names}}").split("\n").includes(environment(id[who]));
@@ -12,7 +10,7 @@ const turn = (who: string, yes, as = ana) => as.api(`admin/people/${id[who]}/scr
 
 /** Opens the screen like a page would, or says how it was refused. */
 async function look(who: Person | null, { origin = APP, query = "" } = {}) {
-  const socket = new RealSocket(`${APP.replace("http", "ws")}/company/screen${query}`, { headers: { ...(who && { cookie: who.cookie }), origin } } as never);
+  const socket = new WebSocket(`${APP.replace("http", "ws")}/company/screen${query}`, { headers: { ...(who && { cookie: who.cookie }), origin } } as never);
   const states: any[] = [];
   socket.binaryType = "arraybuffer";
   let closed = false;
@@ -39,7 +37,6 @@ check("turned on", (await turn("bruno", true)).status === 204 && (await bruno.ap
 await ana.api(`admin/people/${id.bruno}/stop`, "POST"); // one left on by another suite would only change once it has nothing to do
 const b = t3For(bruno.cookie);
 await b.online;
-for (let i = 0; i < 40 && !docker("inspect", "-f", "{{.Config.Image}} {{.HostConfig.Memory}}", environment(id.bruno)).startsWith("workspace-env"); i++) await sleep(1);
 const made1 = docker("inspect", "-f", "{{.Config.Image}} {{.HostConfig.Memory}}", environment(id.bruno));
 check("its environment has the programs and more memory", /-screen 4294967296$/.test(made1), made1);
 const files = ["opencode.json", "codex.toml", "claude-mcp.json", "RULES.md"].map((f) => inside("bruno", `cat /catalog/${f}`));
@@ -55,9 +52,9 @@ check("a plain request gets nothing from it", direct.status >= 400, direct.statu
 const token = inside("bruno", "cat /handoff/screen");
 const answers = JSON.stringify([(await bruno.api("me")).body, (await ana.api("admin/people")).body]);
 check("its password stays inside", token.length === 64 && !answers.includes(token));
-const from = (name: string, at) => { try { return docker("exec", environment(id[name]), "node", "-e", `require("net").connect({host:"${at}",port:6080,timeout:2000}).on("connect",()=>{console.log("OPEN");process.exit()}).on("timeout",()=>process.exit()).on("error",()=>process.exit())`); } catch { return ""; } };
+const from = (name: string, at) => docker("exec", environment(id[name]), "node", "-e", `const end=(said)=>{console.log(said);process.exit()};require("net").connect({host:"${at}",port:6080,timeout:2000}).on("connect",()=>end("OPEN")).on("timeout",()=>end("CLOSED")).on("error",()=>end("CLOSED"))`);
 const address = docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", environment(id.bruno));
-check("another environment does not reach it", from("ana", address) === "");
+check("another environment does not reach it", address !== "" && from("ana", address) === "CLOSED");
 
 // ---- Watching, control and the chat that uses it ----
 const watching = await look(bruno);
@@ -90,17 +87,12 @@ check("an open screen keeps it on, and is not cut to start again", on("bruno") &
 
 // ---- The viewer, in a real browser ----
 const { chromium } = await import("playwright-core");
-const out = process.env.OUT;
-if (out) mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
 const place = (await (await fetch(`${APP}/.well-known/t3/environment`, { headers: { cookie: bruno.cookie } })).json()).environmentId;
 for (const [mode, width, from] of [["simple", 1440, "Details"], ["advanced", 1440, "Side panel"], ["simple", 390, "Side panel"], ["advanced", 390, "Side panel"]] as const) {
   const label = `${mode} ${width}`;
   await bruno.api("me", "PATCH", { mode });
-  const context = await browser.newContext({ locale: "en-US", viewport: { width, height: 860 }, hasTouch: width < 500, isMobile: width < 500 });
-  await context.addCookies([{ name: "ws_session", value: bruno.cookie.split("=")[1], domain: "localhost", path: "/", httpOnly: true }]);
-  const page = await context.newPage();
-  page.setDefaultTimeout(45_000);
+  const page = await pageFor(browser, bruno, { viewport: { width, height: 860 }, hasTouch: width < 500, isMobile: width < 500 });
   const troubles: string[] = [];
   page.on("pageerror", (e) => troubles.push(String(e)));
   await page.goto(`${APP}/${place}/${first.id}`);
@@ -118,12 +110,11 @@ for (const [mode, width, from] of [["simple", 1440, "Details"], ["advanced", 144
     await page.getByRole("button", { name: "Take control" }).waitFor();
   } catch (error) {
     check(`${label}: the screen opens from ${from}`, false, String(error).slice(0, 400));
-    if (out) await page.screenshot({ path: `${out}/screen-${mode}-${width}.png` });
-    await context.close();
+    await shot(page, `screen-${mode}-${width}`);
+    await page.context().close();
     continue;
   }
   const take = page.getByRole("button", { name: "Take control" });
-  await take.waitFor();
   await page.waitForFunction(() => document.querySelector<HTMLCanvasElement>("section[aria-label=\"Assistant's screen\"] canvas")?.width === 1280);
   inside("bruno", "DISPLAY=:101 xdotool mousemove 3 3");
   const canvas = page.locator("section[aria-label=\"Assistant's screen\"] canvas");
@@ -136,11 +127,11 @@ for (const [mode, width, from] of [["simple", 1440, "Details"], ["advanced", 144
   await canvas.click({ position: { x: 100, y: 60 } });
   await sleep(0.4);
   check(`${label}: with control the mouse works`, pointer().join() !== "3,3", pointer());
-  if (out) await page.screenshot({ path: `${out}/screen-${mode}-${width}.png` });
+  await shot(page, `screen-${mode}-${width}`);
   await page.getByRole("button", { name: "Give back" }).click();
   await take.waitFor();
   check(`${label}: nothing broke in the page`, troubles.length === 0, troubles);
-  await context.close();
+  await page.context().close();
 }
 await browser.close();
 

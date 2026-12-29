@@ -1,15 +1,11 @@
 // Assistants that answer in Google Chat and ClickUp, both simulated. Needs tests/compose.yaml, after 5-company.ts.
 import { createHmac } from "node:crypto";
-import { APP, check, docker, login, PREFIX, realFetch, sql, t3For, type Person } from "./client.ts";
+import { APP, check, docker, login, outside, PREFIX, said, sql, t3For, threads, wait, type Person } from "./client.ts";
 
-const OUTSIDE = `http://localhost:${process.env.OUTSIDE_PORT ?? 48184}`;
-const outside = async (path: string, body?) => (await realFetch(`${OUTSIDE}/${path}`, body && { method: "POST", body: JSON.stringify(body) })).json();
-const wait = async (find, seconds = 60) => { for (let i = 0; i < seconds * 2; i++) { const found = await find(); if (found) return found; await new Promise((r) => setTimeout(r, 500)); } };
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
 await login("carla@example.test");
-const me = async (who: Person, space?: string | number) => (await who.api("me", "GET", undefined, space)).body;
 for (const c of (await ana.api("admin/channels")).body) await ana.api(`admin/channels/${c.id}`, "DELETE");
-for (const s of (await me(ana)).spaces) if (s.name === "Front desk") await ana.api(`spaces/${s.id}`, "DELETE");
+for (const s of (await ana.api("me")).body.spaces) if (s.name === "Front desk") await ana.api(`spaces/${s.id}`, "DELETE");
 const space = (await ana.api("spaces", "POST", { name: "Front desk" })).body.id;
 await ana.api(`spaces/${space}/members`, "PUT", { email: "bruno@example.test", role: "editor" });
 
@@ -33,13 +29,12 @@ const event = (email: string, text: string, { dm, thread = "spaces/room/threads/
   const inside = dm ? { name: `spaces/dm-${email}`, type: "DM", singleUserBotDm: true, spaceType: "DIRECT_MESSAGE" } : { name: "spaces/room", spaceType: "SPACE", spaceThreadingState: "THREADED_MESSAGES" };
   return { commonEventObject: {}, chat: { user: { name: "users/1", email, type: "HUMAN" }, messagePayload: { space: inside, message: { name, text: `@Desk ${text}`, argumentText: ` ${text}`, thread: { name: dm ? `spaces/dm/threads/${n}` : thread } } } } };
 };
-const post = async (body, bearer?: string) => (await realFetch(at(google), { method: "POST", headers: { authorization: `Bearer ${bearer ?? await token()}`, "content-type": "application/json" }, body: JSON.stringify(body) })).status;
-const said = async (test) => wait(async () => (await outside("said")).said.find(test));
+const post = async (body, bearer?: string) => (await fetch(at(google), { method: "POST", headers: { authorization: `Bearer ${bearer ?? await token()}`, "content-type": "application/json" }, body: JSON.stringify(body) })).status;
 
 check("a request without Google's signature is refused", await post(event("bruno@example.test", "x"), "x") === 401);
 check("nor one meant for another address", await post(event("bruno@example.test", "x"), await token({ aud: "https://elsewhere.test" })) === 401);
 check("nor one from another account", await post(event("bruno@example.test", "x"), await token({ email: "someone@example.test" })) === 401);
-check("an address that does not exist says nothing", (await realFetch(`${APP}/channels/nope`, { method: "POST" })).status === 404);
+check("an address that does not exist says nothing", (await fetch(`${APP}/channels/nope`, { method: "POST" })).status === 404);
 
 const first = event("bruno@example.test", "when is the **first** tide <users/all>");
 check("a message is taken at once", await post(first) === 200 && await post(first) === 200);
@@ -48,7 +43,7 @@ check("and answered in its thread", answer?.place === "spaces/room" && answer.th
 check("with nothing that calls everyone", answer && !answer.text.includes("<users/"), answer);
 await wait(() => sql("select count(*) from channel_messages where state = 'waiting'") === "0");
 check("a message delivered twice is answered once", (await outside("said")).said.filter((s) => s.text?.includes("first* tide")).length === 1);
-const chats = async (who: Person, inSpace?) => { const t = t3For(who.cookie, inSpace); await t.online; return new Promise<any>((r) => { const stop = t.client.threads((l) => { r(l); setTimeout(() => { stop(); t.client.close(); }); }); }); };
+const chats = async (who: Person, inSpace?) => { const t = t3For(who.cookie, inSpace); await t.online; const all = await threads(t.client); t.client.close(); return all; };
 const count = (await chats(bruno, space)).length;
 check("the chat is in the team space", count === 1, await chats(bruno, space));
 await post(event("ana@example.test", "and the second tide"));
@@ -84,7 +79,7 @@ const channels = (await ana.api("admin/channels")).body; // the simulated servic
 for (const c of channels) await ana.api(`admin/channels/${c.id}`, "DELETE");
 check("they disconnect", (await ana.api("admin/channels")).body.length === 0);
 docker("restart", `${PREFIX}-platform-1`);
-await wait(() => realFetch(`${APP}/healthz`).then((r) => r.ok, () => false));
+await wait(() => fetch(`${APP}/healthz`).then((r) => r.ok, () => false));
 await add(ana, { kind: "google", key: JSON.stringify(await outside("account")) });
 Object.assign(google, (await ana.api("admin/channels")).body[0]);
 await post({ type: "MESSAGE", user: old.chat.user, space: m.space, message: { ...m.message, name: "spaces/x/messages/old", argumentText: "the older form" } });
@@ -92,7 +87,7 @@ check("the older form of event works too", Boolean(await said((s) => s.text?.inc
 await post(event("bruno@example.test", "CALL bash {\"command\":\"sleep 12; echo slow-tide\",\"description\":\"x\"}"));
 await new Promise((r) => setTimeout(r, 3000));
 docker("restart", "-t", "1", `${PREFIX}-platform-1`);
-await wait(() => realFetch(`${APP}/healthz`).then((r) => r.ok, () => false));
+await wait(() => fetch(`${APP}/healthz`).then((r) => r.ok, () => false));
 const late = await said((s) => s.text?.includes("slow-tide"));
 check("a restart loses no message, and answers it once", Boolean(late) && (await outside("said")).said.filter((s) => s.text?.includes("slow-tide")).length === 1, late);
 
@@ -100,12 +95,12 @@ check("a restart loses no message, and answers it once", Boolean(late) && (await
 await add(ana, { kind: "clickup", key: "pk_test", workspace: "Harbor", membersOnly: true, title: "Tasks" });
 Object.assign(clickup, (await ana.api("admin/channels")).body.find((c) => c.kind === "clickup"));
 const comment = (email: string, text: string, more = {}) => ({ event: "taskCommentPosted", task_id: "t1", webhook_id: "w1", history_items: [{ id: String(n++), field: "comment", user: { id: 55, username: "x", email }, comment: { id: "9", parent: "t1", comment: [{ type: "tag", text: "@Helper", user: { id: 7001 } }, { text: ` ${text}` }], ...more } }] });
-const tell = async (body, secret = "whsec") => { const raw = JSON.stringify(body); return (await realFetch(at(clickup), { method: "POST", headers: { "x-signature": createHmac("sha256", secret).update(raw).digest("hex") }, body: raw })).status; };
+const tell = async (body, secret = "whsec") => { const raw = JSON.stringify(body); return (await fetch(at(clickup), { method: "POST", headers: { "x-signature": createHmac("sha256", secret).update(raw).digest("hex") }, body: raw })).status; };
 check("ClickUp's signature is checked", await tell(comment("bruno@example.test", "x"), "other") === 401);
 await tell(comment("bruno@example.test", "what color?"));
 const color = await said((s) => s.service === "clickup");
 check("a mention in a task is answered there, to the person", color?.place === "t1" && !color.thread && color.comment[0].user?.id === 55, color);
-const written = async (id: string | number) => (await realFetch(`${APP}/api/orchestration/threads/${id}/transcript?space=${space}`, { headers: { cookie: bruno.cookie, "x-t3-orchestration-protocol": "2" } })).text();
+const written = async (id: string | number) => (await fetch(`${APP}/api/orchestration/threads/${id}/transcript?space=${space}`, { headers: { cookie: bruno.cookie, "x-t3-orchestration-protocol": "2" } })).text();
 const text = await written(sql("select thread_id from channel_chats where conversation = 'task:t1'"));
 check("the assistant knows the task and its comments", text.includes("Paint the lighthouse") && text.includes("The ladder is broken"), text.slice(0, 500));
 await tell(comment("bruno@example.test", "in the thread", { parent: "88" }));

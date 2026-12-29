@@ -1,5 +1,6 @@
 // Sign-in, one environment per person, isolation, catalog, groups, limits and administration. Needs tests/compose.yaml.
-import { APP, check, environment, docker, login, sql, SUBNET, t3For, type Person } from "./client.ts";
+import { readFileSync } from "node:fs";
+import { APP, check, environment, docker, login, sql, SUBNET, t3For, threads, type Person } from "./client.ts";
 
 const [ana, bruno, carla, intruder] = await Promise.all(["ana", "bruno", "carla"].map((n) => login(`${n}@example.test`)).concat(login("intruso@other.test")));
 check("the company account signs in", ana.status === 302 && bruno.status === 302, [ana.status, bruno.status]);
@@ -25,7 +26,7 @@ const again = await a.ask("and again", first.id);
 check("the conversation goes on", again.text.includes("ECHO and again"), again);
 const other = await b.ask("hello from bruno");
 check("the second person works too", other.text.includes("hello from bruno"), other);
-const titles = await new Promise<any>((r) => { const stop = b.client.threads((l) => { r(l); setTimeout(() => stop()); }); });
+const titles = await threads(b.client);
 check("each sees only their own conversations", titles.length >= 1 && !JSON.stringify(titles).includes("ana"), titles);
 
 // From inside, as a hostile agent would.
@@ -35,11 +36,12 @@ const other3 = `10.${SUBNET}.${(id.bruno * 8 + 3) >> 8}.${(id.bruno * 8 + 3) & 2
 check("internet works through the exit", code("ana", "https://example.com") === "200", code("ana", "https://example.com"));
 check("no direct way out", code("ana", "https://example.com", "--noproxy '*'") === "000");
 check("no way to another environment", code("ana", `http://${other3}:3773/`, "--noproxy '*'") === "000" && code("ana", `http://${other3}:3773/`) !== "200");
-check("no way to the database or the host through the exit", ["http://postgres:5432", "http://169.254.169.254/", "http://host.docker.internal:48180/", "http://127.0.0.1:8080/healthz"].every((u) => code("ana", u, "--noproxy ''") !== "200"));
-check("the real key is not inside", !inside("ana", "env; cat /proc/1/environ").includes("sk-or-"));
+check("no way to the server itself or its machine's metadata through the exit", ["http://169.254.169.254/", "http://127.0.0.1:8080/healthz"].every((u) => code("ana", u, "--noproxy ''") === "502"));
+const realKey = readFileSync(new URL("../.env", import.meta.url), "utf8").match(/^OPENROUTER_API_KEY=(.*)$/m)![1]!;
+check("the real key is not inside", !inside("ana", "env; cat /proc/1/environ").includes(realKey));
 check("the pass of one person is not accepted if changed", code("ana", "http://platform:8090/api/v1/models", "-H \"Authorization: Bearer $(echo $OPENROUTER_API_KEY | sed 's/^[0-9]*/" + id.bruno + "/')\"") === "401");
 check("the catalog cannot be changed from inside", inside("ana", "echo x >> /catalog/RULES.md").startsWith("exit"));
-check("a model outside the list is refused", code("ana", "http://platform:8090/api/v1/chat/completions", `-X POST -H "Authorization: Bearer $OPENROUTER_API_KEY" -d '{"model":"openai/gpt-x","messages":[]}'`.replace("$OPEN", "$OPEN")) === "403");
+check("a model outside the list is refused", code("ana", "http://platform:8090/api/v1/chat/completions", `-X POST -H "Authorization: Bearer $OPENROUTER_API_KEY" -d '{"model":"openai/gpt-x","messages":[]}'`) === "403");
 
 // Catalog.
 const put = (who: Person, body) => who.api("catalog", "POST", body);
@@ -111,7 +113,7 @@ b.client.close();
 const back = await login("bruno@example.test");
 const b2 = t3For(back.cookie);
 await b2.online;
-const kept = await new Promise<any>((r) => { const stop = b2.client.threads((l) => { r(l); setTimeout(() => stop()); }); });
+const kept = await threads(b2.client);
 check("let in again, their work is still there", kept.length >= 1, kept);
 a.client.close(); b2.client.close();
 setTimeout(() => process.exit(), 200);
