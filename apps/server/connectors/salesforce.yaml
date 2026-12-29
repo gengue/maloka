@@ -1,0 +1,14 @@
+name: Salesforce
+about: Look up accounts, contacts, opportunities, cases and other records
+kind: mcp
+# This one only reads. The one that also creates, changes and deletes ends in sobject-all.
+address: https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads
+sign-in: account
+help: https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview.html
+steps:
+  - This needs Enterprise Edition or above. In production it also needs usage-based billing, and Salesforce may charge for the use. A sandbox does not.
+  - In Setup, open MCP Servers and activate SObject Reads.
+  - "With the permission set Manage Headless Toolkit, open the Headless Toolkit app. In Secure, Agent Identity, register an agent that runs on its provider's servers and signs in with Salesforce (OAuth). Give it this redirect address: {callback}"
+  - Choose a permission set for it. Without one, anyone in your Salesforce can use it.
+  - Open the agent, choose Consumer Key and Secret, and paste them here as client ID and secret.
+  - "For a sandbox, or if your people cannot sign in at login.salesforce.com, change the address under Details. This page has the right one: https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/server-urls.html"
