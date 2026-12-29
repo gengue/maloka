@@ -27,7 +27,7 @@ If the download fails or something in the file is wrong, the current version sta
 | The new version | What to do |
 | --- | --- |
 | Sends its key to other addresses | Upload it with **New version** |
-| Has other environments, or exchanges the sign-in at another address | Upload it with **New version**. People connect again |
+| Has other environments, asks for other `scopes`, or exchanges the sign-in at another address | Upload it with **New version**. People connect again |
 | Signs people in somewhere else, or not at all | Remove the program and add it again |
 
 The server does not notice a version that arrives well but does not work. Upload the earlier one with **New version**: it stays until there is another file at the address.

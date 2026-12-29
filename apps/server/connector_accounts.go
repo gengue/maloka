@@ -26,6 +26,12 @@ type connecting struct {
 
 func (a *App) signInTo(w http.ResponseWriter, r *http.Request, user db.User) error {
 	c, err := a.connectorOf(r, user)
+	if errors.Is(err, pgx.ErrNoRows) && administers(person(r, user)) {
+		// The one sign-in for everyone who has it is for an administrator to give, also for a team they are not in.
+		if c, err = a.q.Connector(r.Context(), pathID(r)); err == nil && (c.Access != "shared" || c.OwnerID != nil) {
+			err = pgx.ErrNoRows
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -109,6 +115,10 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 		}
 		page = "/admin#integrations"
 	}
+	if wrong := r.URL.Query().Get("error"); wrong != "" && wrong != "access_denied" {
+		log.Printf("connector %s: %q %q", c.Slug, wrong, r.URL.Query().Get("error_description"))
+		return page, "refused", nil
+	}
 	if r.URL.Query().Get("code") == "" { // the person said no
 		return page, "", nil
 	}
@@ -156,6 +166,7 @@ type relative struct {
 }
 
 // kin are the connectors that one sign-in is good for: this one, and those set up together with it that the person may use.
+// One sign-in for everyone is only given and ended by administrators, for all of them.
 func (a *App) kin(ctx context.Context, user db.User, c db.Connector, door Door) ([]relative, error) {
 	out := []relative{{c, door}}
 	if c.Family == "" || c.OwnerID != nil {
@@ -171,7 +182,7 @@ func (a *App) kin(ctx context.Context, user db.User, c db.Connector, door Door) 
 	}
 	for _, one := range family {
 		var its Door
-		if one.ID == c.ID || one.Access != c.Access || !slices.ContainsFunc(may, func(m db.ConnectorsForRow) bool { return m.ID == one.ID }) {
+		if one.ID == c.ID || one.Access != c.Access || c.Access != "shared" && !slices.ContainsFunc(may, func(m db.ConnectorsForRow) bool { return m.ID == one.ID }) {
 			continue
 		}
 		if err := a.unseal(one.Secret, ofCompany(one.ID), &its); err != nil {

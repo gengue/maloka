@@ -163,6 +163,7 @@ func (e *Egress) open(ctx context.Context, in net.Conn, user db.User, host strin
 	proxy := &httputil.ReverseProxy{FlushInterval: -1, Transport: standing{e, user, way},
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL.Scheme, p.Out.URL.Host, p.Out.Host = "https", host, name // never the host that the request names
+			p.Out.URL.RawQuery = p.In.URL.RawQuery                             // as it was sent, also what Go cannot read
 			p.Out.Header.Del("Accept-Encoding")
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {

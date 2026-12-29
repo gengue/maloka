@@ -94,12 +94,13 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/login" && len(r.URL.RequestURI()) < 1000 {
 		l.Next = base64.RawURLEncoding.EncodeToString([]byte(r.URL.RequestURI()))
 	}
-	http.SetCookie(w, a.cookie(loginCookie, l.State+"."+l.Nonce+"."+l.Verifier+"."+l.Next, 10*time.Minute))
+	// Each sign-in has a cookie of its own, so that several tabs can be open at once.
+	http.SetCookie(w, a.cookie(loginCookie+"_"+l.State, l.State+"."+l.Nonce+"."+l.Verifier+"."+l.Next, 10*time.Minute))
 	http.Redirect(w, r, client.AuthCodeURL(l.State, oidc.Nonce(l.Nonce), oauth2.S256ChallengeOption(l.Verifier)), http.StatusFound)
 }
 
 func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, a.cookie(loginCookie, "", 0))
+	http.SetCookie(w, a.cookie(loginCookie+"_"+r.URL.Query().Get("state"), "", 0))
 	user, next, err := a.finish(r)
 	if errors.Is(err, errNoAccess) {
 		http.Error(w, "No access.", http.StatusForbidden)
@@ -134,7 +135,7 @@ var errNoAccess = errors.New("no access")
 
 // finish says who signed in and which page they had asked for.
 func (a *Auth) finish(r *http.Request) (user db.User, next string, err error) {
-	saved, err := r.Cookie(cookieName(a.AppURL, loginCookie))
+	saved, err := r.Cookie(cookieName(a.AppURL, loginCookie+"_"+r.URL.Query().Get("state")))
 	if err != nil {
 		return user, next, err
 	}

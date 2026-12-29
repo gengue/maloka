@@ -43,6 +43,7 @@ func TestUploadedFiles(t *testing.T) {
 		"is for Mac":                 {"tide": []byte("\xcf\xfa\xed\xfe12345"), "SKILL.md": skill},
 		"is for Windows":             {"tide.exe": []byte("MZ12345"), "SKILL.md": skill},
 		"Add a SKILL.md":             {"tide": here},
+		"could not be read":          {"tide": here, "SKILL.md": []byte("---\nname: tides\ndescription: Tides. Use when: asked\n---\nRun it.")},
 		"no program for Linux":       {"SKILL.md": skill},
 		"processor that servers":     {"tide": binaryFor("s390x"), "SKILL.md": skill},
 		"two for the same processor": {"tide": here, "tide2": here, "SKILL.md": skill},

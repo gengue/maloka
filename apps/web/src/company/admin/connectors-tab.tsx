@@ -59,7 +59,6 @@ export function ConnectorsTab() {
   const [all, reload] = useApi<Connector[]>("admin/connectors");
   const [people] = useApi<People>("admin/people");
   const [known] = useApi<Known[]>("admin/connectors/known");
-  const [mine] = useApi<Connector[]>("connectors");
   const [adding, setAdding] = useState<Known | true>();
   const [text, setText] = useState("");
   if (!all) return null;
@@ -126,8 +125,7 @@ export function ConnectorsTab() {
                           .join(" · ")}
                       </p>
                     </div>
-                    {one.access === "shared" &&
-                    mine?.some((my) => my.id === one.id && !my.ready) ? (
+                    {one.access === "shared" && one.people === 0 ? (
                       <Button
                         size="sm"
                         variant="outline"

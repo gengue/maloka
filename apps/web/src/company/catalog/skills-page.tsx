@@ -271,7 +271,8 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
             const slug = slugOf(found.slug);
             const old = catalog.items.find((item) => item.kind === "skill" && item.slug === slug);
             const { skipped, ...content } = found;
-            if (skipped > 0) done(`${skipped} files were left out because they are not text.`);
+            if (skipped > 0)
+              done(`${skipped} files were left out because they are not text or are too large.`);
             setDraft({ ...BLANK, ...old, ...content, slug, title: old?.title || found.title });
           }}
         />
@@ -492,16 +493,18 @@ function Import({ onClose, onPick }: { onClose: () => void; onPick: (found: Foun
           {found && found.length > 0 ? (
             <List>
               {found.map((skill) => (
-                <Row key={`${skill.slug}${skill.description}`}>
+                <Row key={`${skill.slug}${skill.title}${skill.description}`}>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{skill.title || skill.slug}</p>
                     <p className="line-clamp-2 text-muted-foreground text-xs">
                       {skill.description}
                     </p>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => onPick(skill)}>
-                    Open
-                  </Button>
+                  {skill.unreadable ? null : (
+                    <Button size="sm" variant="outline" onClick={() => onPick(skill)}>
+                      Open
+                    </Button>
+                  )}
                 </Row>
               ))}
             </List>

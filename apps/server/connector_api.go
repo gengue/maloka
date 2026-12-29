@@ -34,8 +34,10 @@ func (p *ModelProxy) apiTool(w http.ResponseWriter, r *http.Request, user db.Use
 			Body         json.RawMessage
 		}
 		err := json.Unmarshal(arguments, &in)
-		at, wrong := url.Parse(strings.TrimPrefix(strings.TrimPrefix(in.Path, base), "/"))
-		if err != nil || wrong != nil || at.Host != "" {
+		rest := strings.TrimPrefix(strings.TrimPrefix(in.Path, base), "/")
+		away, _ := url.Parse(rest)
+		at, wrong := url.Parse("./" + rest) // or else "spaces:search" is an address that starts with "spaces:"
+		if err != nil || wrong != nil || away != nil && away.Host != "" {
 			return "", problem{http.StatusBadRequest, "The arguments are not valid."}
 		}
 		call, err := http.NewRequestWithContext(r.Context(), cmp.Or(in.Method, "GET"), "/?"+at.RawQuery, bytes.NewReader(in.Body))
@@ -46,7 +48,7 @@ func (p *ModelProxy) apiTool(w http.ResponseWriter, r *http.Request, user db.Use
 			call.Header.Set("Content-Type", "application/json")
 		}
 		got := &kept{header: http.Header{}, status: http.StatusOK}
-		p.connector(got, call, user, app, "api", c.Slug, at.EscapedPath())
+		p.connector(got, call, user, app, "api", c.Slug, strings.TrimPrefix(at.EscapedPath(), "./"))
 		answer := got.body.String()
 		if got.more {
 			answer += "\n(There is more. Ask for less at a time.)"

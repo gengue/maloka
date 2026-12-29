@@ -29,8 +29,11 @@ type Skill struct {
 	Description string            `json:"description"`
 	Body        string            `json:"body"`
 	Files       map[string]string `json:"files"`
-	Skipped     int               `json:"skipped"` // files that are not text
+	Skipped     int               `json:"skipped"` // files that are not text, or too large
+	Unreadable  bool              `json:"unreadable,omitempty"`
 }
+
+const unreadable = "SKILL.md could not be read. It has to start with a name and a description, in quotes if there is a colon in it."
 
 const maxArchive = 50 << 20
 
@@ -51,7 +54,11 @@ func (a *App) findSkills(w http.ResponseWriter, r *http.Request, user db.User) e
 	if err != nil {
 		return problem{http.StatusBadRequest, "It could not be read."}
 	}
-	return reply(w, skillsIn(files))
+	found, unread := skillsIn(files)
+	for _, name := range unread {
+		found = append(found, Skill{Title: name, Description: unreadable, Files: map[string]string{}, Unreadable: true})
+	}
+	return reply(w, found)
 }
 
 // fromRepository reads a public one of GitHub or gitlab.com, or any that the person can see in the GitLab they connected.
@@ -117,6 +124,9 @@ func (a *App) fromGitLab(r *http.Request, user db.User, u *url.URL) (map[string]
 	return unpack(&client, req, where[2])
 }
 
+// tooLarge is in the place of a file that no skill can have, and is no text, so that it counts as skipped.
+var tooLarge = []byte{0}
+
 // unpack fetches an archive and keeps what is in one of its folders, or everything.
 func unpack(client *http.Client, req *http.Request, folder string) (map[string][]byte, error) {
 	res, err := client.Do(req)
@@ -147,7 +157,11 @@ func unpack(client *http.Client, req *http.Request, folder string) (map[string][
 				continue
 			}
 		}
-		if h.Typeflag != tar.TypeReg || h.Size > 1<<20 {
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		if h.Size > 1<<20 {
+			files[name] = tooLarge
 			continue
 		}
 		if files[name], err = io.ReadAll(archive); err != nil {
@@ -178,16 +192,17 @@ func unzip(raw []byte) (map[string][]byte, error) {
 		if total += len(content); total > 4*maxArchive {
 			return nil, errors.New("too large")
 		}
-		if len(content) <= 1<<20 {
-			files[path.Clean(f.Name)] = content
+		if len(content) > 1<<20 {
+			content = tooLarge
 		}
+		files[path.Clean(f.Name)] = content
 	}
 	return files, nil
 }
 
-// skillsIn finds every folder with a SKILL.md.
-func skillsIn(files map[string][]byte) []Skill {
-	found := []Skill{}
+// skillsIn finds every folder with a SKILL.md, and says which of those could not be read.
+func skillsIn(files map[string][]byte) (found []Skill, unread []string) {
+	found = []Skill{}
 	for name, content := range files {
 		if path.Base(name) != "SKILL.md" {
 			continue
@@ -196,6 +211,7 @@ func skillsIn(files map[string][]byte) []Skill {
 		header, body, closed := strings.Cut(rest, "\n---")
 		var about struct{ Name, Description string }
 		if !ok || !closed || yaml.Unmarshal([]byte(header), &about) != nil {
+			unread = append(unread, name)
 			continue
 		}
 		dir := path.Dir(name)
@@ -216,7 +232,8 @@ func skillsIn(files map[string][]byte) []Skill {
 		found = append(found, s)
 	}
 	slices.SortFunc(found, func(a, b Skill) int { return cmp.Compare(a.Slug, b.Slug) })
-	return found
+	slices.Sort(unread)
+	return found, unread
 }
 
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)

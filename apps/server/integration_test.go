@@ -31,6 +31,8 @@ import (
 
 	"platform/db"
 	"platform/internal/t3"
+
+	"golang.org/x/oauth2"
 )
 
 var sim = os.Getenv("INTEG_SIM")
@@ -293,6 +295,14 @@ func TestChecks(t *testing.T) {
 		if res, _ = p.Get(back.String()); res.Header.Get("Location") != "/you?connect=again#connections" {
 			t.Error(res.StatusCode, res.Header)
 		}
+		// An error from there is said, unless the person only said no.
+		for wrong, page := range map[string]string{"invalid_scope": "/you?connect=refused#connections", "access_denied": "/you#connections"} {
+			res, _ = p.Get(fmt.Sprintf("http://%s/company/connectors/%d/sign-in", appAt, c.ID))
+			there, _ := url.Parse(res.Header.Get("Location"))
+			if res, _ = p.Get("http://" + appAt + "/connected?" + url.Values{"state": {there.Query().Get("state")}, "iss": {sim + "/dcr"}, "error": {wrong}}.Encode()); res.Header.Get("Location") != page {
+				t.Error(wrong, res.StatusCode, res.Header)
+			}
+		}
 	})
 	t.Run("11 disconnecting ends it there too", func(t *testing.T) {
 		before := counts()["revoke"]
@@ -339,6 +349,9 @@ func TestChecks(t *testing.T) {
 		if status != 200 || !strings.Contains(out, `"calls":[{`) || len(out) > 6000 {
 			t.Errorf("%d %.300s", status, out)
 		}
+		if _, out, _ := ana.agent(modelAt, "POST", "/connectors/shop", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request","arguments":{"method":"GET","path":"spaces:search?q=1"}}}`); !strings.Contains(out, `/spaces:search`) || !strings.Contains(out, "q=1") {
+			t.Error("a path with a colon:", out)
+		}
 	})
 	t.Run("18 program with a key in a variable", func(t *testing.T) { checkProgram(t, a, ana, bruno, add) })
 	t.Run("18b uploaded program", func(t *testing.T) { checkTool(t, a, ana, bruno) })
@@ -353,6 +366,36 @@ func TestChecks(t *testing.T) {
 		ana.signIn(t, "Company notes")
 		if _, out := bruno.tool(modelAt, "company-notes", "whoami"); !strings.Contains(out, "account: ana") {
 			t.Error(out)
+		}
+	})
+	t.Run("20b company signs in once, for a team the administrator is not in", func(t *testing.T) {
+		var team int64
+		if err := a.pool.QueryRow(ctx, "insert into groups (name) values ('Harbor crew') returning id").Scan(&team); err != nil {
+			t.Fatal(err)
+		}
+		a.pool.Exec(ctx, "insert into group_members (group_id, user_id) values ($1, $2)", team, bruno.id)
+		entry := map[string]any{"authorize": sim + "/manual/authorize", "token": sim + "/manual/token", "clientId": "manual-app", "clientSecret": "manual-app-secret"}
+		add(t, map[string]any{"kind": "mcp", "title": "Harbor", "access": "shared", "groupId": team, "entry": entry,
+			"parts": []Part{{Name: "Harbor mail", Address: sim + "/manual/mcp", Scopes: []string{"notes:read"}}, {Name: "Harbor files", Address: sim + "/manual/mcp", Scopes: []string{"notes:write"}}}})
+		add(t, map[string]any{"title": "Harbor notes", "url": sim + "/dcr/mcp", "access": "account", "groupId": team})
+		open := func(p *tester, title string) int {
+			status, _ := p.do(t, "GET", fmt.Sprintf("/company/connectors/%d/sign-in", bruno.find(t, title).ID), nil)
+			return status
+		}
+		if got := []int{open(person("carla", "member"), "Harbor mail"), open(bruno, "Harbor mail"), open(ana, "Harbor notes")}; !slices.Equal(got, []int{404, 400, 404}) {
+			t.Error("who may sign in:", got)
+		}
+		if open(ana, "Harbor mail"); !bruno.find(t, "Harbor mail").Ready || !bruno.find(t, "Harbor files").Ready {
+			t.Error("the administrator did not connect all of it")
+		}
+		if _, out := bruno.tool(modelAt, "harbor-mail", "whoami"); !strings.Contains(out, "account: ana") {
+			t.Error(out)
+		}
+		if status, _ := ana.tool(modelAt, "harbor-mail", "whoami"); status != 404 || ana.find(t, "Harbor mail").ID != 0 {
+			t.Error("the administrator can use what is the team's:", status)
+		}
+		for _, title := range []string{"Harbor mail", "Harbor files", "Harbor notes"} {
+			ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", bruno.find(t, title).ID), nil)
 		}
 	})
 	t.Run("21 sign-in opened where nobody is signed in", func(t *testing.T) {
@@ -384,6 +427,31 @@ func TestChecks(t *testing.T) {
 		res, err := tab.Get("http://" + appAt + "/connected?state=none&code=x")
 		if err != nil || res.StatusCode != 302 || res.Header.Get("Location") != "/you?connect=again#connections" {
 			t.Error(err, res.StatusCode, res.Header)
+		}
+	})
+	t.Run("21c two tabs that sign in to the company", func(t *testing.T) {
+		opens := func() (state string, saved *http.Cookie) {
+			w := httptest.NewRecorder()
+			a.auth.Login(w, httptest.NewRequest("GET", "/login", nil))
+			there, _ := url.Parse(w.Header().Get("Location"))
+			return there.Query().Get("state"), w.Result().Cookies()[0]
+		}
+		first, one := opens()
+		_, other := opens()
+		back := httptest.NewRequest("GET", "/callback?code=x&state="+first, nil)
+		for _, saved := range map[string]*http.Cookie{one.Name: one, other.Name: other} { // a browser keeps the last of each name
+			if back.AddCookie(saved); saved == other && one.Name == other.Name {
+				t.Error("the second takes the place of the first")
+			}
+		}
+		// It gets as far as asking for the key, with a code that is not known there.
+		var asked *oauth2.RetrieveError
+		if _, _, err := a.auth.finish(back); !errors.As(err, &asked) {
+			t.Error("the first tab:", err)
+		}
+		w := httptest.NewRecorder()
+		if a.auth.Callback(w, back); len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].Name != one.Name {
+			t.Error("the other tab's is gone too:", w.Header())
 		}
 	})
 	t.Run("22 nothing readable at rest or in lists", func(t *testing.T) {
@@ -418,6 +486,15 @@ func TestChecks(t *testing.T) {
 	t.Run("26 a team that is deleted leaves its work", func(t *testing.T) { checkTeamLeaves(t, a, ana, bruno, person("carla", "member")) })
 	t.Run("27 something private is proposed to everyone", func(t *testing.T) {
 		checkProposePrivate(t, a, ana, bruno, person("carla", "member"), person("dora", "content"))
+	})
+	t.Run("27a files that cannot be written together", func(t *testing.T) {
+		for name, want := range map[string]int{"docs": 400, "SKILL.md/x": 400, strings.Repeat("x", 256): 400, "other": 204} {
+			status, out := ana.do(t, "POST", "/company/catalog", map[string]any{"kind": "skill", "slug": "in-folders", "title": "In folders", "description": "x", "body": "x", "publish": true,
+				"private": true, "files": map[string]string{name: "x", "docs/a.md": "x"}})
+			if status != want {
+				t.Errorf("%.20s: %d %s", name, status, out)
+			}
+		}
 	})
 	t.Run("27b who publishes for everyone, and what is verified", func(t *testing.T) {
 		checkMarket(t, a, ana, bruno, person("carla", "member"), person("dora", "content"), person)
@@ -644,7 +721,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	arrived := make(chan string, 10)
 	api := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		arrived <- r.Header.Get("Authorization")
-		fmt.Fprint(w, "you sent ", r.Header.Get("Authorization"))
+		fmt.Fprint(w, "you sent ", r.Header.Get("Authorization"), " ", r.URL.RawQuery)
 	}))
 	cert, ca := testCert(t, "localhost")
 	api.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
@@ -730,6 +807,9 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 		if got, out := send(bruno, path); !strings.HasSuffix(got, ".sig-of-bruno") || strings.Contains(out, "sig-of") {
 			t.Error(path, got, out)
 		}
+	}
+	if _, out := send(bruno, "/me?a=1;b=2&c=100%"); !strings.HasSuffix(out, " a=1;b=2&c=100%") {
+		t.Error("the query was changed:", out)
 	}
 	for _, path := range []string{"/", "/mean", "/other", "/me/../other", "/me/%2e%2e/other", "/me%2f..%2fother", "/me//x", "/ME", "/me/%252e%252e/other"} {
 		if got, _ := send(bruno, path); strings.Contains(got, "sig-of") {
@@ -855,6 +935,13 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	bruno.signIn(t, "Tide tool")
 	if !bruno.find(t, "Tide tool Trial").Ready || counts()["exchange"] != before+2 {
 		t.Error("the client was not kept")
+	}
+	wider := strings.Replace(about, "  exchange:", "  scopes: [notes:read, notes:write]\n  exchange:", 1)
+	if got := []int{change(about, true), change(wider, false), change(wider, true)}; !slices.Equal(got, []int{204, 428, 204}) || bruno.find(t, "Tide tool").Ready {
+		t.Error("other permissions:", got)
+	}
+	if status := change(strings.Replace(wider, "notes:read, notes:write", "notes:write, notes:read", 1), false); status != 204 {
+		t.Error("the same permissions in another order:", status)
 	}
 	leaving := about[:strings.Index(about, "  exchange:")] + "  revoke: " + sim + "/elsewhere/revoke\n"
 	for _, yaml := range []string{strings.Replace(about, "/manual/token", "/elsewhere/token", 1), leaving} {

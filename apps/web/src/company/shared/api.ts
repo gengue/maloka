@@ -214,6 +214,8 @@ export type Catalog = {
 export type Revision = Content & { id: number; state: string; createdAt: string; author: string };
 export type Found = Pick<Content, "slug" | "title" | "description" | "body" | "files"> & {
   skipped: number;
+  /** Its SKILL.md is not valid, and the description says so. */
+  unreadable?: boolean;
 };
 export type Size = { memoryGb: number; cpus: number; filesGb: number };
 export type Server = {

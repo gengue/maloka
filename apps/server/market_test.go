@@ -220,6 +220,7 @@ func TestIcons(t *testing.T) {
 		{"Traducción de contratos", "Traduce al alemán", "glyph:languages"},
 		{"Invoice check", "Looks for mistakes in an invoice", "glyph:receipt"},
 		{"Care plan", "What to do", noGlyph},
+		{"Weekly (draft)", "Email to the team", "glyph:pen-line"},      // the title counts for more, whatever it ends with
 		{"Jira helper", "Works with tickets in Jira", "glyph:headset"}, // no logo here
 	} {
 		if got := c.guessIcon(one.title, one.about); got != one.want {
@@ -277,7 +278,7 @@ func TestPickIcon(t *testing.T) {
 	}
 	ctx := t.Context()
 	a := newApp(ctx, t.TempDir())
-	a.envs.Models = []string{"m/dear", "m/small"}
+	a.envs.Models = []string{"m/dear", "m/router", "m/small"}
 	clear := func() {
 		a.pool.Exec(context.Background(), "truncate users, usage, catalog_items restart identity cascade")
 	}
@@ -290,7 +291,7 @@ func TestPickIcon(t *testing.T) {
 	answer, asked := "", []string{}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
-			fmt.Fprint(w, `{"data":[{"id":"m/dear","pricing":{"prompt":"0.01","completion":"0.01"}},{"id":"m/small","pricing":{"prompt":"0.0001","completion":"0.0001"}}]}`)
+			fmt.Fprint(w, `{"data":[{"id":"m/router","pricing":{"prompt":"-1","completion":"-1"}},{"id":"m/dear","pricing":{"prompt":"0.01","completion":"0.01"}},{"id":"m/small","pricing":{"prompt":"0.0001","completion":"0.0001"}}]}`)
 			return
 		}
 		var in struct{ Model string }
