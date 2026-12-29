@@ -6,10 +6,7 @@
 An AI assistant for everyone in the company, on your own servers. People sign in with the company account, and each gets an assistant with
 its own private computer. The company decides what assistants know, which tools they use and how much they may spend.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.webp">
-  <img src="docs/images/chat-light.webp" alt="A chat in which the assistant compares three ferry offers in a table and recommends one">
-</picture>
+<img src="docs/images/chat.webp" alt="A chat in which the assistant answers with the season's numbers, a chart and what it means">
 
 Maloka is a layer around [T3 Code](https://github.com/pingdotgg/t3code), whose server runs unmodified, with
 OpenCode, Codex and Claude Code inside. It is not an official T3 Code product.
@@ -19,39 +16,36 @@ OpenCode, Codex and Claude Code inside. It is not an official T3 Code product.
 ## For everyone
 
 - **Chats that do the work.** The assistant reads and writes files, runs programs and uses the internet. In the cloud it goes on when
-  you close the page, and with the [desktop app](docs/guide/devices.md) it can work on your own computer.
-- **[Bots and skills](docs/guide/bots-and-skills.md).** A skill teaches a task, and a bot has one job. Add them from the Marketplace, or
-  describe the bot you need and share it.
-- **[Connections](docs/guide/connections.md).** Google Workspace, Atlassian, Notion, Linear, ClickUp, Slack, GitHub, GitLab, HubSpot, Airtable, BigQuery,
-  Grafana, Outline, and any MCP server or API. With your own sign-in, the assistant can do there what you can, and it never sees the key.
-- **[Automations](docs/guide/automations.md).** Tasks at set times, or when another app calls.
+  you close the page.
+- **[Bots and skills](docs/guide/bots-and-skills.md).** A skill teaches a task, and a bot has one job. Add them from the Marketplace, describe
+  the bot you need, or make a skill from a chat that went well.
+- **[Connections](docs/guide/connections.md).** Google Workspace, Microsoft 365, Slack, Notion, Atlassian, GitHub, Salesforce and
+  [about 30 more](docs/admin/tools.md#add-one), and any MCP server or API. With your own sign-in, the assistant can do there what you can, and it never sees the key.
+- **[Automations](docs/guide/automations.md).** Tasks at set times, or when another app calls. Share one, and others get a copy of their own.
 - **[Pages and apps](docs/guide/files-and-sharing.md#pages).** Ask for a report or a small [app](docs/guide/apps.md), and share it with a link.
+  The Library has all of them, with who made each.
 - **[Memory](docs/guide/memory.md).** Assistants remember what matters to you, your team and the company, and you can correct it.
 - **[Team spaces](docs/guide/teams.md).** One assistant, with its chats and files, for several people.
-- **Where you already are.** Write from Google Chat, ClickUp or email, or use the [phone](docs/guide/devices.md).
+- **[Your own computers](docs/guide/devices.md).** With the desktop app the assistant works with the files there. Ask from your phone, and it works
+  on the computer you left on.
+- **Where you already are.** Write from [Google Chat, ClickUp or email](docs/guide/connections.md#write-from-google-chat-clickup-or-email).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/marketplace-dark.webp">
-  <img src="docs/images/marketplace-light.webp" alt="The Marketplace with bots and skills of the company">
-</picture>
+<img src="docs/images/marketplace.webp" alt="The Marketplace with bots and skills of the company">
+
+<img src="docs/images/library.webp" alt="The Library with pages that the assistant and its bots made: an invitation, a report, a timetable">
 
 One message can put several bots to work. Assistant gives each its part and brings the answers back.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/assistant-dark.webp">
-  <img src="docs/images/assistant-light.webp" alt="Assistant plans a team day with the answers of three bots, which are listed in the sidebar">
-</picture>
+<img src="docs/images/assistant.webp" alt="Assistant gave the parts of a team day to three bots: one is done and two are working">
 
 ## For developers
 
 The advanced view is T3 Code itself: projects, Git, terminal and diffs, with the company's skills and connections already there. Choose
-between OpenCode, Codex and Claude Code, and use your own Claude or ChatGPT subscription if you have one. Other programs can use assistants and
+between OpenCode, Codex and Claude Code, and use your own Claude or ChatGPT subscription if you have one. Chats can also work on
+[your own servers](docs/guide/devices.md#your-servers), over SSH. Other programs can use assistants and
 models through the [API](docs/develop/api.md).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/developers-dark.webp">
-  <img src="docs/images/developers-light.webp" alt="The advanced view, with a code change, its branch and the lines that changed">
-</picture>
+<img src="docs/images/developers.webp" alt="The advanced view, with a chat about a code change and its diff beside it">
 
 ## For whoever runs it
 
@@ -66,12 +60,10 @@ models through the [API](docs/develop/api.md).
   [Power](docs/admin/people.md#sizes) assistant, with more memory and processors, to those who build software.
 - **[Isolation](docs/operate/security.md).** One container and network for each person. The company's keys stay outside of it, and no role in
   Maloka shows other people's chats.
+- **[Feedback](docs/admin/people.md#feedback).** People send what is wrong, with screenshots, and a small app can make an issue of it in the tool you use.
 - **[Backups](docs/operate/backups.md).** An encrypted copy every night to your own storage, once you set it up.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.webp">
-  <img src="docs/images/usage-light.webp" alt="Usage and limits, with the spending of each day, person and team">
-</picture>
+<img src="docs/images/usage.webp" alt="Usage and limits, with the spending of each day, person and team">
 
 ## Try it
 

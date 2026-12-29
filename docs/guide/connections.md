@@ -31,6 +31,8 @@ In **Settings**, **AI accounts**, you can sign in with your own subscription and
 - **Claude**: the sign-in ends with a code. Copy it and paste it in Maloka.
 - **ChatGPT**: the last page may not load. Copy its address and paste it in Maloka.
 
+**Add account** adds a second account, or another assistant such as Cursor or Antigravity. **More** there shows those that need some setup by hand.
+
 These chats go to that provider under your own account. They do not count toward your [spending limit](privacy-and-limits.md#spending-limit).
 
 ## Write from Google Chat, ClickUp or email

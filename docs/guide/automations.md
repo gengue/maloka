@@ -12,7 +12,7 @@ Open **Automations** at the foot of the sidebar.
 3. Choose the skills it needs.
 4. Under **When**, choose **Monday to Friday**, **Every day**, **Every week** or **Every hour**, and the time. If the server is in another time zone than
    you, the name of that zone is shown, and the time counts there.
-5. Select **Save**.
+5. Select **Save**, or **Add** for a shared one.
 
 Try it with **Run now** in its **…** menu. Each run is a new chat in the sidebar, and spends from
 [your limits](privacy-and-limits.md) like any other.
@@ -23,7 +23,8 @@ The switch pauses it.
 
 1. In the **…** menu of the automation, select **Share**.
 2. Write a description, and read the instructions: whoever gets it can read them.
-3. Under **Who can see it?**, choose **Specific people**, one of your teams or **Everyone**. For everyone or a team it may first need
+3. Under **Who can see it?**, choose **Specific people**, one of your teams or **Everyone**.
+4. For specific people, select **Choose people**, add them and select **Save**. For everyone or a team, select **Publish** or **Submit for review**: it may first need
    [a review](bots-and-skills.md#propose), as with bots and skills.
 
 People find it under **Automations** in **Marketplace**, and under **Shared with you** in **Automations**. **Add** gives them a copy of their own: they choose when it

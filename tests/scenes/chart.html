@@ -1,0 +1,37 @@
+<!doctype html>
+<style>
+  .numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px }
+  .numbers div { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 10px 16px }
+  small { color: var(--muted-foreground); font-size: 13px }
+  b { display: block; font-size: 26px; font-weight: 650; letter-spacing: -.02em }
+  i { font-style: normal; font-size: 13px; font-weight: 600; color: var(--success) }
+  .names { display: flex; gap: 18px; font-size: 13px; margin-bottom: 4px }
+  .names span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--color) }
+  text { font: 12px var(--font-sans); fill: var(--muted-foreground) }
+</style>
+<div class="numbers">
+  <div><small>Bookings</small><b>1,810</b><i>+18%</i></div>
+  <div><small>Income</small><b>€135,750</b><i>+21%</i></div>
+  <div><small>Canceled</small><b>3.1%</b><i>−0.9 points</i></div>
+</div>
+<div class="names"></div>
+<svg viewBox="0 0 712 196" width="100%" height="196"></svg>
+<script>
+  const weeks = ["7 Sep", "", "21 Sep", "", "5 Oct", "", "19 Oct", "", "2 Nov", "", "16 Nov", ""];
+  const trips = {
+    "Lighthouse": [38, 41, 45, 52, 58, 71, 96, 104, 77, 69, 64, 61],
+    "Old harbor": [52, 49, 55, 51, 54, 60, 72, 75, 58, 51, 47, 45],
+    "North pier": [31, 28, 33, 30, 27, 34, 41, 39, 30, 26, 24, 22],
+  };
+  const colors = ["#f08a24", "#1b7a5a", "#6aa9e9"], x = (n) => 34 + n * 60, y = (n) => 168 - n * 1.32;
+  let drawn = `<rect x="${x(6) - 30}" y="8" width="120" height="160" rx="10" fill="#f08a24" opacity=".09"/><text x="${x(6.5)}" y="22" text-anchor="middle">School holidays</text>`;
+  for (const n of [0, 50, 100]) drawn += `<line x1="34" x2="708" y1="${y(n)}" y2="${y(n)}" stroke="var(--border)"/><text x="26" y="${y(n) + 4}" text-anchor="end">${n}</text>`;
+  weeks.forEach((week, n) => (drawn += `<text x="${x(n)}" y="190" text-anchor="middle">${week}</text>`));
+  Object.entries(trips).forEach(([name, all], at) => {
+    const line = all.map((n, i) => `${i ? "L" : "M"}${x(i)} ${y(n)}`).join("");
+    if (at === 0) drawn += `<path d="${line}L${x(11)} ${y(0)}L${x(0)} ${y(0)}Z" fill="${colors[0]}" opacity=".12"/>`;
+    drawn += `<path d="${line}" fill="none" stroke="${colors[at]}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(11)}" cy="${y(all[11])}" r="4.5" fill="${colors[at]}"/>`;
+    document.querySelector(".names").innerHTML += `<span style="--color:${colors[at]}">${name}</span>`;
+  });
+  document.querySelector("svg").innerHTML = drawn;
+</script>

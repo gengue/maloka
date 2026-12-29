@@ -1,7 +1,20 @@
 {
-  "Compare the three ferry offers and recommend one": "I compared the three offers for 40 people on 14 May.\n\n| Company | Price | Leaves | Refund |\n| --- | --- | --- | --- |\n| Harbor Line | €1,240 | 09:15 | Until 7 days before |\n| Blue Ferry | €1,080 | 07:30 | None |\n| Island Express | €1,390 | 10:00 | Until 48 hours before |\n\n**I recommend Harbor Line.** It costs €160 more than Blue Ferry, but people can cancel, and nobody has to leave the hotel before 8.\n\nTwo things to check before you book:\n\n1. Whether the price includes luggage\n2. Whether they have a wheelchair ramp at the south pier\n\nShall I draft the email to Harbor Line?",
-  "Draft a welcome email for the new colleagues": "**Subject:** Welcome to the team!\n\nHi both,\n\nWe are happy to have you here from Monday. Come to the front desk at 9:30 and ask for Carla. She will show you around and help you set up your laptop.\n\nLunch is on us that day.\n\nSee you soon,\nAna",
-  "Summarize yesterday's customer calls": "There were 14 calls. Three things came up more than once:\n\n- **Late confirmations** (6 calls): people did not get their email within a day.\n- **Changing the date** (4 calls): the form does not say that it is possible.\n- **Parking** (2 calls): nobody finds the entrance.\n\nThe first one is new this week.",
+  "How were bookings this autumn? Show me": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "wc -l bookings.csv",
+        "description": "Read the bookings"
+      }
+    },
+    {
+      "tool": "execute",
+      "input": {
+        "code": "const t3 = tools[Object.keys(tools).find((name) => name.startsWith('t3-code'))]; return await t3.html_render({ title: 'Bookings this autumn', height: 330, path: '/home/node/work/chart.html' })"
+      }
+    },
+    "**Lighthouse trips carried the season**: 43% of all bookings, and still above September after the school holidays. North pier lost almost a third of its weekly bookings.\n\nThose two holiday weeks brought 24% of the bookings. Shall I plan a second boat for them next year?"
+  ],
   "Plan the team day on 14 May: ferry, invitation and budget": [
     {
       "tool": "execute",
@@ -9,11 +22,64 @@
         "code": "return await tools.bots.ask_bots({\"jobs\": [{\"bot\": \"travel-planner\", \"request\": \"Find a ferry for 40 people on 14 May\"}, {\"bot\": \"welcome-host\", \"request\": \"Draft the invitation for the team day\"}, {\"bot\": \"number-cruncher\", \"request\": \"Work out the budget for 40 people\"}]})"
       }
     },
-    "The team day is ready to go:\n\n- **Ferry:** Harbor Line at 09:15, €1,240 for 40 people. You can cancel until 7 May.\n- **Invitation:** drafted, with the meeting point and what to bring.\n- **Budget:** €3,120 in all, or €78 for each person.\n\nShall I send the invitation?"
+    "**Travel planner** has the ferry: Harbor Line at 09:15, €1,240 for 40 people. You can cancel until 7 May.\n\nWelcome host is writing the invitation and Number cruncher is working out the budget. I will tell you when they finish."
   ],
   "Find a ferry for 40 people on 14 May": "Harbor Line, 09:15, €1,240.",
-  "Draft the invitation for the team day": "The invitation is ready.",
-  "Work out the budget for 40 people": "€3,120 in all.",
+  "Draft the invitation for the team day": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "sleep 600",
+        "description": "Write the invitation"
+      }
+    },
+    "The invitation is ready."
+  ],
+  "Work out the budget for 40 people": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "sleep 600",
+        "description": "Work out the budget"
+      }
+    },
+    "€3,120 in all."
+  ],
+  "Check the 214 invoices of November against their orders": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "sleep 600",
+        "description": "Compare the invoices"
+      }
+    },
+    "All 214 match."
+  ],
+  "Book the room for the board meeting": [
+    {
+      "tool": "question",
+      "input": {
+        "questions": [
+          {
+            "header": "Room",
+            "question": "Which room do you want?",
+            "options": [
+              {
+                "label": "Harbor room",
+                "description": "12 seats, with a screen"
+              },
+              {
+                "label": "Lantern room",
+                "description": "8 seats, quieter"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "The room is booked."
+  ],
+  "Summarize yesterday's customer calls": "There were 14 calls. Three things came up more than once:\n\n- **Late confirmations** (6 calls): people did not get their email within a day.\n- **Changing the date** (4 calls): the form does not say that it is possible.\n- **Parking** (2 calls): nobody finds the entrance.\n\nThe first one is new this week.",
   "Groups of 20 or more should get 10% off. Add a test too.": [
     {
       "tool": "shell",
@@ -37,5 +103,65 @@
       }
     },
     "Groups of 20 or more now pay 10% less.\n\n```ts\nexport const total = (people: number, price: number) =>\n  people * price * (people >= 20 ? 0.9 : 1);\n```\n\nThe discount is in `src/price.ts`, and `test/price.test.ts` checks both sides of the limit. Both tests pass."
+  ],
+  "Make a page with the autumn bookings": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "cd ~/work && sh /catalog/publish autumn-bookings 'Autumn bookings'",
+        "description": "Put it behind a link"
+      }
+    },
+    "**Autumn bookings** is ready. Only you can open it until you share it."
+  ],
+  "Make a page for the first week of a new colleague": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "cd ~/work && sh /catalog/publish first-week 'Your first week'",
+        "description": "Put it behind a link"
+      }
+    },
+    "**Your first week** is ready. Only you can open it until you share it."
+  ],
+  "Make a page that invites everyone to the team day": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "cd ~/work && sh /catalog/publish team-day 'Team day, 14 May'",
+        "description": "Put it behind a link"
+      }
+    },
+    "**Team day, 14 May** is ready. Only you can open it until you share it."
+  ],
+  "Make a page with the checks before a boat leaves": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "cd ~/work && sh /catalog/publish boat-checks 'Before the boat leaves'",
+        "description": "Put it behind a link"
+      }
+    },
+    "**Before the boat leaves** is ready. Only you can open it until you share it."
+  ],
+  "Make a page with the winter timetable": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "cd ~/work && sh /catalog/publish winter-timetable 'Winter timetable'",
+        "description": "Put it behind a link"
+      }
+    },
+    "**Winter timetable** is ready. Only you can open it until you share it."
+  ],
+  "Show on a page where our guests come from": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "cd ~/work && sh /catalog/publish guests 'Where our guests come from'",
+        "description": "Put it behind a link"
+      }
+    },
+    "**Where our guests come from** is ready. Only you can open it until you share it."
   ]
 }

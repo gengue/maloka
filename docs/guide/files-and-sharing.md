@@ -3,7 +3,7 @@
 **Library**, at the foot of the sidebar, has what the assistant made and what you added: apps, pages and files, the newest first. Other people do not see yours. Each [team space](teams.md) has its own, which every member sees.
 
 - **Apps** and **Pages** show a picture of each. An app's picture is taken without its data, so it never shows what people entered.
-- **Files** has everything in the folder your assistant works in, with its folders.
+- **Files** has the folder your assistant works in, with its folders. Hidden files and `node_modules` are left out.
 - **Shared** has what you shared and what others shared with you.
 - Under each name is who made it: a bot, a chat or a person. **Open chat** in its menu takes you there. When two chats worked at the same time and it cannot be known which one it was, nothing is shown.
 
@@ -49,7 +49,7 @@ A page cannot load anything from the internet or keep what visitors enter. For t
 
 Open **Library**, **Shared**. **Shared by you** lists your apps, pages, and shared files and chats, and **Shared with you** lists what others opened to you.
 
-- **Change access** changes who can open it.
+- **Change access** changes who can open it. For an app, it is under **Settings**.
 - **Stop sharing** ends the link of a file or chat. Your original stays.
 - **Delete page** deletes a page and its versions for good.
 

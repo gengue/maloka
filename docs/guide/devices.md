@@ -22,8 +22,8 @@ Before a new chat starts, the button above the box says where it works. Select i
 
 - **Cloud**: a private computer in your company's cloud. It keeps working after you close the page.
 - **This computer**: with the files and programs of the computer in front of you. It stops when the app closes or the computer sleeps.
-- **Another computer of yours**: with the files and programs of that one. It has to be on, with the app open. If it is not, the menu says since when.
-- **A server**: with the assistants installed there.
+- **Another computer of yours**, by its name: with the files and programs of that one. It has to be on, with the app open. If it is not, the menu says since when.
+- **A server of yours**, by its name: with the assistants installed there.
 
 **This computer** needs your company's app, which is not the T3 Code app. Select it in a browser to download the app, or to see that you have to ask your
 administrator. Then open it, write your company's address, the one you see in your browser, sign in there, and confirm with **Continue**. Only continue if you have just opened the app.
