@@ -46,7 +46,7 @@ A server that does not answer makes the copy fail, and the others are still copi
 
 **Admin**, **Server** shows the reason in red, and `docker compose logs platform` has it after `backup:`. Administrators and owners get one message when
 copies start to fail, in Google Chat or by email. For that, they must have written to the assistant in Google Chat, or `SMTP_URL` must be set. Maloka tries
-again after longer and longer waits, an hour at least, and at the next `BACKUP_HOUR`. After you fix the cause, use **Back up now**: the next try can be hours
+again after longer and longer waits, an hour at least, and at the next `BACKUP_HOUR`, or up to an hour later if a try has just failed. After you fix the cause, use **Back up now**: the next try can be hours
 away. If the files of one person fail, those of the others are still copied.
 
 | It says | Do this |
