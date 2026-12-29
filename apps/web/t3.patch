@@ -199,7 +199,7 @@ index b8d119e6..7ff716ce 100644
      if (threadLink) {
        const written = hastPlainTextDeep(node);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 4b9f3b90..68cf0f3c 100644
+index 4b9f3b90..9eb4c1cd 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -1,3 +1,10 @@
@@ -358,7 +358,18 @@ index 4b9f3b90..68cf0f3c 100644
                <>
                  <BranchRestoreConfirmHost
                    threadKey={activeThreadKey}
-@@ -4908,6 +4967,21 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4896,7 +4955,9 @@ export default function ChatView(props: ChatViewProps) {
+                     ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
+                     : {})}
+                   onComposerFocusRequest={scheduleComposerFocusStable}
+-                  {...(isGitRepo ? { onOpenChanges: openChangesFromThreadPanelStable } : {})}
++                  {...(isGitRepo || (isSimple() && diffAvailable)
++                    ? { onOpenChanges: openChangesFromThreadPanelStable }
++                    : {})}
+                   onRunProjectScript={runProjectScriptStable}
+                   onAddProjectScript={saveProjectScriptStable}
+                   onUpdateProjectScript={updateProjectScriptStable}
+@@ -4908,6 +4969,16 @@ export default function ChatView(props: ChatViewProps) {
                      contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
                    }}
                    taskList={detailsTaskList}
@@ -370,17 +381,12 @@ index 4b9f3b90..68cf0f3c 100644
 +                          }
 +                        : undefined,
 +                    screen: openScreen,
-+                    helpers: subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined,
 +                    files: activeProject === null ? undefined : addFilesSurfaceStable,
-+                    sideChat:
-+                      sideChatsOffered && sideChat.available && !sideChatDisabledReason
-+                        ? openSideChatStable
-+                        : undefined,
 +                  }}
                  />
  
                  <PullRequestThreadDialogHost
-@@ -5008,6 +5082,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -5008,6 +5079,7 @@ export default function ChatView(props: ChatViewProps) {
            onAddPullRequests={addPullRequestsSurfaceStable}
            onAddDevice={addDeviceSurfaceStable}
            onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
@@ -508,7 +514,7 @@ index 43c7cbd0..77779dda 100644
    return (
      <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
 diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
-index 0933370c..33016a44 100644
+index 0933370c..ab970fa3 100644
 --- a/apps/web/src/components/RightPanelTabs.tsx
 +++ b/apps/web/src/components/RightPanelTabs.tsx
 @@ -1,3 +1,6 @@
@@ -595,6 +601,15 @@ index 0933370c..33016a44 100644
                    </div>
                  }
                />
+@@ -662,7 +669,7 @@ function surfaceTitle(
+ ): string {
+   switch (surface.kind) {
+     case "diff":
+-      return resolve(msg("Diff"));
++      return isSimple() ? "Changes" : resolve(msg("Diff"));
+     case "files":
+       return resolve(msg("Files"));
+     case "file":
 @@ -678,8 +685,10 @@ function surfaceTitle(
        return `#${surface.number}`;
      case "pull-requests":
@@ -1015,7 +1030,7 @@ index 6b75b818..ef5dfe90 100644
            copyMarkdown={rawText}
            onViewInstructions={skillInstructionsOpener(props.threadRef, skill)}
 diff --git a/apps/web/src/components/chat/ThreadDetailsPanel.tsx b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
-index 9905562a..da0fe8a1 100644
+index 9905562a..19b1c802 100644
 --- a/apps/web/src/components/chat/ThreadDetailsPanel.tsx
 +++ b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
 @@ -1,3 +1,6 @@
@@ -1056,11 +1071,26 @@ index 9905562a..da0fe8a1 100644
          const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
 -          environment: show.environment ? (
 +          environment: isSimple() ? (
-+            <ChatDetails chat={activeThreadRef} open={props.openBeside} />
++            <ChatDetails chat={activeThreadRef} folder={props.gitCwd} open={props.openBeside} />
 +          ) : show.environment ? (
              <BranchToolbar
                {...runContextProps}
                panelSection="machine"
+@@ -313,10 +320,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+               isServerThread={props.isServerThread}
+               threadCwd={props.gitCwd}
+               taskFolder={taskFolder}
+-              reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
++              reachesTracked={
++                !isSimple() && (props.worktreePath === null ? tracksFolders : taskFolder !== null)
++              }
+               onTaskFolderChange={taskFolderQuery.refresh}
+               explainsEmpty={!folderIsRepo}
+               showActions={visible.gitActions}
++              onOpenChanges={isSimple() ? props.onOpenChanges : undefined}
+             />
+           ) : null,
+           servers:
 diff --git a/apps/web/src/components/chat/ThreadDetailsUsage.tsx b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
 index 510a3b98..c2786e69 100644
 --- a/apps/web/src/components/chat/ThreadDetailsUsage.tsx
@@ -1107,6 +1137,162 @@ index 510a3b98..c2786e69 100644
                {maxTokens !== null ? (
                  <span className="text-muted-foreground">
                    {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
+diff --git a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
+index af5e7446..f52412b7 100644
+--- a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
++++ b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import { useAtomValue } from "@effect/atom-react";
+ import { threadKey } from "@t3tools/client-runtime/state/entities";
+ import { ThreadDetailsControl } from "./ThreadDetailsControl";
+@@ -740,7 +741,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+           threadTitles.error !== null))
+     );
+   });
+-  const canDetach = projection ? canDetachThreadProviderSession(projection) : false;
++  const canDetach = !isSimple() && projection ? canDetachThreadProviderSession(projection) : false;
+ 
+   const {
+     related = [],
+@@ -809,7 +810,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+     { id: "active", label: null, rows: [...active, ...remoteActive], expanded: true },
+     {
+       id: "previous",
+-      label: gt`Previous agents`,
++      label: isSimple() ? "Finished" : gt`Previous agents`,
+       rows: [...previous, ...remotePrevious],
+       expanded: previousExpanded,
+     },
+@@ -1225,7 +1226,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+   // Previous rows include archived children, which the Subagents panel leaves out.
+   const hasSubagents =
+     subagentsOpen || active.length > 0 || remoteActive.length > 0 || threadHasSubagents;
+-  const panelLabel = subagentsOpen ? gt`Close right panel` : gt`Open subagents in panel`;
++  const panelLabel =
++    isSimple() && !subagentsOpen
++      ? "Open next to the chat"
++      : subagentsOpen
++        ? gt`Close right panel`
++        : gt`Open subagents in panel`;
+ 
+   return (
+     <TooltipProvider>
+@@ -1233,9 +1239,13 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+         <ThreadDetailsSection
+           headingId="thread-details-lineage-heading"
+           title={
+-            runningCount > 0
+-              ? gt`Lineage · ${{ runningCount }} running`
+-              : gt({ context: "thread details section: parent and child agents" })`Lineage`
++            isSimple()
++              ? runningCount > 0
++                ? `Helpers · ${runningCount} working`
++                : "Helpers"
++              : runningCount > 0
++                ? gt`Lineage · ${{ runningCount }} running`
++                : gt({ context: "thread details section: parent and child agents" })`Lineage`
+           }
+           // A lone "Previous agents" row names itself; the heading returns for status or actions.
+           showHeading={
+diff --git a/apps/web/src/components/chat/ThreadRepositorySections.tsx b/apps/web/src/components/chat/ThreadRepositorySections.tsx
+index 2d243198..fc495c89 100644
+--- a/apps/web/src/components/chat/ThreadRepositorySections.tsx
++++ b/apps/web/src/components/chat/ThreadRepositorySections.tsx
+@@ -26,6 +26,7 @@ import {
+ import { useMessages, msg, T, useGT } from "gt-react";
+ import { memo, useState } from "react";
+ 
++import { useDiffPanelStore } from "~/diffPanelStore";
+ import { textDirection } from "~/textDirection";
+ import { cn } from "~/lib/utils";
+ import { useQuietThreadProjection } from "~/state/entities";
+@@ -65,6 +66,8 @@ interface ThreadRepositorySectionsProps {
+   /** Says so when no repository is listed, instead of leaving the section blank. */
+   explainsEmpty: boolean;
+   showActions: boolean;
++  /** Shows a repository's changes beside the chat, instead of unfolding it. */
++  onOpenChanges?: (() => void) | undefined;
+ }
+ 
+ const RepositorySection = memo(function RepositorySection(props: {
+@@ -79,6 +82,7 @@ const RepositorySection = memo(function RepositorySection(props: {
+   showActions: boolean;
+   onToggle: (key: string) => void;
+   onRemove: (key: string) => void;
++  onOpenChanges?: (() => void) | undefined;
+ }) {
+   // Local status only: a remote read for every listed repository would fetch on a timer. The
+   // expanded section's actions hold the full subscription, and its remote updates land here too.
+@@ -119,20 +123,29 @@ const RepositorySection = memo(function RepositorySection(props: {
+             size="sm"
+             variant="ghost"
+             part="row"
+-            {...(expandable
++            {...(props.onOpenChanges
+               ? {
+-                  "aria-expanded": expanded,
+-                  "aria-controls": expanded ? bodyId : undefined,
+-                  onClick: () => props.onToggle(props.sectionKey),
++                  onClick: () => {
++                    useDiffPanelStore
++                      .getState()
++                      .selectGitRepository(props.threadRef, props.sectionKey);
++                    props.onOpenChanges?.();
++                  },
+                 }
+-              : {
+-                  role: "group",
+-                  "aria-label": detail
+-                    ? gt`${{ label: props.name }}: ${{ value: detail }}`
+-                    : props.name,
+-                  className: "cursor-default [&:active:not([aria-haspopup])]:scale-100",
+-                  render: <div tabIndex={0} />,
+-                })}
++              : expandable
++                ? {
++                    "aria-expanded": expanded,
++                    "aria-controls": expanded ? bodyId : undefined,
++                    onClick: () => props.onToggle(props.sectionKey),
++                  }
++                : {
++                    role: "group",
++                    "aria-label": detail
++                      ? gt`${{ label: props.name }}: ${{ value: detail }}`
++                      : props.name,
++                    className: "cursor-default [&:active:not([aria-haspopup])]:scale-100",
++                    render: <div tabIndex={0} />,
++                  })}
+           />
+         }
+         label={
+@@ -148,10 +161,14 @@ const RepositorySection = memo(function RepositorySection(props: {
+           </div>
+         }
+       >
+-        <Chevron
+-          className={cn(THREAD_DETAILS_PANEL_CHEVRON_CLASS, !expandable && "invisible")}
+-          aria-hidden
+-        />
++        {props.onOpenChanges ? (
++          <FolderGitIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
++        ) : (
++          <Chevron
++            className={cn(THREAD_DETAILS_PANEL_CHEVRON_CLASS, !expandable && "invisible")}
++            aria-hidden
++          />
++        )}
+         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+           <span dir={textDirection(props.name)} className="min-w-0 max-w-2/3 truncate">
+             {props.name}
+@@ -348,6 +365,7 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
+       showActions={props.showActions}
+       onToggle={toggle}
+       onRemove={remove}
++      onOpenChanges={props.onOpenChanges}
+     />
+   );
+ 
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 index d8ccfb30..51c4eaca 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
