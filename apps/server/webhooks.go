@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"platform/db"
 	"platform/internal/t3"
@@ -160,7 +161,7 @@ func (a *App) addHook(w http.ResponseWriter, r *http.Request, user db.User) erro
 		return err
 	}
 	in.Title, in.Text = title(in.Title), strings.TrimSpace(in.Text)
-	if in.Title == "" || in.Text == "" || len(in.Text) > 20_000 || in.Secret != "" && len(in.Secret) < 16 || len(in.Secret) > 500 {
+	if in.Title == "" || in.Text == "" || utf8.RuneCountInString(in.Text) > 20_000 || in.Secret != "" && len(in.Secret) < 16 || len(in.Secret) > 500 {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	key := make([]byte, 32)

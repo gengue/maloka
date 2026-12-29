@@ -27,9 +27,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"platform/db"
+	"platform/internal/docker"
 	"platform/internal/t3"
 
 	"golang.org/x/oauth2"
@@ -480,6 +482,9 @@ func TestChecks(t *testing.T) {
 	})
 	t.Run("23 several servers, one sign-in", func(t *testing.T) { checkFamily(t, a, ana, bruno, add) })
 	t.Run("24 many people at once", func(t *testing.T) { checkPeople(t, a, ana, bruno) })
+	t.Run("24b as many letters as the forms take", func(t *testing.T) { checkLengths(t, a, ana) })
+	t.Run("24c what breaks halfway does not look complete", func(t *testing.T) { checkBroken(t, a, bruno) })
+	t.Run("24d versions of a page at the company's hour", func(t *testing.T) { checkPageHours(t, a, bruno) })
 	t.Run("29 sizes of assistants", func(t *testing.T) { checkSizes(t, a, ana, bruno) })
 	t.Run("30 other servers", func(t *testing.T) { checkServers(t, a, ana, bruno) })
 	t.Run("25 a GitLab of the company's own", func(t *testing.T) { checkGitLab(t, a, ana, bruno) })
@@ -626,10 +631,109 @@ func checkPeople(t *testing.T, a *App, ana, bruno *tester) {
 	if status, _ := ana.do(t, "PATCH", "/company/admin/people", map[string]any{"ids": []int64{bruno.id}, "join": 99999}); status != 400 {
 		t.Error("a team that does not exist:", status)
 	}
+	if status, out := ana.do(t, "PATCH", fmt.Sprintf("/company/admin/people/%d", bruno.id), map[string]any{"groups": []map[string]any{{"id": 99999}}}); status != 400 {
+		t.Error("someone's teams, with one that is gone:", status, string(out))
+	}
 	var found []struct{ Action, Target string }
 	_, raw := ana.do(t, "GET", "/company/admin/audit?words=BRUNO&about=change", nil)
 	if json.Unmarshal(raw, &found); len(found) != 1 || !strings.Contains(found[0].Target, "monthly limit 12.50") {
 		t.Error(string(raw))
+	}
+}
+
+// The browser counts letters, and each of these is two bytes.
+func checkLengths(t *testing.T, a *App, ana *tester) {
+	ctx := context.Background()
+	long := func(n int) string { return strings.Repeat("ж", n) }
+	_, out := ana.do(t, "POST", "/company/spaces", map[string]any{"name": long(80)})
+	var space struct{ ID int64 }
+	if json.Unmarshal(out, &space); space.ID == 0 {
+		t.Fatal(string(out))
+	}
+	defer a.pool.Exec(ctx, "delete from users where id = $1", space.ID)
+	defer a.pool.Exec(ctx, "delete from groups where name = $1", long(80))
+	defer a.pool.Exec(ctx, "delete from settings where key in ('prompts', 'announcement', 'company')")
+	for _, one := range []struct {
+		method, path string
+		in           map[string]any
+	}{
+		{"PATCH", fmt.Sprintf("/company/spaces/%d", space.ID), map[string]any{"name": long(80), "about": long(10_000)}},
+		{"PATCH", "/company/me", map[string]any{"about": long(10_000)}},
+		{"POST", "/company/feedback", map[string]any{"text": long(5000)}},
+		{"POST", "/company/keys", map[string]any{"name": long(80)}},
+		{"POST", "/company/hooks", map[string]any{"title": "Long", "text": long(20_000)}},
+		{"POST", "/company/admin/groups", map[string]any{"name": long(80)}},
+		{"PUT", "/company/admin/settings", map[string]any{"prompts": []map[string]any{{"title": long(80), "text": long(4000)}}, "announcement": long(500), "company": map[string]any{"name": long(80)}}},
+		{"POST", "/company/catalog", map[string]any{"kind": "skill", "slug": "long", "title": long(100), "description": long(1000), "body": "x", "private": true}},
+	} {
+		if status, out := ana.do(t, one.method, one.path, one.in); status/100 != 2 {
+			t.Errorf("%s: %d %s", one.path, status, out)
+		}
+	}
+	if status, _ := ana.do(t, "POST", "/company/feedback", map[string]any{"text": long(5001)}); status != 400 {
+		t.Error("longer than the form:", status)
+	}
+	a.pool.Exec(ctx, "delete from hooks where account_id = $1", ana.id)
+	a.pool.Exec(ctx, "delete from catalog_items where slug like 'long-%'")
+}
+
+func checkBroken(t *testing.T, a *App, bruno *tester) {
+	var key struct{ Key string }
+	_, out := bruno.do(t, "POST", "/company/keys", map[string]any{"name": "Files"})
+	json.Unmarshal(out, &key)
+	caller := &tester{pass: key.Key}
+	chat := "/v1/chats/" + uuid()
+	for _, one := range [][2]string{{"GET", chat}, {"POST", chat + "/stop"}, {"GET", "/v1/files"}, {"GET", "/v1/files/a.txt"}, {"PUT", "/v1/files/a.txt"}} {
+		if status, out, _ := caller.agent(appAt, one[0], one[1], "x"); status != 502 { // there is no Docker here
+			t.Error("an assistant that does not start:", one, status, out)
+		}
+	}
+	env, before := a.envs.of(bruno.id), a.envs.own.docker
+	env.ready, a.envs.own.docker = true, &docker.Client{HTTP: &http.Client{Transport: cutShort{}}}
+	defer func() { env.ready, a.envs.own.docker = false, before }()
+	res, err := bruno.client.Get("http://" + appAt + "/company/export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if got, err := io.ReadAll(res.Body); err == nil {
+		t.Error("half of the files look like all of them:", res.StatusCode, len(got))
+	}
+}
+
+// cutShort is a Docker that goes away while it answers.
+type cutShort struct{}
+
+func (cutShort) RoundTrip(*http.Request) (*http.Response, error) {
+	half := io.MultiReader(strings.NewReader(strings.Repeat("x", 1<<20)), iotest.ErrReader(io.ErrUnexpectedEOF))
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(half)}, nil
+}
+
+func checkPageHours(t *testing.T, a *App, bruno *tester) {
+	ctx := context.Background()
+	defer func(before string) { a.TimeZone = before }(a.TimeZone)
+	a.TimeZone = "Pacific/Kiritimati" // where it is 14 hours later than in UTC
+	if _, err := a.pool.Exec(ctx, "insert into shares (id, account_id, author_id, kind, source, title, content, access, version, last) values ('hours', $1, $1, 'page', 'hours', 'Hours', '', 'company', 2, 2)", bruno.id); err != nil {
+		t.Fatal(err)
+	}
+	defer a.pool.Exec(ctx, "delete from shares where id = 'hours'")
+	if _, err := a.pool.Exec(ctx, "insert into share_files (share_id, version, path, content, at) values ('hours', 1, 'index.html', '', '2026-07-02 22:30Z'), ('hours', 2, 'index.html', '', '2026-07-03 08:00Z')"); err != nil {
+		t.Fatal(err)
+	}
+	if status, out := bruno.do(t, "GET", "/shared/hours", nil); !strings.Contains(string(out), "1 · 3 Jul 12:30") {
+		t.Error(status, string(out))
+	}
+}
+
+func TestProfile(t *testing.T) {
+	records := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"name":"Ana","desk":null}`) }))
+	defer records.Close()
+	p, err := newProfile(records.URL, "", "", "Name: {{.name}}\nJob: {{.job}}\nLead: {{.lead.name}}\nDesk: {{.desk}}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Read(context.Background(), "ana@example.test"); err != nil || got != "Name: Ana\nJob: \nLead: \nDesk:" {
+		t.Errorf("%q %v", got, err)
 	}
 }
 

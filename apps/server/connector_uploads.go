@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"platform/db"
 
@@ -83,9 +84,9 @@ func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) erro
 	}
 	name := slug(in.Title)
 	switch {
-	case name == "" || ourServer(name) || len(in.Title) > 40:
+	case name == "" || ourServer(name) || utf8.RuneCountInString(in.Title) > 40:
 		return problem{http.StatusBadRequest, "The name is not valid."}
-	case len(in.About) > 300:
+	case utf8.RuneCountInString(in.About) > 300:
 		return problem{http.StatusBadRequest, "The description is too long."}
 	case !commandFormat.MatchString(in.Command):
 		return problem{http.StatusBadRequest, "The command can only have lowercase letters, numbers and hyphens."}

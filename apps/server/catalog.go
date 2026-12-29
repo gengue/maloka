@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"platform/db"
 
@@ -273,7 +274,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	case !slugFormat.MatchString(in.Slug) || len(in.Slug) > 60 || in.Kind == "skill" && (strings.HasPrefix(in.Slug, botPrefix) || strings.HasPrefix(in.Slug, toolPrefix)):
 		return problem{http.StatusBadRequest, "Use lowercase letters, numbers and hyphens in the name."}
-	case in.Kind != "context" && (in.Description == "" || in.Body == ""), len(in.Title) > 100, len(in.Description) > 1024,
+	case in.Kind != "context" && (in.Description == "" || in.Body == ""), utf8.RuneCountInString(in.Title) > 100, utf8.RuneCountInString(in.Description) > 1024,
 		size > 1<<20, len(in.Files) > 200, len(in.Needs) > 20, len(in.Schedule) > 2000, len(in.Settings) > 60_000, !iconOK(in.Kind, in.Settings), len(in.Settings) > 0 && in.Settings[0] != '{':
 		return problem{http.StatusBadRequest, "Something is missing or too long."}
 	case in.Kind == "routine" && !scheduleOK(in.Schedule):
@@ -610,7 +611,7 @@ func (a *App) decide(publish bool) handler {
 			if err := read(r, &in); err != nil {
 				return err
 			}
-			if in.Note = strings.TrimSpace(in.Note); len(in.Note) > 2000 {
+			if in.Note = strings.TrimSpace(in.Note); utf8.RuneCountInString(in.Note) > 2000 {
 				return problem{http.StatusBadRequest, "That is too long."}
 			}
 		}

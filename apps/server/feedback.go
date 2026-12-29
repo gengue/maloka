@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"platform/db"
 	"platform/internal/t3"
@@ -57,7 +58,7 @@ func (a *App) giveFeedback(w http.ResponseWriter, r *http.Request, account db.Us
 		return err
 	}
 	in.Text = strings.TrimSpace(in.Text)
-	if in.Text == "" || len(in.Text) > 5000 {
+	if in.Text == "" || utf8.RuneCountInString(in.Text) > 5000 {
 		return problem{http.StatusBadRequest, "Write between 1 and 5000 characters."}
 	}
 	about := feedbackContext{Page: in.Context.Page, Model: in.Context.Model, Device: in.Context.Device, Version: in.Context.Version}

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"platform/db"
 
@@ -120,7 +121,7 @@ func (a *App) createSpace(w http.ResponseWriter, r *http.Request, user db.User) 
 
 func spaceName(name string) (string, error) {
 	name = strings.Join(strings.Fields(name), " ")
-	if name == "" || len(name) > 80 {
+	if name == "" || utf8.RuneCountInString(name) > 80 {
 		return "", problem{http.StatusBadRequest, "The team space needs a name."}
 	}
 	return name, nil
@@ -151,7 +152,7 @@ func (a *App) changeSpace(w http.ResponseWriter, r *http.Request, user db.User) 
 	if err != nil {
 		return err
 	}
-	if len(in.About) > 10_000 {
+	if utf8.RuneCountInString(in.About) > 10_000 {
 		return problem{http.StatusBadRequest, "That is too long."}
 	}
 	if err := a.q.ChangeSpace(r.Context(), db.ChangeSpaceParams{ID: space.ID, Name: name, About: strings.TrimSpace(in.About)}); err != nil {

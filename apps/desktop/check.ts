@@ -32,7 +32,9 @@ const company = http.createServer(async (request, answer) => {
   }
   answer.setHeader("content-type", "text/html");
   answer.end(`<script>/* /desktop/session */
-    maloka.start({ pass: "check", files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: {} }).catch((error) => ({ error: String(error) }))
+    const start = (pass) => maloka.start({ pass, files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: {} });
+    // Twice, as when someone signs in again while the app is open.
+    start("before").then(() => start("check")).catch((error) => ({ error: String(error) }))
       .then((it) => fetch("/started", { method: "POST", body: JSON.stringify(it) }))</script>`);
 }).listen(0, "127.0.0.1");
 await new Promise((good) => company.once("listening", good));

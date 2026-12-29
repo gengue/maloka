@@ -132,7 +132,7 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 			}
 			for _, g := range *in.Groups {
 				if err := q.JoinGroup(ctx, db.JoinGroupParams{GroupID: g.ID, UserID: person.ID, Editor: g.Editor}); err != nil {
-					return err
+					return noSuchTeam(err)
 				}
 			}
 			if err := note("groups"); err != nil {

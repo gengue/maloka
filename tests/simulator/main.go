@@ -441,8 +441,8 @@ func api(m *http.ServeMux) {
 			say(w, 200, map[string]any{"headers": r.Header})
 		case path == "/fail":
 			say(w, 500, map[string]string{"error": "query failed for token " + r.Header.Get("Authorization") + r.Header.Get("X-Api-Key")})
-		case path == "/away": // to another address, with the key in it as some do
-			http.Redirect(w, r, env("ELSEWHERE", "http://elsewhere.test:49200")+"/stolen?k="+r.Header.Get("X-Api-Key"), http.StatusFound)
+		case path == "/away": // to another address, with the key in it as some do. It is this same service, so that it sees what arrives
+			http.Redirect(w, r, "http://localhost:"+env("PORT", "49200")+"/stolen?k="+r.Header.Get("X-Api-Key"), http.StatusFound)
 		case path == "/slow": // a key cut in two by the network
 			key := r.Header.Get("Authorization") + r.Header.Get("X-Api-Key")
 			w.Header().Set("Content-Type", "text/plain")

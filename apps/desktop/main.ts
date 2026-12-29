@@ -25,6 +25,26 @@ type Setup = { pass: string; files: Record<string, string>; settings: Record<str
 /** `ready` becomes what the page needs to reach it. */
 let server: { child: ChildProcess; pass: string; ready: ReturnType<typeof opened> } | undefined;
 
+/** What starts and ends T3 Code, one after the other: two of them cannot use the same chats at once. */
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<A>(does: () => Promise<A>) {
+  const mine = turn.then(does);
+  turn = mine.catch(() => {});
+  return mine;
+}
+
+/** Ends T3 Code, and waits until it is gone. */
+async function stop() {
+  const child = server?.child;
+  server = undefined;
+  if (!child || !runs(child)) return;
+  const gone = new Promise((next) => child.once("exit", next));
+  child.kill();
+  const late = setTimeout(() => child.kill("SIGKILL"), 5000);
+  await gone;
+  clearTimeout(late);
+}
+
 /** Writes what the company says and starts T3 Code with it. Asked again, it only renews the files. */
 async function start({ pass, files, settings }: Setup) {
   const catalog = own("catalog");
@@ -38,8 +58,8 @@ async function start({ pass, files, settings }: Setup) {
     fs.writeFileSync(to, text.replaceAll("{catalog}", plain(catalog)).replaceAll("{work}", plain(work)));
   }
   fs.closeSync(fs.openSync(path.join(work, ".memory.md"), "a"));
-  if (server?.pass === pass && runs(server.child)) return server.ready;
-  server?.child.kill();
+  if (server?.pass === pass && runs(server.child)) return server;
+  await stop();
   keep(own("t3/userdata/settings.json"), settings);
 
   const port = await freePort();
@@ -71,7 +91,7 @@ async function start({ pass, files, settings }: Setup) {
   const ready = opened(child, port, token);
   server = { child, pass, ready };
   ready.catch(() => child.kill());
-  return ready;
+  return server;
 }
 
 /** A path with no backslashes, which mean something else in JSON. Windows takes both. */
@@ -144,7 +164,7 @@ const answer = <A extends unknown[]>(name: string, does: (...asked: A) => unknow
     if (!senderFrame || senderFrame !== sender.mainFrame || new URL(senderFrame.url).origin !== company) throw new Error("Not allowed");
     return does(...(asked as A));
   });
-answer("start", start);
+answer("start", (setup: Setup) => inTurn(() => start(setup)).then(({ ready }) => ready));
 
 type Device = { alias: string; hostname: string; username: string | null; port: number | null };
 /** What ssh.ts makes. */
@@ -257,8 +277,7 @@ const openCompany = () => window.loadURL(`${company}/desktop`).catch(() => {}); 
 const askAddress = (say = "") => window.loadFile(addressPage, { query: { url: company ?? "", say, ...(fixed && { fixed: "yes" }) } });
 
 function changeCompany() {
-  server?.child.kill();
-  server = undefined;
+  void inTurn(stop);
   leaveDevices();
   void askAddress();
 }

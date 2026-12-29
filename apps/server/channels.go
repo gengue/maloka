@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"platform/db"
 	"platform/internal/t3"
@@ -435,7 +436,7 @@ func (a *App) addChannel(w http.ResponseWriter, r *http.Request, user db.User) e
 		return err
 	}
 	in.Title, in.Key = strings.TrimSpace(in.Title), strings.TrimSpace(in.Key)
-	if in.Title == "" || len(in.Title) > 80 || in.Key == "" && in.Kind != "email" {
+	if in.Title == "" || utf8.RuneCountInString(in.Title) > 80 || in.Key == "" && in.Kind != "email" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	// Whoever connects a space to a room shows it to others, so it takes one of its owners.

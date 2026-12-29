@@ -42,7 +42,7 @@ func (a *App) addKey(w http.ResponseWriter, r *http.Request, user db.User) error
 		return err
 	}
 	in.Name = strings.Join(strings.Fields(in.Name), " ")
-	if in.Name == "" || len(in.Name) > 80 {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 80 {
 		return problem{http.StatusBadRequest, "The key needs a name."}
 	}
 	if list, err := a.q.Keys(r.Context(), user.ID); err != nil {
@@ -166,13 +166,22 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request, account db.Use
 	}
 }
 
+// startForAPI turns an assistant on. If it does not start, the caller gets a 502, or the 503 that says why.
+func (a *App) startForAPI(ctx context.Context, account int64) (address, token string, err error) {
+	if address, token, err = a.envs.Start(ctx, account, false); err != nil {
+		log.Printf("environment %d: %v", account, err)
+		err = notStarted(err)
+	}
+	return address, token, err
+}
+
 func (a *App) readChat(w http.ResponseWriter, r *http.Request, account db.User) error {
 	id := r.PathValue("id")
 	if !chatIDs.MatchString(id) {
 		return problem{http.StatusNotFound, "Not found."}
 	}
 	defer a.envs.Use(account.ID)()
-	address, token, err := a.envs.Start(r.Context(), account.ID, false)
+	address, token, err := a.startForAPI(r.Context(), account.ID)
 	if err != nil {
 		return err
 	}
@@ -189,7 +198,7 @@ func (a *App) stopChat(w http.ResponseWriter, r *http.Request, account db.User) 
 		return problem{http.StatusNotFound, "Not found."}
 	}
 	defer a.envs.Use(account.ID)()
-	address, token, err := a.envs.Start(r.Context(), account.ID, false)
+	address, token, err := a.startForAPI(r.Context(), account.ID)
 	if err != nil {
 		return err
 	}
@@ -198,7 +207,8 @@ func (a *App) stopChat(w http.ResponseWriter, r *http.Request, account db.User) 
 	if err := t3.Stop(ctx, address, token, id); errors.Is(err, t3.ErrChatGone) {
 		return problem{http.StatusNotFound, "Not found."}
 	} else if err != nil {
-		return err
+		log.Println("api:", err)
+		return problem{http.StatusBadGateway, "The assistant did not answer. Try again."}
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -286,11 +296,11 @@ const maxListed = 5000
 // listWork names the files in the work folder, the newest first. Hidden ones and downloaded code are left out.
 func (a *App) listWork(w http.ResponseWriter, r *http.Request, account db.User) error {
 	defer a.envs.Use(account.ID)()
-	if _, _, err := a.envs.Start(r.Context(), account.ID, false); err != nil {
+	if _, _, err := a.startForAPI(r.Context(), account.ID); err != nil {
 		return err
 	}
 	out, err := a.envs.on(account.ID).docker.Run(r.Context(), a.envs.name(account.ID), workFolder,
-		"find", ".", "(", "-name", ".?*", "-o", "-name", "node_modules", ")", "-prune", "-o", "-type", "f", "-printf", `%T@ %s %P\0`)
+		"find", ".", "-ignore_readdir_race", "(", "-name", ".?*", "-o", "-name", "node_modules", ")", "-prune", "-o", "-type", "f", "-printf", `%T@ %s %P\0`)
 	if err != nil {
 		return err
 	}
@@ -321,7 +331,7 @@ func (a *App) readWork(w http.ResponseWriter, r *http.Request, account db.User) 
 		return err
 	}
 	defer a.envs.Use(account.ID)()
-	if _, _, err := a.envs.Start(r.Context(), account.ID, false); err != nil {
+	if _, _, err := a.startForAPI(r.Context(), account.ID); err != nil {
 		return err
 	}
 	archive, err := a.envs.on(account.ID).docker.Open(r.Context(), "GET", "/containers/"+a.envs.name(account.ID)+"/archive?path="+url.QueryEscape(workFolder+"/"+name), nil)

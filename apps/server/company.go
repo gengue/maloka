@@ -230,7 +230,7 @@ func newProfile(address, body, headers, text string) (*Profile, error) {
 		}
 	}
 	var err error
-	if p.Template, err = template.New("profile").Option("missingkey=zero").Parse(text); err != nil {
+	if p.Template, err = template.New("profile").Parse(text); err != nil {
 		return nil, fmt.Errorf("PROFILE_TEMPLATE: %w", err)
 	}
 	return p, nil
@@ -269,7 +269,7 @@ func (p *Profile) Read(ctx context.Context, email string) (string, error) {
 	if err := p.Template.Execute(&out, data); err != nil {
 		return "", err
 	}
-	text := strings.TrimSpace(out.String())
+	text := strings.TrimSpace(strings.ReplaceAll(out.String(), "<no value>", "")) // what a template writes for a field that is not there
 	text = strings.ToValidUTF8(text[:min(len(text), 20_000)], "")
 	return text, nil
 }
@@ -328,6 +328,7 @@ func (a *App) export(w http.ResponseWriter, r *http.Request, user db.User) error
 	_, err = io.Copy(w, files)
 	if err != nil {
 		log.Printf("export of user %d: %v", user.ID, err)
+		panic(http.ErrAbortHandler) // half of the files must not look like all of them
 	}
 	return nil
 }
@@ -347,7 +348,7 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request, user db.User) error
 		return problem{http.StatusRequestEntityTooLarge, "The file is too large."}
 	}
 	defer a.envs.Use(user.ID)()
-	if _, _, err := a.envs.Start(r.Context(), user.ID, false); err != nil {
+	if _, _, err := a.startForAPI(r.Context(), user.ID); err != nil {
 		return err
 	}
 	if err := a.put(r.Context(), user.ID, name, r.ContentLength, r.Body); err != nil {

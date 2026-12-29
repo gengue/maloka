@@ -15,7 +15,9 @@
     const enter = () => location.replace("/");
     fetch("/company/me").then((r) => (r.ok ? enter() : (document.body.hidden = false)));
     document.querySelector("button").onclick = async () => {
-      const { id, secret, link } = await (await post("/desktop/ask")).json();
+      const answer = await post("/desktop/ask").catch(() => {});
+      if (!answer?.ok) return void (document.querySelector("#say").textContent = "This did not work. Try again in a few minutes.");
+      const { id, secret, link } = await answer.json();
       open(link);
       document.querySelector("#say").textContent = "Continue in your browser.";
       const again = setInterval(async () => {

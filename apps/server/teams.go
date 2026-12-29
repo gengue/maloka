@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"platform/db"
 
@@ -100,7 +101,7 @@ func (a *App) changeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 
 func groupName(name string) (string, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 80 {
+	if name == "" || utf8.RuneCountInString(name) > 80 {
 		return "", problem{http.StatusBadRequest, "The team needs a name."}
 	}
 	return name, nil
