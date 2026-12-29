@@ -45,12 +45,20 @@ import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/ol
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { api, type Item } from "../shared/api";
+import { api } from "../shared/api";
 import { myAdmin } from "../admin/admin";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useBotOf, useFace } from "./chat-face";
 import { DOCK } from "../shared/pages";
-import { askedByMain, atWork, isMain, useChats, useMyBots, WORKING } from "./main-chat";
+import {
+  askedByMain,
+  atWork,
+  type BriefItem,
+  isMain,
+  useChats,
+  useMyBots,
+  WORKING,
+} from "./main-chat";
 import { usePlace } from "./place";
 import { CONNECT_AI, useOwnModel } from "./own-model";
 import { UpdateButton } from "./update-button";
@@ -403,7 +411,7 @@ function Bot({
   thread,
   pathname,
 }: {
-  bot: Item;
+  bot: BriefItem;
   thread: EnvironmentThreadShell | undefined;
   pathname: string;
 }) {
