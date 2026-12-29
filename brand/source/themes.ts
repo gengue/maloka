@@ -22,6 +22,8 @@ type Seeds = {
   accent: string;
   onAccent: string;
   focus: string;
+  /** What is new and the terminal's cursor, if not the focus color. */
+  notice?: string;
   bubble: string;
   /** The selected row. */
   active: string;
@@ -39,6 +41,7 @@ const full = (s: Seeds, dark: boolean): Palette => {
   const warn = dark
     ? ["#ff9d2e", "#ffb866", mix(s.canvas, "#ff9d2e", 0.18)]
     : ["#e07b00", "#8f4700", "#fff0dc"];
+  const notice = s.notice ?? s.focus;
   const card = dark ? up(0.07) : s.canvas,
     soft = up(dark ? 0.09 : 0.05),
     line = up(dark ? 0.16 : 0.13);
@@ -69,9 +72,9 @@ const full = (s: Seeds, dark: boolean): Palette => {
     warning: warn[0],
     warningForeground: warn[1],
     warningSurface: warn[2],
-    update: s.focus,
-    updateForeground: s.focus,
-    updateSurface: mix(s.canvas, s.focus, dark ? 0.14 : 0.09),
+    update: notice,
+    updateForeground: notice,
+    updateSurface: mix(s.canvas, notice, dark ? 0.14 : 0.09),
     accentSurface: up(dark ? 0.15 : 0.08),
     messageSurface: s.bubble,
     messageAction: s.primary,
@@ -90,7 +93,7 @@ const full = (s: Seeds, dark: boolean): Palette => {
     sidebarRowActive: s.active,
     sidebarRowSelected: s.active,
     sidebarBorder: side(0.6),
-    terminalCursor: s.focus,
+    terminalCursor: notice,
     terminalSelection: s.bubble,
     terminalScrollbar: line,
     terminalScrollbarHover: up(dark ? 0.27 : 0.24),
@@ -120,7 +123,8 @@ export const themes = [
       on: "#f3ffd9",
       accent: "#ee6c3f",
       onAccent: "#10291d",
-      focus: "#b83a14",
+      focus: "#14523a",
+      notice: "#b83a14",
       bubble: "#dcebc6",
       active: "#bfd99b",
     },

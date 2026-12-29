@@ -74,7 +74,7 @@
     outline: 2px solid var(--ring);
   }
   &[aria-current="page"] {
-    background: var(--sidebar-accent);
+    background: var(--sidebar-row-selected);
   }
 }
 /* The model has its name. In a chat's details the order is ours. */

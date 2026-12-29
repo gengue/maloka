@@ -40,8 +40,8 @@ export const slugOf = (name: string) =>
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 60);
+    .slice(0, 60)
+    .replace(/^-|-$/g, "");
 
 const PARTS = ["About", "Instructions", "Skills"] as const;
 
@@ -103,7 +103,10 @@ export function ItemEditor({
       description: value.description,
       body: value.body,
       files: value.files,
-      needs: value.needs,
+      // What was chosen for another audience is no longer on the page.
+      needs: isNew
+        ? value.needs.filter((need) => offered.some((item) => item.slug === need))
+        : value.needs,
       schedule: value.schedule,
       settings: value.settings,
       private: mine,
@@ -111,7 +114,9 @@ export function ItemEditor({
       publish,
     }).then(
       () => {
-        done(mine ? "Created" : publish ? "Published" : "Sent for review");
+        done(
+          mine ? "Created" : draft.private ? "Saved" : publish ? "Published" : "Sent for review",
+        );
         onClose(true);
       },
       (error) => {

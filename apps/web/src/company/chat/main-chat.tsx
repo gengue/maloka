@@ -4,8 +4,11 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { Button } from "../../components/ui/button";
+import { useVisibleThreadShells } from "../../state/entities";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { Avatar } from "../shared/avatar";
 import { api, type Catalog, CHANGED, type Item } from "../shared/api";
+import { me } from "../shared/me";
 import { failed } from "../shared/parts";
 
 const named = new Map<string, string>();
@@ -44,6 +47,14 @@ function Ideas({ write }: { write: (text: string) => void }) {
         </Button>
       ))}
     </div>
+  );
+}
+
+/** The chats to show here. A team's space does not show those on one's own devices. */
+export function useChats(): EnvironmentThreadShell[] {
+  const cloud = usePrimaryEnvironmentId();
+  return useVisibleThreadShells().filter(
+    (one) => one.archivedAt === null && (!me.space || one.environmentId === cloud),
   );
 }
 

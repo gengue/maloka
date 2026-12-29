@@ -20,15 +20,17 @@ export function useBotOf() {
   return (chat: { id: string; title: string }) => known[chat.id] ?? botIn(chat.title);
 }
 
-/** Learns the bot of the open chat from its first message. */
+/** Learns the bot of the open chat from its first message, once that is here: a long chat loads its end first. */
 export function LearnBot({ chat, first }: { chat: string; first: string | undefined }) {
   const slug = botIn(first ?? "");
+  const loaded = first !== undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the first message arrives after the chat opens
   useEffect(() => {
-    if (!slug || useChatBots.getState()[chat] === slug) return;
-    useChatBots.setState({ [chat]: slug });
+    const { [chat]: known, ...others } = useChatBots.getState();
+    if (!loaded || known === slug) return;
+    useChatBots.setState(slug ? { ...others, [chat]: slug } : others, true);
     localStorage.setItem(KEPT, JSON.stringify(useChatBots.getState()));
-  }, [chat, slug]);
+  }, [chat, slug, loaded]);
   return null;
 }
 
@@ -66,5 +68,7 @@ export function Speaker({ chat }: { chat: string | undefined }) {
 
 /** Where the messages of the main chat will be. */
 export const AssistantFace = () => (
-  <Avatar icon={ASSISTANT} name="" className="company-crew size-20" />
+  <div className="company-crew">
+    <Avatar icon={ASSISTANT} name="" className="size-20" />
+  </div>
 );

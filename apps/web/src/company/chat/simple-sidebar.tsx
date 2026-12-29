@@ -2,7 +2,9 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { resolveOlderSettledScopes } from "@t3tools/client-runtime/state/thread-list";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   CheckCheckIcon,
@@ -47,7 +49,7 @@ import { myAdmin } from "../admin/admin";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useBotOf, useFace } from "./chat-face";
 import { CompanyLogo, Logo } from "../shared/logo";
-import { askedByMain, atWork, isMain, useMyBots, WORKING } from "./main-chat";
+import { askedByMain, atWork, isMain, useChats, useMyBots, WORKING } from "./main-chat";
 import { usePlace } from "./place";
 import { me } from "../shared/me";
 import { chatTitle } from "../files/sharing";
@@ -68,13 +70,9 @@ export function SimpleSidebar() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const newChat = useNewChat();
   useSettling();
-  const cloud = usePrimaryEnvironmentId();
-  const all = useVisibleThreadShells()
-    // A team's space does not show the chats on one's own devices.
-    .filter((one) => one.archivedAt === null && (!me.space || one.environmentId === cloud))
-    .toSorted((a, b) => lastUse(b) - lastUse(a));
+  const all = useChats().toSorted((a, b) => lastUse(b) - lastUse(a));
   const botOf = useBotOf();
-  const mine = all.filter((thread) => !ofMain(thread) && thread.lineage.parentThreadId === null);
+  const mine = all.filter((thread) => !ofMain(thread) && isListedThreadLineage(thread.lineage));
   const bots = useMyBots()
     .map((bot) => ({ bot, thread: mine.find((thread) => botOf(thread) === bot.slug) }))
     .toSorted((a, b) => (b.thread ? lastUse(b.thread) : 0) - (a.thread ? lastUse(a.thread) : 0))
@@ -84,16 +82,16 @@ export function SimpleSidebar() {
   const now = useNow();
   const today = new Date(now).setHours(0, 0, 0, 0);
   const groupOf = (thread: EnvironmentThreadShell) =>
-    resolveThreadRequest(thread) !== null
-      ? "Needs you"
-      : WORKING.has(thread.latestRun?.status ?? "")
-        ? "Working"
-        : isDone(thread)
-          ? "Done"
-          : thread.pinnedAt !== null
-            ? "Pinned"
-            : later(thread, now)
-              ? "Later"
+    effectiveSnoozed(thread, { now: new Date(now).toISOString() })
+      ? "Later"
+      : resolveThreadRequest(thread) !== null
+        ? "Needs you"
+        : WORKING.has(thread.latestRun?.status ?? "")
+          ? "Working"
+          : isDone(thread)
+            ? "Done"
+            : thread.pinnedAt !== null
+              ? "Pinned"
               : lastUse(thread) >= today
                 ? "Today"
                 : lastUse(thread) >= today - 6 * DAY
@@ -612,10 +610,6 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
     </SidebarMenuItem>
   );
 }
-
-/** Put aside until a time that has not come. */
-const later = (thread: EnvironmentThreadShell, now: number) =>
-  Boolean(thread.snoozedUntil) && Date.parse(String(thread.snoozedUntil)) > now;
 
 /** T3 Code calls it settled: by hand, or by itself after a week without use. A new message brings it back. */
 const isDone = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";

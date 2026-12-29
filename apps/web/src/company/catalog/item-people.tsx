@@ -1,5 +1,5 @@
 import { UsersIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import {
@@ -35,7 +35,15 @@ export function ItemPeople({
   open: boolean;
   onClose: (saved: boolean) => void;
 }) {
-  const [now] = useApi<{ private: boolean; people: Who[] }>(`catalog/${item.id}/people`);
+  const [now, setNow] = useState<{ private: boolean; people: Who[] }>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads from the company's server once for each item
+  useEffect(() => {
+    api<{ private: boolean; people: Who[] }>(`catalog/${item.id}/people`).then(setNow, (error) => {
+      failed(error);
+      onClose(false); // so that one can ask again
+    });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- onClose is new on each render
+  }, [item.id]);
   return now ? <Form item={item} open={open} now={now} onClose={onClose} /> : null;
 }
 
@@ -160,5 +168,5 @@ function Form({
 }
 
 /** Whoever looks after the team, or the company. */
-const runs = (team: number) =>
+export const runs = (team: number) =>
   me.content || me.groups.some((group) => group.id === team && group.editor);
