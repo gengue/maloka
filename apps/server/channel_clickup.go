@@ -77,7 +77,6 @@ func (u *clickUp) close(ctx context.Context) error {
 }
 
 type clickUpComment struct {
-	ID      any
 	Parent  any
 	Date    string
 	Text    string `json:"comment_text"`

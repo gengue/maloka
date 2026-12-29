@@ -136,7 +136,7 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request, account db.Use
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(items, func(i db.CatalogForRow) bool { return i.Slug == in.Bot && installedBot(i) }) {
+		if !slices.ContainsFunc(botsOf(items), func(i db.CatalogForRow) bool { return i.Slug == in.Bot }) {
 			return problem{http.StatusNotFound, "This account does not have that bot."}
 		}
 		q.Text = "$" + botPrefix + in.Bot + " " + q.Text
@@ -226,15 +226,11 @@ func (a *App) listBots(w http.ResponseWriter, r *http.Request, account db.User) 
 		Description string `json:"description"`
 	}
 	bots := []view{}
-	for _, i := range items {
-		if installedBot(i) {
-			bots = append(bots, view{i.Slug, cmp.Or(i.Title, i.Slug), i.Description})
-		}
+	for _, i := range botsOf(items) {
+		bots = append(bots, view{i.Slug, cmp.Or(i.Title, i.Slug), i.Description})
 	}
 	return reply(w, bots)
 }
-
-func installedBot(i db.CatalogForRow) bool { return i.Kind == "bot" && i.Mine && i.Revision > 0 }
 
 type chatView struct {
 	Chat   string `json:"chat"`

@@ -135,8 +135,6 @@ func (e *Environments) measure(ctx context.Context, id int64) {
 	env.counted.Store(time.Now().Unix())
 }
 
-func (e *Environments) over(id int64) bool { return e.of(id).over() }
-
 func (env *environment) over() bool {
 	allowed := env.allowed.Load()
 	return allowed > 0 && env.files.Load() > allowed
@@ -145,13 +143,14 @@ func (env *environment) over() bool {
 // full says why someone's assistant cannot go on, if their files take more than they may. It counts again first: they may
 // have deleted some.
 func (e *Environments) full(ctx context.Context, id int64) string {
-	if e.over(id) && time.Since(time.Unix(e.of(id).counted.Load(), 0)) > 3*time.Second {
+	env := e.of(id)
+	if env.over() && time.Since(time.Unix(env.counted.Load(), 0)) > 3*time.Second {
 		e.measure(ctx, id)
 	}
-	if !e.over(id) {
+	if !env.over() {
 		return ""
 	}
-	return fmt.Sprintf("Your files take %.1f GB, and you can have %d GB. Delete some in Files to go on.", float64(e.of(id).files.Load())/(1<<30), e.of(id).allowed.Load()>>30)
+	return fmt.Sprintf("Your files take %.1f GB, and you can have %d GB. Delete some in Files to go on.", float64(env.files.Load())/(1<<30), env.allowed.Load()>>30)
 }
 
 // watchFiles counts everyone's files from time to time, one after another so that the disk can do something else.
@@ -177,12 +176,12 @@ func (e *Environments) watchFiles(ctx context.Context) {
 // full is stopped, because everyone shares it.
 func (e *Environments) checkFiles(ctx context.Context, s *Server, id int64) {
 	env, low := e.of(id), s.now(ctx).Disk.under(diskReserve)
-	if !low && !e.over(id) && time.Since(time.Unix(env.counted.Load(), 0)) < measureEvery {
+	if !low && !env.over() && time.Since(time.Unix(env.counted.Load(), 0)) < measureEvery {
 		return
 	}
 	before := env.files.Load()
 	e.measure(ctx, id)
-	if !low || !e.over(id) || env.files.Load() <= before {
+	if !low || !env.over() || env.files.Load() <= before {
 		return
 	}
 	log.Printf("environment %d: stopped, because the disk is almost full and its files are over the limit", id)

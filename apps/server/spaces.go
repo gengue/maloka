@@ -207,7 +207,7 @@ func (a *App) setMember(w http.ResponseWriter, r *http.Request, user db.User) er
 		if !slices.ContainsFunc(members, func(m db.MembersRow) bool { return m.Role == "owner" }) {
 			return problem{http.StatusConflict, "The team space needs an owner."}
 		}
-		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "team space member", Target: strings.TrimSpace(space.Name + ": " + who.Email + " " + cmp.Or(in.Role, "removed"))})
+		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "team space member", Target: space.Name + ": " + who.Email + " " + cmp.Or(in.Role, "removed")})
 	})
 	if err != nil {
 		return err

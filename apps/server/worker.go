@@ -211,7 +211,7 @@ echo "Getting the image..."
 curl -fsS -H "Authorization: Bearer $token" {app}/company/worker/image | docker load > /dev/null
 docker rm -f {prefix}-worker > /dev/null 2>&1 || true
 WORKER_TOKEN=$token APP_URL={app} docker run -d --name {prefix}-worker --restart unless-stopped \
-  -e WORKER_TOKEN -e APP_URL -e SUBNET={subnet} -e PREFIX={prefix} --label {prefix}=worker \
+  -e WORKER_TOKEN -e APP_URL -e SUBNET={subnet} \
   -v /var/run/docker.sock:/var/run/docker.sock -v {prefix}-shared:/shared {image} worker > /dev/null
 echo "Connected. Admin, Server shows it in a moment."
 `

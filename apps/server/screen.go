@@ -92,11 +92,6 @@ func quoted(text string) string {
 	return string(raw[1 : len(raw)-1])
 }
 
-func (a *App) hasScreen(ctx context.Context, user db.User) (bool, error) {
-	_, screen, err := a.envs.imageOf(ctx, user)
-	return screen, err
-}
-
 // setScreen turns someone's screen on or off. Their environment starts again as soon as the assistant has nothing to do.
 func (a *App) setScreen(w http.ResponseWriter, r *http.Request, actor db.User) error {
 	ctx := r.Context()
@@ -152,7 +147,7 @@ func (a *App) watchScreen(w http.ResponseWriter, r *http.Request, user db.User) 
 	if r.Header.Get("Origin") != a.AppURL {
 		return problem{http.StatusForbidden, "Not allowed from another site."}
 	}
-	if on, err := a.hasScreen(r.Context(), user); err != nil {
+	if _, on, err := a.envs.imageOf(r.Context(), user); err != nil {
 		return err
 	} else if !on {
 		return problem{http.StatusNotFound, "Your company has not turned this on."}
@@ -170,7 +165,7 @@ func (a *App) watchScreen(w http.ResponseWriter, r *http.Request, user db.User) 
 	}
 	var token string
 	for tries := 0; token == ""; tries++ {
-		if token = a.envs.readToken(ctx, user.ID, "screen"); token != "" {
+		if token = a.envs.on(user.ID).shelf.token(ctx, user.ID, "screen"); token != "" {
 			break
 		}
 		if tries > 30 || ctx.Err() != nil {
