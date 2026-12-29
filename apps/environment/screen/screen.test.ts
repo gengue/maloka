@@ -24,10 +24,10 @@ const display = (command: string, ...args: string[]) => execFileSync(command, ar
 
 function look(authorization = `Bearer ${token()}`, path = "/screen") {
   const socket = new WebSocket(`ws://127.0.0.1:6080${path}`, { headers: { authorization } });
-  const states: { control: "me" | "other" | null; chat: string | null }[] = [], picture: unknown[] = [];
-  socket.on("message", (d, binary) => (binary ? picture.push(d) : states.push(JSON.parse(String(d)))));
+  const states: { control: "me" | "other" | null; chat: string | null }[] = [];
+  socket.on("message", (d, binary) => binary || states.push(JSON.parse(String(d))));
   const open = new Promise((ok, no) => socket.on("open", ok).on("error", no));
-  return { socket, open, states, picture, state: () => states.at(-1)!, control: (control: boolean) => socket.send(JSON.stringify({ control })) };
+  return { socket, open, state: () => states.at(-1)!, control: (control: boolean) => socket.send(JSON.stringify({ control })) };
 }
 /** Goes through the greeting that a viewer's page does. */
 async function see(...all: Parameters<typeof look>) {

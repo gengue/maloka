@@ -10,7 +10,7 @@ services:
       RESTIC_PASSWORD: only-for-tests
       AWS_ACCESS_KEY_ID: tests
       AWS_SECRET_ACCESS_KEY: only-for-tests
-      ENVIRONMENT_IMAGES: "${ENVIRONMENT_IMAGES},${ENVIRONMENT_IMAGES}-screen,workspace-env:0.1.17"
+      ENVIRONMENT_IMAGES: "${ENVIRONMENT_IMAGES},workspace-env:0.1.17"
       GOOGLE_URL: http://llm:8090/google
       GOOGLE_CHAT_URL: http://llm:8090/google
       CLICKUP_URL: http://llm:8090/clickup
@@ -36,7 +36,6 @@ services:
     image: node:24-slim
     init: true
     command: ["node", "/test/llm.ts"]
-    environment: { DEBUG: "1" }
     volumes: ["./tests:/test:ro"]
     ports: ["127.0.0.1:${OUTSIDE_PORT:-48184}:8090"]
     networks: [main]
