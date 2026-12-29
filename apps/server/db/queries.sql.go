@@ -1353,14 +1353,15 @@ func (q *Queries) ComputerOf(ctx context.Context, sessionHash []byte) (LiveCompu
 
 const computerUsed = `-- name: ComputerUsed :one
 with c as (
-  select l.id, l.user_id from live_computers l where l.pass_hash = $1
+  select l.id, l.user_id from live_computers l join computers b on b.id = l.id where l.pass_hash = $1
+  for key share of b
 ), used as (
   update computers t set used_at = now() from c where t.id = c.id and (t.used_at is null or t.used_at < now() - interval '1 minute')
 )
 select c.user_id from c
 `
 
-// Written once a minute at most, like a key's.
+// Written once a minute at most and locked like a key.
 func (q *Queries) ComputerUsed(ctx context.Context, passHash []byte) (int64, error) {
 	row := q.db.QueryRow(ctx, computerUsed, passHash)
 	var user_id int64
@@ -3104,6 +3105,7 @@ func (q *Queries) KeepsFiles(ctx context.Context, arg KeepsFilesParams) (bool, e
 const keyUsed = `-- name: KeyUsed :one
 with k as (
   select a.id, a.account_id, a.author_id from api_keys a where a.token_hash = $1 and may_use(a.author_id, a.account_id)
+  for key share of a
 ), used as (
   update api_keys t set used_at = now() from k where t.id = k.id and (t.used_at is null or t.used_at < now() - interval '1 minute')
 )
@@ -3117,6 +3119,7 @@ type KeyUsedRow struct {
 
 // Whoever made the key has to be still allowed there.
 // That it was used is written once a minute at most: otherwise all calls with one key wait for each other.
+// The lock only waits for a removal that is under way, so that a removed key is refused.
 func (q *Queries) KeyUsed(ctx context.Context, tokenHash []byte) (KeyUsedRow, error) {
 	row := q.db.QueryRow(ctx, keyUsed, tokenHash)
 	var i KeyUsedRow

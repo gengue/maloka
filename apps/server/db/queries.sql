@@ -750,8 +750,10 @@ delete from api_keys where id = $1 and account_id = $2 returning name;
 -- name: KeyUsed :one
 -- Whoever made the key has to be still allowed there.
 -- That it was used is written once a minute at most: otherwise all calls with one key wait for each other.
+-- The lock only waits for a removal that is under way, so that a removed key is refused.
 with k as (
   select a.id, a.account_id, a.author_id from api_keys a where a.token_hash = $1 and may_use(a.author_id, a.account_id)
+  for key share of a
 ), used as (
   update api_keys t set used_at = now() from k where t.id = k.id and (t.used_at is null or t.used_at < now() - interval '1 minute')
 )
@@ -939,9 +941,10 @@ select * from live_computers where session_hash = $1;
 update computers set used_at = now() where id = (select l.id from live_computers l where l.key_hash = $1) returning *;
 
 -- name: ComputerUsed :one
--- Written once a minute at most, like a key's.
+-- Written once a minute at most and locked like a key.
 with c as (
-  select l.id, l.user_id from live_computers l where l.pass_hash = $1
+  select l.id, l.user_id from live_computers l join computers b on b.id = l.id where l.pass_hash = $1
+  for key share of b
 ), used as (
   update computers t set used_at = now() from c where t.id = c.id and (t.used_at is null or t.used_at < now() - interval '1 minute')
 )

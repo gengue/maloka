@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 )
 
 // A key and a computer's pass work on every call, and that they were used is written at most once a minute.
@@ -19,6 +20,8 @@ func TestUsedAt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	const rows = `insert into api_keys (account_id, author_id, name, token_hash) values (1, 1, 'k', sha256('used key')) on conflict do nothing;
+		insert into computers (user_id, name, pass_hash, key_hash) values (1, 'c', sha256('used pass'), sha256('used computer')) on conflict do nothing`
 	keyWorks := func() bool { _, err := a.q.KeyUsed(ctx, hash("used key")); return err == nil }
 	passWorks := func() bool { _, err := a.q.ComputerUsed(ctx, hash("used pass")); return err == nil }
 	for _, one := range []struct {
@@ -31,8 +34,7 @@ func TestUsedAt(t *testing.T) {
 	} {
 		exec("truncate users restart identity cascade")
 		exec("insert into users (email, name) values ('used@example.test', 'Ana')")
-		exec("insert into api_keys (account_id, author_id, name, token_hash) values (1, 1, 'k', sha256('used key'))")
-		exec("insert into computers (user_id, name, pass_hash, key_hash) values (1, 'c', sha256('used pass'), sha256('used computer'))")
+		exec(rows)
 		// The row's version changes with each write.
 		version := func() (is string, fresh bool) {
 			t.Helper()
@@ -57,6 +59,33 @@ func TestUsedAt(t *testing.T) {
 		exec("update users set disabled_at = null")
 		if !one.works() {
 			t.Error(one.table, "does not work again")
+		}
+		// A call that comes while its row is being deleted waits, and is refused.
+		for _, before := range []string{"now()", "null"} {
+			exec("update " + one.table + " set used_at = " + before)
+			tx, err := a.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(ctx)
+			if _, err := tx.Exec(ctx, "delete from "+one.table); err != nil {
+				t.Fatal(err)
+			}
+			answer := make(chan bool, 1)
+			go func() { answer <- one.works() }()
+			waits := false
+			for end := time.Now().Add(5 * time.Second); !waits && len(answer) == 0 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+				if err := a.pool.QueryRow(ctx, "select exists (select from pg_locks where not granted)").Scan(&waits); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if works := <-answer; works || !waits {
+				t.Errorf("%s used at %s, while it is deleted: works %v, waits %v", one.table, before, works, waits)
+			}
+			exec(rows)
 		}
 		exec(one.ends)
 		if one.works() {
