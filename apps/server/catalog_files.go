@@ -30,7 +30,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	items, err := e.q.CatalogFor(ctx, id)
+	items, err := e.q.CatalogFor(ctx, db.CatalogForParams{UserID: id})
 	if err != nil {
 		return err
 	}

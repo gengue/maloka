@@ -142,25 +142,9 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 		CanPublish bool   `json:"canPublish"`
 		Role       string `json:"role"`
 	}
-	rows, err := a.q.CatalogFor(ctx, user.ID)
+	rows, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID, Everything: edits(who)}) // also what belongs to groups they are not in
 	if err != nil {
 		return err
-	}
-	if edits(who) {
-		// They also see what belongs to groups they are not in.
-		seen := map[int64]bool{}
-		for _, i := range rows {
-			seen[i.ID] = true
-		}
-		all, err := a.q.Catalog(ctx)
-		if err != nil {
-			return err
-		}
-		for _, i := range all {
-			if !seen[i.ID] {
-				rows = append(rows, db.CatalogForRow(i))
-			}
-		}
 	}
 	open, err := setting[bool](ctx, a.q, openMarket)
 	if err != nil {
