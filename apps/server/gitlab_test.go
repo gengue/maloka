@@ -6,13 +6,11 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/cgi"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -96,16 +94,8 @@ func fakeGitLab(t *testing.T) (site string) {
 		}
 		(&cgi.Handler{Path: filepath.Join(git("--exec-path"), "git-http-backend"), Env: []string{"GIT_PROJECT_ROOT=" + repos, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=" + who(r)}}).ServeHTTP(w, r)
 	})
-	server := httptest.NewUnstartedServer(m)
 	const name = "git.localhost" // glab uses no proxy for localhost
-	cert, ca := testCert(t, name)
-	server.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
-	server.StartTLS()
-	t.Cleanup(server.Close)
-	roots := x509.NewCertPool()
-	roots.AddCert(ca)
-	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
-	at := server.Listener.Addr().String()
+	at := "127.0.0.1" + strings.TrimPrefix(serveTLS(t, name, m.ServeHTTP), "https://"+name)
 	way := http.DefaultTransport.(*http.Transport)
 	dial := way.DialContext
 	t.Cleanup(func() { way.DialContext = dial })

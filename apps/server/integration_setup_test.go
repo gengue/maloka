@@ -40,7 +40,7 @@ func newApp(ctx context.Context, shared string) *App {
 	a.auth = &Auth{Config: config, q: a.q, provider: provider(os.Getenv("INTEG_SIM") + "/dcr")}
 	a.envs = newEnvironments(config, a.q)
 	a.envs.own.docker = &docker.Client{HTTP: &http.Client{Transport: noDocker{}}} // the tests start no environments
-	a.envs.authorities = []byte("test")                                           // NEW
+	a.envs.authorities = []byte("test")
 	return a
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"strings"
 	"testing"
@@ -13,13 +14,7 @@ import (
 )
 
 type catalogSeen struct {
-	Items []struct {
-		ID, Revision            int64
-		Slug, Role, Kind, Body  string
-		Private, Everyone, Mine bool
-		CanPublish              bool
-		GroupID                 *int64
-	}
+	Items     []marketItem
 	Proposals []struct {
 		ID, ItemID        int64
 		Slug, State, Note string
@@ -47,12 +42,11 @@ func (p *tester) must(t *testing.T, want int, method, path string, in any) {
 // item is what this person sees of one, and an empty one if they do not see it.
 func (p *tester) item(t *testing.T, slug string) string {
 	t.Helper()
-	for _, i := range p.catalog(t).Items {
-		if i.Slug == slug || i.Private && strings.HasPrefix(i.Slug, slug+"-") {
-			return fmt.Sprintf("%s private=%t mine=%t", i.Role, i.Private, i.Mine)
-		}
+	i := p.market(t, slug)
+	if i.ID == 0 {
+		return ""
 	}
-	return ""
+	return fmt.Sprintf("%s private=%t mine=%t", i.Role, i.Private, i.Mine)
 }
 
 func written(kind, slug string, more map[string]any) map[string]any {
@@ -60,9 +54,7 @@ func written(kind, slug string, more map[string]any) map[string]any {
 	if kind == "routine" {
 		in["schedule"] = map[string]any{"type": "webhook"}
 	}
-	for key, value := range more {
-		in[key] = value
-	}
+	maps.Copy(in, more)
 	return in
 }
 
@@ -75,16 +67,11 @@ func checkTeamLeaves(t *testing.T, a *App, ana, bruno, carla *tester) {
 	if _, err := a.pool.Exec(ctx, "insert into group_members (group_id, user_id, editor) values ($1, $2, true), ($1, $3, false)", team, bruno.id, carla.id); err != nil {
 		t.Fatal(err)
 	}
-	ours := func(more map[string]any) map[string]any {
-		in := map[string]any{"groupId": team}
-		for key, value := range more {
-			in[key] = value
-		}
-		return in
-	}
 	add := func(who *tester, kind, slug string, more map[string]any) {
 		t.Helper()
-		who.must(t, 204, "POST", "/company/catalog", written(kind, slug, ours(more)))
+		in := written(kind, slug, more)
+		in["groupId"] = team
+		who.must(t, 204, "POST", "/company/catalog", in)
 	}
 	add(bruno, "skill", "knots", nil)
 	add(bruno, "bot", "pilot", map[string]any{"everyone": true, "needs": []string{"knots"}})
@@ -94,45 +81,27 @@ func checkTeamLeaves(t *testing.T, a *App, ana, bruno, carla *tester) {
 	add(carla, "skill", "knots", map[string]any{"body": "two"}) // so does this change
 	add(carla, "bot", "idea", map[string]any{"body": "two"})
 	add(ana, "bot", "closed", nil) // the team's, and then only ana's
-	for _, i := range ana.catalog(t).Items {
-		if i.Slug == "closed" {
-			ana.must(t, 204, "PUT", fmt.Sprintf("/company/catalog/%d/people", i.ID), map[string]any{"private": true, "people": []map[string]any{{"email": "ana@example.test", "role": "own"}}})
-		}
-	}
+	ana.must(t, 204, "PUT", fmt.Sprintf("/company/catalog/%d/people", ana.market(t, "closed").ID), map[string]any{"private": true, "people": []map[string]any{{"email": "ana@example.test", "role": "own"}}})
 	// Another is proposed to everyone from there, and is not only the team's afterwards.
 	add(ana, "bot", "ferry", nil)
-	for _, i := range ana.catalog(t).Items {
-		if i.Slug == "ferry" {
-			at := fmt.Sprintf("/company/catalog/%d", i.ID)
-			ana.must(t, 204, "PUT", at+"/people", map[string]any{"private": true, "people": []map[string]any{{"email": "bruno@example.test", "role": "own"}}})
-			bruno.must(t, 204, "POST", at+"/propose", nil)
-		}
-	}
+	at := fmt.Sprintf("/company/catalog/%d", ana.market(t, "ferry").ID)
+	ana.must(t, 204, "PUT", at+"/people", map[string]any{"private": true, "people": []map[string]any{{"email": "bruno@example.test", "role": "own"}}})
+	bruno.must(t, 204, "POST", at+"/propose", nil)
 	for _, p := range ana.catalog(t).Proposals {
 		if p.Slug == "ferry" && p.State == "proposed" {
 			ana.must(t, 204, "POST", fmt.Sprintf("/company/revisions/%d/publish", p.ID), nil)
 		}
 	}
-	for _, i := range ana.catalog(t).Items {
-		if i.Slug == "ferry" && (i.Private || i.GroupID != nil) {
-			t.Error("not everyone's:", i)
-		}
+	if i := ana.market(t, "ferry"); i.ID == 0 || i.Private || i.GroupID != nil {
+		t.Error("not everyone's:", i)
 	}
 	add(bruno, "context", "context", map[string]any{"body": "Harbor rules."})
 	add(bruno, "bot", "gone", nil)
-	for _, i := range bruno.catalog(t).Items {
-		if i.Slug == "gone" {
-			bruno.must(t, 204, "DELETE", fmt.Sprintf("/company/catalog/%d", i.ID), nil)
-		}
-	}
+	bruno.must(t, 204, "DELETE", fmt.Sprintf("/company/catalog/%d", bruno.market(t, "gone").ID), nil)
 	// One that ana has shared with the team.
 	ana.must(t, 204, "POST", "/company/catalog", written("bot", "lent", map[string]any{"private": true}))
-	for _, i := range ana.catalog(t).Items {
-		if strings.HasPrefix(i.Slug, "lent-") {
-			ana.must(t, 204, "PUT", fmt.Sprintf("/company/catalog/%d/people", i.ID), map[string]any{"private": true,
-				"people": []map[string]any{{"email": "ana@example.test", "role": "own"}, {"groupId": team, "role": "edit", "given": true}}})
-		}
-	}
+	ana.must(t, 204, "PUT", fmt.Sprintf("/company/catalog/%d/people", ana.market(t, "lent").ID), map[string]any{"private": true,
+		"people": []map[string]any{{"email": "ana@example.test", "role": "own"}, {"groupId": team, "role": "edit", "given": true}}})
 
 	ana.must(t, 204, "DELETE", fmt.Sprintf("/company/admin/groups/%d", team), nil)
 
@@ -173,12 +142,8 @@ func checkTeamLeaves(t *testing.T, a *App, ana, bruno, carla *tester) {
 	if got := bruno.item(t, "closed"); got != "" {
 		t.Error("the team sees what was only for ana:", got)
 	}
-	for _, i := range bruno.catalog(t).Items {
-		if i.Slug == "pilot" {
-			// For everyone, it would lack its skill.
-			ana.must(t, 409, "PUT", fmt.Sprintf("/company/catalog/%d/people", i.ID), map[string]any{"private": false, "people": []map[string]any{}})
-		}
-	}
+	// For everyone, it would lack its skill.
+	ana.must(t, 409, "PUT", fmt.Sprintf("/company/catalog/%d/people", bruno.market(t, "pilot").ID), map[string]any{"private": false, "people": []map[string]any{}})
 	// It is still theirs to change, with the skill that it had.
 	bruno.must(t, 204, "POST", "/company/catalog", written("bot", "pilot", map[string]any{"needs": []string{"knots"}, "body": "two"}))
 	carla.must(t, 409, "POST", "/company/catalog", written("bot", "pilot", nil))
@@ -198,13 +163,8 @@ func checkProposePrivate(t *testing.T, a *App, ana, bruno, carla, dora *tester) 
 			t.Error("something private waits for a review that nobody asked for")
 		}
 	}
-	var id int64
-	var slug string
-	for _, i := range bruno.catalog(t).Items {
-		if strings.HasPrefix(i.Slug, "compass-") {
-			id, slug = i.ID, i.Slug
-		}
-	}
+	i := bruno.market(t, "compass")
+	id, slug := i.ID, i.Slug
 	at := fmt.Sprintf("/company/catalog/%d", id)
 	share := func(private bool, who *tester) (int, []byte) {
 		return who.do(t, "PUT", at+"/people", map[string]any{"private": private, "people": []map[string]any{

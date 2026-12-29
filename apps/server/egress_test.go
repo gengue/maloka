@@ -10,13 +10,11 @@ func TestPublic(t *testing.T) {
 		"93.184.216.34": true, "2606:2800:220:1::1": true,
 		"127.0.0.1": false, "10.213.0.3": false, "172.17.0.1": false, "192.168.1.1": false, "169.254.169.254": false, "100.100.1.1": false,
 		"0.0.0.0": false, "::1": false, "fd00::1": false, "fe80::1": false, "64:ff9b::a00:1": false, "224.0.0.1": false, "255.255.255.255": false,
+		"::ffff:10.0.0.1": false,
 	} {
 		if got := public(netip.MustParseAddr(address).Unmap()); got != want {
 			t.Errorf("%s: %v", address, got)
 		}
-	}
-	if public(netip.MustParseAddr("::ffff:10.0.0.1").Unmap()) {
-		t.Error("an inside address written as IPv6 got through")
 	}
 }
 

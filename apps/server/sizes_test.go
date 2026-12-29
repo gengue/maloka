@@ -27,8 +27,6 @@ func TestASizeFitsItsServer(t *testing.T) {
 
 // checkSizes: a team gives Power to its people, and what is set for one person wins.
 func checkSizes(t *testing.T, a *App, ana, bruno *tester) {
-	a.Normal = Size{4, 2, 20}
-	a.envs.Normal = a.Normal
 	a.envs.own.at = serverState{CPUs: 8, Arch: runtime.GOARCH}
 	ctx := context.Background()
 	var team int64

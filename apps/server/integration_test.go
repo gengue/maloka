@@ -748,26 +748,29 @@ func TestProfile(t *testing.T) {
 	}
 }
 
+// serveTLS starts a server at this name, which is this computer, with a certificate that the server's own requests trust.
+func serveTLS(t *testing.T, name string, h http.HandlerFunc) string {
+	s := httptest.NewUnstartedServer(h)
+	cert, ca := testCert(t, name)
+	s.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	s.StartTLS()
+	t.Cleanup(s.Close)
+	way := http.DefaultTransport.(*http.Transport)
+	if way.TLSClientConfig == nil || way.TLSClientConfig.RootCAs == nil {
+		way.TLSClientConfig = &tls.Config{RootCAs: x509.NewCertPool()}
+	}
+	way.TLSClientConfig.RootCAs.AddCert(ca)
+	return fmt.Sprintf("https://%s:%d", name, s.Listener.Addr().(*net.TCPAddr).Port)
+}
+
 func must[T any](v T, _ error) T { return v }
 
 func checkProgram(t *testing.T, a *App, ana, bruno *tester, add func(*testing.T, map[string]any)) {
 	arrived := make(chan string, 10)
-	api := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	at := serveTLS(t, "localhost", func(w http.ResponseWriter, r *http.Request) {
 		arrived <- r.Header.Get("Authorization")
-		if r.URL.Path == "/away" {
-			http.Redirect(w, r, "https://example.com/", http.StatusFound)
-			return
-		}
 		fmt.Fprint(w, "hello, you sent ", r.Header.Get("Authorization"))
-	}))
-	cert, ca := testCert(t, "localhost")
-	api.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
-	api.StartTLS()
-	defer api.Close()
-	roots := x509.NewCertPool()
-	roots.AddCert(ca)
-	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
-	at := fmt.Sprintf("https://localhost:%d", api.Listener.Addr().(*net.TCPAddr).Port)
+	})
 	add(t, map[string]any{"kind": "cli", "title": "Tool", "url": at, "access": "key", "env": "TOOL_TOKEN"})
 	for _, p := range []*tester{ana, bruno} {
 		if status, out := p.do(t, "PUT", fmt.Sprintf("/company/connectors/%d/key", p.find(t, "Tool").ID), map[string]string{"key": "secret-of-" + p.name + "-123456"}); status/100 != 2 {
@@ -834,18 +837,10 @@ func (p *tester) upload(t *testing.T, method, path string, form any, files map[s
 func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	ctx := context.Background()
 	arrived := make(chan string, 10)
-	api := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	at := serveTLS(t, "localhost", func(w http.ResponseWriter, r *http.Request) {
 		arrived <- r.Header.Get("Authorization")
 		fmt.Fprint(w, "you sent ", r.Header.Get("Authorization"), " ", r.URL.RawQuery)
-	}))
-	cert, ca := testCert(t, "localhost")
-	api.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
-	api.StartTLS()
-	defer api.Close()
-	roots := x509.NewCertPool()
-	roots.AddCert(ca)
-	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
-	at := fmt.Sprintf("https://localhost:%d", api.Listener.Addr().(*net.TCPAddr).Port)
+	})
 
 	about := "name: Tide tool\nsign-in: account\nenv: TIDE_TOKEN\nhosts: [" + at + "/graph, " + at + "/me]\nsettings: {TOOL_PLACE: \"it's here\"}\n" +
 		"oauth:\n  authorize: " + sim + "/manual/authorize\n  token: " + sim + "/manual/token\n  exchange: {address: " + sim + "/exchange, renew: " + sim + "/exchange/renew, key: own_key}\n"
@@ -868,21 +863,21 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 
 	// Without its catalog nobody has it. Before one signs in, it says what is missing.
 	root := func(p *tester) string { return a.envs.shared(p.id, "catalog") }
-	run := func(p *tester) string {
+	run := func(p *tester, command string) string {
 		t.Helper()
 		if err := a.envs.WriteCatalog(ctx, p.id); err != nil {
 			t.Fatal(err)
 		}
-		raw, err := os.ReadFile(root(p) + "/bin/tide")
+		raw, err := os.ReadFile(root(p) + "/bin/" + command)
 		if err != nil {
 			return err.Error()
 		}
 		// What runs in an environment has the catalog at /catalog.
 		script := strings.ReplaceAll(string(raw), "/catalog/", root(p)+"/")
-		out, _ := exec.Command("sh", "-c", script, "tide", "high").CombinedOutput()
+		out, _ := exec.Command("sh", "-c", script, command, "high").CombinedOutput()
 		return strings.TrimSpace(string(out))
 	}
-	if out := run(bruno); !strings.Contains(out, "is not connected") {
+	if out := run(bruno, "tide"); !strings.Contains(out, "is not connected") {
 		t.Error(out)
 	}
 	stranger := counts()["exchange"]
@@ -890,13 +885,13 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	if counts()["exchange"] != stranger+1 {
 		t.Error("its own key was not asked for")
 	}
-	if out := run(bruno); out != "high it's here held-for-tide-by-the-workspace" {
+	if out := run(bruno, "tide"); out != "high it's here held-for-tide-by-the-workspace" {
 		t.Error(out)
 	}
 	if raw, _ := os.ReadFile(root(bruno) + "/skills/program-tide-tool/SKILL.md"); !strings.Contains(string(raw), "Run tide_linux now.") {
 		t.Error(string(raw))
 	}
-	run(ana)
+	run(ana, "tide")
 	one, _ := os.Stat(root(ana) + "/programs/tide")
 	other, _ := os.Stat(root(bruno) + "/programs/tide")
 	if !os.SameFile(one, other) {
@@ -960,7 +955,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	if status, out := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", c.ID), nil, files); status/100 != 2 {
 		t.Error(status, out)
 	}
-	if out := run(bruno); out != "second" {
+	if out := run(bruno, "tide"); out != "second" {
 		t.Error(out)
 	}
 	files["program.yaml"] = strings.Replace(about, "/exchange,", "/elsewhere,", 1)
@@ -1006,22 +1001,13 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 			t.Fatal(status, out)
 		}
 	}
-	runs := func(command string) string {
-		t.Helper()
-		if err := a.envs.WriteCatalog(ctx, bruno.id); err != nil {
-			t.Fatal(err)
-		}
-		raw, _ := os.ReadFile(root(bruno) + "/bin/" + command)
-		out, _ := exec.Command("sh", "-c", strings.ReplaceAll(string(raw), "/catalog/", root(bruno)+"/")).CombinedOutput()
-		return strings.TrimSpace(string(out))
-	}
 	enter(sim + "/exchange?place=trial")
 	before := counts()["exchange"]
 	bruno.signIn(t, "Tide tool")
 	if !bruno.find(t, "Tide tool Trial").Ready || counts()["exchange"] != before+2 {
 		t.Error("not connected to both, each with its key")
 	}
-	if one, other := runs("tide"), runs("tide-trial"); one != "it's here held-for-tide-by-the-workspace" || other != "trial held-for-tide-trial-by-the-workspace" {
+	if one, other := run(bruno, "tide"), run(bruno, "tide-trial"); one != "it's here held-for-tide-by-the-workspace" || other != "trial held-for-tide-trial-by-the-workspace" {
 		t.Error(one, "|", other)
 	}
 	for _, c := range []struct {
@@ -1039,8 +1025,8 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	}
 	first := bruno.find(t, "Tide tool")
 	files["tide_linux.sh"] = "#!/bin/sh\necho \"new $TOOL_PLACE\"\n"
-	if status, out := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", first.ID), nil, files); status/100 != 2 || runs("tide") != "new it's here" || runs("tide-trial") != "new trial" {
-		t.Error("a new version for both:", status, out, runs("tide"), runs("tide-trial"))
+	if status, out := ana.upload(t, "PUT", fmt.Sprintf("/company/admin/tools/%d", first.ID), nil, files); status/100 != 2 || run(bruno, "tide") != "new it's here" || run(bruno, "tide-trial") != "new trial" {
+		t.Error("a new version for both:", status, out, run(bruno, "tide"), run(bruno, "tide-trial"))
 	}
 
 	// Its environments can change with the same client, if the administrator knows that people connect again where it changed.
@@ -1052,7 +1038,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	if got := []int{change(about, false), change(about, true)}; !slices.Equal(got, []int{428, 204}) {
 		t.Error("an environment less:", got)
 	}
-	if runs("tide-trial") != "" || !bruno.find(t, "Tide tool").Ready {
+	if !strings.Contains(run(bruno, "tide-trial"), "no such file") || !bruno.find(t, "Tide tool").Ready {
 		t.Error("the one that stays is not as it was")
 	}
 	if got := []int{change(more(sim+"/exchange?place=trial"), false), change(more(sim+"/exchange?place=trial"), true)}; !slices.Equal(got, []int{428, 204}) {
@@ -1088,7 +1074,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 		t.Error("a sign-in from before the change is kept:", err)
 	}
 	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", first.ID), nil)
-	if out := runs("tide-trial"); out != "" {
+	if out := run(bruno, "tide-trial"); !strings.Contains(out, "no such file") {
 		t.Error("the other environment is still there:", out)
 	}
 
@@ -1102,12 +1088,12 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 		t.Error("an environment was removed alone:", status)
 	}
 	bruno.signIn(t, "Tide tool")
-	if bruno.find(t, "Tide tool Trial").Ready || !strings.Contains(runs("tide-trial"), "Tide tool Trial is not connected") {
+	if bruno.find(t, "Tide tool Trial").Ready || !strings.Contains(run(bruno, "tide-trial"), "Tide tool Trial is not connected") {
 		t.Error("connected where it was refused")
 	}
 	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", bruno.find(t, "Tide tool").ID), nil)
 
-	if out := run(bruno); !strings.Contains(out, "no such file") {
+	if out := run(bruno, "tide"); !strings.Contains(out, "no such file") {
 		t.Error(out)
 	}
 	if _, err := os.Stat(root(bruno) + "/programs/tide"); err == nil {
@@ -1135,20 +1121,7 @@ func checkToolUpdates(t *testing.T, a *App, ana, bruno *tester) {
 	var content atomic.Pointer[any] // what is at the address, or the status it answers
 	var sent atomic.Int32
 	leaked := make(chan string, 100)
-	serve := func(h http.HandlerFunc) string {
-		s := httptest.NewUnstartedServer(h)
-		cert, ca := testCert(t, "localhost")
-		s.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
-		s.StartTLS()
-		t.Cleanup(s.Close)
-		way := http.DefaultTransport.(*http.Transport)
-		if way.TLSClientConfig == nil || way.TLSClientConfig.RootCAs == nil {
-			way.TLSClientConfig = &tls.Config{RootCAs: x509.NewCertPool()}
-		}
-		way.TLSClientConfig.RootCAs.AddCert(ca)
-		return fmt.Sprintf("https://localhost:%d", s.Listener.Addr().(*net.TCPAddr).Port)
-	}
-	storage := serve(func(w http.ResponseWriter, r *http.Request) {
+	storage := serveTLS(t, "localhost", func(w http.ResponseWriter, r *http.Request) {
 		leaked <- r.Header.Get("Authorization")
 		now := *content.Load()
 		if status, ok := now.(int); ok {
@@ -1165,7 +1138,7 @@ func checkToolUpdates(t *testing.T, a *App, ana, bruno *tester) {
 		sent.Add(1)
 		w.Write(raw)
 	})
-	at := serve(func(w http.ResponseWriter, r *http.Request) {
+	at := serveTLS(t, "localhost", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer download-key" {
 			w.WriteHeader(http.StatusForbidden)
 			return
