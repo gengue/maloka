@@ -50,7 +50,7 @@ func contextFor(user db.User, members []db.MembersRow, texts []string, files boo
 	}
 	memory := "What you learned about them in earlier chats is in " + memoryFile + "; read it if you do not have it in front of you. " +
 		"When you learn something lasting that will help in later chats (what they work on, how they like things, decisions, names), add it there in one short line, without asking. " +
-		"Correct what is no longer true. Never write passwords or keys in it."
+		"Correct what is no longer true. Keep it under 40 lines: before you add to a longer one, join what belongs together and take out what is over. Never write passwords or keys in it."
 	if user.Space {
 		about = []string{"You are shared by a team, in a space called \"" + user.Name + "\". Each message starts with the name of who writes it. The team:", ""}
 		for _, m := range members {

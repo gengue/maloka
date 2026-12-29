@@ -352,6 +352,7 @@ export type SharedNote = {
   /** Or the chat group that it comes from, and then the source is the message. */
   author: string;
   source: string;
+  /** When it was said, not when it was read. */
   at: string;
   /** The note that contradicts it, until someone keeps one of the two. */
   against: number | null;

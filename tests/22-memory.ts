@@ -34,6 +34,7 @@ const live = () => sql("select text from notes where ended_at is null order by i
 const until = async (is) => { for (let i = 0; i < 40; i++) { if (is()) return true; await new Promise((r) => setTimeout(r, 250)); } return false; };
 const began = Date.now();
 check("a note is saved for the team, and nobody waits for a model", tell("bruno", "The red ship leaves on Monday") === "Saved for Sail team." && live().length === 1 && Date.now() - began < 3000);
+check("it is known that an assistant saved it", sql("select by_assistant from notes") === "t");
 check("it gets its meaning afterwards", await until(() => sql("select count(*) from notes where meaning is not null") === "1"));
 check("in the chat it works too", (await chat.ask(`CALL execute ${JSON.stringify({ code: `return await tools.memory.recall({query: "red ship"})` })}`)).text.includes("leaves on Monday"));
 check("a colleague finds it, with who and when", /leaves on Monday \(note \d+, for Sail team, by .+, \d{4}-/.test(call("carla", "recall", { query: "when does the red vessel go" })));

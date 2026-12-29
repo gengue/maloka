@@ -207,7 +207,7 @@ func (q *Queries) AddFeedbackImage(ctx context.Context, arg AddFeedbackImagePara
 }
 
 const addHeardNote = `-- name: AddHeardNote :one
-insert into notes (text, author_id, listened_id, source, until) values ($1, $2, $3, $4, $5) returning id
+insert into notes (text, author_id, listened_id, source, until, said_at) values ($1, $2, $3, $4, $5, $6) returning id
 `
 
 type AddHeardNoteParams struct {
@@ -216,6 +216,7 @@ type AddHeardNoteParams struct {
 	ListenedID *int64      `json:"listenedId"`
 	Source     string      `json:"source"`
 	Until      pgtype.Date `json:"until"`
+	SaidAt     time.Time   `json:"saidAt"`
 }
 
 func (q *Queries) AddHeardNote(ctx context.Context, arg AddHeardNoteParams) (int64, error) {
@@ -225,6 +226,7 @@ func (q *Queries) AddHeardNote(ctx context.Context, arg AddHeardNoteParams) (int
 		arg.ListenedID,
 		arg.Source,
 		arg.Until,
+		arg.SaidAt,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -351,17 +353,23 @@ func (q *Queries) AddKey(ctx context.Context, arg AddKeyParams) error {
 }
 
 const addNote = `-- name: AddNote :one
-insert into notes (group_id, text, author_id) values ($1, $2, $3) returning id
+insert into notes (group_id, text, author_id, by_assistant) values ($1, $2, $3, $4) returning id
 `
 
 type AddNoteParams struct {
-	GroupID  *int64 `json:"groupId"`
-	Text     string `json:"text"`
-	AuthorID int64  `json:"authorId"`
+	GroupID     *int64 `json:"groupId"`
+	Text        string `json:"text"`
+	AuthorID    int64  `json:"authorId"`
+	ByAssistant bool   `json:"byAssistant"`
 }
 
 func (q *Queries) AddNote(ctx context.Context, arg AddNoteParams) (int64, error) {
-	row := q.db.QueryRow(ctx, addNote, arg.GroupID, arg.Text, arg.AuthorID)
+	row := q.db.QueryRow(ctx, addNote,
+		arg.GroupID,
+		arg.Text,
+		arg.AuthorID,
+		arg.ByAssistant,
+	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -2174,44 +2182,6 @@ func (q *Queries) Groups(ctx context.Context) ([]Group, error) {
 	return items, nil
 }
 
-const heardNotes = `-- name: HeardNotes :many
-select n.id, n.text, n.created_at, n.found_at from notes n where n.listened_id is not null and n.ended_at is null
-  and not exists (select 1 from notes o where o.ended_at is null and (o.id = n.against or o.against = n.id)) order by n.id
-`
-
-type HeardNotesRow struct {
-	ID        int64      `json:"id"`
-	Text      string     `json:"text"`
-	CreatedAt time.Time  `json:"createdAt"`
-	FoundAt   *time.Time `json:"foundAt"`
-}
-
-// Without those of an open contradiction: which one goes is for a person to say.
-func (q *Queries) HeardNotes(ctx context.Context) ([]HeardNotesRow, error) {
-	rows, err := q.db.Query(ctx, heardNotes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []HeardNotesRow{}
-	for rows.Next() {
-		var i HeardNotesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Text,
-			&i.CreatedAt,
-			&i.FoundAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const holdMarket = `-- name: HoldMarket :exec
 select pg_advisory_xact_lock_shared(19)
 `
@@ -2597,6 +2567,16 @@ func (q *Queries) KeepOnUserIDs(ctx context.Context) ([]int64, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const keepRival = `-- name: KeepRival :exec
+update notes set kept_at = now() where ended_at is null and (against = $1::bigint or id = (select o.against from notes o where o.id = $1))
+`
+
+// Of two that contradict each other, who takes one away chooses the other.
+func (q *Queries) KeepRival(ctx context.Context, gone int64) error {
+	_, err := q.db.Exec(ctx, keepRival, gone)
+	return err
 }
 
 const keepsFiles = `-- name: KeepsFiles :one
@@ -3075,6 +3055,45 @@ func (q *Queries) LockUser(ctx context.Context, id int64) error {
 	return err
 }
 
+const looseNotes = `-- name: LooseNotes :many
+select n.id, n.text, greatest(n.said_at, n.kept_at)::timestamptz as said_at, n.found_at from notes n
+where n.ended_at is null and n.group_id is null and (n.listened_id is not null or n.by_assistant)
+  and not exists (select 1 from notes o where o.ended_at is null and (o.id = n.against or o.against = n.id)) order by n.id
+`
+
+type LooseNotesRow struct {
+	ID      int64      `json:"id"`
+	Text    string     `json:"text"`
+	SaidAt  time.Time  `json:"saidAt"`
+	FoundAt *time.Time `json:"foundAt"`
+}
+
+// The company's that nobody wrote by hand. Without those of an open contradiction: which one goes is for a person to say.
+func (q *Queries) LooseNotes(ctx context.Context) ([]LooseNotesRow, error) {
+	rows, err := q.db.Query(ctx, looseNotes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LooseNotesRow{}
+	for rows.Next() {
+		var i LooseNotesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Text,
+			&i.SaidAt,
+			&i.FoundAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const loseItem = `-- name: LoseItem :exec
 delete from installs n where n.item_id = $1 and exists (select from catalog_items i where i.id = n.item_id and i.private)
   and not exists (select from item_people p where p.item_id = n.item_id
@@ -3320,7 +3339,7 @@ func (q *Queries) NoPlaceAlwaysOn(ctx context.Context, arg NoPlaceAlwaysOnParams
 }
 
 const noteFor = `-- name: NoteFor :one
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by, n.listened_id, n.source, n.until, n.found_at, n.against from notes n
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by, n.listened_id, n.source, n.until, n.found_at, n.against, n.said_at, n.kept_at, n.by_assistant from notes n
 where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $2))
 `
 
@@ -3347,31 +3366,35 @@ func (q *Queries) NoteFor(ctx context.Context, arg NoteForParams) (Note, error) 
 		&i.Until,
 		&i.FoundAt,
 		&i.Against,
+		&i.SaidAt,
+		&i.KeptAt,
+		&i.ByAssistant,
 	)
 	return i, err
 }
 
 const notesFor = `-- name: NotesFor :many
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
   coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
 from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
 where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
-order by n.id desc
+order by n.said_at desc, n.id desc
 `
 
 type NotesForRow struct {
-	ID         int64     `json:"id"`
-	GroupID    *int64    `json:"groupId"`
-	Text       string    `json:"text"`
-	Meaning    []byte    `json:"meaning"`
-	AuthorID   int64     `json:"authorId"`
-	CreatedAt  time.Time `json:"createdAt"`
-	Author     string    `json:"author"`
-	Role       string    `json:"role"`
-	ListenedID *int64    `json:"listenedId"`
-	Source     string    `json:"source"`
-	Against    *int64    `json:"against"`
-	Before     string    `json:"before"`
+	ID         int64      `json:"id"`
+	GroupID    *int64     `json:"groupId"`
+	Text       string     `json:"text"`
+	Meaning    []byte     `json:"meaning"`
+	AuthorID   int64      `json:"authorId"`
+	SaidAt     time.Time  `json:"saidAt"`
+	KeptAt     *time.Time `json:"keptAt"`
+	Author     string     `json:"author"`
+	Role       string     `json:"role"`
+	ListenedID *int64     `json:"listenedId"`
+	Source     string     `json:"source"`
+	Against    *int64     `json:"against"`
+	Before     string     `json:"before"`
 }
 
 // What an account may see: the company's, and those of the teams it is in now.
@@ -3390,7 +3413,8 @@ func (q *Queries) NotesFor(ctx context.Context, userID int64) ([]NotesForRow, er
 			&i.Text,
 			&i.Meaning,
 			&i.AuthorID,
-			&i.CreatedAt,
+			&i.SaidAt,
+			&i.KeptAt,
 			&i.Author,
 			&i.Role,
 			&i.ListenedID,
@@ -4406,8 +4430,9 @@ func (q *Queries) RemoveNotice(ctx context.Context, arg RemoveNoticeParams) erro
 }
 
 const removedNotes = `-- name: RemovedNotes :many
-select n.id, n.text, n.ended_at, l.name from notes n join listened l on l.id = n.listened_id
-where n.ended_at is not null and n.replaced_by is null order by n.ended_at desc, n.id desc limit 200
+select n.id, n.text, n.ended_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as name
+from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
+where n.ended_at is not null and n.replaced_by is null and n.group_id is null and (n.listened_id is not null or n.by_assistant) order by n.ended_at desc, n.id desc limit 200
 `
 
 type RemovedNotesRow struct {
@@ -4417,7 +4442,7 @@ type RemovedNotesRow struct {
 	Name    string     `json:"name"`
 }
 
-// Of the groups, those that were taken away and did not give way to another.
+// Of the same, those that were taken away and did not give way to another.
 func (q *Queries) RemovedNotes(ctx context.Context) ([]RemovedNotesRow, error) {
 	rows, err := q.db.Query(ctx, removedNotes)
 	if err != nil {

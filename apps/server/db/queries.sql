@@ -945,11 +945,11 @@ where c.id = $1 or c.part_of = $1 order by c.part_of nulls first, c.id;
 
 -- name: NotesFor :many
 -- What an account may see: the company's, and those of the teams it is in now.
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
   coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
 from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
 where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
-order by n.id desc;
+order by n.said_at desc, n.id desc;
 
 -- name: NoteFor :one
 -- Also one that was deleted, so that it can come back.
@@ -960,10 +960,10 @@ where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from
 select count(*) from notes where author_id = $1 and listened_id is null and created_at > now() - interval '1 hour';
 
 -- name: AddNote :one
-insert into notes (group_id, text, author_id) values ($1, $2, $3) returning id;
+insert into notes (group_id, text, author_id, by_assistant) values ($1, $2, $3, $4) returning id;
 
 -- name: AddHeardNote :one
-insert into notes (text, author_id, listened_id, source, until) values ($1, $2, $3, $4, $5) returning id;
+insert into notes (text, author_id, listened_id, source, until, said_at) values ($1, $2, $3, $4, $5, $6) returning id;
 
 -- name: SetMeaning :exec
 update notes set meaning = $2 where id = $1;
@@ -979,6 +979,10 @@ update notes set ended_at = null, replaced_by = null, until = null where replace
 
 -- name: ForgetNotes :exec
 delete from notes where ended_at < now() - interval '30 days';
+
+-- name: KeepRival :exec
+-- Of two that contradict each other, who takes one away chooses the other.
+update notes set kept_at = now() where ended_at is null and (against = sqlc.arg(gone)::bigint or id = (select o.against from notes o where o.id = sqlc.arg(gone)));
 
 -- name: Contradicts :exec
 update notes set against = $2 where id = $1;
@@ -1017,18 +1021,20 @@ update listened set tried_at = now(), trouble = $2, read_at = case when $2 = '' 
 -- name: AddReading :exec
 insert into readings (listened_id, messages, usd) values ($1, $2, $3);
 
--- name: HeardNotes :many
--- Without those of an open contradiction: which one goes is for a person to say.
-select n.id, n.text, n.created_at, n.found_at from notes n where n.listened_id is not null and n.ended_at is null
+-- name: LooseNotes :many
+-- The company's that nobody wrote by hand. Without those of an open contradiction: which one goes is for a person to say.
+select n.id, n.text, greatest(n.said_at, n.kept_at)::timestamptz as said_at, n.found_at from notes n
+where n.ended_at is null and n.group_id is null and (n.listened_id is not null or n.by_assistant)
   and not exists (select 1 from notes o where o.ended_at is null and (o.id = n.against or o.against = n.id)) order by n.id;
 
 -- name: EndHeardNotes :exec
 update notes set ended_at = now() where listened_id = $1 and ended_at is null;
 
 -- name: RemovedNotes :many
--- Of the groups, those that were taken away and did not give way to another.
-select n.id, n.text, n.ended_at, l.name from notes n join listened l on l.id = n.listened_id
-where n.ended_at is not null and n.replaced_by is null order by n.ended_at desc, n.id desc limit 200;
+-- Of the same, those that were taken away and did not give way to another.
+select n.id, n.text, n.ended_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as name
+from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
+where n.ended_at is not null and n.replaced_by is null and n.group_id is null and (n.listened_id is not null or n.by_assistant) order by n.ended_at desc, n.id desc limit 200;
 
 -- name: LockNotes :exec
 -- Until the transaction ends. In its own statement, so that what is read next is what the one before left.
