@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
@@ -10,11 +10,16 @@ import { done, failed, useApi } from "../shared/parts";
 /** What an app may use, and its way back to an earlier version or earlier data. */
 export function AppSettings({ id, access }: { id: string; access: Audience }) {
   const [app, reload] = useApi<Program>(`programs/${id}`);
+  const [busy, setBusy] = useState(false);
   if (!app) return null;
-  const change = (body: object, said = "Saved") =>
+  // One change at a time: each one sends all that is allowed, as it was when the page last asked.
+  const change = (body: object, said = "Saved") => {
+    setBusy(true);
     void api(`programs/${id}`, "PATCH", body)
       .then(() => done(said), failed)
-      .then(reload);
+      .then(reload)
+      .then(() => setBusy(false));
+  };
   const now = {
     hosts: app.hosts.filter((one) => one.allowed).map((one) => one.name),
     integrations: app.integrations.filter((one) => one.allowed).map((one) => one.name),
@@ -31,6 +36,7 @@ export function AppSettings({ id, access }: { id: string; access: Audience }) {
         <Allow
           label="Turned on"
           detail={app.off ? app.note : ""}
+          disabled={busy}
           on={!app.off}
           onChange={(on) => change({ off: !on }, on ? "Turned on" : "Turned off")}
         />
@@ -49,6 +55,7 @@ export function AppSettings({ id, access }: { id: string; access: Audience }) {
                     ? "Connection"
                     : "Everyone who opens the app uses it"
               }
+              disabled={busy}
               on={one.allowed}
               onChange={(on) => allow({ integrations: flip(now.integrations, one.name, on) })}
             />
@@ -58,6 +65,7 @@ export function AppSettings({ id, access }: { id: string; access: Audience }) {
               key={one.name}
               label={one.name}
               detail="Can send data to this site"
+              disabled={busy}
               on={one.allowed}
               onChange={(on) => allow({ hosts: flip(now.hosts, one.name, on) })}
             />
@@ -66,6 +74,7 @@ export function AppSettings({ id, access }: { id: string; access: Audience }) {
             <Allow
               label="AI"
               detail={me.space ? "Counts as this team's usage" : "Counts as your usage"}
+              disabled={busy}
               on={app.aiAllowed}
               onChange={(ai) => allow({ ai })}
             />
@@ -74,6 +83,7 @@ export function AppSettings({ id, access }: { id: string; access: Audience }) {
             <Allow
               label="Always on"
               detail="Also runs while nobody has it open"
+              disabled={busy}
               on={app.alwaysOnAllowed}
               onChange={(alwaysOn) => allow({ alwaysOn })}
             />
@@ -126,11 +136,13 @@ const COPIES: Record<string, string> = {
 const Allow = ({
   label,
   detail,
+  disabled,
   on,
   onChange,
 }: {
   label: string;
   detail: string;
+  disabled: boolean;
   on: boolean;
   onChange: (on: boolean) => void;
 }) => (
@@ -139,7 +151,7 @@ const Allow = ({
       <span className="block truncate">{label}</span>
       {detail ? <span className="block text-muted-foreground text-xs">{detail}</span> : null}
     </span>
-    <Switch aria-label={label} checked={on} onCheckedChange={onChange} />
+    <Switch aria-label={label} disabled={disabled} checked={on} onCheckedChange={onChange} />
   </label>
 );
 

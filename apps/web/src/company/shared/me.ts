@@ -7,6 +7,9 @@ import { api, currentSpace, enter, type Me } from "./api";
 /** The person signed in. Set before the app loads, so it can be read anywhere. */
 export let me: Me;
 
+/** An administrator gets in also while their assistant does not answer: its server can be the one to bring people back from. */
+export let withoutAssistant = false;
+
 /** Whether the person chose the interface for people who do not program. */
 export const isSimple = () => me.mode !== "advanced";
 
@@ -54,7 +57,11 @@ export async function start(): Promise<void> {
   addEventListener("storage", ({ key, newValue }) => {
     if (key === "company:person" && newValue !== me.email) location.reload();
   });
-  await prepareFolder();
+  await prepareFolder().catch((error) => {
+    if (!me.admin) throw error;
+    console.error("assistant", error);
+    withoutAssistant = true;
+  });
   // The page does not wait for it: without this computer everything else works.
   if (currentSpace() === null) startComputer().catch((error) => console.error("computer", error));
 }

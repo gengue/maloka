@@ -10,6 +10,8 @@ const put = (path: string, body, who = bruno) => realFetch(`${APP}/company/work/
 // Files.
 check("a file arrives in the work folder", (await put("in/a%20b.txt", "tide")).status === 200 && inside("cat '/home/node/work/in/a b.txt'") === "tide");
 check("the assistant may change it", inside("echo x >> '/home/node/work/in/a b.txt' && echo ok").includes("ok"));
+const again = await put("in/a%20b.txt", "ebb");
+check("another with the same name gets a number and replaces nothing", (await again.json()) === "in/a b (2).txt" && inside("cd /home/node/work/in && cat 'a b.txt' 'a b (2).txt' && ls -A | wc -l") === "tidex\nebb2", again.status);
 for (const path of ["..%2fx", ".ssh/x", "a/..%2f..%2fx"]) check(`nothing is written at ${path}`, (await put(path, "x")).status === 400);
 check("it can be deleted", (await bruno.api("work/in", "DELETE")).status === 200 && inside("ls /home/node/work/in 2>&1").includes("No such file"));
 check("what is not there cannot", (await bruno.api("work/in", "DELETE")).status === 409);

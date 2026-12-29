@@ -10,6 +10,7 @@ export function PersonServer({ person, act }: { person: Person; act: Act }) {
   const [servers, reload] = useApi<Server[]>("admin/servers");
   const [busy, setBusy] = useState(false);
   const refresh = async () => {
+    if (!servers || servers.length < 2) return; // there is no move to follow
     await Promise.all([reload(), act("people", "GET")]);
   };
   useEvery(3, refresh);

@@ -76,7 +76,9 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const query = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
   );
-  const project = useProjects().find((one) => one.id === "work");
+  const project = useProjects().find(
+    (one) => one.id === "work" && one.environmentId === environmentId,
+  );
   const settings = useEnvironmentSettings(environmentId);
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const managedPolicy = useManagedPolicy(environmentId);

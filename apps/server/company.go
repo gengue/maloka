@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -338,23 +339,62 @@ const (
 	maxUpload  = 200 << 20
 )
 
-// upload puts a file in the work folder. The page picks a name that is free.
-func (a *App) upload(w http.ResponseWriter, r *http.Request, user db.User) error {
-	name, err := filePath(r)
+// upload puts a file in the work folder. If the name is taken, it replaces that file or gets a number.
+func (a *App) upload(replaces bool) func(http.ResponseWriter, *http.Request, db.User) error {
+	return func(w http.ResponseWriter, r *http.Request, user db.User) error {
+		name, err := filePath(r)
+		if err != nil {
+			return err
+		}
+		if r.ContentLength < 0 || r.ContentLength > maxUpload {
+			return problem{http.StatusRequestEntityTooLarge, "The file is too large."}
+		}
+		defer a.envs.Use(user.ID)()
+		if _, _, err := a.startForAPI(r.Context(), user.ID); err != nil {
+			return err
+		}
+		if replaces {
+			err = a.put(r.Context(), user.ID, name, r.ContentLength, r.Body)
+		} else {
+			name, err = a.add(r.Context(), user.ID, name, r.ContentLength, r.Body)
+		}
+		if err != nil {
+			return err
+		}
+		return reply(w, name)
+	}
+}
+
+// freeName gives the file $1 the name $2$3, or "$2 (2)$3" if something already has it, and says which. A link is never made
+// over what is there, also when the assistant saves something at the same time.
+const freeName = `mkdir -p -- "$(dirname -- "$2")" || exit 1
+to=$2$3 n=1
+until ln -T -- "$1" "$to"; do
+  [ -e "$to" ] || [ -L "$to" ] || exit 1
+  n=$((n + 1)) to="$2 ($n)$3"
+done
+rm -- "$1"
+printf %s "$to"`
+
+// add writes a file in the work folder of an environment that is on, never over another one, and says the name it got.
+func (a *App) add(ctx context.Context, account int64, name string, size int64, content io.Reader) (string, error) {
+	run := func(ctx context.Context, command ...string) ([]byte, error) {
+		return a.envs.on(account).docker.Run(ctx, a.envs.name(account), workFolder, command...)
+	}
+	sent, ending := ".upload-"+rand.Text(), path.Ext(name)
+	err := a.put(ctx, account, sent, size, content)
+	var got []byte
+	if err == nil {
+		got, err = run(ctx, "sh", "-c", freeName, "sh", sent, strings.TrimSuffix(name, ending), ending)
+	}
 	if err != nil {
-		return err
+		// Also if the person closed the page halfway.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		run(ctx, "rm", "-f", "--", sent)
+		return "", err
 	}
-	if r.ContentLength < 0 || r.ContentLength > maxUpload {
-		return problem{http.StatusRequestEntityTooLarge, "The file is too large."}
-	}
-	defer a.envs.Use(user.ID)()
-	if _, _, err := a.startForAPI(r.Context(), user.ID); err != nil {
-		return err
-	}
-	if err := a.put(r.Context(), user.ID, name, r.ContentLength, r.Body); err != nil {
-		return err
-	}
-	return reply(w, name)
+	return string(got), nil
 }
 
 // put writes a file in the work folder of an environment that is on.

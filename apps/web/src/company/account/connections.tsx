@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { api, type Connector } from "../shared/api";
+import { api, type Connector, currentSpace } from "../shared/api";
 import { NewConnector } from "../admin/connectors-tab";
 import { Look } from "../shared/look";
 import { done, failed, families, List, NotConnected, Row, Section, useApi } from "../shared/parts";
@@ -47,6 +47,10 @@ export function Connections({
       close();
       return reload();
     }, failed);
+  // The browser goes there by itself, so the address says for which team space it is.
+  const space = currentSpace();
+  const signIn = (id: number) =>
+    location.assign(`/company/connectors/${id}/sign-in${space === null ? "" : `?space=${space}`}`);
   return (
     <Section title={title} about="The assistant uses them with your permissions.">
       <NotConnected />
@@ -114,11 +118,7 @@ export function Connections({
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() =>
-                          one.access === "key"
-                            ? setAsking(one.id)
-                            : location.assign(`/company/connectors/${one.id}/sign-in`)
-                        }
+                        onClick={() => (one.access === "key" ? setAsking(one.id) : signIn(one.id))}
                       >
                         Connect
                       </Button>

@@ -41,7 +41,7 @@ export function YouPage() {
   );
   const leads = me.groups.some((group) => group.editor);
   return (
-    <Page title={me.space ? "Team space settings" : YOU} icon={SettingsIcon}>
+    <Page title={me.space ? "Team space settings" : YOU} icon={SettingsIcon} hue={352}>
       {me.space ? null : (
         <Tabs
           value={tab}

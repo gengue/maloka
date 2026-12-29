@@ -443,8 +443,13 @@ export function PickFiles({
 }
 
 export async function copy(text: string): Promise<void> {
-  await navigator.clipboard.writeText(text);
-  done("Copied");
+  try {
+    // Without HTTPS there is no clipboard at all.
+    await navigator.clipboard.writeText(text);
+    done("Copied");
+  } catch {
+    failed("This browser did not allow copying. Select the text and copy it yourself.");
+  }
 }
 
 export const count = (people: number) => (people === 1 ? "1 person" : `${people} people`);
