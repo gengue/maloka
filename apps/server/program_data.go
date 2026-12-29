@@ -23,7 +23,7 @@ import (
 // What a copy is put back with, next to the folder of the copies.
 const (
 	// The copy that is going to be the data. While it is there, what is in the volume is not good for anything else, and
-	// whatever needs the data finishes that first, also the nightly copy. That has this one too, and none of the others.
+	// whatever needs the data finishes that first, also the nightly copy, which has none of these files.
 	halfway = "halfway.tar.gz"
 	chosen  = "chosen.tar.gz" // the same, before anything was changed
 	// What there was before a restore, until the volume is changed. Then it is "before-restore".
