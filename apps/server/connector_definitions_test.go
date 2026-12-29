@@ -62,10 +62,20 @@ func TestDocument(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":"%[1]s/a","token_endpoint":"%[1]s/t","registration_endpoint":"%[1]s/r","code_challenge_methods_supported":["S256"],"client_id_metadata_document_supported":true}`, server.URL)
 	})
-	m.HandleFunc("/r", func(http.ResponseWriter, *http.Request) { t.Error("registered") })
+	registered := 0
+	m.HandleFunc("/r", func(w http.ResponseWriter, _ *http.Request) {
+		registered++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprint(w, `{"client_id":"given"}`)
+	})
 	d, err := findDoor(t.Context(), http.DefaultClient, server.URL+"/mcp", "https://app.test", "Workspace", Entry{})
-	if err != nil || d.ClientID != "https://app.test/connected/application.json" || clientDocument("https://app.test", "Workspace")["client_id"] != d.ClientID {
+	if err != nil || registered != 0 || d.ClientID != "https://app.test/connected/application.json" || clientDocument("https://app.test", "Workspace")["client_id"] != d.ClientID {
 		t.Fatal(d, err)
+	}
+	d, err = findDoor(t.Context(), http.DefaultClient, server.URL+"/mcp", "https://app.test", "Workspace", Entry{Register: true})
+	if err != nil || registered != 1 || d.ClientID != "given" {
+		t.Fatal("a service that refuses the document was not registered with", d, err)
 	}
 }
 
