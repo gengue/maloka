@@ -3,6 +3,7 @@ import { ArrowLeftRightIcon, Building2Icon } from "lucide-react";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../../components/ui/sidebar";
+import { UpdateButton } from "../chat/update-button";
 import { CompanyLogo } from "../shared/logo";
 import { chooseMode, me } from "../shared/me";
 import { myPages } from "../shared/pages";
@@ -13,26 +14,29 @@ import { SpaceMenu } from "./space-menu";
 export function CompanyMenu() {
   const navigate = useNavigate();
   return (
-    <SidebarMenu>
-      <SpaceMenu />
-      <SidebarMenuItem>
-        <Menu>
-          <MenuTrigger render={<SidebarMenuButton />}>
-            {me.company.logo ? <CompanyLogo className="h-4 max-w-16" /> : <Building2Icon />}
-            <span className="flex-1 truncate">{me.company.name || "Company"}</span>
-            {me.waiting > 0 ? <Waiting /> : null}
-          </MenuTrigger>
-          <MenuPopup side="top" align="start">
-            {myPages().map(({ to, name }) => (
-              <MenuItem key={to} onClick={() => void navigate({ to })}>
-                {name}
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
-      </SidebarMenuItem>
-      <ViewSwitch />
-    </SidebarMenu>
+    <>
+      <UpdateButton />
+      <SidebarMenu>
+        <SpaceMenu />
+        <SidebarMenuItem>
+          <Menu>
+            <MenuTrigger render={<SidebarMenuButton />}>
+              {me.company.logo ? <CompanyLogo className="h-4 max-w-16" /> : <Building2Icon />}
+              <span className="flex-1 truncate">{me.company.name || "Company"}</span>
+              {me.waiting > 0 ? <Waiting /> : null}
+            </MenuTrigger>
+            <MenuPopup side="top" align="start">
+              {myPages().map(({ to, name }) => (
+                <MenuItem key={to} onClick={() => void navigate({ to })}>
+                  {name}
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        </SidebarMenuItem>
+        <ViewSwitch />
+      </SidebarMenu>
+    </>
   );
 }
 
