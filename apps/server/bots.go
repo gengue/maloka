@@ -100,19 +100,19 @@ func listed(bots []db.CatalogForRow) (out string) {
 }
 
 func (a *App) botsTool(w http.ResponseWriter, r *http.Request, account db.User) error {
-	bots := func() ([]db.CatalogForRow, error) {
-		items, err := a.q.CatalogFor(r.Context(), db.CatalogForParams{UserID: account.ID})
+	bots := func(brief bool) ([]db.CatalogForRow, error) {
+		items, err := a.q.CatalogFor(r.Context(), db.CatalogForParams{UserID: account.ID, Brief: brief})
 		return botsOf(items), err
 	}
 	return speakMCP(w, r, botsServer, func() ([]any, error) {
-		have, err := bots()
+		have, err := bots(true)
 		return []any{askBots(have)}, err
 	}, func(_ string, arguments json.RawMessage) (string, error) {
 		var in struct{ Jobs []botJob }
 		if err := json.Unmarshal(arguments, &in); err != nil {
 			return "", problem{http.StatusBadRequest, "The arguments are not valid."}
 		}
-		have, err := bots()
+		have, err := bots(false) // a job starts with all of the bot's texts
 		if err != nil {
 			return "", err
 		}
