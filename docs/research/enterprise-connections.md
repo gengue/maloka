@@ -1,6 +1,6 @@
 # Research: more connections for companies
 
-Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Google Slides, Google Contacts and Microsoft 365.
+Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Salesforce, Datadog, Google Slides, Google Contacts, Asana, monday.com, Miro, Zoom, Box and Microsoft 365.
 
 ## What makes a service easy
 
@@ -20,22 +20,46 @@ It is not easy if the vendor itself has to approve each callback. Every customer
 | --- | --- | --- | --- | --- |
 | Microsoft 365 (Work IQ) | `https://workiq.svc.cloud.microsoft/mcp` | C, [see below](#microsoft-365) | Entra app, admin consent and Copilot Credits billing | [Foundry guide](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/work-iq), [Claude guide](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/claude) |
 | Atlassian (Jira, Confluence) | `https://mcp.atlassian.com/v2/mcp` | B | Atlassian Administration, Connectors, Atlassian MCP server, Add domain | [address](https://github.com/atlassian/atlassian-mcp-server), [domains](https://support.atlassian.com/security-and-access-policies/docs/control-atlassian-mcp-server-settings/) |
-| Salesforce | `https://api.salesforce.com/platform/mcp/v1/platform/sobject-all` | C | Turns the server on and makes an External Client App with `mcp_api` and `refresh_token`. Enterprise Edition or above | [quick start](https://github.com/forcedotcom/mcp-hosted/wiki/Quick-Start-Guide) |
+| Salesforce | `https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads` | C | Turns the server on and registers an agent in the Headless Toolkit app. Enterprise Edition or above, and usage-based billing in production | [setup](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview.html) |
 | HubSpot | `https://mcp.hubspot.com` | C | Development, MCP Connectors, Create MCP connector | [guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server) |
-| Asana | `https://mcp.asana.com/v2/mcp` | C | Makes an "MCP app" and gives it to its workspace | [guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server) |
-| monday.com | `https://mcp.monday.com/mcp` | B | Approves the connector and its callback (early access) | [dynamic connectors](https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors) |
+| Asana | `https://mcp.asana.com/v2/mcp` | C | Makes an "MCP app" and allows its workspace under Manage distribution | [guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server) |
+| monday.com | `https://mcp.monday.com/mcp` | B | An administrator turns on MCP access, and signs in first or approves the request (early access) | [dynamic connectors](https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors) |
 | Airtable | `https://mcp.airtable.com/mcp` | A | Nothing. If the company limits integrations, its administrator [allows ours by its client ID](https://support.airtable.com/docs/using-the-airtable-mcp-server). All plans | [other clients](https://airtable.com/developers/agents/mcp/other) |
-| Miro | `https://mcp.miro.com` | A | Nothing. On Enterprise, an administrator turns MCP on | [questions](https://developers.miro.com/docs/miro-mcp-server-frequently-asked-questions) |
-| Box | `https://mcp.box.com` | C | Admin Console, Integrations, Box MCP server, Add Integration Credentials | [guide](https://developer.box.com/guides/box-mcp/remote) |
-| Zoom | `https://mcp.zoom.us/mcp/zoom/streamable` | C | Makes a General app in the Marketplace | [guide](https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/) |
-| Datadog | `https://mcp.datadoghq.com/v1/mcp` (EU: `mcp.datadoghq.eu`) | B | Organization Settings, MCP OAuth Redirect URLs | [setup](https://docs.datadoghq.com/mcp_server/setup/) |
+| Miro | `https://mcp.miro.com/` | A | Nothing. On Enterprise, an administrator turns MCP on, and adds our client if only specific ones are allowed | [questions](https://developers.miro.com/docs/miro-mcp-server-frequently-asked-questions) |
+| Box | `https://mcp.box.com` | C | Admin Console, Integrations, Box MCP server, Configure, Add Integration Credentials | [guide](https://developer.box.com/guides/box-mcp/setup) |
+| Zoom | `https://mcp.zoom.us/mcp/zoom/streamable` | C | Makes a General app in the Marketplace and adds its scopes | [guide](https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/) |
+| Datadog | `https://mcp.datadoghq.com/v1/mcp`, and one for each other site | B | Organization Settings, MCP, MCP OAuth Redirect URLs. People need a role with MCP Read | [setup](https://docs.datadoghq.com/mcp_server/setup/) |
 | Sentry | `https://mcp.sentry.dev/mcp` | A by its metadata | Nothing expected. Its rules for clients were not confirmed | endpoint only |
 | Grafana Cloud | `https://mcp.grafana.com/mcp` | A | Has Grafana Assistant on, and people have the role Assistant Cloud MCP User | [guide](https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/) |
 | BigQuery | `https://bigquery.googleapis.com/mcp` | C | Turns on the API, gives roles and makes a client in Google Cloud | [guide](https://docs.cloud.google.com/bigquery/docs/use-bigquery-mcp) |
 
 **Grafana on one's own servers** uses the open source [mcp-grafana](https://github.com/grafana/mcp-grafana). It has no sign-in, but takes each person's service account token in `X-Grafana-Service-Account-Token`, which `sign-in: key` with `header` already covers. Tried with version 2.10.0 and a real Grafana.
 
+**Salesforce** changed in December 2026. An administrator no longer makes an External Client App by hand: [registering an agent](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview.html) makes it, and the old ones [stop working on December 8, 2027](https://help.salesforce.com/s/articleView?id=005471176&language=en_US&type=1). The older [wiki](https://github.com/forcedotcom/mcp-hosted/wiki) still describes the old way.
+
+- Its metadata offers DCR, but Salesforce [does not support it for these servers](https://github.com/forcedotcom/mcp-hosted/wiki/Configuring-an-External-Client-App#why-not-dynamic-client-registration). So the form asks for a client ID and secret.
+- The file uses [the server that only reads](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/sobject-reads.html). `sobject-all` also creates, changes and deletes. The permissions we ask for are the same for both: `mcp_api` and `refresh_token`, and `offline_access`, which Salesforce lists together with `refresh_token`.
+- Sandboxes and companies that turned off login.salesforce.com have [other addresses](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/server-urls.html), such as `/v1/sandbox/platform/sobject-reads` and `/v1/d/<My Domain>/platform/sobject-reads`. `findDoor` finds the right place to sign in for each. The administrator changes the address under Details.
+
+**Datadog** has [an address for each site](https://docs.datadoghq.com/mcp_server/setup/): US1, US3, US5, EU1, AP1, AP2 and UK1. The government sites have none. All end in `/v1/mcp`, so `self-hosted` fits: the form shows the one of US1 and only the site has to be changed. The server says no permissions to ask for, so we ask for none and the person's role decides. Its usual tools can also change and delete. [What limits them](https://docs.datadoghq.com/account_management/rbac/mcp_access/) is MCP Write Access for the whole company, or the role.
+
 **Google Slides** and **Google contacts** are the cheapest of all: two more `parts` in `google-workspace.yaml`. Google lists both as [generally available](https://developers.google.com/workspace/guides/configure-mcp-servers): `https://slidesmcp.googleapis.com/mcp/v1` and `https://people.googleapis.com/mcp/v1`. The variant `/mcp/v1self` that we use for the others answers for Slides. Contacts does not have it, and its three tools only read.
+
+What the vendors' pages say about five of them, and what is still open:
+
+- **Asana**: its guide says to send the scope `default` or none, and further down that any scope gives an error. Its server declares `default`, so we send that. The guide has `https://mcp.asana.com/v2` as the
+  `resource`, but the server says `https://mcp.asana.com/v2/mcp`, and we send what the server says. If the sign-in fails, look at these two first.
+- **monday.com**: takes our client document as well as DCR, and [both need the approval](https://developer.monday.com/api-reference/docs/mcp-dynamic-client-registration). It recommends the document, but reads it only on the usual https port,
+  and we do not fall back to DCR. So the file has `register: true`, which also works for a server inside a VPN or on another port. The early access is of the approval, not of DCR alone. It declares no scopes: the assistant can do
+  what the person can. To limit it, the company makes [an app of its own](https://developer.monday.com/api-reference/docs/control-mcp-access-with-oauth-app) with fewer scopes.
+  Its [help](https://support.monday.com/hc/en-us/articles/35696101067154) says that MCP access is separate, under AI governance, AI permissions, and who can have it: admins and members, and guests on Enterprise if an administrator allows them. The page does not open for us: this is from a search result of it.
+- **Miro**: only DCR. `boards:write` also shares boards and changes who can do what in them. No list of allowed callbacks was found in its documentation. A person has [one connection at a time](https://developers.miro.com/docs/miro-mcp-server-faq-and-troubleshooting), also across AI tools.
+  Its [guide for administrators](https://help.miro.com/hc/en-us/articles/31625761037202) does not open for us. A search result of it says that Enterprise can allow only specific clients, under Access control, and that an administrator adds others by name. We register with the product's name, `PRODUCT_NAME`.
+- **Zoom**: the server declares 22 scopes, also to delete meetings and to control live ones. [Each tool has its scope](https://developers.zoom.us/docs/mcp/zoom/), and we ask for the five that read meetings, recordings
+  and notes. `agentic_search:read:search` is left out because it also searches chats, text messages and voicemail. Zoom says that a private app can be [shared within the account](https://developers.zoom.us/docs/distribute/sharing-private-and-beta-apps/).
+  Some posts in its forum say that people also need a developer role. Try it with a second person. `recordings_list` needs a Pro plan and Cloud Recording on. The licence people need is on the page of
+  [Zoom's own integrations](https://developers.zoom.us/docs/mcp/plug-ins-and-connectors/), which use the same server.
+- **Box**: declares no scopes, so the ones chosen in the Admin Console count. A refresh token [works once and for 60 days](https://developer.box.com/guides/authentication/tokens/refresh).
 
 ## Second round
 
@@ -65,7 +89,7 @@ These offer CIMD or DCR and pass `findDoor`, but **their rules for unknown callb
 ## What to solve on our side
 
 1. **CIMD needs a server that is reachable from the internet.** The vendor reads `/connected/application.json` from us. `findDoor` chooses CIMD whenever the vendor offers it and our address is https, and does not fall back to DCR. From the code, a server that is only inside a VPN would fail when the person signs in. This would already affect Linear and Notion. Not reproduced. A service can also offer CIMD and then refuse it, as [Airtable says of itself](https://support.airtable.com/docs/using-the-airtable-mcp-server). For those, `oauth.register: true` in the file makes us register.
-2. **The slash at the end matters.** `https://mcp.vercel.com` fails and `https://mcp.vercel.com/` works, because the address has to be the same as the `resource` that the server declares. An administrator who writes the address by hand can hit this.
+2. **The slash at the end matters.** `https://mcp.vercel.com` fails and `https://mcp.vercel.com/` works, because the address has to be the same as the `resource` that the server declares. An administrator who writes the address by hand can hit this. At Miro the sign-in is found without the slash too, but then its scopes are not.
 3. **Permissions.** Without `oauth.scopes` we ask for all that the server declares: 86 at PagerDuty, 71 at Ramp, 44 at Atlassian. Set them in the file. A server that names scopes in its refusal overrides ours.
 
 ## Microsoft 365
