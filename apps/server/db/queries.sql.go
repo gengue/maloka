@@ -537,7 +537,7 @@ const audit = `-- name: Audit :many
 select a.id, a.at, coalesce(u.email, '')::text as actor, a.action, a.target
 from audit a left join users u on u.id = a.actor_id
 where ($1::bigint = 0 or a.id < $1)
-  and (cardinality($2::text[]) = 0 or exists (select 1 from unnest($2::text[]) w where starts_with(a.action, w)))
+  and (cardinality($2::text[]) = 0 or exists (select 1 from unnest($2::text[]) w where starts_with(a.action || '.', w)))
   and strpos(lower(concat_ws(' ', u.email, u.name, a.action, a.target)), lower($3::text)) > 0
 order by a.id desc limit 100
 `
@@ -556,7 +556,7 @@ type AuditRow struct {
 	Target string    `json:"target"`
 }
 
-// The newest first, a page at a time. "about" are the first words of actions; none means all of them.
+// The newest first, a page at a time. "about" are the first words of actions, or a whole one with a dot at the end; none means all of them.
 func (q *Queries) Audit(ctx context.Context, arg AuditParams) ([]AuditRow, error) {
 	rows, err := q.db.Query(ctx, audit, arg.Before, arg.About, arg.Words)
 	if err != nil {

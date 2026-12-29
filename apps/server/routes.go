@@ -42,7 +42,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("GET /v1/bots", a.byKey(a.listBots))
 	m.HandleFunc("GET /v1/files", a.byKey(a.listWork))
 	m.HandleFunc("GET /v1/files/{path...}", a.byKey(a.readWork))
-	m.HandleFunc("PUT /v1/files/{path...}", a.byKey(a.upload))
+	m.HandleFunc("PUT /v1/files/{path...}", a.byKey(a.upload(true)))
 	a.modelRoutes(m)
 	m.Handle("/v1/", http.NotFoundHandler())
 
@@ -71,7 +71,7 @@ func (a *App) routes() http.Handler {
 
 	m.HandleFunc("GET /company/usage", a.account("viewer", a.ownUsage))
 	m.HandleFunc("GET /company/export", a.account("editor", a.export))
-	m.HandleFunc("PUT /company/work/{path...}", a.account("editor", a.upload))
+	m.HandleFunc("PUT /company/work/{path...}", a.account("editor", a.upload(false)))
 	m.HandleFunc("DELETE /company/work/{path...}", a.account("editor", a.removeWork))
 
 	m.HandleFunc("GET /company/teams", a.signedIn(a.teams))

@@ -5,10 +5,36 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestAFileNeverTakesTheNameOfAnother(t *testing.T) {
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "taken"), 0o755)
+	os.Symlink("nowhere", filepath.Join(dir, "link"))
+	for i, c := range [][3]string{
+		{"in/a b", ".txt", "in/a b.txt"}, {"in/a b", ".txt", "in/a b (2).txt"}, {"in/a b", ".txt", "in/a b (3).txt"},
+		{"taken", "", "taken (2)"}, {"link", "", "link (2)"}, {"-n", "", "-n"},
+	} {
+		text := string(rune('0' + i))
+		os.WriteFile(filepath.Join(dir, ".sent"), []byte(text), 0o600)
+		run := exec.Command("sh", "-c", freeName, "sh", ".sent", c[0], c[1])
+		run.Dir = dir
+		got, err := run.Output()
+		if raw, _ := os.ReadFile(filepath.Join(dir, c[2])); err != nil || string(got) != c[2] || string(raw) != text {
+			t.Errorf("%q: %q %v %q", c, got, err, raw)
+		}
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "in/a b.txt")); string(raw) != "0" {
+		t.Errorf("the first one was replaced: %q", raw)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".sent")); left != nil {
+		t.Error("something stayed behind")
+	}
+}
 
 type straight struct{ http.Handler }
 

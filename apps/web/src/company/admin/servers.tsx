@@ -255,7 +255,7 @@ function ServerDialog({
                     size="icon-sm"
                     variant="ghost"
                     aria-label="Copy command"
-                    onClick={() => void copy(command).catch(failed)}
+                    onClick={() => void copy(command)}
                   >
                     <CopyIcon />
                   </Button>

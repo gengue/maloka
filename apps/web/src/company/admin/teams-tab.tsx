@@ -135,7 +135,7 @@ const people = (many: number) => (many === 1 ? "1 person" : `${many || "No"} peo
 
 /** Who is in a team. What is shared with it follows them in and out. */
 function Members({ group, data, act }: { group: number; data: People; act: Act }) {
-  const inside = data.people.filter((one) => !one.space && one.groups.includes(group));
+  const inside = data.people.filter((one) => one.groups.includes(group));
   const move = (email: string, member: boolean) => {
     const person = data.people.find((one) => one.email === email);
     if (person)
@@ -154,6 +154,7 @@ function Members({ group, data, act }: { group: number; data: People; act: Act }
             >
               {one.name || one.email}
               {one.editorOf.includes(group) ? " · Team lead" : null}
+              {one.space ? " · Team space" : null}
               <XIcon />
             </Button>
           </li>

@@ -30,7 +30,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { api } from "../shared/api";
-import { freeName, projectFileResource, typed, WORK_FOLDER } from "./files";
+import { projectFileResource, typed, WORK_FOLDER } from "./files";
 import { address } from "../shared/format";
 import { me } from "../shared/me";
 import { done, Empty, failed, List, Page, PickFiles, Row, Tabs, Tile } from "../shared/parts";
@@ -99,6 +99,11 @@ function WorkFolder({ tabs }: { tabs: ReactNode }) {
     if (result._tag === "Failure") throw new Error("This file no longer exists.");
     return resolveAssetUrl(location.origin, result.value.relativeUrl) ?? "";
   };
+  const read = async (path: string) => {
+    const answer = await fetch(await link(path));
+    if (!answer.ok) throw new Error("This file no longer exists.");
+    return answer.blob();
+  };
   const download = async (path: string) => location.assign(await link(path));
   const name = (path: string) => path.split("/").at(-1) ?? path;
   const entries = (listing.data?.entries ?? [])
@@ -111,12 +116,12 @@ function WorkFolder({ tabs }: { tabs: ReactNode }) {
 
   const upload = async (files: File[]) => {
     setBusy(true);
-    const taken = new Set(entries.map((entry) => name(entry.path)));
     try {
       for (const file of files) {
-        const free = freeName(file.name, taken);
-        taken.add(free);
-        await api(`work/${address(folder ? `${folder}/${free}` : free)}`, "PUT", new Blob([file]));
+        // If the name is taken, the server gives it a number.
+        const plain = file.name.replace(/^\.+/, "") || "file";
+        const path = folder ? `${folder}/${plain}` : plain;
+        await api(`work/${address(path)}`, "PUT", new Blob([file]));
       }
       done(files.length === 1 ? "File added" : `${files.length} files added`);
     } catch (error) {
@@ -139,7 +144,7 @@ function WorkFolder({ tabs }: { tabs: ReactNode }) {
       kind: "file",
       source: path,
       title: name(path),
-      content: async () => (await fetch(await link(path))).blob(),
+      content: () => read(path),
     });
   const add = (
     <PickFiles label={busy ? "Uploading…" : "Upload"} onPick={(files) => void upload(files)} />
@@ -149,6 +154,7 @@ function WorkFolder({ tabs }: { tabs: ReactNode }) {
     <Page
       title={folder ? name(folder) : "Files"}
       icon={FolderOpenIcon}
+      hue={232}
       about={
         me.space
           ? "The folder this team's assistant works in. It reads what you add and saves here what it makes."
@@ -180,6 +186,19 @@ function WorkFolder({ tabs }: { tabs: ReactNode }) {
       }
     >
       {folder ? null : tabs}
+      {listing.error && !listing.data ? (
+        <Empty
+          icon={FolderOpenIcon}
+          title="This folder could not be opened"
+          actions={
+            <Button size="sm" variant="outline" onClick={listing.refresh}>
+              Try again
+            </Button>
+          }
+        >
+          {folder ? "It may have been renamed or deleted." : "Your assistant did not answer."}
+        </Empty>
+      ) : null}
       {listing.isSuccess && entries.length === 0 ? (
         <Empty
           icon={FolderOpenIcon}
@@ -199,15 +218,10 @@ function WorkFolder({ tabs }: { tabs: ReactNode }) {
                 onClick={() =>
                   entry.kind === "directory"
                     ? setFolder(entry.path)
-                    : void link(entry.path)
-                        .then(async (at) => {
-                          const answer = await fetch(at);
-                          if (!answer.ok) throw new Error("This file no longer exists.");
-                          setShown({
-                            name: name(entry.path),
-                            file: typed(entry.path, await answer.blob()),
-                          });
-                        })
+                    : void read(entry.path)
+                        .then((file) =>
+                          setShown({ name: name(entry.path), file: typed(entry.path, file) }),
+                        )
                         .catch(failed)
                 }
               >

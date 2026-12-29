@@ -5,7 +5,7 @@ import { api, type Entry } from "../shared/api";
 import { when } from "../shared/format";
 import { Choice, failed, List, Note, Row, Search } from "../shared/parts";
 
-/** What to look at, and the first words of the actions in it. */
+/** What to look at, and the first words of the actions in it. With a dot at the end they are the whole action. */
 const AREAS: [string, string, string[]][] = [
   ["", "Everything", []],
   [
@@ -17,6 +17,9 @@ const AREAS: [string, string, string[]][] = [
       "let in",
       "shut out",
       "version",
+      "size ",
+      "move",
+      "stop move",
       "stop assistant",
       "delete data",
       "add person",
@@ -24,6 +27,7 @@ const AREAS: [string, string, string[]][] = [
       "add group",
       "rename group",
       "group models",
+      "group size",
       "remove group",
       "create team space",
       "change team space",
@@ -36,7 +40,12 @@ const AREAS: [string, string, string[]][] = [
     "sharing",
     "Bots, skills and sharing",
     [
-      "publish",
+      "publish.",
+      "publish page",
+      "verify",
+      "unverify",
+      "add for everyone",
+      "stop adding for everyone",
       "propose",
       "reject",
       "withdraw",

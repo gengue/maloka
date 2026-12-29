@@ -2161,7 +2161,7 @@ index 81e5477c..aef81c53 100644
      const { [threadKey]: _removed, ...rest } = byThreadKey;
      return rest;
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
-index f2caa88f..782730a7 100644
+index f2caa88f..7066db4c 100644
 --- a/apps/web/src/routes/__root.tsx
 +++ b/apps/web/src/routes/__root.tsx
 @@ -18,6 +18,8 @@ import { CheckIcon, CopyIcon } from "lucide-react";
@@ -2169,11 +2169,22 @@ index f2caa88f..782730a7 100644
  
  import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 +import { Choose } from "../company/account/choose";
-+import { me } from "../company/shared/me";
++import { me, withoutAssistant } from "../company/shared/me";
  import { AppSidebarLayout } from "../components/AppSidebarLayout";
  import { CommandPalette } from "../components/CommandPaletteHost";
  import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
-@@ -127,7 +129,7 @@ export const Route = createRootRoute({
+@@ -110,7 +112,9 @@ export const Route = createRootRoute({
+       };
+     }
+ 
+-    const authGateState = await resolveInitialServerAuthGateState();
++    const authGateState = withoutAssistant
++      ? ({ status: "authenticated" } as const)
++      : await resolveInitialServerAuthGateState();
+     if (authGateState.status === "authenticated") {
+       // Idempotent, so every navigation can ask for it.
+       void configureClientTracing();
+@@ -127,7 +131,7 @@ export const Route = createRootRoute({
        authGateState,
      };
    },

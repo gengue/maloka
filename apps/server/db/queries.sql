@@ -362,11 +362,11 @@ from usage where at >= now() - make_interval(days => sqlc.arg(days)::int) group 
 insert into audit (actor_id, action, target) values ($1, $2, $3);
 
 -- name: Audit :many
--- The newest first, a page at a time. "about" are the first words of actions; none means all of them.
+-- The newest first, a page at a time. "about" are the first words of actions, or a whole one with a dot at the end; none means all of them.
 select a.id, a.at, coalesce(u.email, '')::text as actor, a.action, a.target
 from audit a left join users u on u.id = a.actor_id
 where (sqlc.arg(before)::bigint = 0 or a.id < sqlc.arg(before))
-  and (cardinality(sqlc.arg(about)::text[]) = 0 or exists (select 1 from unnest(sqlc.arg(about)::text[]) w where starts_with(a.action, w)))
+  and (cardinality(sqlc.arg(about)::text[]) = 0 or exists (select 1 from unnest(sqlc.arg(about)::text[]) w where starts_with(a.action || '.', w)))
   and strpos(lower(concat_ws(' ', u.email, u.name, a.action, a.target)), lower(sqlc.arg(words)::text)) > 0
 order by a.id desc limit 100;
 

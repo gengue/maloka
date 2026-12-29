@@ -71,6 +71,7 @@ function NewHook({ onClose }: { onClose: () => void }) {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [made, setMade] = useState<{ address: string; secret: string }>();
+  const [busy, setBusy] = useState(false);
   return (
     <Dialog open onOpenChange={(open) => open || onClose()}>
       <DialogPopup>
@@ -78,10 +79,10 @@ function NewHook({ onClose }: { onClose: () => void }) {
           className="contents"
           onSubmit={(event) => {
             event.preventDefault();
-            api<{ address: string; secret: string }>("hooks", "POST", { title, text }).then(
-              setMade,
-              failed,
-            );
+            setBusy(true);
+            void api<{ address: string; secret: string }>("hooks", "POST", { title, text })
+              .then(setMade, failed)
+              .then(() => setBusy(false));
           }}
         >
           <DialogHeader>
@@ -128,7 +129,9 @@ function NewHook({ onClose }: { onClose: () => void }) {
                 <Button type="button" variant="ghost" onClick={onClose}>
                   Cancel
                 </Button>
-                <Button type="submit">Create</Button>
+                <Button type="submit" disabled={busy}>
+                  Create
+                </Button>
               </>
             )}
           </DialogFooter>

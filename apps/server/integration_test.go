@@ -639,6 +639,17 @@ func checkPeople(t *testing.T, a *App, ana, bruno *tester) {
 	if json.Unmarshal(raw, &found); len(found) != 1 || !strings.Contains(found[0].Target, "monthly limit 12.50") {
 		t.Error(string(raw))
 	}
+	// A dot at the end asks for the whole action, not for others that begin with it.
+	if _, err := a.pool.Exec(context.Background(), "insert into audit (action, target) values ('publish', 'dot-test'), ('publish app', 'dot-test')"); err != nil {
+		t.Fatal(err)
+	}
+	for about, want := range map[string]int{"publish.": 1, "publish": 2} {
+		var found []struct{ Action string }
+		_, raw := ana.do(t, "GET", "/company/admin/audit?words=dot-test&about="+about, nil)
+		if json.Unmarshal(raw, &found); len(found) != want {
+			t.Error(about, string(raw))
+		}
+	}
 }
 
 // The browser counts letters, and each of these is two bytes.
