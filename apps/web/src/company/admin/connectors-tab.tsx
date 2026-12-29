@@ -244,6 +244,7 @@ export function NewConnector({
     icon: _icon,
     ...rest
   }: Partial<Known> = known ?? {};
+  const { access = "account", env = "", entry = {} } = rest;
   // Only the site is asked, and what comes after it is always the same.
   const path = selfHosted && rest.url ? new URL(rest.url).pathname.replace(/\/$/, "") : "";
   const siteOf = (url: string) => {
@@ -304,6 +305,8 @@ export function NewConnector({
             access: kind === "mcp" ? "account" : kind === "api" ? "company" : "key",
             env: "",
             entry: {},
+            // Back at its own type, what is known about it counts again.
+            ...(kind === rest.kind ? { access, env, entry } : {}),
           })
         }
       />

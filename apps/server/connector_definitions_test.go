@@ -125,9 +125,46 @@ func TestDefinitions(t *testing.T) {
 	}
 	for _, wrong := range []string{"name: X", "name: X\nkind: mcp\naddress: https://x.test\nsign-in: key\nsecret: abc", "name: X\nkind: cli\naddress: https://x.test\nsign-in: key",
 		"name: X\nkind: api\naddress: https://x.test\nsign-in: account",
-		"name: X\nkind: mcp\naddress: https://{tenant}.x.test\nsign-in: account", "name: X\nkind: mcp\naddress: https://x.test\nsign-in: account\noauth: {issuer: \"https://x.test/{tenantid}\"}"} {
+		"name: X\nkind: mcp\naddress: https://{tenant}.x.test\nsign-in: account", "name: X\nkind: mcp\naddress: https://x.test\nsign-in: account\noauth: {issuer: \"https://x.test/{tenantid}\"}",
+		"name: X\nkind: mcp\naddress: https://x.test\nsign-in: account\noauth: {authorize: https://x.test/a, token: https://x.test/%7Btenant%7D/t}",
+		"name: X\nkind: mcp\naddress: https://x.test/%7btenant%7d\nsign-in: account"} {
 		if _, err := readDefinition([]byte(wrong)); err == nil {
 			t.Error("accepted:", wrong)
+		}
+	}
+}
+
+// What a system says about itself can be as unfinished as what a person writes. Then nothing is kept, and we do not register.
+func TestUnfinishedDiscovery(t *testing.T) {
+	for _, wrong := range []string{"authorization_endpoint", "token_endpoint", "revocation_endpoint", "registration_endpoint", ""} {
+		for _, place := range []string{"{tenant}", "%7Btenant%7D"} {
+			registered := false
+			m := http.NewServeMux()
+			server := httptest.NewServer(m)
+			m.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
+				said := map[string]any{"issuer": server.URL, "code_challenge_methods_supported": []string{"S256"}}
+				for _, name := range []string{"authorization_endpoint", "token_endpoint", "revocation_endpoint", "registration_endpoint"} {
+					said[name] = server.URL + "/" + name
+				}
+				if wrong != "" {
+					said[wrong] = server.URL + "/" + place + "/x"
+				}
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(said)
+			})
+			m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				registered = registered || r.URL.Path != "/mcp" && r.Method == "POST"
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				fmt.Fprint(w, `{"client_id":"given"}`)
+			})
+			for _, id := range []string{"us", ""} {
+				d, err := findDoor(t.Context(), http.DefaultClient, server.URL+"/mcp", "https://app.test", "Workspace", Entry{Issuer: server.URL, ClientID: id})
+				if (err == nil) != (wrong == "") || wrong != "" && registered {
+					t.Errorf("%s %s %q: %+v %v, registered: %t", wrong, place, id, d, err, registered)
+				}
+			}
+			server.Close()
 		}
 	}
 }
@@ -159,6 +196,12 @@ func TestTenant(t *testing.T) {
 			if door, err := ask(entry, wrong); !errors.As(err, &said) || said.status != http.StatusBadRequest {
 				t.Errorf("%q: %+v %v", wrong, door, err)
 			}
+		}
+	}
+	for _, sent := range []string{"https://x.test/%7Btenant%7D/t", "https://x.test/%7btenant%7d/t", "https://x.test/t?for=%7Btenant%7D", "/%7Btenant%7D/t"} {
+		var said problem
+		if door, err := ask(Entry{AuthURL: "https://x.test/a", TokenURL: sent}, "example.test"); !errors.As(err, &said) || said.status != http.StatusBadRequest {
+			t.Errorf("%s: %+v %v", sent, door, err)
 		}
 	}
 	if door, err := ask(own, "example.test"); err != nil || door.AuthURL != "https://x.test/example.test/a" || door.TokenURL != "https://x.test/example.test/t" {

@@ -76,14 +76,26 @@ func (e Entry) at(site *url.URL) Entry {
 	return e
 }
 
-// inBraces: something in braces still has to be put in its place.
-func inBraces(address string) bool { return strings.ContainsAny(address, "{}") }
+// inBraces: something in braces still has to be put in its place in one of them, also if the braces are written as %7B.
+func inBraces(addresses ...string) bool {
+	return slices.ContainsFunc(addresses, func(one string) bool {
+		if strings.ContainsAny(one, "{}") {
+			return true
+		}
+		at, err := url.Parse(one)
+		if err != nil {
+			return false // not an address, which others say
+		}
+		query, _ := url.QueryUnescape(at.RawQuery) // may have braces of its own, such as JSON
+		return strings.ContainsAny(at.Path, "{}") || strings.Contains(query, "{tenant}")
+	})
+}
 
 func (e Entry) inBraces() bool {
-	if x := e.Exchange; x != nil && inBraces(x.Address+x.Renew) {
+	if x := e.Exchange; x != nil && inBraces(x.Address, x.Renew) {
 		return true
 	}
-	return inBraces(e.Issuer + e.AuthURL + e.TokenURL + e.RevokeURL)
+	return inBraces(e.Issuer, e.AuthURL, e.TokenURL, e.RevokeURL)
 }
 
 // Exchange is for a system where people sign in with an account of somewhere else, and that gives its own key for it. Both
@@ -155,6 +167,9 @@ func findDoor(ctx context.Context, client *http.Client, address, app, product st
 	}
 	if server == nil {
 		return d, errors.New("it does not say how to sign in")
+	}
+	if inBraces(d.Issuer, server.AuthorizationEndpoint, server.TokenEndpoint, server.RevocationEndpoint, server.RegistrationEndpoint) {
+		return d, errors.New("it gives addresses that are not finished")
 	}
 	if offered := server.CodeChallengeMethodsSupported; len(offered) > 0 && !slices.Contains(offered, "S256") {
 		return d, errors.New("it does not support PKCE")
