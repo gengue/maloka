@@ -230,6 +230,9 @@ func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up u
 				return err
 			}
 			if !same && !mayMove {
+				if from != nil {
+					return problem{http.StatusConflict, "People connect to this version in another way. Upload it by hand, or remove the program and add it again."}
+				}
 				return problem{http.StatusConflict, "People connect to this version in another way. Remove the program and add it again."}
 			}
 			if !same {
@@ -255,7 +258,7 @@ func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up u
 		return problem{http.StatusConflict, "This version has other environments. Upload it by hand, or remove the program and add it again."}
 	}
 	if len(gone)+len(doors)+len(fresh) > 0 && !reconnect {
-		return problem{http.StatusPreconditionRequired, "This version works in other places. People will have to connect again."}
+		return problem{http.StatusPreconditionRequired, "This version works in other places, or asks for other permissions. People will have to connect again."}
 	}
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
@@ -347,7 +350,8 @@ func (a *App) sameDoor(c db.Connector, now Definition) (bool, error) {
 	if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
 		return false, err
 	}
-	return door.AuthURL == now.OAuth.AuthURL && door.TokenURL == now.OAuth.TokenURL && reflect.DeepEqual(door.Exchange, now.OAuth.Exchange), nil
+	sorted := func(scopes []string) []string { return slices.Compact(slices.Sorted(slices.Values(scopes))) }
+	return door.AuthURL == now.OAuth.AuthURL && door.TokenURL == now.OAuth.TokenURL && slices.Equal(sorted(door.Scopes), sorted(now.OAuth.Scopes)) && reflect.DeepEqual(door.Exchange, now.OAuth.Exchange), nil
 }
 
 func setTool(ctx context.Context, q *db.Queries, id int64, command string, up upload, settings []byte) error {
@@ -503,7 +507,10 @@ func sortUpload(files map[string][]byte) (up upload, err error) {
 			delete(texts, name)
 		}
 	}
-	skills := skillsIn(texts)
+	skills, unread := skillsIn(texts)
+	if len(unread) > 0 {
+		return up, errors.New(unreadable)
+	}
 	if len(skills) != 1 || skills[0].Description == "" || skills[0].Body == "" {
 		return up, errors.New("Add a SKILL.md with a name, a description and how to use the program.")
 	}

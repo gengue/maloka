@@ -113,7 +113,7 @@ func (c Config) guessIcon(title, about string) string {
 	}
 	best, most := noGlyph, 0
 	words := notSlug.Split(text, -1)
-	inTitle := len(notSlug.Split(plainLetters.Replace(strings.ToLower(title)), -1))
+	inTitle := len(notSlug.Split(plainLetters.Replace(strings.ToLower(title))+" x", -1)) - 1 // without the x, which stands for what follows
 	for _, g := range glyphs {
 		score := 0
 		for _, begins := range strings.Fields(g.words) {
@@ -224,7 +224,8 @@ func (a *App) smallest(ctx context.Context, user db.User) (string, error) {
 	}
 	best, least := models[0], math.Inf(1)
 	for _, m := range known {
-		if input, output := m.prices(); slices.Contains(models, m.ID) && input+output < least {
+		// A model that chooses another one says -1, because its price is not known.
+		if input, output := m.prices(); input >= 0 && output >= 0 && slices.Contains(models, m.ID) && input+output < least {
 			best, least = m.ID, input+output
 		}
 	}

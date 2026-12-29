@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"platform/db"
+
 	"golang.org/x/oauth2"
 )
 
@@ -75,6 +77,21 @@ func TestDoor(t *testing.T) {
 	token.Expiry = time.Now().Add(-time.Minute)
 	if fresh, err := config.TokenSource(context.Background(), token).Token(); err != nil || fresh.AccessToken != "by refresh_token" {
 		t.Fatal(fresh, err)
+	}
+}
+
+// What the company's connector read inside its network is not for a person's own with the same address.
+func TestDescriptionStaysInside(t *testing.T) {
+	inside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"paths":{"/things":{"get":{"summary":"List things"}}}}`))
+	}))
+	defer inside.Close()
+	if calls, err := descriptionOf(t.Context(), db.ConnectorsForRow{Spec: inside.URL}); err != nil || len(calls) != 1 {
+		t.Fatal(err, calls)
+	}
+	someone := int64(1)
+	if calls, err := descriptionOf(t.Context(), db.ConnectorsForRow{Spec: inside.URL, OwnerID: &someone}); err == nil {
+		t.Error("a person's own connector read", calls)
 	}
 }
 

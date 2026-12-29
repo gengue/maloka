@@ -54,7 +54,6 @@ const signsIn = (access: Access) => access === "account" || access === "shared";
 
 export function ProgramsTab() {
   const [connectors, reload] = useApi<Connector[]>("admin/connectors");
-  const [mine, reloadMine] = useApi<Connector[]>("connectors");
   const [people] = useApi<People>("admin/people");
   const [adding, setAdding] = useState<{ from: Origin; found: UploadedProgram }>();
   const [asking, setAsking] = useState<Connector | true>();
@@ -97,7 +96,7 @@ export function ProgramsTab() {
     try {
       await api(`admin/tools/${id}`, "PUT", packed({ files }, { reconnect }));
       done("Updated");
-      await Promise.all([reload(), reloadMine()]);
+      await reload();
     } catch (error) {
       if (error instanceof Refused && error.status === 428) {
         if (confirm(`${error.message} Go on?`)) return change(id, files, true);
@@ -159,7 +158,9 @@ export function ProgramsTab() {
                   ) : null}
                 </div>
                 {one.access === "shared" &&
-                mine?.some((my) => (my.id === one.id || my.partOf === one.id) && !my.ready) ? (
+                connectors.some(
+                  (other) => (other.id === one.id || other.partOf === one.id) && other.people === 0,
+                ) ? (
                   <Button
                     size="sm"
                     variant="outline"

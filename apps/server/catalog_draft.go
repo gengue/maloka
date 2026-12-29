@@ -54,7 +54,7 @@ func (a *App) draftBot(w http.ResponseWriter, r *http.Request, user db.User) err
 		log.Printf("a bot's draft for user %d: %v", user.ID, err)
 		return problem{http.StatusBadGateway, "It could not be written now. Try again, or fill it in yourself."}
 	}
-	out.Needs = slices.DeleteFunc(out.Needs, func(slug string) bool { _, there := skills[slug]; return !there })
+	out.Needs = append([]string{}, slices.DeleteFunc(out.Needs, func(slug string) bool { _, there := skills[slug]; return !there })...) // the web needs a list
 	out.Starters = out.Starters[:min(len(out.Starters), 3)]
 	return reply(w, out)
 }

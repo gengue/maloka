@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -254,6 +255,15 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	size := len(in.Body)
 	for name, content := range in.Files {
 		if !fs.ValidPath(name) || name == "." || strings.EqualFold(name, "SKILL.md") || strings.ContainsAny(name, "\\\x00\n\r") || strings.ContainsRune(content, 0) {
+			return problem{http.StatusBadRequest, "A file name is not valid."}
+		}
+		// They are written together: none can be a folder of another, and a disk takes only so long a name.
+		wrong := len(name) > 1000 || slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return len(part) > 255 })
+		for folder := path.Dir(name); folder != "." && !wrong; folder = path.Dir(folder) {
+			_, wrong = in.Files[folder]
+			wrong = wrong || strings.EqualFold(folder, "SKILL.md")
+		}
+		if wrong {
 			return problem{http.StatusBadRequest, "A file name is not valid."}
 		}
 		size += len(content)

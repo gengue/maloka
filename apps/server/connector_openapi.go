@@ -33,7 +33,13 @@ type call struct {
 	Body   any    `json:"body,omitempty"`
 }
 
-var descriptions sync.Map // address of the description -> described
+var descriptions sync.Map // descriptionAt -> described
+
+// descriptionAt keeps apart what the company's connectors read, which can be inside its network, from what people's own can reach.
+type descriptionAt struct {
+	own  bool
+	spec string
+}
 
 func (p *ModelProxy) find(w http.ResponseWriter, r *http.Request, c db.ConnectorsForRow) {
 	calls, err := descriptionOf(r.Context(), c)
@@ -46,7 +52,8 @@ func (p *ModelProxy) find(w http.ResponseWriter, r *http.Request, c db.Connector
 }
 
 func descriptionOf(ctx context.Context, c db.ConnectorsForRow) ([]call, error) {
-	if known, ok := descriptions.Load(c.Spec); ok && time.Since(known.(described).at) < 10*time.Minute {
+	key := descriptionAt{c.OwnerID != nil, c.Spec}
+	if known, ok := descriptions.Load(key); ok && time.Since(known.(described).at) < 10*time.Minute {
 		return known.(described).calls, nil
 	}
 	client := &http.Client{Timeout: 30 * time.Second}
@@ -68,7 +75,7 @@ func descriptionOf(ctx context.Context, c db.ConnectorsForRow) ([]call, error) {
 	}
 	calls, err := readDescription(raw)
 	if err == nil {
-		descriptions.Store(c.Spec, described{calls, time.Now()})
+		descriptions.Store(key, described{calls, time.Now()})
 	}
 	return calls, err
 }
