@@ -48,6 +48,7 @@ type Entry struct {
 	ClientID     string   `json:"clientId" yaml:"client-id"`
 	ClientSecret string   `json:"clientSecret" yaml:"-"`
 	Scopes       []string `json:"scopes" yaml:"scopes"`
+	Register     bool     `json:"register,omitempty" yaml:"register"` // it says that it reads our document, but then refuses it
 
 	Exchange *Exchange `json:"exchange,omitempty" yaml:"exchange"`
 }
@@ -139,7 +140,7 @@ func findDoor(ctx context.Context, client *http.Client, address, app, product st
 	case d.ClientID != "":
 		d.Style = styleOf(d.ClientSecret, offered)
 		return d, nil
-	case server.ClientIDMetadataDocumentSupported && strings.HasPrefix(app, "https://"):
+	case !by.Register && server.ClientIDMetadataDocumentSupported && strings.HasPrefix(app, "https://"):
 		d.ClientID, d.Style = app+aboutUs, oauth2.AuthStyleInParams
 		return d, nil
 	case server.RegistrationEndpoint == "":
