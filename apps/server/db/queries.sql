@@ -1076,7 +1076,7 @@ where c.id = $1 or c.part_of = $1 order by c.part_of nulls first, c.id;
 
 -- name: NotesFor :many
 -- What an account may see: the company's, and those of the teams it is in now.
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
+select n.id, n.group_id, n.text, n.meaning, n.meaning_by, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
   coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
 from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
 where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
@@ -1097,7 +1097,7 @@ insert into notes (group_id, text, author_id, by_assistant) values ($1, $2, $3, 
 insert into notes (text, author_id, listened_id, source, until, said_at) values ($1, $2, $3, $4, $5, $6) returning id;
 
 -- name: SetMeaning :exec
-update notes set meaning = $2 where id = $1;
+update notes set meaning = $2, meaning_by = $3 where id = $1;
 
 -- name: EndNotes :execrows
 update notes set ended_at = now(), replaced_by = sqlc.narg(replaced_by) where id = any(sqlc.arg(ids)::bigint[]) and ended_at is null;

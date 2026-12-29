@@ -4021,7 +4021,7 @@ func (q *Queries) NoPlaceAlwaysOn(ctx context.Context, arg NoPlaceAlwaysOnParams
 }
 
 const noteFor = `-- name: NoteFor :one
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by, n.listened_id, n.source, n.until, n.found_at, n.against, n.said_at, n.kept_at, n.by_assistant from notes n
+select n.id, n.group_id, n.text, n.meaning, n.author_id, n.created_at, n.ended_at, n.replaced_by, n.listened_id, n.source, n.until, n.found_at, n.against, n.said_at, n.kept_at, n.by_assistant, n.meaning_by from notes n
 where n.id = $1 and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $2))
 `
 
@@ -4051,12 +4051,13 @@ func (q *Queries) NoteFor(ctx context.Context, arg NoteForParams) (Note, error) 
 		&i.SaidAt,
 		&i.KeptAt,
 		&i.ByAssistant,
+		&i.MeaningBy,
 	)
 	return i, err
 }
 
 const notesFor = `-- name: NotesFor :many
-select n.id, n.group_id, n.text, n.meaning, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
+select n.id, n.group_id, n.text, n.meaning, n.meaning_by, n.author_id, n.said_at, n.kept_at, coalesce(l.name, nullif(u.name, ''), u.email)::text as author, u.role, n.listened_id, n.source, n.against,
   coalesce((select string_agg(b.text, E'\n' order by b.id) from notes b where b.replaced_by = n.id), '')::text as before
 from notes n join users u on u.id = n.author_id left join listened l on l.id = n.listened_id
 where n.ended_at is null and (n.group_id is null or n.group_id in (select m.group_id from group_members m where m.user_id = $1))
@@ -4068,6 +4069,7 @@ type NotesForRow struct {
 	GroupID    *int64     `json:"groupId"`
 	Text       string     `json:"text"`
 	Meaning    []byte     `json:"meaning"`
+	MeaningBy  string     `json:"meaningBy"`
 	AuthorID   int64      `json:"authorId"`
 	SaidAt     time.Time  `json:"saidAt"`
 	KeptAt     *time.Time `json:"keptAt"`
@@ -4094,6 +4096,7 @@ func (q *Queries) NotesFor(ctx context.Context, userID int64) ([]NotesForRow, er
 			&i.GroupID,
 			&i.Text,
 			&i.Meaning,
+			&i.MeaningBy,
 			&i.AuthorID,
 			&i.SaidAt,
 			&i.KeptAt,
@@ -5802,16 +5805,17 @@ func (q *Queries) SetManifest(ctx context.Context, arg SetManifestParams) error 
 }
 
 const setMeaning = `-- name: SetMeaning :exec
-update notes set meaning = $2 where id = $1
+update notes set meaning = $2, meaning_by = $3 where id = $1
 `
 
 type SetMeaningParams struct {
-	ID      int64  `json:"id"`
-	Meaning []byte `json:"meaning"`
+	ID        int64  `json:"id"`
+	Meaning   []byte `json:"meaning"`
+	MeaningBy string `json:"meaningBy"`
 }
 
 func (q *Queries) SetMeaning(ctx context.Context, arg SetMeaningParams) error {
-	_, err := q.db.Exec(ctx, setMeaning, arg.ID, arg.Meaning)
+	_, err := q.db.Exec(ctx, setMeaning, arg.ID, arg.Meaning, arg.MeaningBy)
 	return err
 }
 

@@ -39,6 +39,7 @@ type App struct {
 	reached     reached // people's computers that are on
 	profile     *Profile
 	catalogue   catalogue
+	earlier     earlier
 	renewals    singleflight.Group
 	icons       singleflight.Group                                                                    // one choice at a time for each item
 	hookTurns   sync.Map                                                                              // by account, a place for each hook's work at a time

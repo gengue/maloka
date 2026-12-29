@@ -125,13 +125,13 @@ func TestSpending(t *testing.T) {
 	sql("truncate usage")
 	sql("insert into spend_limits (kind, ref_id, period, usd) values ('user', $1, 'day', 0.2)", user.ID)
 	var into json.RawMessage
-	if err := a.askProvider(ctx, user, "embeddings", "m/one", map[string]any{}, &into); err != nil {
+	if err := a.askProvider(ctx, a.providerOf(openRouter, "", ""), user, "embeddings", "m/one", map[string]any{}, &into); err != nil {
 		t.Fatal(err)
 	}
 	for range 40 {
 		wait.Go(func() {
 			var into json.RawMessage
-			a.askProvider(ctx, user, "embeddings", "m/one", map[string]any{}, &into)
+			a.askProvider(ctx, a.providerOf(openRouter, "", ""), user, "embeddings", "m/one", map[string]any{}, &into)
 		})
 	}
 	wait.Wait()

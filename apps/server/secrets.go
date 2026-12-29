@@ -12,20 +12,20 @@ import (
 
 // Keys and other secrets are sealed before they are written down.
 
-func (a *App) aead() cipher.AEAD {
-	key := sha256.Sum256([]byte("connectors:" + a.Secret))
+func (c Config) aead() cipher.AEAD {
+	key := sha256.Sum256([]byte("connectors:" + c.Secret))
 	block, _ := aes.NewCipher(key[:])
 	sealer, _ := cipher.NewGCMWithRandomNonce(block)
 	return sealer
 }
 
-func (a *App) seal(v any, about string) []byte {
+func (c Config) seal(v any, about string) []byte {
 	raw, _ := json.Marshal(v)
-	return a.aead().Seal(nil, nil, raw, []byte(about))
+	return c.aead().Seal(nil, nil, raw, []byte(about))
 }
 
-func (a *App) unseal(sealed []byte, about string, v any) error {
-	raw, err := a.aead().Open(nil, nil, sealed, []byte(about))
+func (c Config) unseal(sealed []byte, about string, v any) error {
+	raw, err := c.aead().Open(nil, nil, sealed, []byte(about))
 	if err != nil {
 		return err
 	}
