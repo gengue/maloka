@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,14 +20,22 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var errHalfway = problem{http.StatusConflict, "Going back to a copy of the data did not finish. Choose a copy again, in the app's settings."}
+// What a copy is put back with, next to the folder of the copies.
+const (
+	// The copy that is going to be the data. While it is there, what is in the volume is not good for anything else, and
+	// whatever needs the data finishes that first. It is in the nightly copies, which leave out the others.
+	halfway = "halfway.tar.gz"
+	chosen  = "chosen.tar.gz" // the same, before anything was changed
+	// What there was before a restore, until the volume is changed. Then it is "before-restore".
+	replaced = "replaced"
+	// One that could not be put back, if it is not among the others.
+	unfinished = "unfinished-restore"
+)
 
-// halfway is a file that is there while the data is changed for a copy. If that stops before the end, what is in the volume
-// is only a part of it: the app does not run with that, and it does not take the place of a good copy.
-func (p *Programs) halfway(id int64) string { return p.folder(id, "halfway") }
+var errFinished = problem{http.StatusConflict, "The last restore had stopped halfway, and it has finished now. Look at the data, and restore another copy if you need it."}
 
 func (p *Programs) isHalfway(id int64) bool {
-	_, err := os.Stat(p.halfway(id))
+	_, err := os.Stat(p.folder(id, halfway))
 	return !errors.Is(err, os.ErrNotExist)
 }
 
@@ -34,9 +43,6 @@ func (p *Programs) volume(id int64) string { return fmt.Sprintf("%s-data-%d", p.
 
 // keep writes a copy of the data of a program that is off or paused. It says whether there was any.
 func (p *Programs) keep(ctx context.Context, id int64, name string) (bool, error) {
-	if p.isHalfway(id) {
-		return false, errHalfway
-	}
 	data, err := p.envs.own.docker.Open(ctx, "GET", "/containers/"+p.name(id)+"/archive?path="+programData, nil)
 	if docker.Missing(err) {
 		return false, nil
@@ -96,20 +102,36 @@ func (p *Programs) empty(ctx context.Context, id int64) error {
 	return nil
 }
 
-// putBack changes the data of a program that is off for one of its copies.
-func (p *Programs) putBack(ctx context.Context, row db.ProgramRow, name string) error {
-	// Time of its own: stopped halfway, the data would be gone.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
-	defer cancel()
+// choose takes one of the copies, whatever happens to its name from now on.
+func (p *Programs) choose(id int64, name string) error {
+	os.Remove(p.folder(id, chosen))
+	return os.Link(p.folder(id, "copies", name+".tar.gz"), p.folder(id, chosen))
+}
+
+// putBack changes the data of a program that is off for the copy that was chosen.
+func (p *Programs) putBack(ctx context.Context, row db.ProgramRow) error {
+	if err := os.Rename(p.folder(row.Program.ID, chosen), p.folder(row.Program.ID, halfway)); err != nil {
+		return err
+	}
+	return p.finish(ctx, row)
+}
+
+// finish does what is left of putting a copy back, if there is anything. The program is off.
+func (p *Programs) finish(ctx context.Context, row db.ProgramRow) error {
 	id := row.Program.ID
-	from, err := os.Open(p.folder(id, "copies", name+".tar.gz"))
+	from, err := os.Open(p.folder(id, halfway))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	defer from.Close()
-	if err := os.WriteFile(p.halfway(id), nil, 0o600); err != nil {
+	if err := os.Rename(p.folder(id, "copies", replaced+".tar.gz"), p.folder(id, "copies", "before-restore.tar.gz")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	defer cancel()
 	if err := p.empty(ctx, id); err != nil {
 		return err
 	}
@@ -119,7 +141,7 @@ func (p *Programs) putBack(ctx context.Context, row db.ProgramRow, name string) 
 	if err := p.envs.own.docker.Do(ctx, "PUT", "/containers/"+p.name(id)+"/archive?copyUIDGID=1&path="+programHome, from, nil); err != nil {
 		return err
 	}
-	return os.Remove(p.halfway(id))
+	return os.Remove(p.folder(id, halfway))
 }
 
 type programCopy struct {
@@ -133,7 +155,7 @@ func (p *Programs) copies(id int64) []programCopy {
 	files, _ := os.ReadDir(p.folder(id, "copies"))
 	for _, f := range files {
 		name, ok := strings.CutSuffix(f.Name(), ".tar.gz")
-		if info, err := f.Info(); ok && err == nil {
+		if info, err := f.Info(); ok && err == nil && name != replaced {
 			list = append(list, programCopy{name, info.ModTime()})
 		}
 	}
@@ -141,36 +163,56 @@ func (p *Programs) copies(id int64) []programCopy {
 	return list
 }
 
-// unfinished is what there was before a restore, until it ends. The copy from before the last one is not touched until then,
-// because it may be the one to go back to.
-const unfinished = "unfinished-restore"
-
-// restore goes back to a copy, and keeps what there was as one more. After one that did not finish, that is there already.
+// restore goes back to a copy, and keeps what there was as one more.
 func (p *Programs) restore(ctx context.Context, id, account int64, name string) error {
-	if !slices.ContainsFunc(p.copies(id), func(c programCopy) bool { return c.Name == name }) {
-		return pgx.ErrNoRows
-	}
 	return p.hold(ctx, id, account, func(ctx context.Context, row db.ProgramRow) error {
+		if !slices.ContainsFunc(p.copies(id), func(c programCopy) bool { return c.Name == name }) {
+			return pgx.ErrNoRows
+		}
 		if err := p.stop(ctx, id); err != nil {
 			return err
 		}
-		if !p.isHalfway(id) {
-			if _, _, err := p.keepFirst(ctx, row, row.Version, manifestOf(row.Program.Manifest), unfinished); err != nil {
+		if err := p.choose(id, name); err != nil {
+			return err
+		}
+		if p.isHalfway(id) {
+			err := p.finish(ctx, row)
+			if err == nil {
+				return errFinished
+			}
+			log.Printf("app %d: another copy is put back, because this one was not: %v", id, err)
+			if err := p.setAside(id); err != nil {
+				return err
+			}
+		} else {
+			if err := os.Remove(p.folder(id, "copies", replaced+".tar.gz")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if _, _, err := p.keepFirst(ctx, row, row.Version, manifestOf(row.Program.Manifest), replaced); err != nil {
 				return err
 			}
 		}
-		if err := p.putBack(ctx, row, name); err != nil {
-			return err
-		}
-		was := p.folder(id, "copies", unfinished+".tar.gz")
-		if name == unfinished { // it is what there is now
-			return os.Remove(was)
-		}
-		if err := os.Rename(was, p.folder(id, "copies", "before-restore.tar.gz")); !errors.Is(err, os.ErrNotExist) { // there may have been nothing
-			return err
-		}
-		return nil
+		return p.putBack(ctx, row)
 	})
+}
+
+// setAside keeps the copy that could not be put back, if it is the only one of that moment.
+func (p *Programs) setAside(id int64) error {
+	it, err := os.Stat(p.folder(id, halfway))
+	if err != nil {
+		return err
+	}
+	for _, c := range p.copies(id) {
+		if other, err := os.Stat(p.folder(id, "copies", c.Name+".tar.gz")); err == nil && os.SameFile(it, other) {
+			return nil
+		}
+	}
+	to := p.folder(id, "copies", unfinished+".tar.gz")
+	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+		return err
+	}
+	os.Remove(to)
+	return os.Link(p.folder(id, halfway), to)
 }
 
 // daily keeps a copy a day of what has been on, and the last few of them.

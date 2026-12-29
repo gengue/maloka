@@ -346,7 +346,7 @@ func (b *Backups) homes(ctx context.Context, s *Server, kind volumeKind) ([]home
 	var list []home
 	for _, id := range ids {
 		one := b.homeOf(s, kind, id)
-		if !one.moved() { // the old files of someone who moved are not theirs any more
+		if !one.moved() { // the old files of someone who moved are not theirs any more, and part of an app's data is no copy of it
 			list = append(list, one)
 		}
 	}
@@ -356,7 +356,7 @@ func (b *Backups) homes(ctx context.Context, s *Server, kind volumeKind) ([]home
 func (b *Backups) homeOf(s *Server, kind volumeKind, id int64) home {
 	volume, path := kind.volume(b.Prefix, id), kind.path(id)
 	if kind.label == "data" {
-		return home{b.programs.of(id), b.programs.name(id), volume, path, func() bool { return false }}
+		return home{b.programs.of(id), b.programs.name(id), volume, path, func() bool { return b.programs.isHalfway(id) }}
 	}
 	return home{b.envs.of(id), b.envs.name(id), volume, path, func() bool { return b.envs.on(id) != s }}
 }
