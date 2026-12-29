@@ -10,7 +10,7 @@ Both are in **Marketplace**, at the foot of the sidebar, together with [connecti
 - **Bot**: select **Chat**. This adds the bot and starts a chat with it. Your bots are also in the sidebar, where a click continues your last chat with
   the bot and **+** starts a new one.
 
-To take one out, open it and select **Remove**. Those that say **For everyone** came from your company, and you cannot remove them.
+To take one out, open it and select **Remove**. Those that say **For everyone** came from your company, and those that say **For the team** from your team: you cannot remove them.
 
 In a [team space](teams.md), what you add is for that space.
 

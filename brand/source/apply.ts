@@ -44,7 +44,7 @@ edit(
   [
     /\/\*\* [^\n]* \*\/\nexport const MALOKA_THEME:[\s\S]*?(?=export const T3_CHAT_THEME)/,
     themes.map(theme).join("\n") +
-      `\nexport const MALOKA_THEMES: ReadonlyArray<ThemeDefinition> = [${themes.map((t) => t.name).join(", ")}];\n\n`,
+      `\nexport const MALOKA_THEMES: ReadonlyArray<ThemeDefinition> = [\n${themes.map((t) => `  ${t.name},\n`).join("")}];\n\n`,
   ],
 );
 edit(

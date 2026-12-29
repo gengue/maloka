@@ -19,7 +19,7 @@ import { api, type Item, type Revision } from "../shared/api";
 import { Avatar } from "../shared/avatar";
 import { Look, Verified } from "../shared/look";
 import { me } from "../shared/me";
-import { ItemPeople } from "./item-people";
+import { ItemPeople, runs } from "./item-people";
 import { failed, List, Row, Section } from "../shared/parts";
 import { day, describe, when } from "../shared/format";
 
@@ -236,9 +236,7 @@ function Long({ text }: { text: string }) {
 /** For whoever looks after what the company, or a team, shares. */
 function Marks({ item, onChanged }: { item: Item; onChanged: () => void }) {
   const company = item.groupId === null;
-  const looksAfter = company
-    ? me.content
-    : me.groups.some((group) => group.id === item.groupId && group.editor);
+  const looksAfter = item.groupId === null ? me.content : runs(item.groupId);
   if (!looksAfter || item.private || item.revision === 0 || item.kind === "context") return null;
   const mark = (change: { verified?: boolean; everyone?: boolean }) =>
     void api(`catalog/${item.id}`, "PATCH", { ...change, revision: item.revision }).then(

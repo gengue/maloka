@@ -1,5 +1,5 @@
 import { SparklesIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import {
@@ -26,12 +26,25 @@ export function DescribeBot({
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // Whoever closes it meanwhile wants nothing opened.
+  const closed = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the answer that is still on its way that the dialog is gone
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
   const write = () => {
     setBusy(true);
-    void api<Draft>("catalog/draft", "POST", { text }).then(onDraft, (error) => {
-      setBusy(false);
-      failed(error);
-    });
+    void api<Draft>("catalog/draft", "POST", { text }).then(
+      (draft) => closed.current || onDraft(draft),
+      (error) => {
+        if (closed.current) return;
+        setBusy(false);
+        failed(error);
+      },
+    );
   };
   return (
     <Dialog open onOpenChange={(open) => open || onClose()}>

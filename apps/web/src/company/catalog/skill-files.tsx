@@ -100,7 +100,10 @@ export function SkillFiles({
           onChange={(event) => setNaming(event.target.value)}
           onBlur={create}
           onKeyDown={(event) => {
-            if (event.key === "Escape") setNaming(undefined);
+            if (event.key === "Escape") {
+              event.stopPropagation(); // it would close the editor
+              setNaming(undefined);
+            }
             if (event.key !== "Enter") return;
             event.preventDefault(); // it would save the skill
             create();

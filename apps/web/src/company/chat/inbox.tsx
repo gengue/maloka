@@ -8,16 +8,17 @@ import {
   hasUnseenCompletion,
   resolveThreadRequest,
 } from "@t3tools/client-runtime/state/thread-status";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 
-import { useVisibleThreadShells } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { chatTitle } from "../files/sharing";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useNow } from "../shared/parts";
 import { useFace } from "./chat-face";
+import { useChats } from "./main-chat";
 
 const RECENT = 2 * 24 * 60 * 60 * 1000;
 
@@ -31,11 +32,10 @@ const ASKS = {
 /** Under the box of a new chat: the chats that wait for an answer, and those that ended without being read. */
 export function Inbox() {
   const now = useNow();
-  const threads = useVisibleThreadShells().filter(
+  const threads = useChats().filter(
     (thread) =>
-      thread.archivedAt === null &&
       thread.settledOverride !== "settled" &&
-      thread.lineage.parentThreadId === null && // what a helper asks shows on the chat it helps
+      isListedThreadLineage(thread.lineage) && // what a helper asks shows on the chat it helps
       !effectiveSnoozed(thread, { now: new Date(now).toISOString() }),
   );
   const news = [

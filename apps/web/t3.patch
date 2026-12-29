@@ -221,20 +221,21 @@ index b8d119e6..9c1dc4de 100644
      if (threadLink) {
        const written = hastPlainTextDeep(node);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 4b9f3b90..8543c538 100644
+index 4b9f3b90..ebfd84d9 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -1,3 +1,9 @@
+@@ -1,3 +1,10 @@
 +import { isSimple } from "../company/shared/me";
 +import { useStartingModel } from "../company/chat/use-starting-model";
 +import { hasScreen } from "../company/chat/screen-tab";
 +import { chatTitle } from "../company/files/sharing";
++import { LearnBot } from "../company/chat/chat-face";
 +import { isMain, MainChat } from "../company/chat/main-chat";
 +import { Starters } from "../company/chat/simple-headline";
  import {
    composerRequiresModifier,
    composerShortcutEmpty,
-@@ -1098,6 +1104,12 @@ export default function ChatView(props: ChatViewProps) {
+@@ -1098,6 +1105,12 @@ export default function ChatView(props: ChatViewProps) {
        })
      : null;
    const draftFallback = draftModelResolution?.fallback ? draftModelResolution : null;
@@ -247,7 +248,7 @@ index 4b9f3b90..8543c538 100644
    const localDraftThread = draftThread
      ? buildLocalDraftThread(
          threadId,
-@@ -2364,7 +2376,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2364,7 +2377,7 @@ export default function ChatView(props: ChatViewProps) {
        ? activePreviewMiniPlayer
        : null;
    const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
@@ -256,7 +257,7 @@ index 4b9f3b90..8543c538 100644
    const threadPanelInlineOpen = useRightPanelStore((state) =>
      selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
    );
-@@ -2749,6 +2761,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2749,6 +2762,7 @@ export default function ChatView(props: ChatViewProps) {
      tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
    });
    const showComposerContextStrip =
@@ -264,7 +265,7 @@ index 4b9f3b90..8543c538 100644
      !embedded &&
      shouldShowComposerContextStrip({
        isDraftHeroState,
-@@ -2922,6 +2935,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2922,6 +2936,7 @@ export default function ChatView(props: ChatViewProps) {
      toggleRightPanelMaximizedStable,
      toggleRightPanelStable,
      toggleThreadPanelStable,
@@ -272,7 +273,7 @@ index 4b9f3b90..8543c538 100644
      shortcuts: rightPanelShortcuts,
    } = useRightPanelActions({
      activeThreadRef,
-@@ -3235,6 +3249,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3235,6 +3250,7 @@ export default function ChatView(props: ChatViewProps) {
        multipleModelSelections === null &&
        !composerModelSelectionExplicit &&
        draftFallback?.fallback &&
@@ -280,7 +281,7 @@ index 4b9f3b90..8543c538 100644
        (!composerSelectedModelSelection ||
          (composerSelectedModelSelection.instanceId === fallbackSelection?.instanceId &&
            composerSelectedModelSelection.model === fallbackSelection?.model))
-@@ -4146,6 +4161,13 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4146,6 +4162,13 @@ export default function ChatView(props: ChatViewProps) {
        }}
      />
    ) : null;
@@ -294,7 +295,7 @@ index 4b9f3b90..8543c538 100644
    const panelToggleControlProps = {
      terminalAvailable: activeProject !== null,
      terminalOpen: terminalUiState.terminalOpen,
-@@ -4168,7 +4190,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4168,7 +4191,8 @@ export default function ChatView(props: ChatViewProps) {
    const panelToggleControls = (
      <PanelLayoutControls
        {...panelToggleControlProps}
@@ -304,7 +305,7 @@ index 4b9f3b90..8543c538 100644
      />
    );
    const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
-@@ -4248,12 +4271,20 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4248,12 +4272,30 @@ export default function ChatView(props: ChatViewProps) {
                />
              ) : null}
              {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
@@ -312,6 +313,16 @@ index 4b9f3b90..8543c538 100644
 +            {inlineRightPanelOwnsTitleBar && (!isSimple() || isServerThread)
 +              ? threadPanelHeaderControl
 +              : null}
++            {isServerThread ? (
++              <LearnBot
++                chat={activeThread.id}
++                first={
++                  threadDetailLoading || serverThreadHistory.hasMoreHistory
++                    ? undefined
++                    : timelineMessages.find((message) => message.role === "user")?.text
++                }
++              />
++            ) : null}
              <ChatHeader
                activeThreadEnvironmentId={activeThread.environmentId}
                activeThreadId={activeThread.id}
@@ -327,7 +338,7 @@ index 4b9f3b90..8543c538 100644
                activeThreadLinkOrigin={
                  activeThreadShell?.linkOrigin == null
                    ? null
-@@ -4513,7 +4544,12 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4513,7 +4555,12 @@ export default function ChatView(props: ChatViewProps) {
                        onOpenThread={onOpenRelatedThreadStable}
                      />
                      <div className="relative">
@@ -341,7 +352,7 @@ index 4b9f3b90..8543c538 100644
                          <ComposerSurface.Host
                            inert={queuedRunEdit.isSaving}
                            aria-busy={queuedRunEdit.isSaving}
-@@ -4730,6 +4766,16 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4730,6 +4777,16 @@ export default function ChatView(props: ChatViewProps) {
                              data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                              className="relative z-0"
                            >
@@ -358,7 +369,7 @@ index 4b9f3b90..8543c538 100644
                              {showComposerContextStrip && (
                                <div className="pointer-events-auto">
                                  <BranchToolbar
-@@ -4828,7 +4874,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4828,7 +4885,7 @@ export default function ChatView(props: ChatViewProps) {
                />
              ) : null}
  
@@ -367,7 +378,7 @@ index 4b9f3b90..8543c538 100644
                <>
                  <BranchRestoreConfirmHost
                    threadKey={activeThreadKey}
-@@ -4908,6 +4954,21 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4908,6 +4965,21 @@ export default function ChatView(props: ChatViewProps) {
                      contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
                    }}
                    taskList={detailsTaskList}
@@ -389,7 +400,7 @@ index 4b9f3b90..8543c538 100644
                  />
  
                  <PullRequestThreadDialogHost
-@@ -5008,6 +5069,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -5008,6 +5080,7 @@ export default function ChatView(props: ChatViewProps) {
            onAddPullRequests={addPullRequestsSurfaceStable}
            onAddDevice={addDeviceSurfaceStable}
            onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
@@ -1158,19 +1169,18 @@ index 510a3b98..c2786e69 100644
                  <span className="text-muted-foreground">
                    {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-index d8ccfb30..046fe2f2 100644
+index d8ccfb30..51c4eaca 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 +++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 @@ -1,3 +1,4 @@
-+import { LearnBot, Speaker } from "../../company/chat/chat-face";
++import { Speaker } from "../../company/chat/chat-face";
  import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
  import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
  import { InlineAudioPreview } from "../files/InlineAudioPreview";
-@@ -462,6 +463,8 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
+@@ -462,6 +463,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
        ) : (
          <UserTimelineRow row={row} note={note} />
        )}
-+      {ctx.threadRef ? <LearnBot chat={ctx.threadRef.threadId} first={row.message.text} /> : null}
 +      <Speaker chat={ctx.threadRef?.threadId} />
      </>
    );
@@ -1196,6 +1206,28 @@ index 99bc2961..e4a1ad74 100644
    return {
      mode,
      ...config,
+diff --git a/apps/web/src/components/chat/useMultipleModelSend.ts b/apps/web/src/components/chat/useMultipleModelSend.ts
+index e35b640a..a8373a3c 100644
+--- a/apps/web/src/components/chat/useMultipleModelSend.ts
++++ b/apps/web/src/components/chat/useMultipleModelSend.ts
+@@ -20,7 +20,7 @@ import type { ComposerHandleRef } from "../../composerHandleContext";
+ import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
+ import type { buildMessageContext } from "../../lib/composerContextRecords";
+ import { appAtomRegistry } from "../../rpc/atomRegistry";
+-import { threadEnvironment } from "../../state/threads";
++import { startComposerTurn } from "../../state/threads";
+ import { draftSendGroup } from "../../lib/draftThreadGroup";
+ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+ import { buildThreadRouteParams } from "../../threadRoutes";
+@@ -80,7 +80,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
+     setThreadError,
+   } = input;
+   const navigate = useNavigate();
+-  const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
++  const startThreadTurn = useOrchestrationCommand(startComposerTurn, {
+     reportFailure: false,
+   });
+   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
 diff --git a/apps/web/src/components/chat/useRightPanelActions.ts b/apps/web/src/components/chat/useRightPanelActions.ts
 index 7f0bce5a..5b35b2e0 100644
 --- a/apps/web/src/components/chat/useRightPanelActions.ts
@@ -1207,6 +1239,28 @@ index 7f0bce5a..5b35b2e0 100644
 +    togglePreviewPanelStable,
    };
  }
+diff --git a/apps/web/src/components/chat/useSideChat.ts b/apps/web/src/components/chat/useSideChat.ts
+index 93c7d395..add89c13 100644
+--- a/apps/web/src/components/chat/useSideChat.ts
++++ b/apps/web/src/components/chat/useSideChat.ts
+@@ -29,7 +29,7 @@ import { useComposerDraftStore } from "../../composerDraftStore";
+ import { useStableCallback } from "../../hooks/useStableCallback";
+ import { startPanelOpen, useRightPanelStore } from "../../rightPanelStore";
+ import { readThreadShell, waitForThreadShell } from "../../state/entities";
+-import { threadEnvironment } from "../../state/threads";
++import { startComposerTurn, threadEnvironment } from "../../state/threads";
+ import { useAtomCommand } from "../../state/use-atom-command";
+ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+ 
+@@ -70,7 +70,7 @@ export function useSideChat(input: {
+   const setThreadRuntimeMode = useOrchestrationCommand(threadEnvironment.setRuntimeMode, {
+     reportFailure: false,
+   });
+-  const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
++  const startThreadTurn = useOrchestrationCommand(startComposerTurn, {
+     reportFailure: false,
+   });
+   const reportFailure = (
 diff --git a/apps/web/src/components/desktop/SshPasswordPromptDialog.tsx b/apps/web/src/components/desktop/SshPasswordPromptDialog.tsx
 index 90829a4c..25d95667 100644
 --- a/apps/web/src/components/desktop/SshPasswordPromptDialog.tsx
@@ -1632,20 +1686,31 @@ index 192817c0..97981150 100644
    GROVE_THEME,
    OCEAN_THEME,
 diff --git a/apps/web/src/components/settings/providerSignInRouting.ts b/apps/web/src/components/settings/providerSignInRouting.ts
-index 277e034b..f29e62f6 100644
+index 277e034b..1d007bd3 100644
 --- a/apps/web/src/components/settings/providerSignInRouting.ts
 +++ b/apps/web/src/components/settings/providerSignInRouting.ts
-@@ -11,10 +11,9 @@ import { readPreparedConnection } from "../../state/session";
-  * Whether the server runs on this client's machine. An SSH tunnel also gives a loopback URL, but
-  * only for the forwarded API port, so the provider's callback port on the remote stays unreachable.
+@@ -2,19 +2,19 @@ import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import { isLoopbackHost } from "@t3tools/shared/preview";
+ 
++import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
+ import { appAtomRegistry } from "../../rpc/atomRegistry";
+ import { environmentPresentations } from "../../state/presentation";
+ import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
+ import { readPreparedConnection } from "../../state/session";
+ 
+ /**
+- * Whether the server runs on this client's machine. An SSH tunnel also gives a loopback URL, but
+- * only for the forwarded API port, so the provider's callback port on the remote stays unreachable.
++ * Whether the server runs on this client's machine: only "This computer" in the company's app does.
++ * The cloud's assistant runs in a container of its own, so its localhost is never this browser's,
++ * not even when the page itself is on localhost.
   */
--export const isLocalConnection = (connection: PreparedConnection | null) =>
+ export const isLocalConnection = (connection: PreparedConnection | null) =>
 -  connection !== null &&
 -  connection.target._tag !== "SshConnectionTarget" &&
 -  isLoopbackHost(new URL(connection.httpBaseUrl).hostname);
-+// The assistant runs in a container of its own, so its localhost is never this browser's, not even
-+// when the page itself is on localhost.
-+export const isLocalConnection = (_connection: PreparedConnection | null) => false;
++  connection !== null && isDesktopLocalConnectionTarget(connection.target);
  
  const isLocalEnvironment = (environmentId: EnvironmentId) =>
    isLocalConnection(readPreparedConnection(environmentId));
@@ -2106,8 +2171,29 @@ index 972e781e..ea0db390 100644
        const api = readLocalApi();
        if (!api) return;
        if (
+diff --git a/apps/web/src/localApi.ts b/apps/web/src/localApi.ts
+index e0849180..617f4783 100644
+--- a/apps/web/src/localApi.ts
++++ b/apps/web/src/localApi.ts
+@@ -1,3 +1,4 @@
++import { isInProgram } from "./company/chat/computer";
+ import type {
+   ConfirmDialogOptions,
+   ContextMenuItem,
+@@ -36,6 +37,11 @@ export function createLocalApi(): LocalApi {
+         }
+ 
+         if (!isWebUrl(url)) throw new Error(m(msg("Unable to open link.")));
++        // The company's app opens the address in the browser, and gives no tab back.
++        if (isInProgram) {
++          window.open(url, "_blank", "noreferrer");
++          return;
++        }
+         // `noopener` makes open() return null even on success, so open a blank tab to detect a
+         // blocked pop-up, then navigate it through a `noreferrer` link to keep our origin private.
+         const opened = window.open("", "_blank");
 diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
-index 81e5477c..aef81c53 100644
+index 81e5477c..f176aaff 100644
 --- a/apps/web/src/rightPanelStore.ts
 +++ b/apps/web/src/rightPanelStore.ts
 @@ -1,3 +1,4 @@
@@ -2160,6 +2246,17 @@ index 81e5477c..aef81c53 100644
      if (!(threadKey in byThreadKey)) return byThreadKey;
      const { [threadKey]: _removed, ...rest } = byThreadKey;
      return rest;
+@@ -1845,7 +1852,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+         threadPanelVisibilityByThreadKey: Object.fromEntries(
+           Object.entries(state.threadPanelVisibilityByThreadKey).flatMap(
+             ([threadKey, visibility]) =>
+-              visibility.inlineOpen ? [] : [[threadKey, { inlineOpen: false, popoverOpen: false }]],
++              visibility.inlineOpen === DEFAULT_THREAD_PANEL_VISIBILITY.inlineOpen
++                ? []
++                : [[threadKey, { inlineOpen: visibility.inlineOpen, popoverOpen: false }]],
+           ),
+         ),
+         terminalObservationsByThreadKey: Object.fromEntries(
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
 index f2caa88f..7066db4c 100644
 --- a/apps/web/src/routes/__root.tsx

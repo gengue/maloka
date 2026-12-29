@@ -101,7 +101,7 @@ If you turn **Require review** on again, what is there stays in use. Its authors
 In **Admin**, **Marketplace**, search for a bot or a skill under **Everyone has these** and choose **Add**. All accounts and team spaces have it at once, new accounts too. They always
 use the current version, and nobody can remove it. This verifies it.
 
-A team lead does the same for the team: open the bot or the skill in **Marketplace** and turn on **The whole team has it**.
+A team lead or a content editor does the same for a team: open the bot or the skill in **Marketplace** and turn on **The whole team has it**.
 
 ### Icons
 

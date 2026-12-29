@@ -83,8 +83,7 @@ export function SkillsPage() {
 }
 
 /** Whether it works for this person already. */
-const has = (item: Item) =>
-  item.mine || item.everyone || item.given || (item.private && item.role === "own");
+const has = (item: Item) => item.mine || item.everyone || item.given;
 
 function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Promise<void> }) {
   const part = useLocation({
@@ -212,14 +211,14 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
           )}
         </Shelf>
       ))}
-      {part === "Bots" || part === "Skills" || whose !== "" || only ? null : (
+      {part === "Connections" || ((part === "All" || part === "Added") && whose === "" && !only) ? (
         <Connections
           title="Connections"
           words={words}
           only={part === "Added" ? "ready" : "all"}
           adds={part === "Connections"}
         />
-      )}
+      ) : null}
       {open ? (
         <ItemView
           item={open}
@@ -355,15 +354,17 @@ function Card({
   /** Starts a chat with a bot, or adds a skill. */
   onUse: () => void;
 }) {
-  const audience = item.everyone
-    ? "Everyone"
-    : group || item.teams.length > 0
-      ? [group, ...item.teams].filter(Boolean).join(", ")
-      : !item.private
-        ? "Everyone"
-        : item.role === "own"
-          ? "Yours"
-          : "Shared with you";
+  const company = item.groupId === null;
+  const audience =
+    company && item.everyone
+      ? "Everyone"
+      : group || item.teams.length > 0
+        ? [group, ...item.teams].filter(Boolean).join(", ")
+        : !item.private
+          ? "Everyone"
+          : item.role === "own"
+            ? "Yours"
+            : "Shared with you";
   return (
     <li
       className={`company-card company-lift relative flex flex-col overflow-hidden rounded-3xl border bg-card ${item.revision === 0 ? "opacity-60" : ""}`}
@@ -371,7 +372,7 @@ function Card({
       {item.revision > 0 && has(item) ? (
         <Badge variant="secondary" className="absolute top-3 right-3">
           {item.everyone ? <LockIcon /> : <CheckIcon />}
-          {item.everyone ? "For everyone" : "Added"}
+          {!item.everyone ? "Added" : company ? "For everyone" : "For the team"}
         </Badge>
       ) : null}
       {item.kind === "bot" ? (
@@ -437,7 +438,7 @@ const FROM = [
 ] as const;
 const WHOSE: Record<string, (item: Item) => boolean> = {
   "": () => true,
-  company: (item) => item.everyone || (!item.private && item.groupId === null),
+  company: (item) => item.groupId === null && (item.everyone || !item.private),
   teams: (item) => item.groupId !== null || item.teams.length > 0,
   own: (item) => item.private && item.teams.length === 0,
 };
