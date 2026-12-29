@@ -309,7 +309,7 @@ func (d Door) consent() []oauth2.AuthCodeOption {
 		return nil
 	case at.Host == "accounts.google.com":
 		return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "consent")}
-	case at.Host == "www.dropbox.com":
+	case strings.HasPrefix(d.Resource, "https://mcp.dropbox.com/"): // and not an application of the company's own
 		return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("token_access_type", "offline")}
 	}
 	return nil

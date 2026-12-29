@@ -260,6 +260,15 @@ func TestChosenConnections(t *testing.T) {
 	}
 }
 
+// What an administrator writes as the place to sign in stays as it is.
+func TestOwnDropbox(t *testing.T) {
+	const at = "https://www.dropbox.com/oauth2/authorize?token_access_type=online"
+	door, err := findDoor(t.Context(), http.DefaultClient, "https://api.dropboxapi.com/2", "https://app.test", "Workspace", Entry{AuthURL: at, TokenURL: "https://api.dropboxapi.com/oauth2/token", ClientID: "us"})
+	if err != nil || len(door.consent()) != 0 || door.AuthURL != at {
+		t.Error(door, err)
+	}
+}
+
 // The key is asked for one system, in all three requests, and for the permissions of the file and not those that the system names.
 // What the systems say about themselves is a copy of what they said on 2026-12-29.
 func TestAskedFor(t *testing.T) {
