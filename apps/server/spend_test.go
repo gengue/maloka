@@ -140,6 +140,16 @@ func TestSpending(t *testing.T) {
 	}
 }
 
+func TestDatabaseWithoutJIT(t *testing.T) {
+	if sim == "" {
+		t.Skip("needs INTEG_DB and INTEG_SIM")
+	}
+	var jit string
+	if err := newApp(t.Context(), t.TempDir()).pool.QueryRow(t.Context(), "show jit").Scan(&jit); err != nil || jit != "off" {
+		t.Errorf("jit is %q: %v", jit, err)
+	}
+}
+
 // Who spent nothing this month is listed too, with 0.
 func TestMonthOfPeople(t *testing.T) {
 	if sim == "" {
