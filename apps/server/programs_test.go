@@ -4,16 +4,26 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"platform/db"
+	"platform/internal/docker"
+	"platform/internal/t3"
 )
 
 func TestManifest(t *testing.T) {
@@ -172,5 +182,336 @@ func TestManifestWords(t *testing.T) {
 	json.Unmarshal([]byte(`{"hosts":["a.example.com"],"ai":true}`), &m)
 	if m.words() != "a.example.com, AI" || (manifest{}).words() != "nothing" {
 		t.Error(m.words())
+	}
+}
+
+// engine is a Docker that remembers containers and volumes. What a container starts is written in the volume and fails.
+type engine struct {
+	mu         sync.Mutex
+	containers map[string]bool
+	volumes    map[string]string
+	busy       map[string]bool // volumes that something else is using
+}
+
+func (e *engine) RoundTrip(r *http.Request) (*http.Response, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	answer := func(status int, body string) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1.47/"), "/")
+	kind, name, last := parts[0], parts[1], parts[len(parts)-1]
+	volume := strings.Replace(name, "-app-", "-data-", 1)
+	if name == "create" {
+		name = r.URL.Query().Get("name")
+		e.containers[name] = true
+		if volume = strings.Replace(name, "-app-", "-data-", 1); e.volumes[volume] == "" {
+			e.volumes[volume] = "" // Docker makes it with the container
+		}
+		return answer(201, "{}")
+	}
+	_, there := e.volumes[name]
+	switch {
+	case kind == "networks":
+		return answer(200, "{}")
+	case name == "json":
+		return answer(200, "[]")
+	case kind == "volumes" && !there, kind == "containers" && !e.containers[name]:
+		return answer(404, "{}")
+	case kind == "volumes" && r.Method == "DELETE":
+		if e.busy[name] {
+			return answer(409, "{}")
+		}
+		delete(e.volumes, name)
+	case kind == "containers" && r.Method == "DELETE":
+		delete(e.containers, name)
+	case last == "start":
+		e.volumes[volume] = "changed"
+		return answer(500, "{}")
+	case last == "archive" && r.Method == "GET":
+		if e.volumes[volume] == "" {
+			return answer(404, "{}")
+		}
+		return answer(200, e.volumes[volume])
+	case last == "archive":
+		z, err := gzip.NewReader(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		raw, _ := io.ReadAll(z)
+		e.volumes[volume] = string(raw)
+	}
+	return answer(200, "{}")
+}
+
+func withEngine(t *testing.T) (*App, *engine, func(name string) db.User) {
+	if os.Getenv("INTEG_DB") == "" {
+		t.Skip("needs INTEG_DB")
+	}
+	ctx := context.Background()
+	a := newApp(ctx, t.TempDir())
+	if _, err := a.pool.Exec(ctx, "truncate users, connectors restart identity cascade"); err != nil {
+		t.Fatal(err)
+	}
+	e := &engine{containers: map[string]bool{}, volumes: map[string]string{}, busy: map[string]bool{}}
+	a.AppsURL, a.AppsOn = "http://*.apps.test", 4
+	a.programs = &Programs{App: a, all: map[int64]*environment{}}
+	a.envs.own.docker = &docker.Client{HTTP: &http.Client{Transport: e}}
+	return a, e, func(name string) db.User {
+		user, err := a.q.SignIn(ctx, db.SignInParams{Email: name + "@example.test", Name: name, Role: "member"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.q.CreateSession(ctx, db.CreateSessionParams{TokenHash: hash(name), UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		return user
+	}
+}
+
+func packedApp(start string) []byte {
+	var out bytes.Buffer
+	z := gzip.NewWriter(&out)
+	w := tar.NewWriter(z)
+	raw := encode(manifest{Start: start, AlwaysOn: true})
+	w.WriteHeader(&tar.Header{Name: "app.json", Mode: 0o644, Size: int64(len(raw))})
+	w.Write(raw)
+	w.Close()
+	z.Close()
+	return out.Bytes()
+}
+
+func TestAnAppKeepsItsData(t *testing.T) {
+	a, e, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	publish := func(name string) error {
+		return a.publishProgram(httptest.NewRecorder(), httptest.NewRequest("PUT", "/pages/"+name, nil), ana, db.PublishAppParams{ID: "share-" + name, AccountID: ana.ID, Source: name, Title: name}, db.ShareProgramParams{Access: "private", People: []string{}}, packedApp("node a.js"))
+	}
+	// One that never started is not there afterwards, however many are tried.
+	for i := range programsEach + 1 {
+		if err := publish("never" + strconv.Itoa(i)); err == nil || !strings.Contains(err.Error(), "did not start") {
+			t.Fatal(i, err)
+		}
+	}
+	if own, err := a.q.ProgramsOf(ctx, ana.ID); err != nil || len(own) != 0 || len(e.volumes) != 0 {
+		t.Fatal("left behind:", own, err, e.volumes)
+	}
+
+	// One that works, put there by hand because nothing starts here.
+	exec := func(what string, with ...any) {
+		t.Helper()
+		if _, err := a.pool.Exec(ctx, what, with...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ('s', $1, $1, 'app', 'votes', 'Votes', '', 'private', '{}', 1, 1)", ana.ID)
+	exec("insert into programs (id, share_id, manifest) values (1, 's', $1)", encode(manifest{Start: "node a.js", AlwaysOn: true}))
+	exec("insert into share_files (share_id, version, path, content) values ('s', 1, 'app.tar.gz', $1)", packedApp("node a.js"))
+	const container, volume = "integ-test-app-1", "integ-test-data-1"
+	for _, there := range []bool{true, false} { // without its container, as after a backup was restored
+		e.containers, e.volumes = map[string]bool{container: there}, map[string]string{volume: "votes"}
+		if err := publish("votes"); err == nil {
+			t.Fatal("it started")
+		}
+		if e.volumes[volume] != "votes" {
+			t.Errorf("after an update that failed, with its container %t: %q", there, e.volumes)
+		}
+		e.containers, e.volumes[volume] = map[string]bool{container: there}, "newer"
+		if err := a.programs.restore(ctx, 1, ana.ID, "before-update"); err != nil || e.volumes[volume] != "votes" {
+			t.Errorf("restored: %v %q", err, e.volumes)
+		}
+		if err := a.programs.restore(ctx, 1, ana.ID, "before-restore"); err != nil || e.volumes[volume] != "newer" {
+			t.Errorf("what there was before going back, with its container %t: %v %q", there, err, e.volumes)
+		}
+	}
+	// A volume that nothing could be copied from stays.
+	e.containers, e.volumes = map[string]bool{}, map[string]string{volume: ""}
+	publish("votes")
+	if _, ok := e.volumes[volume]; !ok {
+		t.Error("a volume without a copy was removed")
+	}
+
+	// Turned off and on again, it cannot take a place that is not free.
+	exec("update programs set allowed = manifest, \"off\" = true")
+	for id := 2; id <= 3; id++ {
+		exec("insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ($1, $2, $2, 'app', $1, $1, '', 'private', '{}', 1, 1)", strconv.Itoa(id), ana.ID)
+		exec("insert into programs (id, share_id, manifest, allowed) select $1, $2, manifest, allowed from programs where id = 1", id, strconv.Itoa(id))
+	}
+	turn := func() int {
+		one := int64(1)
+		row, err := a.q.Program(ctx, db.ProgramParams{ID: &one})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		if known, ok := a.turnProgram(w, httptest.NewRequest("PATCH", "/", nil), ana, row, false).(problem); ok {
+			return known.status
+		}
+		return w.Code
+	}
+	if got := turn(); got != 409 {
+		t.Error("one more that is always on:", got)
+	}
+	exec("update programs set \"off\" = true where id = 2")
+	if got := turn(); got != 204 {
+		t.Error("with a free place:", got)
+	}
+}
+
+func TestDeletingATeamSpace(t *testing.T) {
+	a, e, person := withEngine(t)
+	ctx, ana, bruno := context.Background(), person("ana"), person("bruno")
+	space, err := a.q.CreateSpace(ctx, db.CreateSpaceParams{Email: "space:x", Name: "Harbor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []db.User{ana, bruno} {
+		if err := a.q.SetMember(ctx, db.SetMemberParams{SpaceID: space.ID, UserID: user.ID, Role: "owner"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	routes := a.routes()
+	call := func(method, host, path, as string) int {
+		r := httptest.NewRequest(method, "http://"+host+path, nil)
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: as})
+		r.Header.Set("X-Space", itoa(space.ID))
+		w := httptest.NewRecorder()
+		routes.ServeHTTP(w, r)
+		return w.Code
+	}
+
+	// An app that was paired with the space before is not let in, and disconnecting is about the person's own.
+	for user, own := range map[int64]string{space.ID: "ofthespace", ana.ID: "ofana"} {
+		if err := a.q.SetApps(ctx, db.SetAppsParams{UserID: user, Apps: own}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ready := a.envs.of(space.ID)
+	ready.ready = true
+	if got := call("GET", "ofthespace.apps.test", "/api/x", ""); got != 404 {
+		t.Error("an app of a team space:", got)
+	}
+	ready.ready = false
+	if got := call("DELETE", appAt, "/company/apps", "ana"); got != 204 {
+		t.Error(got)
+	}
+	if own, _ := a.q.AppsOf(ctx, ana.ID); own != "" {
+		t.Error("in a team space, a person's own apps are not what changes")
+	}
+
+	at, volume := "/company/spaces/"+itoa(space.ID), a.envs.volume(space.ID)
+	e.volumes[volume], e.busy[volume] = "chats", true
+	if got := call("DELETE", appAt, at, "ana"); got != 409 {
+		t.Error("while a copy is being made:", got)
+	}
+	if got := call("GET", appAt, at, "ana"); got != 200 {
+		t.Error("its owner cannot see it to try again:", got)
+	}
+	e.busy[volume] = false
+	// Both owners at once: whoever is second finds nothing left, and does not bring it back.
+	var both sync.WaitGroup
+	got := make([]int, 2)
+	for i, as := range []string{"ana", "bruno"} {
+		both.Go(func() { got[i] = call("DELETE", appAt, at, as) })
+	}
+	both.Wait()
+	if !slices.Contains(got, 204) || slices.ContainsFunc(got, func(s int) bool { return s != 204 && s != 404 }) {
+		t.Error("two owners at once:", got)
+	}
+	if _, there := e.volumes[volume]; there || call("GET", appAt, at, "bruno") != 404 {
+		t.Error("it is still there:", e.volumes)
+	}
+	// Someone who asked for it just before would make it again.
+	if _, _, err := a.envs.Start(ctx, space.ID, false); err == nil || len(e.volumes)+len(e.containers) != 0 {
+		t.Error("it came back:", err, e.volumes, e.containers)
+	}
+}
+
+// What fails after the app was reached says nothing about whether it is on.
+func TestAnAppStaysOnAfterAFailedRequest(t *testing.T) {
+	a, _, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	for _, one := range []string{
+		"insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ('s', $1, $1, 'app', 'votes', 'Votes', '', 'private', '{}', 1, 1)",
+		"insert into programs (id, share_id) select 1, 's' where $1 > 0",
+	} {
+		if _, err := a.pool.Exec(ctx, one, ana.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := t3.Transport.DialContext
+	defer func() { t3.Transport.DialContext = old }()
+	reached := func(answers bool) bool {
+		there := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+		defer there.Close()
+		t3.Transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			if !answers {
+				return nil, &net.OpError{Op: "dial", Err: errors.New("nobody")}
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, there.Listener.Addr().String())
+		}
+		a.programs.of(1).ready = true
+		r := httptest.NewRequest("GET", a.programURL("s")+"/", nil)
+		r.AddCookie(a.programCookie(a.sealText(hash("ana"), "app:s")))
+		w := httptest.NewRecorder()
+		a.toProgram(w, r, "s")
+		if w.Code != 502 {
+			t.Fatal(w.Code, w.Body)
+		}
+		return a.programs.of(1).ready
+	}
+	if !reached(true) {
+		t.Error("a request that failed turns the app off for everyone")
+	}
+	if reached(false) {
+		t.Error("an app that went down does not start again")
+	}
+}
+
+// An environment on another server is only reached through that server's tunnel, which t3.Transport knows.
+func TestAnEnvironmentStaysOnWhenTheBrowserGivesUp(t *testing.T) {
+	a, _, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	arrived := make(chan bool)
+	there := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			w.Write([]byte(`{"credential":"once"}`))
+			return
+		}
+		arrived <- true
+		<-r.Context().Done()
+	}))
+	defer there.Close()
+	old := t3.Transport.DialContext
+	defer func() { t3.Transport.DialContext = old }()
+	t3.Transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, there.Listener.Addr().String())
+	}
+	env := a.envs.of(ana.ID)
+	env.ready = true
+	soon, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	w := httptest.NewRecorder()
+	if err := a.connectApp(w, httptest.NewRequest("POST", "/company/apps", nil).WithContext(soon), ana); err != nil || !strings.Contains(w.Body.String(), "once") {
+		t.Error("no code for an app:", err, w.Body)
+	}
+	own, err := a.q.AppsOf(ctx, ana.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, ask := range map[string]func(r *http.Request){
+		"a browser": func(r *http.Request) { a.toEnvironment(httptest.NewRecorder(), r, ana, false) },
+		"an app": func(r *http.Request) {
+			r.Host = own + ".apps.test"
+			a.fromApp(httptest.NewRecorder(), r)
+		},
+	} {
+		asking, giveUp := context.WithCancel(ctx)
+		go func() { <-arrived; giveUp() }()
+		ask(httptest.NewRequest("GET", "/api/x", nil).WithContext(asking))
+		if !env.ready {
+			t.Error("lost because it gave up:", what)
+			env.ready = true
+		}
 	}
 }

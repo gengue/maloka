@@ -62,6 +62,7 @@ type environment struct {
 	server  atomic.Int64 // where it is, 0 if nowhere yet
 	moving  atomic.Bool  // it is on its way to another, and cannot be used
 	catalog sync.Mutex   // held while writing the catalog
+	telling sync.Mutex   // held while finding out what to tell about its routines
 
 	lock  sync.Mutex   // held while starting or stopping
 	calls atomic.Int32 // to AI, that an app has going on
@@ -237,6 +238,9 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 	user, err := e.q.User(ctx, id)
 	if err != nil {
 		return err
+	}
+	if user.DisabledAt != nil { // whoever asked before it was deleted would make it again
+		return errors.New("the account has no access")
 	}
 	image, _, err := e.imageOf(ctx, user)
 	if err != nil {
@@ -456,8 +460,8 @@ func (e *Environments) stop(ctx context.Context, id int64) error {
 	return err
 }
 
-// Delete removes an environment with everything in it.
-func (e *Environments) Delete(ctx context.Context, id int64) error {
+// Delete removes an environment with everything in it, and then the rest of the account, while nobody can turn it on again.
+func (e *Environments) Delete(ctx context.Context, id int64, rest func() error) error {
 	env := e.of(id)
 	if env.moving.Load() {
 		return errMoving
@@ -472,7 +476,10 @@ func (e *Environments) Delete(ctx context.Context, id int64) error {
 	if err := e.takeAway(ctx, s, id, true); err != nil {
 		return err
 	}
-	return e.q.ForgetOldFiles(ctx, id)
+	if err := e.q.ForgetOldFiles(ctx, id); err != nil {
+		return err
+	}
+	return rest()
 }
 
 // takeAway removes what a server has of someone.

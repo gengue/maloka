@@ -1,10 +1,18 @@
 package main
 
 import (
+	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"platform/db"
+	"platform/internal/t3"
 )
 
 func TestMailServerThatDoesNotAnswer(t *testing.T) {
@@ -27,5 +35,52 @@ func TestMailServerThatDoesNotAnswer(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("it waits forever")
+	}
+}
+
+func TestARunIsToldOnce(t *testing.T) {
+	a, _, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	if err := a.q.AddNotice(ctx, db.AddNoticeParams{AccountID: ana.ID, UserID: ana.ID}); err != nil {
+		t.Fatal(err)
+	}
+	last := time.Now().UTC().Truncate(time.Second)
+	told := func(at time.Time) {
+		if err := a.q.SetMain(ctx, db.SetMainParams{UserID: ana.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.q.SetTold(ctx, db.SetToldParams{UserID: ana.ID, Told: encode(map[string]time.Time{"x": at})}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	told(last.Add(-time.Hour))
+	var asked atomic.Int32
+	arrived, goOn := make(chan bool, 2), make(chan bool)
+	there := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		arrived <- true
+		<-goOn
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	defer there.Close()
+	look := func(at time.Time) error {
+		return a.tellRuns(ctx, ana.ID, strings.TrimPrefix(there.URL, "http://"), "", []t3.Task{{ID: "x", LastRunAt: &at, LastRunStatus: "succeeded"}})
+	}
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- look(last) }()
+	<-arrived
+	go func() { second <- look(last) }()
+	select {
+	case <-second:
+	case <-arrived:
+		t.Error("two looks at once tell the same run")
+	}
+	close(goOn)
+	<-first
+	// A look that began earlier knows only the run before.
+	asked.Store(0)
+	told(last)
+	if err := look(last.Add(-time.Hour)); err != nil || asked.Load() != 0 {
+		t.Error("an old run is told again:", err)
 	}
 }

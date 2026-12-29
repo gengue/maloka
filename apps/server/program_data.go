@@ -52,6 +52,23 @@ func (p *Programs) keep(ctx context.Context, id int64, name string) (bool, error
 	return true, os.Rename(to+".new", to)
 }
 
+// keepFirst writes that copy before something changes the data. The data can be there without a container, as after a
+// backup was restored: then it makes one of this version to read it with. It also says whether there was a volume at all.
+func (p *Programs) keepFirst(ctx context.Context, row db.ProgramRow, version int32, m manifest, name string) (kept, had bool, err error) {
+	id := row.Program.ID
+	if had, err = p.envs.own.volumeExists(ctx, p.volume(id)); err != nil || !had {
+		return false, false, err
+	}
+	if kept, err = p.keep(ctx, id, name); err != nil || kept {
+		return kept, true, err
+	}
+	if err = p.create(ctx, row, version, m); err != nil {
+		return false, true, err
+	}
+	kept, err = p.keep(ctx, id, name)
+	return kept, true, err
+}
+
 // empty leaves a program that is off without data, and without its container.
 func (p *Programs) empty(ctx context.Context, id int64) error {
 	for _, thing := range []string{"/containers/" + p.name(id), "/volumes/" + p.volume(id)} {
@@ -117,7 +134,7 @@ func (p *Programs) restore(ctx context.Context, id, account int64, name string) 
 			return err
 		}
 		defer os.Remove(chosen)
-		if _, err := p.keep(ctx, id, "before-restore"); err != nil {
+		if _, _, err := p.keepFirst(ctx, row, row.Version, manifestOf(row.Program.Manifest), "before-restore"); err != nil {
 			return err
 		}
 		return p.putBack(ctx, row, "chosen")

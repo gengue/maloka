@@ -139,7 +139,8 @@ func (a *App) toProgram(w http.ResponseWriter, r *http.Request, share string) {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			if ctx.Err() == nil {
+			// Only if it was not reached: one that refused an upload is on, and others are using it.
+			if ctx.Err() == nil && unheard(nil, err) {
 				a.programs.lost(id)
 			}
 			http.Error(w, "This app does not answer. Try again.", http.StatusBadGateway)
