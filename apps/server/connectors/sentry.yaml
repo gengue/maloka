@@ -1,5 +1,6 @@
 name: Sentry
 about: Look into errors, issues, traces and releases, and change what the person allows
+category: Development
 kind: mcp
 address: https://mcp.sentry.dev/mcp
 sign-in: account

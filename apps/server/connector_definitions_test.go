@@ -120,8 +120,8 @@ func TestDefinitions(t *testing.T) {
 	files, _ := known.ReadDir("connectors")
 	for _, f := range files {
 		raw, _ := known.ReadFile("connectors/" + f.Name())
-		if d, err := readDefinition(raw); err != nil || len(d.About) > 300 {
-			t.Error(f.Name(), err)
+		if d, err := readDefinition(raw); err != nil || len(d.About) > 300 || d.Category == "" {
+			t.Error(f.Name(), d.Category, err)
 		}
 	}
 	for _, wrong := range []string{"name: X", "name: X\nkind: mcp\naddress: https://x.test\nsign-in: key\nsecret: abc", "name: X\nkind: cli\naddress: https://x.test\nsign-in: key",
@@ -136,6 +136,23 @@ func TestDefinitions(t *testing.T) {
 }
 
 // What a system says about itself can be as unfinished as what a person writes. Then nothing is kept, and we do not register.
+func TestCategories(t *testing.T) {
+	all, err := (&App{}).definitions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range []struct{ address, name, want string }{
+		{"https://elsewhere.test/mcp", "Notion", "Documents and files"},
+		{"https://mcp.linear.app/sse", "Our issues", "Projects and tasks"},
+		{"https://elsewhere.test/mcp", "Our own", ""},
+		{"", "", ""},
+	} {
+		if got := categoryOf(all, one.address, "", one.name); got != one.want {
+			t.Errorf("%s: %q instead of %q", one.name, got, one.want)
+		}
+	}
+}
+
 func TestUnfinishedDiscovery(t *testing.T) {
 	for _, wrong := range []string{"authorization_endpoint", "token_endpoint", "revocation_endpoint", "registration_endpoint", ""} {
 		for _, place := range []string{"{tenant}", "%7Btenant%7D"} {

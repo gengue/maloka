@@ -1,5 +1,6 @@
 name: Snowflake
 about: Ask about your company's data, with the agents, searches and queries that you choose in Snowflake
+category: Data and analytics
 kind: mcp
 address: https://myorg-myaccount.snowflakecomputing.com/api/v2/databases/MYDB/schemas/MYSCHEMA/mcp-servers/MYSERVER
 own-address: true

@@ -1,5 +1,6 @@
 name: Outline
 about: Search, read and write your company's knowledge base
+category: Documents and files
 kind: mcp
 address: https://outline.example.com/mcp
 own-address: true

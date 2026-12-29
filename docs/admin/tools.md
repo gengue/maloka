@@ -94,6 +94,7 @@ If an MCP server asks the person a question while a tool runs (an elicitation), 
 ```yaml
 name: Tickets
 about: Find and answer support tickets
+category: Messages        # the heading it is listed under
 kind: mcp                 # mcp, api or cli
 address: https://tickets.example.com/mcp
 sign-in: account          # account, key, company, shared or open

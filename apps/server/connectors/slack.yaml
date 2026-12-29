@@ -1,5 +1,6 @@
 name: Slack
 about: Search, read and send messages. Each person signs in once, and the assistant sees only what they can see
+category: Messages
 kind: mcp
 address: https://mcp.slack.com/mcp
 sign-in: account

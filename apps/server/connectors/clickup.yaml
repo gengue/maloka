@@ -1,5 +1,6 @@
 name: ClickUp
 about: Find, create and update tasks, docs and comments
+category: Projects and tasks
 kind: mcp
 address: https://mcp.clickup.com/mcp
 sign-in: account

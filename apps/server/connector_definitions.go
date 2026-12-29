@@ -19,16 +19,17 @@ import (
 
 // Definition is one connector in a small file, which any company can write. It never holds a key.
 type Definition struct {
-	Name    string `yaml:"name" json:"title"`
-	About   string `yaml:"about" json:"about"`
-	Kind    string `yaml:"kind" json:"kind"`               // mcp, api or cli
-	Address string `yaml:"address" json:"url"`             // of the server, the API, or the one host that gets the key
-	SignIn  string `yaml:"sign-in" json:"access"`          // open, company, key, account or shared
-	Header  string `yaml:"header" json:"header,omitempty"` // that takes the key; Authorization unless said
-	Env     string `yaml:"env" json:"env,omitempty"`       // cli: the variable that the program reads
-	OpenAPI string `yaml:"openapi" json:"spec,omitempty"`  // api: where its description is
-	Help    string `yaml:"help" json:"help,omitempty"`     // where to get the key, or to make the application
-	OAuth   Entry  `yaml:"oauth" json:"entry"`             // only if the system does not say it by itself. The form asks for a {tenant} in its addresses
+	Name     string `yaml:"name" json:"title"`
+	About    string `yaml:"about" json:"about"`
+	Category string `yaml:"category" json:"category,omitempty"` // where the lists put it
+	Kind     string `yaml:"kind" json:"kind"`                   // mcp, api or cli
+	Address  string `yaml:"address" json:"url"`                 // of the server, the API, or the one host that gets the key
+	SignIn   string `yaml:"sign-in" json:"access"`              // open, company, key, account or shared
+	Header   string `yaml:"header" json:"header,omitempty"`     // that takes the key; Authorization unless said
+	Env      string `yaml:"env" json:"env,omitempty"`           // cli: the variable that the program reads
+	OpenAPI  string `yaml:"openapi" json:"spec,omitempty"`      // api: where its description is
+	Help     string `yaml:"help" json:"help,omitempty"`         // where to get the key, or to make the application
+	OAuth    Entry  `yaml:"oauth" json:"entry"`                 // only if the system does not say it by itself. The form asks for a {tenant} in its addresses
 
 	OwnAddress bool     `yaml:"own-address" json:"ownAddress,omitempty"` // every company has its own; the one here is an example
 	SelfHosted bool     `yaml:"self-hosted" json:"selfHosted,omitempty"` // a company may have its own; the address is the usual one
@@ -88,6 +89,8 @@ func readDefinition(raw []byte) (d Definition, err error) {
 		return d, errors.New("command, hosts, settings and environments are for a program.yaml")
 	case d.Name == "", !slices.Contains([]string{"mcp", "api", "cli"}, d.Kind), !slices.Contains(signIns, d.SignIn):
 		return d, errors.New("name, kind or sign-in is missing or wrong")
+	case len(d.Category) > 40:
+		return d, errors.New("category is too long")
 	case err != nil || at.Host == "" || inBraces(d.Address) || at.Scheme != "https" && at.Scheme != "http" || at.User != nil:
 		return d, errors.New("address is wrong")
 	case filled.at(at).inBraces():
@@ -189,6 +192,25 @@ func (a *App) definitions() ([]Definition, error) {
 		return nil, err
 	}
 	return out, add(ours, false)
+}
+
+// categoryOf is that of a connection that someone set up: by its name, or by where it is.
+func categoryOf(all []Definition, address string, names ...string) string {
+	for _, d := range all {
+		if slices.Contains(names, d.Name) {
+			return d.Category
+		}
+	}
+	at, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	for _, d := range all {
+		if its, err := url.Parse(d.Address); err == nil && its.Host == at.Host {
+			return d.Category
+		}
+	}
+	return ""
 }
 
 // readConnector turns a file that an administrator chose into the fields of the form.

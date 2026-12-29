@@ -1,5 +1,6 @@
 name: Wispr Flow
 about: Find meetings, read their notes and transcripts, look at the calendar, and add and change tasks
+category: Meetings
 kind: mcp
 address: https://api.wisprflow.ai/connect/mcp
 sign-in: account

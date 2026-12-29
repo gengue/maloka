@@ -1,5 +1,6 @@
 name: Grafana Cloud
 about: Look at dashboards, metrics, logs and alerts
+category: Development
 kind: mcp
 address: https://mcp.grafana.com/mcp
 sign-in: account

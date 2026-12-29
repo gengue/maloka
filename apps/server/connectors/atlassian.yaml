@@ -1,5 +1,6 @@
 name: Atlassian
 about: Find, create and update Jira issues and Confluence pages
+category: Projects and tasks
 kind: mcp
 address: https://mcp.atlassian.com/v2/mcp
 sign-in: account

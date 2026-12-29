@@ -1,5 +1,6 @@
 name: Calendly
 about: See event types, availability and booked meetings, and book, change and cancel them
+category: Meetings
 kind: mcp
 # With the slash at the end, as Calendly's server writes it.
 address: https://mcp.calendly.com/

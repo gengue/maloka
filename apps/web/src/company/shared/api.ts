@@ -288,6 +288,7 @@ export type Access = "open" | "company" | "key" | "account" | "shared";
 export type Known = {
   title: string;
   about: string;
+  category?: string;
   /** The logo of the service, if there is one. */
   icon?: string;
   kind: Connector["kind"];
@@ -343,6 +344,7 @@ export type Connector = {
   family: string;
   /** The logo of the service, if there is one. */
   icon: string;
+  category?: string;
   /** Only of a program that an administrator uploaded. */
   command?: string;
   updatedAt?: string;

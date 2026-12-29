@@ -1,5 +1,6 @@
 name: Front
 about: Find and read conversations, and draft, comment and assign what you allow there
+category: Messages
 kind: mcp
 address: https://mcp.frontapp.com/mcp
 sign-in: account

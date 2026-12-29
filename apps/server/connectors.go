@@ -33,18 +33,19 @@ const ourAddress = "http://platform:8090"
 // ---- What the web asks for ----
 
 type connectorView struct {
-	ID      int64  `json:"id"`
-	GroupID *int64 `json:"groupId"`
-	Kind    string `json:"kind"`
-	Mine    bool   `json:"mine"` // added by the person or the team space
-	Title   string `json:"title"`
-	URL     string `json:"url,omitempty"`
-	Access  string `json:"access"`
-	Ready   bool   `json:"ready"`
-	People  int64  `json:"people"`
-	About   string `json:"about"`
-	Family  string `json:"family"` // those with the same one share a sign-in
-	Icon    string `json:"icon"`   // the logo of the service, if we have it
+	ID       int64  `json:"id"`
+	GroupID  *int64 `json:"groupId"`
+	Kind     string `json:"kind"`
+	Mine     bool   `json:"mine"` // added by the person or the team space
+	Title    string `json:"title"`
+	URL      string `json:"url,omitempty"`
+	Access   string `json:"access"`
+	Ready    bool   `json:"ready"`
+	People   int64  `json:"people"`
+	About    string `json:"about"`
+	Family   string `json:"family"` // those with the same one share a sign-in
+	Icon     string `json:"icon"`   // the logo of the service, if we have it
+	Category string `json:"category,omitempty"`
 	// Only of an uploaded program.
 	Command   string     `json:"command,omitempty"`
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
@@ -58,9 +59,13 @@ func (a *App) myConnectors(w http.ResponseWriter, r *http.Request, user db.User)
 	if err != nil {
 		return err
 	}
+	known, err := a.definitions()
+	if err != nil {
+		return err
+	}
 	out := []connectorView{}
 	for _, c := range list {
-		out = append(out, connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Family, c.Title), Command: c.Command, PartOf: c.PartOf})
+		out = append(out, connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Family, c.Title), Category: categoryOf(known, c.Url, c.Family, c.Title), Command: c.Command, PartOf: c.PartOf})
 	}
 	return reply(w, out)
 }
@@ -70,9 +75,13 @@ func (a *App) connectors(w http.ResponseWriter, r *http.Request, _ db.User) erro
 	if err != nil {
 		return err
 	}
+	known, err := a.definitions()
+	if err != nil {
+		return err
+	}
 	out := []connectorView{}
 	for _, c := range list {
-		one := connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Title: c.Title, URL: c.Url, Access: c.Access, People: c.People, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Title, c.Family), Command: c.Command}
+		one := connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Title: c.Title, URL: c.Url, Access: c.Access, People: c.People, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Title, c.Family), Category: categoryOf(known, c.Url, c.Family, c.Title), Command: c.Command}
 		if c.Command != "" {
 			one.UpdatedAt, one.Source, one.Trouble, one.PartOf = &c.UpdatedAt, c.Source, c.Trouble, c.PartOf
 		}

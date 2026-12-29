@@ -1,5 +1,6 @@
 name: Datadog
 about: Look into logs, metrics, traces, monitors and incidents, and change what the person may change there
+category: Development
 kind: mcp
 address: https://mcp.datadoghq.com/v1/mcp
 self-hosted: true # each of Datadog's sites has its own

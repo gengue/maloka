@@ -1,5 +1,6 @@
 name: GitLab
 about: Read and change code, issues and merge requests
+category: Development
 kind: mcp
 address: https://gitlab.com/api/v4/mcp
 self-hosted: true

@@ -1,5 +1,6 @@
 name: PostHog
 about: Look into product analytics, web analytics, session replays, feature flags, errors and logs
+category: Data and analytics
 kind: mcp
 address: https://mcp.posthog.com/mcp
 sign-in: account
