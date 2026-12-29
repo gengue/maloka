@@ -1,5 +1,5 @@
 // A window on the company's Maloka, and an unmodified T3 Code server beside it for work on this computer.
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, net as web, powerMonitor, safeStorage, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
+import { app, autoUpdater as squirrel, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net as web, powerMonitor, safeStorage, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -9,6 +9,8 @@ import path from "node:path";
 import type { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+
+import type { AppUpdater } from "electron-updater";
 
 import type { Line } from "./line.ts";
 
@@ -422,26 +424,95 @@ function changeCompany() {
 
 function menu() {
   const change: MenuItemConstructorOptions[] = fixed ? [] : [{ label: "Change company…", click: changeCompany }, { type: "separator" }];
+  const look: MenuItemConstructorOptions[] = updates ? [{ label: "Check for updates…", click: () => void lookNow() }] : [];
   const first: MenuItemConstructorOptions = process.platform === "darwin"
-    ? { role: "appMenu", submenu: [{ role: "about" }, { type: "separator" }, ...change, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] }
-    : { label: "Maloka", submenu: [...change, { role: "quit" }] };
+    ? { role: "appMenu", submenu: [{ role: "about" }, ...look, { type: "separator" }, ...change, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] }
+    : { label: "Maloka", submenu: [...look, ...change, { role: "quit" }] };
   return Menu.buildFromTemplate([first, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }]);
 }
 
-/** New versions install themselves when the app closes. Only an app that was made with a place to get them from has the file. */
+// ---- New versions ----
+
+/** Only an app that was made with a place to get them from has the file. */
+const updates = fs.existsSync(path.join(process.resourcesPath, "app-update.yml"));
+let updater: AppUpdater | undefined;
+/** The version that waits for the app to close. */
+let newer: string | undefined;
+let restarting = false;
+const { promise: downloaded, resolve: isDownloaded } = Promise.withResolvers<void>();
+
+/** Gets them by itself. They install when the app closes, or when the person restarts it. */
 async function keepUpdated() {
-  if (!fs.existsSync(path.join(process.resourcesPath, "app-update.yml"))) return;
-  const { default: { autoUpdater } } = await import("electron-updater");
-  autoUpdater.on("error", (error) => console.error("No update:", error.message));
-  const look = () => autoUpdater.checkForUpdates().catch(() => {});
+  if (!updates) return;
+  ({ default: { autoUpdater: updater } } = await import("electron-updater"));
+  updater.on("error", (error) => console.error("No update:", error.message));
+  let version = "";
+  updater.on("update-downloaded", (one) => {
+    version = one.version;
+    if (process.platform !== "darwin") ready();
+  });
+  // On a Mac the system's own part still has to take it.
+  squirrel.on("update-downloaded", ready);
+  function ready() {
+    newer = version;
+    isDownloaded();
+  }
+  const look = () => updater!.checkForUpdates().catch(() => {});
   look();
   setInterval(look, 4 * 60 * 60 * 1000);
 }
 
+/** What the menu does: it always says something. */
+async function lookNow() {
+  const say = (message: string, detail = "", buttons = ["OK"]) => dialog.showMessageBox({ message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1 });
+  if (!newer) {
+    const found = await updater?.checkForUpdates().catch(() => {});
+    if (!found) return void say("Could not check for updates", "Check your connection.");
+    if (!found.isUpdateAvailable) return void say("You have the latest version", `${app.name} ${app.getVersion()}`);
+    if (!newer) return void say(`Downloading ${app.name} ${found.updateInfo.version}`, "You can keep working.");
+  }
+  const { response } = await say(`${app.name} ${newer} is ready`, "Work in progress on this computer will stop.", ["Restart to update", "Later"]);
+  if (response === 0) await restart();
+}
+
+/** Closes what is open, puts the new version in its place and opens it. */
+async function restart() {
+  if (!newer || restarting) return;
+  restarting = true;
+  if (!(await closed())) {
+    restarting = false;
+    return dialog.showErrorBox("Could not update", "A file is not saved yet.");
+  }
+  updater!.once("error", (error) => {
+    restarting = false;
+    dialog.showErrorBox("Could not update", error.message);
+    if (!app.requestSingleInstanceLock()) return app.exit();
+    openWindow(); // which starts T3 Code again
+  });
+  leaveDevices();
+  await Promise.race([Promise.all([leaving, inTurn(stop)]), new Promise((done) => setTimeout(done, 15_000))]);
+  leaving = undefined;
+  if (process.env.APPIMAGE) app.releaseSingleInstanceLock(); // there the new one opens before this one has gone
+  updater!.quitAndInstall(true, true);
+}
+
+/** Closes the window while T3 Code is still there, as the page may have something to save. Not if that takes longer. */
+function closed() {
+  if (window.isDestroyed()) return true;
+  return new Promise<boolean>((good) => {
+    window.once("closed", () => good(true));
+    window.webContents.once("will-prevent-unload", () => good(false));
+    window.close();
+  });
+}
+answer("downloaded", () => downloaded);
+answer("restart", restart);
+
 if (!app.requestSingleInstanceLock()) app.exit();
 app.on("second-instance", () => window && show());
 app.on("activate", () => window && show());
-app.on("window-all-closed", () => (line ? app.dock?.hide() : app.quit()));
+// Without its window it still has to put a new version in its place.
+app.on("window-all-closed", () => restarting || (line ? app.dock?.hide() : app.quit()));
 app.whenReady().then(() => {
   Menu.setApplicationMenu(menu());
   openWindow();

@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld("maloka", {
   name: () => ask("name"),
   // Whether the person's other computers may use this one.
   remote: (on) => ask("remote", on),
+  // Answers when a new version waits for a restart, and restarts.
+  downloaded: () => ask("downloaded"),
+  restart: () => ask("restart"),
   // With the names that T3 Code's web uses.
   ssh: {
     discoverSshHosts: () => ask("ssh-hosts"),

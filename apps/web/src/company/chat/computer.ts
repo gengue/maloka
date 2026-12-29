@@ -19,6 +19,9 @@ type Shell = {
   ssh?: Partial<DesktopBridge>;
   /** Lets the person's other devices use this computer. Not in the first versions either. */
   remote?: (on: boolean) => Promise<void>;
+  /** Answers when a new version of the app waits for a restart. Not in the first versions either. */
+  downloaded?: () => Promise<void>;
+  restart?: () => Promise<void>;
 };
 const shell = (window as { maloka?: Shell }).maloka;
 
@@ -28,6 +31,14 @@ export const isInProgram = shell !== undefined;
 /** Whether this computer can be used from the person's other devices. */
 export const canServeOthers = shell?.remote !== undefined;
 export const serveOthers = async (on: boolean) => shell?.remote?.(on);
+
+/** Whether a new version of the app waits. Never in a browser, nor in an app that cannot restart by itself. */
+export const useNewVersion = create(() => false);
+void shell?.downloaded?.().then(
+  () => useNewVersion.setState(true, true),
+  () => {},
+);
+export const restartToUpdate = async () => shell?.restart?.();
 
 let here: DesktopEnvironmentBootstrap[] = [];
 

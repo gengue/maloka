@@ -51,6 +51,7 @@ import { useBotOf, useFace } from "./chat-face";
 import { CompanyLogo, Logo } from "../shared/logo";
 import { askedByMain, atWork, isMain, useChats, useMyBots, WORKING } from "./main-chat";
 import { usePlace } from "./place";
+import { UpdateButton } from "./update-button";
 import { me } from "../shared/me";
 import { chatTitle } from "../files/sharing";
 import { AccountMenu } from "../account/account-menu";
@@ -196,6 +197,7 @@ export function SimpleSidebar() {
           Monthly limit used: {Math.round(used * 100)} %
         </p>
       ) : null}
+      <UpdateButton />
       <div className="flex shrink-0 flex-col gap-0.5 border-(--company-line) border-t p-2">
         <Link
           to="/skills"

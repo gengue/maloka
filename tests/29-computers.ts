@@ -79,10 +79,15 @@ async function serve(on: boolean) {
 const there = await browser.newContext({ locale: "en-US", viewport: { width: 1100, height: 720 } });
 await there.exposeFunction("appStart", start);
 await there.exposeFunction("appRemote", serve);
+let isDownloaded = () => {};
+const downloaded = new Promise<void>((good) => (isDownloaded = good));
+let restarts = 0;
+await there.exposeFunction("appDownloaded", () => downloaded);
+await there.exposeFunction("appRestart", () => void restarts++);
 await there.exposeFunction("appKeep", (text: string) => void (key = text));
 await there.addInitScript(() => {
   const w = window as any;
-  if (window === top) w.maloka = { start: w.appStart, remote: w.appRemote, keep: w.appKeep, name: async () => "MacBook Air", renew: async () => {} };
+  if (window === top) w.maloka = { start: w.appStart, remote: w.appRemote, keep: w.appKeep, name: async () => "MacBook Air", renew: async () => {}, downloaded: w.appDownloaded, restart: w.appRestart };
 });
 const app = await there.newPage();
 const here = await pageFor(browser, ana, { viewport: { width: 1100, height: 720 } });
@@ -110,6 +115,17 @@ try {
   await shot(app, "computers-allow");
   check("it is not there before anyone allows it", (await ana.api("computers")).body.list.at(-1).remote === false);
   await question.getByRole("button", { name: "Allow" }).click();
+
+  // ---- A new version of the app ----
+  const update = app.getByRole("button", { name: "Restart to update" });
+  check("nothing about a new version while there is none", (await update.count()) === 0);
+  isDownloaded();
+  await update.waitFor();
+  await shot(app, "computers-update");
+  await update.click();
+  await app.waitForTimeout(500);
+  check("the app restarts for its new version", restarts === 1);
+  check("a browser says nothing about it", (await here.getByRole("button", { name: "Restart to update" }).count()) === 0);
 
   await adding.getByText("MacBook Air is ready").waitFor();
   check("the first browser notices", true);
