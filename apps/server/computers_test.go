@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -137,6 +138,30 @@ func TestOtherComputers(t *testing.T) {
 	if pass(laptop) != before {
 		t.Error("the pass changed, and T3 Code would start again")
 	}
+	// Asked for twice at once, no session is left that signing the computer out would miss.
+	count := func() (n int) {
+		if err := a.pool.QueryRow(ctx, "select count(*) from sessions").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	kept := count()
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			r, _ := http.NewRequestWithContext(ctx, "POST", server.URL+"/desktop/renew", nil)
+			r.Host = appAt
+			r.Header.Set("Authorization", "Bearer "+key)
+			if res, err := http.DefaultTransport.RoundTrip(r); err == nil {
+				res.Body.Close()
+			}
+		})
+	}
+	all.Wait()
+	if now := count(); now != kept {
+		t.Errorf("%d sessions, not %d", now, kept)
+	}
+	laptop = want("renewing", 204, ask("POST", appAt, "/desktop/renew", "", key, nil)).Cookies()[0].Value
 	want("another key", 401, ask("POST", appAt, "/desktop/renew", "", "key_x", nil))
 
 	// The computer, as the app does it.

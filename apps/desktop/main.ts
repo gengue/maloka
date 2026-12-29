@@ -26,8 +26,8 @@ const own = (...names: string[]) => path.join(app.getPath("userData"), "computer
 /** What the company's page sends: the person's own pass for the models, the files of the catalog, T3 Code's settings, and whether
  *  this computer may be used from the person's others. */
 type Setup = { pass: string; files: Record<string, string>; settings: Record<string, unknown>; remote?: boolean };
-/** `ready` becomes what the page needs to reach it. */
-let server: { child: ChildProcess; pass: string; ready: ReturnType<typeof opened>; access?: Promise<string> } | undefined;
+/** `ready` becomes what the page needs to reach it, and an access of the app's own. */
+let server: { child: ChildProcess; pass: string; ready: ReturnType<typeof opened> } | undefined;
 
 /** What starts and ends T3 Code, one after the other: two of them cannot use the same chats at once. */
 let turn: Promise<unknown> = Promise.resolve();
@@ -110,9 +110,13 @@ async function opened(child: ChildProcess, port: number, token: string) {
     if (!runs(child) || tries > 480) throw new Error("T3 Code did not start");
     await new Promise((next) => setTimeout(next, 250));
   }
-  await makeFolder(address, await exchange(address, token));
-  return { id: "this-computer", label: "This computer", runningDistro: null, httpBaseUrl: address,
+  const first = await exchange(address, token);
+  await makeFolder(address, first);
+  // Of the app's own, and before the page has the token: the page trades it again, and T3 Code then ends what it gave before.
+  const access = await exchange(address, await invite(address, first, [...scopes, "access:write"]));
+  const page = { id: "this-computer", label: "This computer", runningDistro: null, httpBaseUrl: address,
     wsBaseUrl: address.replace("http", "ws"), bootstrapToken: token };
+  return { page, access };
 }
 
 /** Where the person's programs are. An app opened from the Finder does not know what their terminal knows. */
@@ -172,9 +176,9 @@ const answer = <A extends unknown[]>(name: string, does: (...asked: A) => unknow
   });
 answer("start", async (setup: Setup) => {
   const { child, ready: getting } = await inTurn(() => start(setup));
-  const ready = await getting;
+  const { page } = await getting;
   reach(setup.remote === true).catch((error) => runs(child) && console.error("Not reachable from other computers:", error.message));
-  return ready;
+  return page;
 });
 
 // ---- This computer's own key, with which it stays signed in ----
@@ -190,7 +194,7 @@ async function readKey() {
   const file = own("key");
   if (key?.company !== from && fs.existsSync(file) && (await safe())) {
     const text = await safeStorage.decryptStringAsync(fs.readFileSync(file)).then(({ result }) => result, () => ""); // or of another person here
-    if (text) key = { company: from, text };
+    if (text && company === from) key = { company: from, text };
   }
   return key?.company === from ? key.text : undefined;
 }
@@ -208,9 +212,10 @@ async function keepKey(text: string) {
 
 /** Gives the window a session, if this computer has a key that works. */
 async function renew() {
+  const to = company;
   const text = await readKey();
-  if (!text) return;
-  const { status } = await session.defaultSession.fetch(`${company}/desktop/renew`, { method: "POST", credentials: "include",
+  if (!text || company !== to) return; // a key is only for its own company
+  const { status } = await session.defaultSession.fetch(`${to}/desktop/renew`, { method: "POST", credentials: "include", redirect: "error",
     headers: { authorization: `Bearer ${text}` }, signal: AbortSignal.timeout(20_000) });
   if (status === 401 && key?.text === text) await keepKey("");
 }
@@ -235,17 +240,16 @@ let wanted = false;
 async function reach(on: boolean) {
   wanted = on;
   const mine = server;
+  const to = company;
   if (on && line && line.to === mine) return;
   line?.end();
   line = undefined;
   const text = await readKey();
   if (on && text && mine) {
-    const { httpBaseUrl: address, bootstrapToken } = await mine.ready;
-    // Of its own: the page trades the same token again, and T3 Code then ends what it gave before.
-    const access = await (mine.access ??= exchange(address, bootstrapToken).then((first) => invite(address, first, [...scopes, "access:write"])).then((code) => exchange(address, code)));
+    const { page: { httpBaseUrl: address }, access } = await mine.ready;
     const { environmentId } = await fetch(`${address}.well-known/t3/environment`).then((r) => r.json());
     const { call } = await import("./line.ts");
-    if (!wanted || mine !== server || line) return;
+    if (!wanted || mine !== server || company !== to || line) return;
     const refused = (signedOut: boolean) => {
       line = undefined;
       showTray();
@@ -253,7 +257,7 @@ async function reach(on: boolean) {
       void keepKey("").then(() => { if (!window.isDestroyed()) void openCompany(); });
     };
     const code = () => invite(address, access, scopes);
-    line = { to: mine, ...call({ company: company!, key: text, environment: environmentId, port: Number(new URL(address).port), code, refused }) };
+    line = { to: mine, ...call({ company: to!, key: text, environment: environmentId, port: Number(new URL(address).port), code, refused }) };
   }
   showTray();
 }

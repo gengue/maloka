@@ -118,13 +118,17 @@ func (a *App) renewComputer(w http.ResponseWriter, r *http.Request) {
 		token := rand.Text() + rand.Text()
 		err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 			q := a.q.WithTx(tx)
+			before, err := q.LockComputer(ctx, one.ID)
+			if err != nil {
+				return err
+			}
 			if err := q.CreateSession(ctx, db.CreateSessionParams{TokenHash: hash(token), UserID: one.UserID, ExpiresAt: until}); err != nil {
 				return err
 			}
 			if err := q.SetComputerSession(ctx, db.SetComputerSessionParams{ID: one.ID, SessionHash: hash(token)}); err != nil {
 				return err
 			}
-			return q.DeleteSession(ctx, one.SessionHash)
+			return q.DeleteSession(ctx, before)
 		})
 		if err != nil {
 			return err
@@ -405,8 +409,13 @@ func (a *App) linkComputer(w http.ResponseWriter, r *http.Request) {
 		}
 		return err
 	}
-	if err := may(r.Context()); err != nil {
+	switch err := may(r.Context()); {
+	case errors.Is(err, pgx.ErrNoRows):
 		http.Error(w, "Not allowed.", http.StatusForbidden)
+		return
+	case err != nil: // not a 403, or the app would stop calling
+		log.Println("computer:", err)
+		http.Error(w, "Try again.", http.StatusInternalServerError)
 		return
 	}
 	environment := r.Header.Get("X-Environment")

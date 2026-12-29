@@ -3123,6 +3123,18 @@ func (q *Queries) LockAlwaysOn(ctx context.Context) error {
 	return err
 }
 
+const lockComputer = `-- name: LockComputer :one
+select session_hash from computers where id = $1 for update
+`
+
+// Its session as it is now. Nothing if it was signed out meanwhile.
+func (q *Queries) LockComputer(ctx context.Context, id int64) ([]byte, error) {
+	row := q.db.QueryRow(ctx, lockComputer, id)
+	var session_hash []byte
+	err := row.Scan(&session_hash)
+	return session_hash, err
+}
+
 const lockConnection = `-- name: LockConnection :one
 select secret from connections where connector_id = $1 and user_id is not distinct from $2 for update
 `

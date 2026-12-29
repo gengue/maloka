@@ -860,6 +860,10 @@ update computers set used_at = now() where id = (select l.id from live_computers
 -- name: ComputerUsed :one
 update computers set used_at = now() where id = (select l.id from live_computers l where l.pass_hash = $1) returning user_id;
 
+-- name: LockComputer :one
+-- Its session as it is now. Nothing if it was signed out meanwhile.
+select session_hash from computers where id = $1 for update;
+
 -- name: SetComputerSession :exec
 update computers set session_hash = $2 where id = $1;
 

@@ -152,15 +152,16 @@ function isWrong(one: Computer): boolean {
 
 type Route = ReturnType<typeof connectionRoutes>[number];
 
-/** The ways to it with a sign-in of their own. T3 Code finds others by itself, and drops those with them. */
+/** The ways to it that this page made, and not a link that the person added. T3 Code finds others by itself, and drops those with them. */
 const own = (entry: ConnectionCatalogEntry) =>
   connectionRoutes(entry).filter(
-    ({ target, profile }) =>
-      target._tag === "BearerConnectionTarget" &&
+    (route) =>
+      route.target._tag === "BearerConnectionTarget" &&
+      /^https?:\/\/pc-[a-z2-7]{26}\./.test(originOf(route) ?? "") &&
       !(
-        profile._tag === "Some" &&
-        profile.value._tag === "BearerConnectionProfile" &&
-        profile.value.learned
+        route.profile._tag === "Some" &&
+        route.profile.value._tag === "BearerConnectionProfile" &&
+        route.profile.value.learned
       ),
   );
 
