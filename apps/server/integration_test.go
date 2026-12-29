@@ -514,6 +514,9 @@ func TestChecks(t *testing.T) {
 	t.Run("27b who publishes for everyone, and what is verified", func(t *testing.T) {
 		checkMarket(t, a, ana, bruno, person("carla", "member"), person("dora", "content"), person)
 	})
+	t.Run("27c automations that people share", func(t *testing.T) {
+		checkSharedAutomations(t, bruno, person("carla", "member"), person("dora", "content"))
+	})
 	t.Run("31 chat apps", func(t *testing.T) { checkChannels(t, a, ana, bruno) })
 	t.Run("32 a mailbox with a message that cannot be kept", func(t *testing.T) { checkMailbox(t, a) })
 	t.Run("33 what the company reads", func(t *testing.T) { checkListening(t, a, ana) })

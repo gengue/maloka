@@ -2,7 +2,7 @@
 
 A skill teaches your assistant how to do a task. A bot is an assistant with one job, with its own instructions, files and skills.
 
-Both are in **Marketplace**, at the foot of the sidebar, together with [connections](connections.md).
+Both are in **Marketplace**, at the foot of the sidebar, together with [connections](connections.md) and the [automations](automations.md#share-one) that people share.
 
 ## Add and use
 

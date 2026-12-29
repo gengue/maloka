@@ -201,6 +201,7 @@ with every as (
   select * from every where theirs or sqlc.arg(everything)::bool and not private
 ), chosen as (
   select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = sqlc.arg(user_id))
+    or s.id in (select c.item_id from automation_copies c where c.user_id = sqlc.arg(user_id))
     or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = sqlc.arg(user_id) where p.given))
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
@@ -211,7 +212,7 @@ select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.ic
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
   (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = sqlc.arg(user_id) where p.given))::bool as given,
-  (select count(*) from installs n where n.item_id = i.id) as people,
+  ((select count(*) from installs n where n.item_id = i.id) + (select count(distinct c.user_id) from automation_copies c where c.item_id = i.id))::bigint as people,
   (i.id in (select c.id from chosen c) or (i.theirs and i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine
 from seen i left join catalog_revisions r on r.id = i.current_revision
 order by i.theirs desc, i.group_id nulls first, i.kind, i.slug;
@@ -1140,3 +1141,22 @@ update servers set paused = true where id = $1;
 
 -- name: ForgetOldFiles :exec
 update moves set moved_at = 'epoch' where user_id = $1 and moved_at is not null and not tidy;
+
+-- name: AutomationCopies :many
+-- "newer": the item says something else since, and not because this one was shared and still waits for a review. When it runs is each person's own.
+select c.task_id as task, c.item_id as item, c.shared, (coalesce(c.said <> md5(r.body || E'\n' || array_to_string(r.needs, ' ')), false) and not (c.shared and exists (
+    select from catalog_revisions w where w.item_id = i.id and w.state = 'proposed' and c.said = md5(w.body || E'\n' || array_to_string(w.needs, ' ')))))::bool as newer
+from automation_copies c join catalog_items i on i.id = c.item_id left join catalog_revisions r on r.id = i.current_revision where c.user_id = $1;
+
+-- name: CopyAutomation :execrows
+insert into automation_copies (user_id, task_id, item_id, shared, said)
+select sqlc.arg(account)::bigint, sqlc.arg(task)::text, r.item_id, sqlc.arg(shared)::boolean, md5(r.body || E'\n' || array_to_string(r.needs, ' '))
+from catalog_revisions r where r.id = sqlc.arg(revision) and r.item_id = sqlc.arg(item)
+on conflict (user_id, task_id) do update set shared = excluded.shared or automation_copies.shared and automation_copies.item_id = excluded.item_id,
+  item_id = excluded.item_id, said = excluded.said;
+
+-- name: CopiedTasks :many
+select task_id from automation_copies where user_id = $1;
+
+-- name: ForgetAutomations :exec
+delete from automation_copies where user_id = $1 and task_id = any(sqlc.arg(tasks)::text[]);

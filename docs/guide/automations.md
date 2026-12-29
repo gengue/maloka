@@ -6,7 +6,7 @@ Open **Automations** in the menu behind your name.
 
 ## On a schedule
 
-1. Select **New** and start from an example or write your own. Or select **Use template** under **Templates from your company**.
+1. Select **New** and start from an example or write your own. Or select **Add** under **Shared with you**.
 2. Write what the assistant should do. Say where the information is and what the result should look like, so that it
    does not have to ask you.
 3. Choose the skills it needs.
@@ -17,8 +17,22 @@ Open **Automations** in the menu behind your name.
 Try it with **Run now** in its **…** menu. Each run is a new chat in the sidebar, and spends from
 [your limits](privacy-and-limits.md) like any other.
 
-The switch pauses it. **Share** in the menu offers it to a team or everyone as a template. People who use the template get their own copy, so later changes
-to yours do not reach them.
+The switch pauses it.
+
+## Share one
+
+1. In the **…** menu of the automation, select **Share**.
+2. Write a description, and read the instructions: whoever gets it can read them.
+3. Under **Who can see it?**, choose **Specific people**, one of your teams or **Everyone**. For everyone or a team it may first need
+   [a review](bots-and-skills.md#propose), as with bots and skills.
+
+People find it under **Automations** in **Marketplace**, and under **Shared with you** in **Automations**. **Add** gives them a copy of their own: they choose when it
+runs, it works with their files and connections, and it spends from their limits. Nobody sees the runs of others.
+
+If you change yours, select **Share changes** in the menu. Those who have a copy see **Update** next to it. They read the new version and take it, or select **Keep mine**. The time
+they chose stays. If you stop sharing it, their copies go on.
+
+In a [team space](teams.md), you can share its automations with a team or everyone. Webhooks cannot be shared.
 
 ## Know when it is done
 

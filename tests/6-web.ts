@@ -212,8 +212,8 @@ for (const [title, schedule] of Object.entries(OWN)) {
   check(`editing an automation keeps when it runs: ${schedule.type}`, after?.prompt === "Say hello twice" && JSON.stringify(after.schedule) === JSON.stringify(schedule), after);
   await call(who, "scheduledTasks.delete", { id: title });
 }
-await button(page, "Use template").first().click();
-await button(page, "Save").click();
+await button(page, "Add: Morning tides").click();
+await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
 await page.getByRole("main").getByRole("button", { name: "Menu: Morning tides" }).click();
 await page.getByText("Run now").click();
 check("a company routine runs", await page.getByRole("link", { name: /Morning tides|tide-table/ }).first().waitFor().then(() => true));

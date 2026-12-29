@@ -380,7 +380,7 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	if len(in.People) > 500 || item.Kind != "skill" && item.Kind != "bot" {
+	if len(in.People) > 500 || item.Kind == "context" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	if !in.Private && item.Private && item.CurrentRevision != nil {
@@ -410,7 +410,7 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 		if p.GroupID != 0 {
 			row.GroupID = &p.GroupID
 			// Who runs a team, or the company, may have its members get it without asking them.
-			if row.Given = p.Given; row.Given && !kept[p.GroupID] {
+			if row.Given = p.Given && item.Kind != "routine"; row.Given && !kept[p.GroupID] {
 				if may, err := a.canPublish(ctx, user, &p.GroupID); err != nil {
 					return err
 				} else if !may {

@@ -593,6 +593,45 @@ func (q *Queries) Audit(ctx context.Context, arg AuditParams) ([]AuditRow, error
 	return items, nil
 }
 
+const automationCopies = `-- name: AutomationCopies :many
+select c.task_id as task, c.item_id as item, c.shared, (coalesce(c.said <> md5(r.body || E'\n' || array_to_string(r.needs, ' ')), false) and not (c.shared and exists (
+    select from catalog_revisions w where w.item_id = i.id and w.state = 'proposed' and c.said = md5(w.body || E'\n' || array_to_string(w.needs, ' ')))))::bool as newer
+from automation_copies c join catalog_items i on i.id = c.item_id left join catalog_revisions r on r.id = i.current_revision where c.user_id = $1
+`
+
+type AutomationCopiesRow struct {
+	Task   string `json:"task"`
+	Item   int64  `json:"item"`
+	Shared bool   `json:"shared"`
+	Newer  bool   `json:"newer"`
+}
+
+// "newer": the item says something else since, and not because this one was shared and still waits for a review. When it runs is each person's own.
+func (q *Queries) AutomationCopies(ctx context.Context, userID int64) ([]AutomationCopiesRow, error) {
+	rows, err := q.db.Query(ctx, automationCopies, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AutomationCopiesRow{}
+	for rows.Next() {
+		var i AutomationCopiesRow
+		if err := rows.Scan(
+			&i.Task,
+			&i.Item,
+			&i.Shared,
+			&i.Newer,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const catalogFor = `-- name: CatalogFor :many
 with every as (
   select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $1))
@@ -602,6 +641,7 @@ with every as (
   select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, theirs from every where theirs or $2::bool and not private
 ), chosen as (
   select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = $1)
+    or s.id in (select c.item_id from automation_copies c where c.user_id = $1)
     or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
@@ -612,7 +652,7 @@ select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.ic
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
   (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))::bool as given,
-  (select count(*) from installs n where n.item_id = i.id) as people,
+  ((select count(*) from installs n where n.item_id = i.id) + (select count(distinct c.user_id) from automation_copies c where c.item_id = i.id))::bigint as people,
   (i.id in (select c.id from chosen c) or (i.theirs and i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine
 from seen i left join catalog_revisions r on r.id = i.current_revision
 order by i.theirs desc, i.group_id nulls first, i.kind, i.slug
@@ -1375,6 +1415,60 @@ func (q *Queries) Contradicts(ctx context.Context, arg ContradictsParams) error 
 	return err
 }
 
+const copiedTasks = `-- name: CopiedTasks :many
+select task_id from automation_copies where user_id = $1
+`
+
+func (q *Queries) CopiedTasks(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, copiedTasks, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var task_id string
+		if err := rows.Scan(&task_id); err != nil {
+			return nil, err
+		}
+		items = append(items, task_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const copyAutomation = `-- name: CopyAutomation :execrows
+insert into automation_copies (user_id, task_id, item_id, shared, said)
+select $1::bigint, $2::text, r.item_id, $3::boolean, md5(r.body || E'\n' || array_to_string(r.needs, ' '))
+from catalog_revisions r where r.id = $4 and r.item_id = $5
+on conflict (user_id, task_id) do update set shared = excluded.shared or automation_copies.shared and automation_copies.item_id = excluded.item_id,
+  item_id = excluded.item_id, said = excluded.said
+`
+
+type CopyAutomationParams struct {
+	Account  int64  `json:"account"`
+	Task     string `json:"task"`
+	Shared   bool   `json:"shared"`
+	Revision int64  `json:"revision"`
+	Item     int64  `json:"item"`
+}
+
+func (q *Queries) CopyAutomation(ctx context.Context, arg CopyAutomationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, copyAutomation,
+		arg.Account,
+		arg.Task,
+		arg.Shared,
+		arg.Revision,
+		arg.Item,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createGroup = `-- name: CreateGroup :one
 insert into groups (name) values ($1) returning id, name, models, power
 `
@@ -2070,6 +2164,20 @@ func (q *Queries) FinishFeedback(ctx context.Context, id int64) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const forgetAutomations = `-- name: ForgetAutomations :exec
+delete from automation_copies where user_id = $1 and task_id = any($2::text[])
+`
+
+type ForgetAutomationsParams struct {
+	UserID int64    `json:"userId"`
+	Tasks  []string `json:"tasks"`
+}
+
+func (q *Queries) ForgetAutomations(ctx context.Context, arg ForgetAutomationsParams) error {
+	_, err := q.db.Exec(ctx, forgetAutomations, arg.UserID, arg.Tasks)
+	return err
 }
 
 const forgetChannelMessages = `-- name: ForgetChannelMessages :exec

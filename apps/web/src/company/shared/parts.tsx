@@ -193,8 +193,10 @@ export function FormDialog({
   working = submit,
   disabled = false,
   className,
+  instead = "Cancel",
   onSubmit,
   onClose,
+  onInstead = onClose,
   children,
 }: {
   title: string;
@@ -204,6 +206,9 @@ export function FormDialog({
   working?: string;
   disabled?: boolean;
   className?: string;
+  /** What the other button says, and does if that is not closing it. */
+  instead?: string;
+  onInstead?: () => void;
   /** Nothing can be sent again until it settles. */
   onSubmit: () => Promise<void>;
   onClose: () => void;
@@ -229,8 +234,8 @@ export function FormDialog({
           </DialogHeader>
           <DialogPanel>{children}</DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
+            <Button type="button" variant="ghost" onClick={onInstead}>
+              {instead}
             </Button>
             <Button type="submit" disabled={busy || disabled}>
               {busy ? working : submit}
