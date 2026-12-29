@@ -32,6 +32,8 @@ const exchange = (token: string) =>
 const mutate = (access: string, what: string, body: object) =>
   fetch(`${local}api/${what}`, { method: "POST", headers: { authorization: `Bearer ${access}`, "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
 
+const scopes = ["orchestration:read", "orchestration:operate", "settings:write", "terminal:read", "terminal:operate", "filesystem:read", "filesystem:write", "access:read", "diagnostics:read", "preview:operate", "providers:manage", "source-control:write"];
+
 /** What apps/desktop/main.ts does with the same words, in a container. */
 async function start({ pass, files, settings, remote }: { pass: string; files: Record<string, string>; settings: Record<string, unknown>; remote: boolean }) {
   const catalog = path.join(home, "catalog");
@@ -53,17 +55,21 @@ async function start({ pass, files, settings, remote }: { pass: string; files: R
     child.stdin.end(JSON.stringify({ mode: "desktop", noBrowser: true, port: PORT, t3Home: "/home/node/.t3", host: "0.0.0.0", desktopBootstrapToken: TOKEN, tailscaleServeEnabled: false, tailscaleServePort: 443 }) + "\n");
   }
   if (!(await wait(() => fetch(`${local}.well-known/t3/environment`).then((r) => r.ok, () => false)))) throw new Error("T3 Code did not start");
-  await mutate(await exchange(TOKEN), "projects/mutate", { type: "project.create", commandId: crypto.randomUUID(), projectId: "work", title: "Maloka", workspaceRoot: "/home/node/Maloka" });
+  const first = await exchange(TOKEN);
+  await mutate(first, "projects/mutate", { type: "project.create", commandId: crypto.randomUUID(), projectId: "work", title: "Maloka", workspaceRoot: "/home/node/Maloka" });
+  own = await exchange((await mutate(first, "auth/pairing-token", { scopes: [...scopes, "access:write"] })).credential); // the page trades the token again, which ends the first
+  hasStarted();
   if (remote) await serve(true);
   return { id: "this-computer", label: "This computer", runningDistro: null, httpBaseUrl: local, wsBaseUrl: local.replace("http", "ws"), bootstrapToken: TOKEN };
 }
 let own: string | undefined;
+let hasStarted = () => {};
+const started = new Promise<void>((good) => (hasStarted = good));
 async function serve(on: boolean) {
   line?.end();
   line = undefined;
   if (!on) return;
-  const scopes = ["orchestration:read", "orchestration:operate", "settings:write", "terminal:read", "terminal:operate", "filesystem:read", "filesystem:write", "access:read", "diagnostics:read", "preview:operate", "providers:manage", "source-control:write"];
-  own ??= await exchange((await mutate(await exchange(TOKEN), "auth/pairing-token", { scopes: [...scopes, "access:write"] })).credential);
+  await started; // the person can be faster than T3 Code
   const { environmentId } = await fetch(`${local}.well-known/t3/environment`).then((r) => r.json());
   refused = undefined;
   line = call({ company: APP, key, environment: environmentId, port: PORT, code: () => mutate(own!, "auth/pairing-token", { scopes }).then((r) => r.credential), refused: (out) => (refused = out) });

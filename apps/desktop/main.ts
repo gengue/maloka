@@ -177,7 +177,8 @@ const answer = <A extends unknown[]>(name: string, does: (...asked: A) => unknow
 answer("start", async (setup: Setup) => {
   const { child, ready: getting } = await inTurn(() => start(setup));
   const { page } = await getting;
-  reach(setup.remote === true).catch((error) => runs(child) && console.error("Not reachable from other computers:", error.message));
+  // The person may have allowed it while T3 Code was starting, after the page asked for this.
+  reach(wanted || setup.remote === true).catch((error) => runs(child) && console.error("Not reachable from other computers:", error.message));
   return page;
 });
 
@@ -252,6 +253,7 @@ async function reach(on: boolean) {
     if (!wanted || mine !== server || company !== to || line) return;
     const refused = (signedOut: boolean) => {
       line = undefined;
+      wanted = false;
       showTray();
       if (!signedOut) return;
       void keepKey("").then(() => { if (!window.isDestroyed()) void openCompany(); });
