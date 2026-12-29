@@ -207,6 +207,9 @@ func TestTenant(t *testing.T) {
 	if door, err := ask(own, "example.test"); err != nil || door.AuthURL != "https://x.test/example.test/a" || door.TokenURL != "https://x.test/example.test/t" {
 		t.Error(door, err)
 	}
+	if door, err := ask(Entry{AuthURL: "/a?for={tenant}&b=c%20d", TokenURL: "/t"}, "example.test"); err != nil || door.AuthURL != "https://x.test/a?for=example.test&b=c%20d" {
+		t.Error(door, err)
+	}
 	if _, err := readProgramFile([]byte("sign-in: account\nenv: X_TOKEN\nhosts: [https://x.test]\noauth: {authorize: \"https://x.test/{tenant}/a\", token: https://x.test/t}")); err == nil || !strings.Contains(err.Error(), "braces") {
 		t.Error("a program with a tenant:", err)
 	}

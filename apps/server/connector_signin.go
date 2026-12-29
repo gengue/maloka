@@ -70,7 +70,10 @@ func (e Entry) at(site *url.URL) Entry {
 			*one = strings.ReplaceAll(*one, "{tenant}", tenant)
 		}
 		if strings.HasPrefix(*one, "/") && !inBraces(*one) { // or the braces would be hidden as %7B
-			*one = site.JoinPath(*one).String()
+			path, query, _ := strings.Cut(*one, "?")
+			to := site.JoinPath(path)
+			to.RawQuery = query
+			*one = to.String()
 		}
 	}
 	return e
