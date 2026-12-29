@@ -1,5 +1,6 @@
 name: Airtable
 about: Find, create and update records in your bases
+category: Data and analytics
 kind: mcp
 address: https://mcp.airtable.com/mcp
 sign-in: account

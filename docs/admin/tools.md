@@ -108,6 +108,7 @@ An MCP server says what it calls itself, and that has to be its address. If it l
 
 The files of the ready connections are in [apps/server/connectors](../../apps/server/connectors) and show the other fields. To offer your own files to every administrator
 under **Chosen for your company**, set `CONNECTIONS_DIR` in the [settings](../operate/settings.md).
+The files there can also have a `category`, such as `Meetings`: the heading that long lists show it under. It does not count in a file that is opened with **From a file**.
 
 ## Chat apps
 

@@ -1,5 +1,6 @@
 name: Typeform
 about: Read forms, their responses and how they perform
+category: Sales and marketing
 kind: mcp
 address: https://api.typeform.com/mcp
 self-hosted: true # some companies' data is in Europe, at two other addresses

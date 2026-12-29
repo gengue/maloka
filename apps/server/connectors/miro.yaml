@@ -1,5 +1,6 @@
 name: Miro
 about: Read, create, change and share boards
+category: Design
 kind: mcp
 address: https://mcp.miro.com/
 sign-in: account

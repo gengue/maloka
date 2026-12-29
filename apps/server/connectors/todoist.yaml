@@ -1,5 +1,6 @@
 name: Todoist
 about: Find, add and change tasks and projects
+category: Projects and tasks
 kind: mcp
 address: https://ai.todoist.net/mcp
 sign-in: account

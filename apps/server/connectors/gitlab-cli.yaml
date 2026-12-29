@@ -1,5 +1,6 @@
 name: GitLab (glab)
 about: The glab program, for people who write code
+category: Development
 kind: cli
 address: https://gitlab.com
 self-hosted: true

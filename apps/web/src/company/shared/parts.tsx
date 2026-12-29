@@ -670,6 +670,29 @@ export const nameOf = (one: string, teams: Team[] = []) =>
     ? (teams.find((team) => `team:${team.id}` === one)?.name ?? "A team that is gone")
     : one;
 
+/** A long list in parts with a title each. What has no category comes last. */
+export function Categories<T>({
+  all,
+  of,
+  children,
+}: {
+  all: T[];
+  of: (one: T) => string | undefined;
+  children: (some: T[]) => ReactNode;
+}) {
+  const found = Map.groupBy(all, (one) => of(one) || "");
+  if (all.length === 0) return null;
+  if (all.length <= FEW || found.size < 2) return children(all);
+  return [...found]
+    .toSorted(([a], [b]) => (a && b ? a.localeCompare(b) : a ? -1 : 1))
+    .map(([name, some]) => (
+      <div key={name} className="flex flex-col gap-2">
+        <h3 className="mt-1 font-medium text-muted-foreground text-xs">{name || "Other"}</h3>
+        {children(some)}
+      </div>
+    ));
+}
+
 /** What shares a sign-in is one thing to connect. By name. */
 export function families<T extends { id: number; title: string; family: string }>(
   all: T[],

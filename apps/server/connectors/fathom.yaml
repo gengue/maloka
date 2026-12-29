@@ -1,5 +1,6 @@
 name: Fathom
 about: Find meetings, and read their summaries, action items and transcripts
+category: Meetings
 kind: mcp
 address: https://api.fathom.ai/mcp
 sign-in: account

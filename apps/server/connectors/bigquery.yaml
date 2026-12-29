@@ -1,5 +1,6 @@
 name: BigQuery
 about: Find tables and answer questions with SQL
+category: Data and analytics
 kind: mcp
 address: https://bigquery.googleapis.com/mcp
 sign-in: account

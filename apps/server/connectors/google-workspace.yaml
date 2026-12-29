@@ -1,5 +1,6 @@
 name: Google Workspace
 about: Gmail, Calendar, Drive and Chat. Each person signs in once, and the assistant sees only what they can see
+category: Documents and files
 kind: mcp
 # /mcp/v1self leaves out what Google asks the person about first, such as sending. Messages in Chat go through its normal API.
 address: https://gmailmcp.googleapis.com/mcp/v1self

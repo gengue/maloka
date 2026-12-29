@@ -1,5 +1,6 @@
 name: Smartsheet
 about: Find, create, change and delete sheets, rows and reports
+category: Projects and tasks
 kind: mcp
 address: https://mcp.smartsheet.com
 self-hosted: true # Europe and Australia have their own

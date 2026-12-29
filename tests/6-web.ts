@@ -277,6 +277,24 @@ await button(page, "Add").click();
 check("a person adds their own integration", await page.getByRole("button", { name: "Remove: My weather" }).waitFor().then(() => true));
 await page.getByRole("button", { name: "Remove: My weather" }).click();
 await page.getByRole("button", { name: "Remove: My weather" }).waitFor({ state: "detached" });
+// A long list of the company's.
+{
+  const boss = await login("ana@example.test"), many = ["Amber", "Birch", "Cedar", "Dune", "Ember", "Fjord", "Grove", "Heath", "Islet"];
+  for (const title of many) await boss.api("admin/connectors", "POST", { kind: "mcp", title, url: "http://llm:8090/mcp", access: "key" });
+  await page.reload();
+  const wanted = page.getByRole("searchbox", { name: "Search connections" }), row = (title: string) => page.getByRole("listitem").filter({ hasText: title }), written = page.getByLabel("Your key");
+  await wanted.fill("amber");
+  await row("Birch").waitFor({ state: "detached" });
+  await row("Amber").getByRole("button", { name: "Connect" }).click();
+  await written.fill("for-amber");
+  await wanted.fill("birch");
+  await row("Birch").getByRole("button", { name: "Connect" }).click();
+  check("a long list can be searched, and a key written for one is not kept for another", await written.inputValue() === "");
+  await wanted.fill("nothing like it");
+  check("and says when there is nothing", await page.getByText("Nothing found.").waitFor().then(() => true));
+  for (const c of (await boss.api("admin/connectors")).body) if (many.includes(c.title)) await boss.api(`admin/connectors/${c.id}`, "DELETE");
+  await page.reload();
+}
 await setting(page, "New chats").click();
 check("how new chats start is a setting in the simple view", await page.getByText("What it may do", { exact: true }).first().waitFor().then(() => true) && !(await page.locator("body").innerText()).includes("Clone"));
 await button(page, "More").click();

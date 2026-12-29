@@ -1,5 +1,6 @@
 name: Klaviyo
 about: Look up campaigns, flows, segments, profiles and how they perform
+category: Sales and marketing
 kind: mcp
 # Without read-only it can also change profiles and send campaigns.
 address: https://mcp.klaviyo.com/mcp?read-only=true

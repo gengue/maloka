@@ -1,5 +1,6 @@
 name: Fireflies
 about: Find meetings, read their transcripts and summaries, and rename, move or share them
+category: Meetings
 kind: mcp
 address: https://api.fireflies.ai/mcp
 sign-in: account

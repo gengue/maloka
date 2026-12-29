@@ -1,5 +1,6 @@
 name: GitHub (gh)
 about: The gh program, for people who write code
+category: Development
 kind: cli
 address: https://api.github.com
 env: GH_TOKEN
