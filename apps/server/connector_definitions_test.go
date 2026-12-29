@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -256,5 +257,37 @@ func TestChosenConnections(t *testing.T) {
 	}
 	if len(list) < 5 || !list[0].Chosen || list[0].Address != "https://notes.example.test/mcp" || same != 1 {
 		t.Errorf("%+v", list)
+	}
+}
+
+// What some systems need when a person is sent there to sign in, and only their files say.
+func TestSentToSignIn(t *testing.T) {
+	for name, want := range map[string]url.Values{
+		"canva":   {"resource": {"https://api.canva.com/connect/v1/mcp"}},
+		"dropbox": {"resource": {"https://mcp.dropbox.com/mcp"}, "token_access_type": {"offline"}},
+	} {
+		raw, _ := known.ReadFile("connectors/" + name + ".yaml")
+		d, err := readDefinition(raw)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		d.OAuth.ClientID, d.OAuth.ClientSecret = "us", "secret"
+		door, err := findDoor(t.Context(), http.DefaultClient, d.Address, "https://app.test", "Workspace", d.OAuth)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		to, err := url.Parse(door.config("https://app.test").AuthCodeURL("s", door.extra()...))
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		got := to.Query()
+		want.Set("scope", strings.Join(d.OAuth.Scopes, " "))
+		want.Set("client_id", "us")
+		want.Set("redirect_uri", "https://app.test/connected")
+		for key := range want {
+			if !slices.Equal(got[key], want[key]) {
+				t.Errorf("%s: %s is %q", name, key, got[key])
+			}
+		}
 	}
 }

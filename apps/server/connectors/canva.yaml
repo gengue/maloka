@@ -1,0 +1,18 @@
+name: Canva
+about: Find, read, create and edit designs
+kind: mcp
+address: https://api.canva.com/connect/v1/mcp
+sign-in: account
+help: https://www.canva.dev/docs/apps/quickstart/
+oauth:
+  # Written here because Canva's server names all 16 scopes when it refuses, and those would count instead of ours.
+  authorize: https://www.canva.com/api/oauth/authorize?resource=https%3A%2F%2Fapi.canva.com%2Fconnect%2Fv1%2Fmcp
+  token: https://api.canva.com/auth/v1/oauth/token
+  # Without the ones that write comments, folders and assets, or publish brand templates.
+  scopes: ["design:meta:read", "design:content:read", "design:content:write", "folder:read", "asset:read", "comment:read", "brandkit:read", "brandtemplate:meta:read", "brandtemplate:content:read"]
+steps:
+  - "In Canva's Developer Portal, create an app: https://www.canva.com/developers/apps On Canva Enterprise, choose Restricted to your Canva team. A team owner or administrator then has to release it, in Account settings, Team apps."
+  - On other plans it can only be for Anyone on Canva, and stays a draft unless Canva reviews it. Canva does not say clearly who can sign in to a draft, so try it with a second person first.
+  - Under Outside Canva, choose Start integrating. Then in Configuration, turn on Canva MCP.
+  - "In Outside Canva, Redirect URLs, add: {callback}"
+  - In Outside Canva, Configuration, Credentials, copy the client ID, generate a secret, and paste both here.

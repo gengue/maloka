@@ -1,6 +1,6 @@
 # Research: more connections for companies
 
-Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Salesforce, Datadog, Google Slides, Google Contacts, Asana, monday.com, Miro, Zoom, Box and Microsoft 365.
+Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Salesforce, Datadog, Google Slides, Google Contacts, Asana, monday.com, Miro, Zoom, Box, Microsoft 365, Sentry, Vercel, Snowflake, Canva and Dropbox.
 
 ## What makes a service easy
 
@@ -29,7 +29,11 @@ It is not easy if the vendor itself has to approve each callback. Every customer
 | Box | `https://mcp.box.com` | C | Admin Console, Integrations, Box MCP server, Configure, Add Integration Credentials | [guide](https://developer.box.com/guides/box-mcp/setup) |
 | Zoom | `https://mcp.zoom.us/mcp/zoom/streamable` | C | Makes a General app in the Marketplace and adds its scopes | [guide](https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/) |
 | Datadog | `https://mcp.datadoghq.com/v1/mcp`, and one for each other site | B | Organization Settings, MCP, MCP OAuth Redirect URLs. People need a role with MCP Read | [setup](https://docs.datadoghq.com/mcp_server/setup/) |
-| Sentry | `https://mcp.sentry.dev/mcp` | A by its metadata | Nothing expected. Its rules for clients were not confirmed | endpoint only |
+| Sentry | `https://mcp.sentry.dev/mcp` | A | Nothing. Each person chooses what to allow when they sign in | [source code](https://github.com/getsentry/sentry-mcp/blob/main/docs/cloudflare/oauth-architecture.md) |
+| Vercel | `https://mcp.vercel.com/` | A | Nothing | [guide](https://vercel.com/docs/agent-resources/vercel-mcp) |
+| Snowflake | `https://<account>/api/v2/databases/…/mcp-servers/<name>` | C | Makes the MCP server, a role and the OAuth client with SQL | [guide](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp) |
+| Canva | `https://api.canva.com/connect/v1/mcp` | C | Makes an app in the Developer Portal and turns on Canva MCP | [guide](https://www.canva.dev/docs/apps/quickstart/) |
+| Dropbox | `https://mcp.dropbox.com/mcp` | C, beta | Makes an app in the App Console | [guide](https://help.dropbox.com/integrations/connect-dropbox-mcp-server) |
 | Grafana Cloud | `https://mcp.grafana.com/mcp` | A | Has Grafana Assistant on, and people have the role Assistant Cloud MCP User | [guide](https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/) |
 | BigQuery | `https://bigquery.googleapis.com/mcp` | C | Turns on the API, gives roles and makes a client in Google Cloud | [guide](https://docs.cloud.google.com/bigquery/docs/use-bigquery-mcp) |
 
@@ -61,13 +65,26 @@ What the vendors' pages say about five of them, and what is still open:
   [Zoom's own integrations](https://developers.zoom.us/docs/mcp/plug-ins-and-connectors/), which use the same server.
 - **Box**: declares no scopes, so the ones chosen in the Admin Console count. A refresh token [works once and for 60 days](https://developer.box.com/guides/authentication/tokens/refresh).
 
+What was read about the five that came next, and what is still open:
+
+- **Sentry**: its server is open source. In the [version of December 28, 2026](https://github.com/getsentry/sentry-mcp), no list of allowed clients or domains was found, for CIMD or DCR: the callback only has to be one that the client gave. That the server in
+  use runs the same code was not checked. We use CIMD. The scopes do not limit it: Sentry [always asks for the same ones](https://github.com/getsentry/sentry-mcp/blob/main/docs/operations/security.md), and what the person marks decides. A sign-in lasts 30 days.
+  [Seer costs credit](https://docs.sentry.io/pricing/).
+- **Vercel**: clients with CIMD [connect without a review](https://vercel.com/docs/agent-resources/vercel-mcp#client-identification-with-cimd), and the callback must be https, a loopback address or a scheme of its own. The page names no limit on domains, but no sign-in from
+  another domain was tried. Clients that register instead need Vercel's approval, so a server that Vercel cannot read does not work. It declares only the scope `openid`, so there is none for only reading. Its tools can [buy domains](https://vercel.com/docs/agent-resources/vercel-mcp/tools/billing).
+- **Snowflake**: no account was at hand, so not even its metadata was seen. Its server names only `session:role:all`, which is [the same as naming no role](https://docs.snowflake.com/en/sql-reference/parameters#label-oauth-scopes-supported). We ask for
+  [`refresh_token`](https://docs.snowflake.com/en/user-guide/oauth-custom) instead, or the sign-in would end after ten minutes. If its refusal names scopes, those count instead, and that is the first thing to look at. A company that signs in to Snowflake's MCP server with
+  its own provider (External OAuth) needs other scopes, and this file does not cover it.
+- **Canva**: the address in its guide is not `mcp.canva.com`, which is for the AI tools that Canva knows. With CIMD, the callback [has to be registered by Canva](https://www.canva.dev/blog/developers/canva-mcp-ga/). Its server names 16 scopes in its refusal, which would win over ours, so the file has the
+  addresses for signing in, with the `resource` in the first. Canva does not say which tool needs which scope: if one fails, look there. [Private apps need Enterprise](https://www.canva.dev/docs/apps/quickstart/). For other plans, Canva says that a public app [can be used as a draft for testing](https://www.canva.dev/blog/developers/canva-and-coding-agents-platforms/) and
+  needs a review to be available to all, but not who can sign in to a draft.
+- **Dropbox**: registers by itself only [a trusted set of clients](https://help.dropbox.com/integrations/connect-dropbox-mcp-server), so the customer makes an app. It gives a renewal key [only with `token_access_type=offline`](https://docs.dropboxapi.com/dropbox-api/docs/oauth), which the file has in the address. Its guide marks eight
+  permissions and we ask for the four that read, without those for file requests. An app [starts with only its owner's account](https://docs.dropboxapi.com/dropbox-api/docs/developer-resources/developer-guide), and needs approval after 50 people.
+
+For Canva and Dropbox, removing a sign-in here does not end it there: Canva's metadata names no address for that, and Dropbox's takes another kind of request.
+
 ## Second round
 
-- **Snowflake** (C, `own-address`): [its address and app are made with SQL](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp). It has no DCR.
-- **Zendesk** (C, `own-address`, `https://<company>.zendesk.com/mcp`): still an [early access program](https://support.zendesk.com/hc/en-us/articles/11398710406554).
-- **Canva** (C): the customer [makes an app and turns on Canva MCP](https://www.canva.dev/docs/apps/mcp/access/), although its metadata offers CIMD.
-- **Dropbox** (C, beta): registers by itself only [a trusted set of clients](https://help.dropbox.com/integrations/connect-dropbox-mcp-server). Others use an app of their own.
-- **Vercel** (A): [no review is needed with CIMD](https://vercel.com/docs/agent-resources/vercel-mcp). The address must be `https://mcp.vercel.com/`, with the slash.
 - **Docusign, Smartsheet, Front** (C by their metadata): they offer neither CIMD nor DCR.
 
 These offer CIMD or DCR and pass `findDoor`, but **their rules for unknown callbacks were not read**. Try one sign-in before adding any of them:
@@ -82,6 +99,8 @@ These offer CIMD or DCR and pass `findDoor`, but **their rules for unknown callb
 
 ## Leave out for now
 
+- **Zendesk** (C, `own-address`, `https://<company>.zendesk.com/mcp`): still an [early access program](https://support.zendesk.com/hc/en-us/articles/11398710406554), open since November 10, 2026. An administrator joins under AI, External AI, and accepts its terms, and price and plans can change.
+  Any provider can then be connected with [an OAuth client of the customer](https://support.zendesk.com/hc/en-us/articles/11400026079130). What is missing is which scopes to ask for: its pages do not say, and its server declares all of them, also `impersonate`. Look again when it is generally available.
 - **Figma**: its registration [refuses clients that are not in its catalog](https://forum.figma.com/report-a-problem-6/remote-mcp-server-oauth-client-registration-issue-45936/index1.html).
 - **Intercom**: every callback that is not localhost [needs an entry made by Intercom Support](https://developers.intercom.com/docs/guides/mcp).
 - **Pipedrive, QuickBooks, Freshdesk, Wrike, Otter, tl;dv, Semrush**: no way to sign in was found at the address tried. Another address may work.

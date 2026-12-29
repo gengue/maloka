@@ -1,0 +1,19 @@
+name: Dropbox
+about: Find and read files and folders
+kind: mcp
+address: https://mcp.dropbox.com/mcp
+sign-in: account
+help: https://help.dropbox.com/integrations/connect-dropbox-mcp-server
+oauth:
+  # Written here because Dropbox only gives a renewal key if it is asked with token_access_type.
+  authorize: https://www.dropbox.com/oauth2/authorize?token_access_type=offline&resource=https%3A%2F%2Fmcp.dropbox.com%2Fmcp
+  token: https://api.dropboxapi.com/oauth2/token
+  # Only the ones that read. The same as in the steps.
+  scopes: [account_info.read, files.metadata.read, files.content.read, sharing.read]
+steps:
+  - "This is a beta of Dropbox. In its App Console, create an app with Scoped access and Full Dropbox: https://www.dropbox.com/developers/apps"
+  - "In Permissions, mark account_info.read, files.metadata.read, files.content.read and sharing.read, and save the changes. These only read."
+  - "In Settings, add this under OAuth 2 Redirect URIs: {callback}"
+  - In Settings, under Development users, choose Enable additional users, or only you can sign in. When 50 people have connected, you have two weeks to get Dropbox's approval (Apply for production), or no more can connect.
+  - Paste its App key here as client ID, and its App secret as client secret.
+  - If your team blocks apps, a Dropbox administrator allows this one in the Admin console, Dropbox, Settings, Integrations, with Add exception and its App key.

@@ -1,0 +1,11 @@
+name: Vercel
+about: Look into projects, deployments and logs, and change what the person may change there
+kind: mcp
+# With the slash at the end. Without it, it is not the address that Vercel says of itself.
+address: https://mcp.vercel.com/
+sign-in: account
+help: https://vercel.com/docs/agent-resources/vercel-mcp
+steps:
+  - Vercel has to be able to read this site from the internet, at an https address. If it is only inside your network, people cannot sign in.
+  - When people sign in, they choose the Vercel teams that the assistant can reach.
+  - The assistant can do there what the person can, also change projects, deploy and buy domains. If someone should only look, give them a role in Vercel that only reads.
