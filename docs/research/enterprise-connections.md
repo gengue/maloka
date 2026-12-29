@@ -1,6 +1,6 @@
 # Research: more connections for companies
 
-Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Salesforce, Datadog, Google Slides, Google Contacts, Asana, monday.com, Miro, Zoom, Box, Microsoft 365, Sentry, Vercel, Snowflake, Canva and Dropbox. Then, from the [second round](#second-round): Smartsheet, Front, Gong, PagerDuty, Calendly, Klaviyo, PostHog, Amplitude, Mixpanel, Todoist, Fireflies, Mailchimp and Typeform.
+Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Salesforce, Datadog, Google Slides, Google Contacts, Asana, monday.com, Miro, Zoom, Box, Microsoft 365, Sentry, Vercel, Snowflake, Canva and Dropbox. Then, from the [second round](#second-round): Smartsheet, Front, Gong, PagerDuty, Calendly, Klaviyo, PostHog, Amplitude, Mixpanel, Todoist, Fireflies, Mailchimp and Typeform. And for meetings: Granola, Fathom, Otter, tl;dv and Wispr Flow.
 
 ## What makes a service easy
 
@@ -88,7 +88,7 @@ For Canva and Dropbox, removing a sign-in here may not end it there: Canva's met
 These offer CIMD or DCR and pass `findDoor`, but **their rules for unknown callbacks were not read**. Try one sign-in before adding any of them:
 
 - Sales and support: Apollo, ZoomInfo, Attio, Close, Outreach, Clay, Pylon, Plain
-- Meetings: Granola
+- Meetings: Circleback, Grain
 - Data and product: Hex
 - Engineering: New Relic, Neon, Buildkite, Postman, Netlify
 - Marketing and content: Ahrefs, Jotform, Gamma, Lucid, Contentful, Sanity
@@ -115,8 +115,15 @@ The vendors' own pages were read, and `findDoor` was run on every address with r
 | Mailchimp | A | [Any client with DCR](https://mailchimp.com/developer/mcp/guides/connect) | It says that some clients have to sign in again every hour. People [can turn on Write and Send](https://mailchimp.com/developer/mcp/guides/permissions/) when they sign in, and whether our scopes prevent it was not tried |
 | Typeform | A | [CIMD without asking first](https://www.typeform.com/developers/mcp/build-a-connector/). DCR only for approved clients | It says that people cannot choose among the permissions a client asks for. That we may ask for fewer than all is only in its example |
 
+| Granola | A | [Any tool with Streamable HTTP and OAuth](https://docs.granola.ai/help-center/sharing/integrations/mcp) | It says discovery, not CIMD or DCR. We register. Its server asks for `mcp`, which the place to sign in does not list |
+| Fathom | A | [Any tool that supports MCP](https://developers.fathom.ai/mcp-docs) | It does not say DCR, which is the only way its server offers |
+| Otter | A | [Other tools, at one's own discretion](https://help.otter.ai/hc/en-us/articles/35287607569687-Otter-MCP-Server) | It says that they are still working on all applications, and to ask Otter Support for help |
+| tl;dv | A | Only [Claude and ChatGPT](https://intercom.help/tldv/en/articles/15322415-mcp) are named | Whether it lets other clients register. Its server offers CIMD and DCR. We register. That it only reads is from [its blog](https://tldv.io/blog/how-to-connect-meeting-notes-to-claude-with-mcp/) |
+| Wispr Flow | A | [Another MCP client](https://docs.wisprflow.ai/articles/4759919286-how-to-connect-wispr-flow-to-claude-chatgpt-and-other-ai-tools-mcp) | It does not say CIMD or DCR. We register. [One page](https://docs.wisprflow.ai/articles/5166327995-switching-to-wispr-flow-keep-all-your-notetakers-in-one-place-mcp) says that accounts with email and password cannot connect, the other that they can. That it can change tasks is from [Claude's directory](https://claude.com/connectors/wispr-flow) |
+
 ### Read and left out
 
+- **Superwhisper**: its [MCP server](https://superwhisper.com/blog/cli-mcp) runs on each person's Mac, where this server cannot reach it.
 - **Docusign**: the customer's own app needs its Go-Live process, and then Docusign itself [has to approve it for MCP](https://developers.docusign.com/platform/mcp-server/create-ik-mcp-connector).
 - **Stripe**: it has one permission, `mcp`, and each person [chooses what it may do](https://docs.stripe.com/mcp) when they sign in. We cannot ask for only reading. A sign-in also ends after 14 days.
 - **Cloudflare**: any client may connect, but at first only with `user:read` and `account:read`. More is [asked for while it works](https://github.com/cloudflare/mcp#missing-permissions), which we do not support.
@@ -129,7 +136,7 @@ The vendors' own pages were read, and `findDoor` was run on every address with r
   Any provider can then be connected with [an OAuth client of the customer](https://support.zendesk.com/hc/en-us/articles/11400026079130). What is missing is which scopes to ask for: its pages do not say, and its server declares all of them, also `impersonate`. Look again when it is generally available.
 - **Figma**: its registration [refuses clients that are not in its catalog](https://forum.figma.com/report-a-problem-6/remote-mcp-server-oauth-client-registration-issue-45936/index1.html).
 - **Intercom**: every callback that is not localhost [needs an entry made by Intercom Support](https://developers.intercom.com/docs/guides/mcp).
-- **Pipedrive, QuickBooks, Freshdesk, Wrike, Otter, tl;dv, Semrush**: no way to sign in was found at the address tried. Another address may work.
+- **Pipedrive, QuickBooks, Freshdesk, Wrike, Semrush**: no way to sign in was found at the address tried. Another address may work.
 
 ## What to solve on our side
 

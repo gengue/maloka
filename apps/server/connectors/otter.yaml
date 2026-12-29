@@ -1,0 +1,13 @@
+name: Otter
+about: Find meetings, and read their transcripts and summaries
+kind: mcp
+address: https://mcp.otter.ai/mcp
+sign-in: account
+help: https://help.otter.ai/hc/en-us/articles/35287607569687-Otter-MCP-Server
+oauth:
+  # What its server calls itself, with the slash.
+  resource: https://mcp.otter.ai/
+  # All that its server has today, and both only read.
+  scopes: ["profile:read", "conversations:read"]
+steps:
+  - Nothing to prepare. Add it, and each person signs in with their own Otter account.

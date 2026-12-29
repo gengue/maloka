@@ -6,7 +6,7 @@ A connection lets assistants use another system, such as Notion or Google Worksp
 
 ### Add one
 
-1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Amplitude, Asana, Atlassian, BigQuery, Box, Calendly, Canva, ClickUp, Datadog, Dropbox, Fireflies, Front, GitHub, GitLab, Gong, Google Workspace, Grafana, Grafana Cloud, HubSpot, Klaviyo, Linear, Mailchimp, Microsoft 365, Miro, Mixpanel, monday.com, Notion, Outline, PagerDuty, PostHog, Salesforce, Sentry, Slack, Smartsheet, Snowflake, Todoist, Typeform, Vercel and Zoom.
+1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Amplitude, Asana, Atlassian, BigQuery, Box, Calendly, Canva, ClickUp, Datadog, Dropbox, Fathom, Fireflies, Front, GitHub, GitLab, Gong, Google Workspace, Grafana, Grafana Cloud, Granola, HubSpot, Klaviyo, Linear, Mailchimp, Microsoft 365, Miro, Mixpanel, monday.com, Notion, Otter, Outline, PagerDuty, PostHog, Salesforce, Sentry, Slack, Smartsheet, Snowflake, tl;dv, Todoist, Typeform, Vercel, Wispr Flow and Zoom.
 2. Follow the steps in the form. Some systems want an app made there first: copy the **Redirect address** from the form, and paste the app's **Client ID** and **Client secret** back into it.
 3. Under **Who can see it?** choose everyone or one team, then **Add**.
 4. If each person signs in, tell them to do it in **Marketplace** or in **Settings**, **Connections**. The list under **In use** shows how many have connected.
@@ -53,6 +53,11 @@ About some of them:
   Searching calls and reading transcripts does not.
 - **Smartsheet** can also change and delete, because each person's token can do all that the person can do there. Its administrators can set how long a token lasts.
 - **Fireflies** can also rename and move meetings, and share them with any email address, if the person owns the meeting or administers the Fireflies team.
+- **Granola** can also edit notes and summaries, put notes in folders that others see and, in some assistants, share them. It has no permission for only reading. On its Enterprise plan,
+  an admin [can turn each of these off](https://docs.granola.ai/help-center/admin/enterprise-mcp-and-ema.md#permissions) there.
+- **Wispr Flow** can also add and change tasks. It shows meetings, notes and the calendar connected there, and never what people dictate.
+- **Fathom**, **Otter** and **tl;dv** only have tools to read.
+- What people say in meetings can be private, such as interviews or salaries. With all of these each person signs in, so assistants only reach what that person can see there.
 - **Mixpanel** can also change data, such as the descriptions of events. We ask only for the permissions that Mixpanel calls mandatory.
 - **Todoist** can also add and change tasks. Each person can choose **Read-only** when they sign in.
 - **Klaviyo**, **PostHog**, **Todoist** and **Typeform** read who we are from this server when people sign in. That fails if it is only inside your network.

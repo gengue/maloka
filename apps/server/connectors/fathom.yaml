@@ -1,0 +1,9 @@
+name: Fathom
+about: Find meetings, and read their summaries, action items and transcripts
+kind: mcp
+address: https://api.fathom.ai/mcp
+sign-in: account
+help: https://developers.fathom.ai/mcp-docs
+steps:
+  - Nothing to prepare. Add it, and each person signs in with their own Fathom account.
+  - Searching inside transcripts needs Teams in Fathom.
