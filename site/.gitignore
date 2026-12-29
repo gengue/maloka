@@ -1,0 +1,6 @@
+.astro/
+dist/
+# Written by pages.ts from ../docs
+src/content/docs/
+src/sidebar.json
+public/
