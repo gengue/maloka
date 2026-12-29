@@ -100,11 +100,7 @@ const models = (await ana.api("admin/models")).body;
 check("the models on offer have prices", models.offered?.length > 0 && models.chosen.length > 0, models);
 check("only models that exist can be chosen", (await ana.api("admin/settings", "PUT", { models: ["no/such"] })).status === 400);
 const other = models.offered.find((m) => !models.chosen.includes(m.id)) ?? models.offered[0];
-check("a chosen one reaches people", (await ana.api("admin/settings", "PUT", { models: [other.id, ...models.chosen.filter((m) => m !== other.id)] })).status === 204 && (await me(bruno)).models[0] === other.id, (await me(bruno)).models);
-await ana.api("admin/settings", "PUT", { models: models.chosen });
-
-// A name of the company's own for a model, wherever people pick one.
-// The change of models above starts Bruno's assistant again, so this waits for it.
+// A change of models starts Bruno's assistant again, so this waits for it.
 const inCatalog = async (id: string | number, name: string) => {
   for (let n = 0; ; n++) {
     const file = inside(id, `cat /catalog/${name}`);
@@ -112,8 +108,13 @@ const inCatalog = async (id: string | number, name: string) => {
     await new Promise((r) => setTimeout(r, 500));
   }
 };
+const brunoId = sql("select id from users where email = 'bruno@example.test'");
+check("a chosen one reaches people", (await ana.api("admin/settings", "PUT", { models: [other.id, ...models.chosen.filter((m) => m !== other.id)] })).status === 204 && (await inCatalog(brunoId, "opencode.json")).model === `openrouter/${other.id}`);
+await ana.api("admin/settings", "PUT", { models: models.chosen });
+
+// A name of the company's own for a model, wherever people pick one.
 const named = async (id: string | number) => (await inCatalog(id, "opencode.json")).providers.openrouter.models;
-const usual = models.chosen[0], brunoId = sql("select id from users where email = 'bruno@example.test'");
+const usual = models.chosen[0];
 check("a member does not name models", (await bruno.api("admin/settings", "PUT", { modelNames: { [usual]: "Mine" } })).status === 403);
 check("an administrator does, and an unknown model is left out", (await ana.api("admin/settings", "PUT", { modelNames: { [usual]: " Harbor AI ", "no/such": "Ghost" } })).status === 204 && JSON.stringify((await ana.api("admin/models")).body.names) === JSON.stringify({ [usual]: "Harbor AI" }));
 // Of a model that is not in use now.

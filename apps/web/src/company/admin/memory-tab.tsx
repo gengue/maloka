@@ -33,7 +33,7 @@ type Source = {
   trouble: string;
   groups: { place: string; name: string; everyone: boolean }[];
 };
-type Removed = { id: number; text: string; source: string; endedAt: string; name: string };
+type Removed = { id: number; text: string; endedAt: string; name: string };
 
 /** What the company remembers, and the chat groups it learns from. */
 export function MemoryTab() {

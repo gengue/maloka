@@ -2430,16 +2430,14 @@ func (q *Queries) HookCallsLeft(ctx context.Context) ([]HookCallsLeftRow, error)
 }
 
 const hooks = `-- name: Hooks :many
-select h.id, h.title, h.text, h.created_at, coalesce((select max(c.at) from hook_calls c where c.hook_id = h.id), 'epoch')::timestamptz as used_at
+select h.id, h.title, coalesce((select max(c.at) from hook_calls c where c.hook_id = h.id), 'epoch')::timestamptz as used_at
 from hooks h where h.account_id = $1 order by h.title
 `
 
 type HooksRow struct {
-	ID        int64     `json:"id"`
-	Title     string    `json:"title"`
-	Text      string    `json:"text"`
-	CreatedAt time.Time `json:"createdAt"`
-	UsedAt    time.Time `json:"usedAt"`
+	ID     int64     `json:"id"`
+	Title  string    `json:"title"`
+	UsedAt time.Time `json:"usedAt"`
 }
 
 func (q *Queries) Hooks(ctx context.Context, accountID int64) ([]HooksRow, error) {
@@ -2451,13 +2449,7 @@ func (q *Queries) Hooks(ctx context.Context, accountID int64) ([]HooksRow, error
 	items := []HooksRow{}
 	for rows.Next() {
 		var i HooksRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Text,
-			&i.CreatedAt,
-			&i.UsedAt,
-		); err != nil {
+		if err := rows.Scan(&i.ID, &i.Title, &i.UsedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2714,15 +2706,14 @@ func (q *Queries) KeyUsed(ctx context.Context, tokenHash []byte) (KeyUsedRow, er
 }
 
 const keys = `-- name: Keys :many
-select k.id, k.name, k.created_at, k.used_at, u.name as author from api_keys k join users u on u.id = k.author_id where k.account_id = $1 order by k.id
+select k.id, k.name, k.used_at, u.name as author from api_keys k join users u on u.id = k.author_id where k.account_id = $1 order by k.id
 `
 
 type KeysRow struct {
-	ID        int64      `json:"id"`
-	Name      string     `json:"name"`
-	CreatedAt time.Time  `json:"createdAt"`
-	UsedAt    *time.Time `json:"usedAt"`
-	Author    string     `json:"author"`
+	ID     int64      `json:"id"`
+	Name   string     `json:"name"`
+	UsedAt *time.Time `json:"usedAt"`
+	Author string     `json:"author"`
 }
 
 func (q *Queries) Keys(ctx context.Context, accountID int64) ([]KeysRow, error) {
@@ -2737,7 +2728,6 @@ func (q *Queries) Keys(ctx context.Context, accountID int64) ([]KeysRow, error) 
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.CreatedAt,
 			&i.UsedAt,
 			&i.Author,
 		); err != nil {
@@ -4103,7 +4093,7 @@ func (q *Queries) ProgramsOf(ctx context.Context, accountID int64) ([]Program, e
 }
 
 const proposals = `-- name: Proposals :many
-select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, r.created_at, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id
@@ -4122,7 +4112,6 @@ type ProposalsRow struct {
 	AuthorID    int64           `json:"authorId"`
 	State       string          `json:"state"`
 	Note        string          `json:"note"`
-	CreatedAt   time.Time       `json:"createdAt"`
 	GroupID     *int64          `json:"groupId"`
 	Kind        string          `json:"kind"`
 	Slug        string          `json:"slug"`
@@ -4155,7 +4144,6 @@ func (q *Queries) Proposals(ctx context.Context) ([]ProposalsRow, error) {
 			&i.AuthorID,
 			&i.State,
 			&i.Note,
-			&i.CreatedAt,
 			&i.GroupID,
 			&i.Kind,
 			&i.Slug,
@@ -4490,14 +4478,13 @@ func (q *Queries) RemoveNotice(ctx context.Context, arg RemoveNoticeParams) erro
 }
 
 const removedNotes = `-- name: RemovedNotes :many
-select n.id, n.text, n.source, n.ended_at, l.name from notes n join listened l on l.id = n.listened_id
+select n.id, n.text, n.ended_at, l.name from notes n join listened l on l.id = n.listened_id
 where n.ended_at is not null and n.replaced_by is null order by n.ended_at desc, n.id desc limit 200
 `
 
 type RemovedNotesRow struct {
 	ID      int64      `json:"id"`
 	Text    string     `json:"text"`
-	Source  string     `json:"source"`
 	EndedAt *time.Time `json:"endedAt"`
 	Name    string     `json:"name"`
 }
@@ -4515,7 +4502,6 @@ func (q *Queries) RemovedNotes(ctx context.Context) ([]RemovedNotesRow, error) {
 		if err := rows.Scan(
 			&i.ID,
 			&i.Text,
-			&i.Source,
 			&i.EndedAt,
 			&i.Name,
 		); err != nil {
@@ -4569,19 +4555,15 @@ func (q *Queries) Revision(ctx context.Context, id int64) (CatalogRevision, erro
 }
 
 const revisions = `-- name: Revisions :many
-select r.id, r.title, r.description, r.body, r.state, r.created_at, u.name as author, u.email as author_email
+select r.id, r.body, r.created_at, u.name as author
 from catalog_revisions r join users u on u.id = r.author_id where r.item_id = $1 order by r.id desc limit 50
 `
 
 type RevisionsRow struct {
-	ID          int64     `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Body        string    `json:"body"`
-	State       string    `json:"state"`
-	CreatedAt   time.Time `json:"createdAt"`
-	Author      string    `json:"author"`
-	AuthorEmail string    `json:"authorEmail"`
+	ID        int64     `json:"id"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+	Author    string    `json:"author"`
 }
 
 func (q *Queries) Revisions(ctx context.Context, itemID int64) ([]RevisionsRow, error) {
@@ -4595,13 +4577,9 @@ func (q *Queries) Revisions(ctx context.Context, itemID int64) ([]RevisionsRow, 
 		var i RevisionsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Title,
-			&i.Description,
 			&i.Body,
-			&i.State,
 			&i.CreatedAt,
 			&i.Author,
-			&i.AuthorEmail,
 		); err != nil {
 			return nil, err
 		}
@@ -5503,19 +5481,16 @@ func (q *Queries) SharedWith(ctx context.Context, arg SharedWithParams) ([]Share
 }
 
 const sharesOf = `-- name: SharesOf :many
-select id, kind, source, title, access, people, version, last, updated_at from shares where account_id = $1 and (kind <> 'app' or version > 0) order by updated_at desc
+select id, kind, source, title, access, people from shares where account_id = $1 and (kind <> 'app' or version > 0) order by updated_at desc
 `
 
 type SharesOfRow struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Source    string    `json:"source"`
-	Title     string    `json:"title"`
-	Access    string    `json:"access"`
-	People    []string  `json:"people"`
-	Version   int32     `json:"version"`
-	Last      int32     `json:"last"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID     string   `json:"id"`
+	Kind   string   `json:"kind"`
+	Source string   `json:"source"`
+	Title  string   `json:"title"`
+	Access string   `json:"access"`
+	People []string `json:"people"`
 }
 
 func (q *Queries) SharesOf(ctx context.Context, accountID int64) ([]SharesOfRow, error) {
@@ -5534,9 +5509,6 @@ func (q *Queries) SharesOf(ctx context.Context, accountID int64) ([]SharesOfRow,
 			&i.Title,
 			&i.Access,
 			&i.People,
-			&i.Version,
-			&i.Last,
-			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -6072,14 +6044,13 @@ func (q *Queries) Unshare(ctx context.Context, arg UnshareParams) (int64, error)
 }
 
 const usageByDay = `-- name: UsageByDay :many
-select date_trunc('day', at)::timestamptz as day, sum(usd)::float8 as usd, count(distinct user_id) as people
+select date_trunc('day', at)::timestamptz as day, sum(usd)::float8 as usd
 from usage where at >= now() - interval '30 days' group by 1 order by 1
 `
 
 type UsageByDayRow struct {
-	Day    time.Time `json:"day"`
-	Usd    float64   `json:"usd"`
-	People int64     `json:"people"`
+	Day time.Time `json:"day"`
+	Usd float64   `json:"usd"`
 }
 
 func (q *Queries) UsageByDay(ctx context.Context) ([]UsageByDayRow, error) {
@@ -6091,7 +6062,7 @@ func (q *Queries) UsageByDay(ctx context.Context) ([]UsageByDayRow, error) {
 	items := []UsageByDayRow{}
 	for rows.Next() {
 		var i UsageByDayRow
-		if err := rows.Scan(&i.Day, &i.Usd, &i.People); err != nil {
+		if err := rows.Scan(&i.Day, &i.Usd); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -6103,15 +6074,14 @@ func (q *Queries) UsageByDay(ctx context.Context) ([]UsageByDayRow, error) {
 }
 
 const usageByGroup = `-- name: UsageByGroup :many
-select g.name, sum(s.usd)::float8 as usd, count(*) as calls
+select g.name, sum(s.usd)::float8 as usd
 from usage s join group_members m on m.user_id = s.user_id join groups g on g.id = m.group_id
 where s.at >= now() - interval '30 days' group by g.id order by 2 desc
 `
 
 type UsageByGroupRow struct {
-	Name  string  `json:"name"`
-	Usd   float64 `json:"usd"`
-	Calls int64   `json:"calls"`
+	Name string  `json:"name"`
+	Usd  float64 `json:"usd"`
 }
 
 func (q *Queries) UsageByGroup(ctx context.Context) ([]UsageByGroupRow, error) {
@@ -6123,7 +6093,7 @@ func (q *Queries) UsageByGroup(ctx context.Context) ([]UsageByGroupRow, error) {
 	items := []UsageByGroupRow{}
 	for rows.Next() {
 		var i UsageByGroupRow
-		if err := rows.Scan(&i.Name, &i.Usd, &i.Calls); err != nil {
+		if err := rows.Scan(&i.Name, &i.Usd); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -6135,14 +6105,13 @@ func (q *Queries) UsageByGroup(ctx context.Context) ([]UsageByGroupRow, error) {
 }
 
 const usageByModel = `-- name: UsageByModel :many
-select model, sum(usd)::float8 as usd, count(*) as calls
+select model, sum(usd)::float8 as usd
 from usage where at >= now() - interval '30 days' group by model order by 2 desc
 `
 
 type UsageByModelRow struct {
 	Model string  `json:"model"`
 	Usd   float64 `json:"usd"`
-	Calls int64   `json:"calls"`
 }
 
 func (q *Queries) UsageByModel(ctx context.Context) ([]UsageByModelRow, error) {
@@ -6154,7 +6123,7 @@ func (q *Queries) UsageByModel(ctx context.Context) ([]UsageByModelRow, error) {
 	items := []UsageByModelRow{}
 	for rows.Next() {
 		var i UsageByModelRow
-		if err := rows.Scan(&i.Model, &i.Usd, &i.Calls); err != nil {
+		if err := rows.Scan(&i.Model, &i.Usd); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -6166,7 +6135,7 @@ func (q *Queries) UsageByModel(ctx context.Context) ([]UsageByModelRow, error) {
 }
 
 const usageByPerson = `-- name: UsageByPerson :many
-select case when u.space then '' else u.email end::text as email, u.name, sum(s.usd)::float8 as usd, count(*) as calls
+select case when u.space then '' else u.email end::text as email, u.name, sum(s.usd)::float8 as usd
 from usage s join users u on u.id = s.user_id
 where s.at >= now() - interval '30 days' group by u.id order by 3 desc
 `
@@ -6175,7 +6144,6 @@ type UsageByPersonRow struct {
 	Email string  `json:"email"`
 	Name  string  `json:"name"`
 	Usd   float64 `json:"usd"`
-	Calls int64   `json:"calls"`
 }
 
 func (q *Queries) UsageByPerson(ctx context.Context) ([]UsageByPersonRow, error) {
@@ -6187,12 +6155,7 @@ func (q *Queries) UsageByPerson(ctx context.Context) ([]UsageByPersonRow, error)
 	items := []UsageByPersonRow{}
 	for rows.Next() {
 		var i UsageByPersonRow
-		if err := rows.Scan(
-			&i.Email,
-			&i.Name,
-			&i.Usd,
-			&i.Calls,
-		); err != nil {
+		if err := rows.Scan(&i.Email, &i.Name, &i.Usd); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

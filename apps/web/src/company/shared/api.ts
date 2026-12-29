@@ -16,7 +16,6 @@ export type Me = {
   profile: string;
   groups: Group[];
   limits: { kind: string; period: string; used: number }[];
-  models: string[];
   /** The team space this page is in, if any. */
   space: { id: number; name: string; role: Role } | null;
   spaces: { id: number; name: string; role: Role }[];
@@ -49,7 +48,6 @@ export type Key = {
   id: number;
   name: string;
   author: string;
-  createdAt: string;
   usedAt: string | null;
 };
 /** What goes with a message to the administrators. */
@@ -109,7 +107,6 @@ export type Shared = {
   title: string;
   access: Audience;
   people: string[];
-  updatedAt: string;
 };
 export type Shares = {
   mine: Shared[];
@@ -211,7 +208,7 @@ export type Catalog = {
   /** People publish for everyone without a review. */
   open: boolean;
 };
-export type Revision = Content & { id: number; state: string; createdAt: string; author: string };
+export type Revision = { id: number; body: string; createdAt: string; author: string };
 export type Found = Pick<Content, "slug" | "title" | "description" | "body" | "files"> & {
   skipped: number;
   /** Its SKILL.md is not valid, and the description says so. */
@@ -226,7 +223,6 @@ export type Server = {
   state: "on" | "preparing" | "away" | "new";
   problem: string;
   people: number;
-  running: number;
   used: number;
   room: number;
   memory: { free: number; total: number };
@@ -253,7 +249,7 @@ export type Person = {
   /** 1970 if they never used it. */
   lastAt: string;
 };
-export type Limit = { kind: string; refId: number; period: string; usd: number };
+type Limit = { kind: string; refId: number; period: string; usd: number };
 export type People = {
   people: Person[];
   groups: Group[];
@@ -265,10 +261,10 @@ export type People = {
   models: string[];
 };
 export type Usage = {
-  days: { day: string; usd: number; people: number }[];
-  people: { email: string; name: string; usd: number; calls: number }[];
-  groups: { name: string; usd: number; calls: number }[];
-  models: { model: string; usd: number; calls: number }[];
+  days: { day: string; usd: number }[];
+  people: { email: string; name: string; usd: number }[];
+  groups: { name: string; usd: number }[];
+  models: { model: string; usd: number }[];
 };
 export type Entry = { id: number; at: string; actor: string; action: string; target: string };
 export type Access = "open" | "company" | "key" | "account" | "shared";
@@ -299,7 +295,7 @@ export type Known = {
   /** This company starts with it. */
   chosen?: boolean;
 };
-export type Part = {
+type Part = {
   title: string;
   about: string;
   kind?: string;
