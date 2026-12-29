@@ -213,8 +213,9 @@ func (e *Environments) Start(ctx context.Context, id int64, reads bool) (address
 	if env.token, err = e.waitReady(ctx, id, address); err != nil {
 		return "", "", err
 	}
-	if env.reads = e.readToken(ctx, id, "reads"); reads && env.reads == "" {
-		return "", "", errors.New("this version has no way to only read")
+	// Also for those who may do everything, or it would count as on and nobody would look for the token again.
+	if env.reads = e.readToken(ctx, id, "reads"); env.reads == "" {
+		return "", "", errors.New("the environment gave no token for those who only read")
 	}
 	env.ready = true
 	log.Printf("environment %d on in %d ms", id, time.Since(started).Milliseconds())
@@ -417,8 +418,11 @@ func (e *Environments) waitReady(ctx context.Context, id int64, address string) 
 		}
 		if try%10 == 0 {
 			var found struct{ State struct{ Running bool } }
-			if err := s.docker.Do(ctx, "GET", "/containers/"+e.name(id)+"/json", nil, &found); err != nil || !found.State.Running {
-				return "", fmt.Errorf("the environment went off while starting; see its log: %v", err)
+			if err := s.docker.Do(ctx, "GET", "/containers/"+e.name(id)+"/json", nil, &found); err != nil {
+				return "", err
+			}
+			if !found.State.Running {
+				return "", errors.New("the environment went off while starting; see its log")
 			}
 		}
 		token := s.shelf.token(ctx, id, "token")

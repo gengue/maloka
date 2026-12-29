@@ -2,11 +2,20 @@ package main
 
 import (
 	"archive/tar"
+	"context"
+	"encoding/binary"
+	"encoding/json"
 	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"platform/internal/docker"
 )
 
 func TestMemory(t *testing.T) {
@@ -71,6 +80,89 @@ func TestWhichCopyIsRestored(t *testing.T) {
 	got := latest(all, at(2).Add(time.Hour))
 	if len(got) != 2 || got["/homes/1"].ID != "b" || got["/homes/3"].ID != "f" {
 		t.Error(got)
+	}
+}
+
+// Someone may have come to the lost server after the last copies were made.
+func TestTheNewestCopyOfAllPlacesIsRestored(t *testing.T) {
+	const old, newer = `[{"id":"old","time":"2020-01-01T03:00:00Z","paths":["/homes/7"]}]`, `[{"id":"new","time":"2020-01-02T03:00:00Z","paths":["/homes/7"]}]`
+	type said struct {
+		code int
+		out  string
+	}
+	both := backupState{copiesState: copiesState{Place: "a"}, Others: map[int64]*copiesState{2: {Place: "b"}, 3: {Place: "c"}}}
+	for _, c := range []struct {
+		name            string
+		main, two, some said
+		state           backupState
+		want, place     string
+	}{
+		{"where they were before", said{0, newer}, said{0, "[]"}, said{0, "[]"}, both, "new", "main"},
+		{"not the old one of the lost server", said{0, "[]"}, said{0, old}, said{0, newer}, both, "new", "server-3"},
+		{"the lost server's", said{0, old}, said{0, newer}, said{0, "[]"}, both, "new", "server-2"},
+		{"a place that does not answer may have a newer one", said{0, old}, said{0, "[]"}, said{1, ""}, both, "", ""},
+		{"a place that is gone had copies", said{0, old}, said{10, ""}, said{0, "[]"}, both, "", ""},
+		{"a lost server that never had a copy", said{0, old}, said{10, ""}, said{0, "[]"}, backupState{copiesState: copiesState{Place: "a"}}, "old", "main"},
+		{"nowhere", said{0, "[]"}, said{0, "[]"}, said{0, "[]"}, both, "", ""},
+	} {
+		// An engine where each container is a restic that reads one place, and has its name.
+		engine := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			place := strings.Split(r.URL.Path+"////", "/")[3]
+			it := map[string]said{"main": c.main, "server-2": c.two, "server-3": c.some}[place]
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/create"):
+				var in struct{ Env []string }
+				json.NewDecoder(r.Body).Decode(&in)
+				i := slices.IndexFunc(in.Env, func(v string) bool { return strings.HasPrefix(v, "RESTIC_REPOSITORY=") })
+				w.Write(encode(map[string]string{"Id": in.Env[i][strings.LastIndex(in.Env[i], "/")+1:]}))
+			case strings.HasSuffix(r.URL.Path, "/wait"):
+				w.Write(encode(map[string]int{"StatusCode": it.code}))
+			case strings.HasSuffix(r.URL.Path, "/logs"):
+				w.Write(append(binary.BigEndian.AppendUint32([]byte{1, 0, 0, 0}, uint32(len(it.out))), it.out...))
+			default:
+				w.Write([]byte("{}"))
+			}
+		})
+		e := &Environments{Config: Config{Restic: []string{"RESTIC_REPOSITORY=s3:https://one.example/main", "RESTIC_PASSWORD=p"}}}
+		e.own = &Server{id: ownServer, docker: &docker.Client{HTTP: &http.Client{Transport: straight{engine}}}}
+		r, got, err := e.lastCopy(context.Background(), c.state, "/homes/7", 2)
+		if got.ID != c.want || (err == nil) != (c.want != "") || err == nil && !strings.HasSuffix(r.vars[0], "/"+c.place) {
+			t.Errorf("%s: %q, %v", c.name, got.ID, err)
+		}
+	}
+}
+
+// The part of an environment's start.sh that keeps a copy of T3 Code's data for each version.
+func TestOldCopiesOfT3CodesDataGo(t *testing.T) {
+	script, err := os.ReadFile("../environment/start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	part, _, _ := strings.Cut(strings.Replace(string(script), "/home/node", home, 1), "# T3 Code looks for GitLab")
+	at := func(name string) string { return filepath.Join(home, name) }
+	for _, c := range []struct{ version, data, copies string }{
+		{"1", "", ""}, {"2", "1", "1=1"}, {"3", "12", "2=12"}, {"10", "123", "3=123"}, // only what going back needs
+		{"3", "123", "10=12310 3=123"}, {"10", "1233", "10=12310 3=1233"}, // what was set aside stays
+		{"11", "123310", "10=123310"},
+	} {
+		run := exec.Command("sh", "-c", part)
+		run.Env = append(os.Environ(), "T3_VERSION="+c.version)
+		if out, err := run.CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+		data, _ := os.ReadFile(at(".t3/db"))
+		var copies []string
+		list, _ := os.ReadDir(at(".t3-copies"))
+		for _, one := range list {
+			raw, _ := os.ReadFile(at(".t3-copies/" + one.Name() + "/db"))
+			copies = append(copies, one.Name()+"="+string(raw))
+		}
+		if string(data) != c.data || strings.Join(copies, " ") != c.copies {
+			t.Errorf("going to %s: %s, with %v", c.version, data, copies)
+		}
+		os.MkdirAll(at(".t3"), 0o700)
+		os.WriteFile(at(".t3/db"), append(data, c.version...), 0o600)
 	}
 }
 

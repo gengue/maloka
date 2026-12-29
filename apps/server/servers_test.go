@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"platform/db"
+	"platform/internal/docker"
+	"platform/internal/t3"
 	"platform/internal/tunnel"
 )
 
@@ -99,6 +101,14 @@ func TestTheJoinScriptIsAScript(t *testing.T) {
 	if !strings.Contains(script, `"X-Code: "'CODE'\''$(id)'`) {
 		t.Error("the code is not quoted:", script)
 	}
+}
+
+// noReads is a server where the token of those who only read cannot be read.
+type noReads struct{ shelf }
+
+func (noReads) prepare(context.Context, int64) error { return nil }
+func (noReads) token(_ context.Context, _ int64, name string) string {
+	return map[string]string{"token": "all"}[name]
 }
 
 func checkServers(t *testing.T, a *App, ana, bruno *tester) {
@@ -215,7 +225,30 @@ func checkServers(t *testing.T, a *App, ana, bruno *tester) {
 	if _, err := os.Stat(localShelf{dir: there}.of(bruno.id, "catalog/RULES.md")); err != nil {
 		t.Error("their catalog is not there")
 	}
+	dial, shelf, engineThere, engineHere := t3.Transport.DialContext, s.shelf, s.docker, a.envs.own.docker
+	says := func(status int, containers string) *docker.Client {
+		return &docker.Client{HTTP: &http.Client{Transport: straight{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			if strings.HasSuffix(r.URL.Path, "/containers/json") {
+				io.WriteString(w, containers)
+			} else {
+				io.WriteString(w, "{}")
+			}
+		})}}}
+	}
+	t3.Transport.DialContext, s.shelf, s.docker = a.envs.dial, noReads{shelf}, says(200, "[]")
+	for range 2 {
+		if _, token, err := a.envs.Start(ctx, bruno.id, false); err == nil || !strings.Contains(err.Error(), "only read") {
+			t.Error("it is on, and those who only read have no token:", token, err)
+		}
+	}
+	t3.Transport.DialContext, s.shelf = dial, shelf
 	a.envs.of(bruno.id).server.Store(ownServer)
+	s.docker, a.envs.own.docker = says(500, "{}"), says(200, `[{"Names":["/`+a.envs.name(bruno.id)+`"],"Labels":{}}]`)
+	if err := a.envs.resize(ctx); err != nil || !a.envs.of(bruno.id).stale.Swap(false) {
+		t.Error("a server whose Docker fails keeps the others from changing a size:", err)
+	}
+	s.docker, a.envs.own.docker = engineThere, engineHere
 	inner, _ := http.NewRequestWithContext(far, "GET", "https://example.test/", nil)
 	if _, err := (standing{&Egress{a}, db.User{ID: bruno.id}, http.DefaultTransport}).RoundTrip(inner); err == nil || !strings.Contains(err.Error(), "another server") {
 		t.Error("the server they left can still use their connections:", err)
@@ -254,8 +287,13 @@ func checkServers(t *testing.T, a *App, ana, bruno *tester) {
 	if _, _, err := a.envs.Start(ctx, bruno.id, false); err != errServerAway {
 		t.Error(err)
 	}
-	if err := a.envs.WriteCatalog(ctx, bruno.id); err != nil {
-		t.Error("what people save fails while their server is away:", err)
+	for _, screen := range []bool{true, false} {
+		if _, err := a.pool.Exec(ctx, "update environments set screen = $2 where user_id = $1", bruno.id, screen); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.envs.WriteCatalog(ctx, bruno.id); err != nil {
+			t.Error("what people save fails while their server is away:", screen, err)
+		}
 	}
 	if _, err := a.pool.Exec(ctx, "update environments set server_id = 1 where user_id = $1", bruno.id); err != nil {
 		t.Fatal(err)

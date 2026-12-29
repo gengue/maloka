@@ -7,17 +7,32 @@ cd /home/node
 mkdir -p work .t3-copies
 touch work/.memory.md
 last=$(cat .t3-version 2>/dev/null || true)
-if [ -n "$last" ] && [ "$last" != "$T3_VERSION" ] && [ -d .t3 ]; then
+next=.t3-copies/.next # a copy has its real name only when it is complete
+rm -rf "$next"
+if [ -n "$last" ] && [ "$last" != "$T3_VERSION" ]; then
   # T3 Code cannot open data written by a later version, so going back needs the copy made before the update.
   # The data in use is set aside under its own version; ".old" keeps the previous copy of it, if any.
   copy=".t3-copies/$last"
-  if [ -d "$copy" ]; then mv "$copy" "$copy.old.$(date +%s)"; fi
+  keep() {
+    if [ -d "$copy" ]; then mv "$copy" "$copy.old.$(date +%s)"; fi
+    mv "$1" "$copy"
+  }
   oldest=$(printf '%s\n%s\n' "$last" "$T3_VERSION" | sort -V | head -1)
   if [ "$oldest" = "$T3_VERSION" ] && [ -d ".t3-copies/$T3_VERSION" ]; then
-    mv .t3 "$copy"
-    cp -a ".t3-copies/$T3_VERSION" .t3
-  else
-    cp -a .t3 "$copy"
+    cp -a ".t3-copies/$T3_VERSION" "$next"
+    if [ -d .t3 ]; then keep .t3; fi # it is not there if this was cut short before the next line
+    mv "$next" .t3
+  elif [ -d .t3 ]; then
+    cp -a .t3 "$next"
+    keep "$next"
+    # After an update only this copy is needed to go back. What was set aside from a later version stays until that
+    # version is updated too: it has chats that are nowhere else.
+    if [ "$oldest" = "$last" ]; then
+      for one in .t3-copies/*; do
+        version=${one#.t3-copies/} version=${version%.old.*}
+        if [ "$one" != "$copy" ] && [ "$(printf '%s\n%s\n' "$last" "$version" | sort -V | tail -1)" = "$last" ]; then rm -rf "$one" || true; fi
+      done
+    fi
   fi
 fi
 echo "$T3_VERSION" > .t3-version

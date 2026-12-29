@@ -94,8 +94,10 @@ func (e *Environments) resize(ctx context.Context) error {
 			Names  []string
 			Labels map[string]string
 		}
-		if err := s.docker.Do(ctx, "GET", e.listing("environment"), nil, &on); err != nil {
+		if err := s.docker.Do(ctx, "GET", e.listing("environment"), nil, &on); err != nil && s == e.own {
 			return err
+		} else if err != nil { // the others go on
+			log.Printf("server %d: %v", s.id, err)
 		}
 		for _, c := range on {
 			if id, ok := idIn(c.Names); ok && e.on(id) == s {
