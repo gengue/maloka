@@ -4,13 +4,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 . scripts/second.sh
-[ -d tests/node_modules ] || (cd tests && npm install --silent)
 out=.dev/results; rm -rf $out; mkdir -p $out
-scripts/reset.sh
-runtime
-compose up -d --no-build 2> /dev/null
-for _ in $(seq 60); do curl -sf "localhost:$PORT/healthz" > /dev/null && break; sleep 1; done
-curl -sf "localhost:$PORT/healthz" > /dev/null || { docker logs --tail 20 "$PREFIX-platform-1"; echo "It did not start"; exit 1; }
+fresh
 # 17-hundred is the last because it leaves its people there.
 [ $# -gt 0 ] || set -- 1-basic 4-files 5-company 6-web 7-teams 8-channels 9-more 10-work 11-bots 12-apps 13-teams 14-email 15-programs 16-programs-web 18-screen 19-roles 20-server 21-tools 22-memory 23-listening 24-gitlab 25-market 26-servers 27-feedback 17-hundred
 wrong=0

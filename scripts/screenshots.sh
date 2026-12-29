@@ -4,9 +4,5 @@
 set -eu
 cd "$(dirname "$0")/.."
 . scripts/second.sh
-[ -d tests/node_modules ] || (cd tests && npm install --silent)
-scripts/reset.sh
-runtime
-compose up -d --no-build 2> /dev/null
-for _ in $(seq 60); do curl -sf "localhost:$PORT/healthz" > /dev/null && break; sleep 1; done
+fresh
 exec node --no-warnings tests/screenshots.ts "$@"

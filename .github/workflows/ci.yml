@@ -85,7 +85,6 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
       - if: steps.web.outputs.cache-hit != 'true'
-        env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: 0 }
         run: corepack enable && scripts/source.sh && scripts/build.sh web
 
   # The image of an environment. Apart from the build, because both do not fit on one disk.
