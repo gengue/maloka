@@ -6,7 +6,7 @@ A connection lets assistants use another system, such as Notion or Google Worksp
 
 ### Add one
 
-1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Atlassian, BigQuery, ClickUp, GitHub, GitLab, Google Workspace, Grafana, Grafana Cloud, HubSpot, Linear, Notion, Outline and Slack.
+1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Atlassian, BigQuery, ClickUp, GitHub, GitLab, Google Workspace, Grafana, Grafana Cloud, HubSpot, Linear, Microsoft 365, Notion, Outline and Slack.
 2. Follow the steps in the form. Some systems want an app made there first: copy the **Redirect address** from the form, and paste the app's **Client ID** and **Client secret** back into it.
 3. Under **Who can see it?** choose everyone or one team, then **Add**.
 4. If each person signs in, tell them to do it in **Marketplace** or in **Settings**, **Connections**. The list under **In use** shows how many have connected.
@@ -21,6 +21,10 @@ About some of them:
 - **GitHub (gh)** is the same for GitHub's `gh` program, with a key from each person.
 - **Atlassian** is Jira and Confluence. An Atlassian administrator allows this site there first, or nobody can sign in.
 - **BigQuery** can run any SQL that the person's roles in Google Cloud allow, also SQL that changes data. Give roles that only read if that is what you want.
+- **Microsoft 365** uses Microsoft's Work IQ. You need an app in Entra for your company only, and its **Tenant**: the Directory (tenant) ID, or a domain of your company there.
+  Microsoft charges your company for each use, in [Copilot Credits](https://learn.microsoft.com/en-us/copilot/plan/usage-based-billing-overview-copilot-credits). At first Microsoft
+  blocks changes, such as sending mail, and your Microsoft 365 administrator can allow them. The app's secret ends on the date you chose in Entra: before that, remove the connection
+  and add it with a new one. People then sign in again.
 - **Grafana Cloud** only reads, and people sign in.
 - **Grafana** is for one on your own servers. It needs [Grafana's MCP server](https://github.com/grafana/mcp-grafana) next to it, and each person adds the token of a service account
   as their key. Give it an https address that this server can reach. This is how to run it so that it only reads and never works without a person's key:
@@ -60,6 +64,8 @@ help: https://example.com/help
 steps:
   - Ask the support team for access first.
 ```
+
+If people sign in at an address with your company's tenant in it, write `{tenant}` in its place, in the addresses under `oauth`. The form then asks for it.
 
 The files of the ready connections are in [apps/server/connectors](../../apps/server/connectors) and show the other fields. To offer your own files to every administrator
 under **Chosen for your company**, set `CONNECTIONS_DIR` in the [settings](../operate/settings.md).

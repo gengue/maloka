@@ -271,6 +271,10 @@ export function NewConnector({
     possible,
   );
   const set = (part: Partial<typeof value>) => setValue({ ...value, ...part });
+  const { issuer, authorize, token, revoke } = value.entry;
+  /** Its addresses have a place for the company's tenant. */
+  const needsTenant =
+    !more && [issuer, authorize, token, revoke].some((one) => one?.includes("{tenant}"));
   const address = (
     <Labeled label={value.kind === "cli" && !selfHosted ? "Site it connects to" : "Address"}>
       <Input
@@ -409,6 +413,15 @@ export function NewConnector({
       ) : (
         technical
       )}
+      {needsTenant && (value.access === "account" || value.access === "shared") ? (
+        <Labeled label="Tenant (ID or domain)">
+          <Input
+            required
+            value={value.entry.tenant ?? ""}
+            onChange={(event) => set({ entry: { ...value.entry, tenant: event.target.value } })}
+          />
+        </Labeled>
+      ) : null}
       {application && (value.access === "account" || value.access === "shared") ? (
         <>
           {steps.some((step) => step.includes("{callback}")) ? null : (

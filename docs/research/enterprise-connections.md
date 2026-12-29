@@ -1,6 +1,6 @@
 # Research: more connections for companies
 
-Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Google Slides and Google Contacts.
+Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Google Slides, Google Contacts and Microsoft 365.
 
 ## What makes a service easy
 
@@ -18,7 +18,7 @@ It is not easy if the vendor itself has to approve each callback. Every customer
 
 | Service | Address | Group | What the customer does | Source |
 | --- | --- | --- | --- | --- |
-| Microsoft 365 (Work IQ) | `https://workiq.svc.cloud.microsoft/mcp` | C, see below | Entra app, admin consent and Copilot Credits billing | [Foundry guide](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/work-iq), [Claude guide](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/claude) |
+| Microsoft 365 (Work IQ) | `https://workiq.svc.cloud.microsoft/mcp` | C, [see below](#microsoft-365) | Entra app, admin consent and Copilot Credits billing | [Foundry guide](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/work-iq), [Claude guide](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/claude) |
 | Atlassian (Jira, Confluence) | `https://mcp.atlassian.com/v2/mcp` | B | Atlassian Administration, Connectors, Atlassian MCP server, Add domain | [address](https://github.com/atlassian/atlassian-mcp-server), [domains](https://support.atlassian.com/security-and-access-policies/docs/control-atlassian-mcp-server-settings/) |
 | Salesforce | `https://api.salesforce.com/platform/mcp/v1/platform/sobject-all` | C | Turns the server on and makes an External Client App with `mcp_api` and `refresh_token`. Enterprise Edition or above | [quick start](https://github.com/forcedotcom/mcp-hosted/wiki/Quick-Start-Guide) |
 | HubSpot | `https://mcp.hubspot.com` | C | Development, MCP Connectors, Create MCP connector | [guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server) |
@@ -65,28 +65,15 @@ These offer CIMD or DCR and pass `findDoor`, but **their rules for unknown callb
 ## What to solve on our side
 
 1. **CIMD needs a server that is reachable from the internet.** The vendor reads `/connected/application.json` from us. `findDoor` chooses CIMD whenever the vendor offers it and our address is https, and does not fall back to DCR. From the code, a server that is only inside a VPN would fail when the person signs in. This would already affect Linear and Notion. Not reproduced. A service can also offer CIMD and then refuse it, as [Airtable says of itself](https://support.airtable.com/docs/using-the-airtable-mcp-server). For those, `oauth.register: true` in the file makes us register.
-2. **Microsoft needs its tenant.** Discovery fails with `metadata issuer "https://login.microsoftonline.com/{tenantid}/v2.0" does not match`. `oauth.authorize` and `oauth.token` have to be given, and the form has no field for the tenant. Today it works only as a file that each customer edits (**From a file**). A ready connection needs a small change: a tenant field.
-3. **The slash at the end matters.** `https://mcp.vercel.com` fails and `https://mcp.vercel.com/` works, because the address has to be the same as the `resource` that the server declares. An administrator who writes the address by hand can hit this.
-4. **Permissions.** Without `oauth.scopes` we ask for all that the server declares: 86 at PagerDuty, 71 at Ramp, 44 at Atlassian. Set them in the file. A server that names scopes in its refusal overrides ours.
+2. **The slash at the end matters.** `https://mcp.vercel.com` fails and `https://mcp.vercel.com/` works, because the address has to be the same as the `resource` that the server declares. An administrator who writes the address by hand can hit this.
+3. **Permissions.** Without `oauth.scopes` we ask for all that the server declares: 86 at PagerDuty, 71 at Ramp, 44 at Atlassian. Set them in the file. A server that names scopes in its refusal overrides ours.
 
-## Draft for Microsoft 365
+## Microsoft 365
 
-Not tried with a real account.
+Added as [microsoft-365.yaml](../../apps/server/connectors/microsoft-365.yaml). No sign-in was tried with a real tenant. From Microsoft's pages:
 
-```yaml
-name: Microsoft 365
-about: Ask about mail, meetings, files and chats
-kind: mcp
-address: https://workiq.svc.cloud.microsoft/mcp
-sign-in: account
-oauth: # write your tenant's ID in both
-  authorize: https://login.microsoftonline.com/TENANT/oauth2/v2.0/authorize
-  token: https://login.microsoftonline.com/TENANT/oauth2/v2.0/token
-  scopes: [offline_access, "api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask"]
-steps:
-  - "In Entra, register an app for your organization only, of type Web, with this redirect address: {callback}"
-  - Add the delegated permission WorkIQAgent.Ask, give admin consent and create a secret.
-  - Paste its client ID and the secret's value here.
-```
-
-Work IQ bills by use, and Microsoft's pages disagree on whether each person also needs a Copilot licence. The pages read document asking and searching, not sending mail. If companies need to write, Microsoft Graph as `kind: api` (`https://graph.microsoft.com/v1.0`) is the alternative, with the same [sign-in addresses](https://learn.microsoft.com/en-us/graph/auth-v2-user).
+- **App**: [single tenant, platform Web, the delegated permission `WorkIQAgent.Ask` and admin consent](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/claude). A Global Administrator [turns Work IQ on](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/enable-work-iq) once.
+- **It can also write.** It has tools to create, change and delete, and to send mail, and `WorkIQAgent.Ask` [covers reading and writing](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions). The tenant's policy [blocks changes at first](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/tool-reference), and an administrator can allow them. There is also a permission `WorkIQ.Read`, but the pages about MCP and the server itself only name `WorkIQAgent.Ask`.
+- **Billing**: by use, in Copilot Credits, with a spending policy that has Work IQ API and the people who use it. Microsoft's [licensing news](https://www.microsoft.com/en-us/licensing/news/work-iq-general-availability) says that there is no licence for each person, also for other companies' agents. Only the [short Foundry guide](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/quickstart/foundry) asks for a Copilot licence for each. The [long one](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/work-iq) asks for it only for some connectors.
+- **Renewing**: Microsoft gives a renewal key [only for `offline_access`](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc), and each lasts [90 days](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens) and is replaced when used. We send the grant type, the renewal key and an empty `code`, with the client in the header, which Microsoft's metadata allows. We send no `scope`, which is [optional](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow), and no `resource`, because the addresses are given.
+- **Whose accounts**: the form refuses `common`, `organizations` and `consumers` as the tenant.

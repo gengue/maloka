@@ -131,7 +131,7 @@ func (a *App) addConnector(own bool) handler {
 		}
 		name := slug(in.Title)
 		target, err := url.Parse(in.URL)
-		if name == "" || ourServer(name) || len(name) > 40 || err != nil || target.Host == "" || target.User != nil || (target.Scheme != "https" && target.Scheme != "http") || !headerNames.MatchString(in.Header) {
+		if name == "" || ourServer(name) || len(name) > 40 || err != nil || target.Host == "" || inBraces(in.URL) || target.User != nil || (target.Scheme != "https" && target.Scheme != "http") || !headerNames.MatchString(in.Header) {
 			return problem{http.StatusBadRequest, "The name or the address is not valid."}
 		}
 		in.Entry = in.Entry.at(target)
@@ -181,7 +181,7 @@ func (a *App) addConnector(own bool) handler {
 			all = nil
 			for _, part := range in.Parts {
 				at, err := url.Parse(part.Address)
-				if slug(part.Name) == "" || ourServer(slug(part.Name)) || !part.validKind() || len(part.Name) > 40 || len(part.About) > 300 || err != nil || at.Host == "" || at.User != nil || at.Scheme != "https" && at.Scheme != "http" || len(part.Scopes) == 0 {
+				if slug(part.Name) == "" || ourServer(slug(part.Name)) || !part.validKind() || len(part.Name) > 40 || len(part.About) > 300 || err != nil || at.Host == "" || inBraces(part.Address) || at.User != nil || at.Scheme != "https" && at.Scheme != "http" || len(part.Scopes) == 0 {
 					return problem{http.StatusBadRequest, "The name or the address is not valid."}
 				}
 				mine, door := row, secret.(Door)
@@ -233,6 +233,9 @@ func (a *App) secretOf(ctx context.Context, client *http.Client, name, access, k
 			log.Printf("connector %s: %v", name, err)
 			// The web then asks for the application's number and secret, and shows the address to write there.
 			return nil, problem{http.StatusUnprocessableEntity, "Make an application there with the address " + a.AppURL + "/connected"}
+		}
+		if errors.Is(err, errTenant) {
+			return nil, problem{http.StatusBadRequest, "Write the ID or a domain of your company's own tenant."}
 		}
 		if err != nil {
 			log.Printf("connector %s: %v", name, err)
