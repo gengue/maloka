@@ -194,7 +194,7 @@ await page.goto(`${APP}/skills#bots`);
 await button(page, "Chat").first().click(); // and not asked anything: see the advanced view below
 await box(page).getByText("Harbor").waitFor();
 
-await account(page, "Automations");
+await page.getByRole("link", { name: "Automations" }).click();
 await page.getByRole("button", { name: /^Weekly report/ }).first().click();
 check("a ready automation only needs saving", (await page.getByRole("dialog").locator("textarea").first().inputValue()).length > 20);
 await page.keyboard.press("Escape");
@@ -224,7 +224,7 @@ check("and goes away", await page.getByText("Tasks that run on their own").waitF
 
 const id = sql("select id from users where email = 'carla@example.test'");
 docker("exec", environment(id), "sh", "-c", "echo a,b > /home/node/work/list.csv");
-await account(page, "Files");
+await page.getByRole("link", { name: "Library" }).click();
 const [file] = await Promise.all([page.waitForEvent("download"), (async () => { await page.getByRole("button", { name: "More: list.csv" }).click(); await page.getByRole("menuitem", { name: "Download" }).click(); })()]);
 check("a file downloads", file.suggestedFilename() === "list.csv", file.suggestedFilename());
 const [picker] = await Promise.all([page.waitForEvent("filechooser"), button(page, "Upload").click()]);

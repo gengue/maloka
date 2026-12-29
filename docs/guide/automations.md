@@ -2,7 +2,7 @@
 
 An automation is a task that your assistant does on its own, at set times or when another app calls it.
 
-Open **Automations** in the menu behind your name.
+Open **Automations** at the foot of the sidebar.
 
 ## On a schedule
 

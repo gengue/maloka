@@ -46,7 +46,7 @@ await frame!.evaluate(() => { location.href = "https://example.com/?self"; }).ca
 await page.waitForTimeout(1500);
 check("nor by going there itself", arrived.length === 0, arrived);
 // Our screens.
-await page.goto(`${APP}/files#shared`); await page.reload();
+await page.goto(`${APP}/library#shared`); await page.reload();
 await page.getByText("Needs your OK").first().waitFor();
 await shot(page, "list");
 await page.getByRole("button", { name: "Settings: Price watch" }).click();

@@ -107,12 +107,26 @@ export type Shared = {
   title: string;
   access: Audience;
   people: string[];
+  version: number;
+  updatedAt: string;
+  /** There is a picture of this version. */
+  pictured: boolean;
 };
 export type Shares = {
   mine: Shared[];
-  others: { id: string; kind: Shared["kind"]; title: string; author: string; updatedAt: string }[];
+  others: (Pick<Shared, "id" | "kind" | "title" | "version" | "updatedAt" | "pictured"> & {
+    author: string;
+  })[];
   /** Apps of one's own that wait for an answer, or are off. */
   needs: Record<string, "allow" | "off">;
+};
+/** Who made something: a person, or a chat and the bot it is with, if any. */
+export type Maker = { person?: string; chat?: string; bot?: string };
+export type WorkFile = { path: string; size: number; modified: string; by: Maker | null };
+export type Library = {
+  files: WorkFile[];
+  /** Who made each page and app. */
+  published: Record<string, Maker>;
 };
 /** An app: what it asks for, what it was allowed, and what one can go back to. */
 export type Program = {

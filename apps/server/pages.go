@@ -104,6 +104,7 @@ func (a *App) publish(w http.ResponseWriter, r *http.Request, user db.User, name
 	if err != nil {
 		return err
 	}
+	go a.look(user.ID, page.ID, page.Version)
 	return reply(w, map[string]any{"link": a.AppURL + "/shared/" + page.ID, "version": page.Version, "access": page.Access, "fix": pageProblems(files)})
 }
 
@@ -332,8 +333,8 @@ form{margin:0}
 .share{padding:.3rem .8rem;border-radius:8px;background:CanvasText;color:Canvas;text-decoration:none}
 </style>
 <header>{{with .Company}}{{with .Picture}}<img src="{{.}}" alt="">{{end}}{{with .Name}}<small>{{.}}</small>{{end}}{{end}}<b>{{.Title}}{{with .By}} <small>by {{.}}</small>{{end}}</b>
-{{if .Waiting}}<a class="share" href="/files#shared">Needs your OK</a>{{end}}
+{{if .Waiting}}<a class="share" href="/library#shared">Needs your OK</a>{{end}}
 {{if .Can}}{{if .Versions}}{{if ne .Shown .Current}}<form method="post" action="/shared/{{.ID}}/version"><input type="hidden" name="version" value="{{.Shown}}"><button>Restore</button></form>{{end}}
 {{if gt (len .Versions) 1}}<details><summary>Version {{.Shown}}</summary><nav>{{range .Versions}}<a href="?v={{.Version}}"{{if eq .Version $.Shown}} aria-current="true"{{end}}>{{.Version}} · {{.At.Format "2 Jan 15:04"}}</a>{{end}}</nav></details>{{end}}{{end}}
-<a class="share" href="/files#shared">Share</a>{{end}}</header>
+<a class="share" href="/library#shared">Share</a>{{end}}</header>
 <iframe src="{{.At}}" sandbox="{{.Sandbox}}" title="{{.Title}}" referrerpolicy="no-referrer"></iframe>`))

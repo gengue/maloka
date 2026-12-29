@@ -63,6 +63,8 @@ What differs:
 - **Own subscriptions** of Claude or ChatGPT go out through `egress.go`, straight to their provider.
 - **Messages from other places**, which are the [API](api.md), webhooks, Google Chat, ClickUp and email, start at step 4. The control plane writes to T3 Code by
   itself, with `internal/t3`.
+- **The library** (`library.go`) lists the work folder and compares when each file changed with when each chat was working, which T3 Code says. It also takes a
+  picture of each version of a page or app, in the environment of its account, with the browser that the image has for T3 Code (`look.mjs`).
 - **The desktop app** reaches the models and connections at `/computer/` on port 8080, with a pass that ends when the computer is signed out (`desktop.go`).
 - **A person's other computers** call the server, which carries what their browser asks to T3 Code there (`computers.go`). See [desktop app](desktop.md#use-it-from-other-devices).
 

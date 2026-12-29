@@ -80,6 +80,7 @@ func (a *App) publishProgram(w http.ResponseWriter, r *http.Request, user db.Use
 		}
 		return err
 	}
+	go a.look(user.ID, page.ID, page.Last)
 	if err := a.q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "publish app", Target: to.Title + " (" + access + ")"}); err != nil {
 		return err
 	}

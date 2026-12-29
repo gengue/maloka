@@ -46,6 +46,6 @@ This works once an administrator has set it up, and you have signed in to Maloka
 
 If a team space answers, all its members can read the conversation in Maloka. An administrator chooses the space, and can allow only its members to ask.
 
-Your replies continue the same chat. Write "new chat" to start another one. In ClickUp, the assistant reads the task and up to 25 of its newest comments first. Files attached to an email are saved in **Files**, in the folder `inbox`. Files attached in Google Chat cannot be opened.
+Your replies continue the same chat. Write "new chat" to start another one. In ClickUp, the assistant reads the task and up to 25 of its newest comments first. Files attached to an email are saved in **Library**, in the folder `inbox`. Files attached in Google Chat cannot be opened.
 
 Connecting the phone and desktop apps is in [Devices](devices.md). **API keys** are for programs that use Maloka: see [API](../develop/api.md).

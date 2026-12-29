@@ -12,13 +12,13 @@ You can have up to 20 apps, each with up to 1 GB of data. An app that goes over 
 
 ## Who can open it
 
-At first only you, or only the members if it was made in a [team space](teams.md). To let others in, choose **Share** in the chat, or open **Files**, **Pages and apps** and choose **Settings** next to the app. You can let in the whole company or teams and people you choose. People outside the company cannot open an app.
+At first only you, or only the members if it was made in a [team space](teams.md). To let others in, choose **Share** in the chat, or open **Library** and choose **Share and settings** in the menu of the app. You can let in the whole company or teams and people you choose. People outside the company cannot open an app.
 
 Visitors have to be signed in to Maloka. The app receives the name and email address of everyone who opens it, and can keep them. Its owner can have the program changed to show everything that was entered, so treat what you enter in an app as visible to its owner.
 
 ## Allow what it may use
 
-An app that shows **Needs your OK** asks for something you have not allowed yet. Choose **Allow** in the chat, or **Settings** in **Files**. Each item under **What may it use?** has its own switch, and does not work until you turn it on:
+An app that shows **Needs your OK** asks for something you have not allowed yet. Choose **Allow** in the chat, or **Share and settings** in **Library**. Each item under **What may it use?** has its own switch, and does not work until you turn it on:
 
 - **A connection.** Everyone who opens the app uses it. Once others can open the app, only connections that the whole company has and that need no personal sign-in work. Your own sign-ins do not.
 - **A website.** The app can send data to it.

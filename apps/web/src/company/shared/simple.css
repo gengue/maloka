@@ -73,6 +73,50 @@
     background: var(--sidebar-row-selected);
   }
 }
+.company-dock {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: var(--control-radius);
+  padding: 0.4rem 0.125rem;
+  font-size: 0.6875rem;
+  color: var(--sidebar-foreground);
+
+  & > svg {
+    opacity: 0.8;
+  }
+  &:hover {
+    background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+  }
+  &[aria-current="page"] {
+    background: var(--sidebar-row-selected);
+    font-weight: 600;
+  }
+}
+.company-quiet {
+  display: flex;
+  height: 1.5rem;
+  cursor: pointer;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+  color: var(--sidebar-muted-foreground);
+
+  &:hover {
+    background: color-mix(in oklab, var(--foreground) 6%, transparent);
+    color: var(--sidebar-foreground);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+  }
+}
 /* The model has its name. In a chat's details the order is ours. */
 html[data-mode="simple"]
   :is([data-chat-provider-model-picker-icon], [data-thread-details-block-id] > button) {
