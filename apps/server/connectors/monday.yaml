@@ -5,7 +5,7 @@ address: https://mcp.monday.com/mcp
 sign-in: account
 help: https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors
 oauth:
-  # It reads our document only from a public address on the usual https port. Registering works from any other too.
+  # It reads our document only from a public address on the usual https port. Registering does not need it to read anything from us.
   register: true
 steps:
   - In monday.com, open Administration, AI governance, AI permissions, and under AI Connectors allow external AI agents and Public Hosted MCP. Without these nobody can sign in.
