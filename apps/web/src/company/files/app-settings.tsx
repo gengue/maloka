@@ -82,7 +82,7 @@ export function AppSettings({ id, access }: { id: string; access: Audience }) {
           {app.alwaysOn ? (
             <Allow
               label="Always on"
-              detail="Also runs while nobody has it open"
+              detail={(!app.off && app.note) || "Also runs while nobody has it open"}
               disabled={busy}
               on={app.alwaysOnAllowed}
               onChange={(alwaysOn) => allow({ alwaysOn })}

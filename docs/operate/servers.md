@@ -35,7 +35,11 @@ The people on it read "The server of your assistant does not answer", and everyo
 `docker logs workspace-worker`, on that server.
 
 If it is lost for good and there are [backups](backups.md), open it in **Admin**, **Server** and choose **Bring people back**. Everyone on it goes to the other
-servers with their files from the last copy. Without backups their files are lost.
+servers with their files from the last copy.
+
+Someone without a copy stays where they are, and their page in **Admin**, **People** says so. **Start with empty files**, there, gives them a new
+assistant on another server, without their files and chats. Their old files are not deleted from the lost server, in case it comes back. To move the person to
+that server again, first save what they need from the volume `workspace-home-NUMBER` and remove it: the message says which one.
 
 ## Update
 
