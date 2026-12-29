@@ -18,7 +18,7 @@ import { chatTitle } from "../files/sharing";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useNow } from "../shared/parts";
 import { useFace } from "./chat-face";
-import { useChats } from "./main-chat";
+import { isMain, useChats } from "./main-chat";
 
 const RECENT = 2 * 24 * 60 * 60 * 1000;
 
@@ -78,15 +78,11 @@ function News({
       <Link
         to="/$environmentId/$threadId"
         params={buildThreadRouteParams(ref)}
-        className="company-card flex items-center gap-3 rounded-2xl border bg-card px-3 py-2 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex items-center gap-3 rounded-2xl border bg-card px-3 py-2 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <Avatar
-          icon={face.title ? face.icon : ASSISTANT}
-          name={face.name}
-          className="size-8 shrink-0"
-        />
+        <Avatar icon={face.title ? face.icon : ASSISTANT} name={face.name} />
         <span className="min-w-0 flex-1 truncate font-medium" dir="auto">
-          {thread.id.startsWith("main-") ? "Assistant" : chatTitle(thread.title)}
+          {isMain(thread.id) ? "Assistant" : chatTitle(thread.title)}
         </span>
         <span className="flex shrink-0 items-center gap-2 text-muted-foreground text-xs">
           <span className={`size-2 rounded-full ${dot}`} />
@@ -114,7 +110,6 @@ const endedAt = (thread: EnvironmentThreadShell) =>
 
 /** It ended and nobody has looked. */
 function isNew(thread: EnvironmentThreadShell, now: number): boolean {
-  if (thread.id.startsWith("bot-")) return false; // the assistant tells what its bots answered
   if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return false;
   if (thread.lastVisitedAt) return hasUnseenCompletion(thread) || hasUnseenRunFailure(thread);
   // What an automation started was never opened. Only the recent of those is news.
