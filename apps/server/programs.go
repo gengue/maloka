@@ -122,7 +122,7 @@ func (p *Programs) Start(ctx context.Context, id int64) (string, error) {
 		env.failed = time.Now()
 		return "", err
 	}
-	env.ready = true
+	env.ready, env.started = true, time.Now()
 	env.inUse()()
 	return p.address(id), nil
 }
@@ -430,6 +430,7 @@ func (p *Programs) Watch(ctx context.Context) {
 }
 
 func (p *Programs) sweep(ctx context.Context) error {
+	asked := time.Now()
 	on, err := p.envs.running(ctx, p.envs.own, "app")
 	if err != nil {
 		return err
@@ -453,6 +454,10 @@ func (p *Programs) sweep(ctx context.Context) error {
 		}
 		env := p.of(id)
 		if !env.lock.TryLock() { // it is starting, or changing
+			continue
+		}
+		if env.ready && env.started.After(asked) { // it came on after Docker said what was
+			env.lock.Unlock()
 			continue
 		}
 		env.ready = false

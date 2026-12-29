@@ -726,6 +726,57 @@ func TestAnAppThatHangsDoesNotDelayTheOthers(t *testing.T) {
 	defer a.programs.of(1).lock.Unlock()
 }
 
+// What Docker said before an app came on does not turn it off, and one that went down starts again.
+func TestAnAppThatJustStartedIsLeftAlone(t *testing.T) {
+	a, e, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	for _, one := range []string{
+		"insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ('s', $1, $1, 'app', 'votes', 'Votes', '', 'private', '{}', 1, 1)",
+		`insert into programs (id, share_id, manifest, allowed) select 1, 's', m, m from (select '{"start": "x", "alwaysOn": true}'::jsonb m) m where $1 > 0`,
+	} {
+		if _, err := a.pool.Exec(ctx, one, ana.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.pool.Exec(ctx, "insert into share_files (share_id, version, path, content) values ('s', 1, 'app.tar.gz', $1)", packedApp("x")); err != nil {
+		t.Fatal(err)
+	}
+	starts := make(chan bool, 10)
+	var listed sync.Once
+	first := a.programs.of(1)
+	on := func() {
+		first.lock.Lock()
+		defer first.lock.Unlock()
+		first.ready, first.started = true, time.Now()
+	}
+	a.envs.own.docker.HTTP.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/containers/json") { // the engine says that nothing is on
+			listed.Do(on)
+		}
+		if strings.HasSuffix(r.URL.Path, "-app-1/start") {
+			starts <- true
+		}
+		return e.RoundTrip(r)
+	})
+	if err := a.programs.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.programs.Start(ctx, 1); err != nil || len(starts) != 0 {
+		t.Fatal("one that had just started did so again:", len(starts), err)
+	}
+	// Still not in the list the next time, so it went down.
+	if err := a.programs.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-starts:
+	case <-time.After(5 * time.Second):
+		t.Error("one that went down does not start again")
+	}
+	first.lock.Lock() // until it gave up
+	defer first.lock.Unlock()
+}
+
 // An environment on another server is only reached through that server's tunnel, which t3.Transport knows.
 func TestAnEnvironmentStaysOnWhenTheBrowserGivesUp(t *testing.T) {
 	a, _, person := withEngine(t)

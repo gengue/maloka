@@ -78,9 +78,10 @@ type environment struct {
 	open  int                // requests and connections in progress
 	leave context.CancelFunc // stops its move to another server
 	last  time.Time
-	// Only of an app: when it last failed to start.
-	failed time.Time
-	here   map[int64]map[*context.CancelFunc]bool // in a team space, how to close what each member has open
+	// Only of an app: when it last failed to start, and when it last came on.
+	failed  time.Time
+	started time.Time
+	here    map[int64]map[*context.CancelFunc]bool // in a team space, how to close what each member has open
 }
 
 func newEnvironments(c Config, q *db.Queries) *Environments {
