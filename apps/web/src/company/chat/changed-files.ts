@@ -29,14 +29,19 @@ export function changedFiles(
       else write(from(path, root));
     }
   }
-  const inside = repositories.map((one) => `${from(one, root)}/`);
+  const windows = /^[a-z]:/i.test(root);
+  const same = (path: string) => (windows ? path.toLowerCase() : path);
+  // The folder itself can be a repository: then nothing is before its files.
+  const inside = repositories.map((one) =>
+    same(from(`${slashes(one).replace(/\/+$/, "")}/`, root)),
+  );
   return [...last]
     .filter(
       (path) =>
         !/^(\/|[a-z]:)/i.test(path) &&
         !path.startsWith("../") &&
         !path.split("/").some((part) => part.startsWith(".")) &&
-        !inside.some((one) => path.startsWith(one)),
+        !inside.some((one) => same(path).startsWith(one)),
     )
     .toReversed();
 }

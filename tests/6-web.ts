@@ -41,7 +41,7 @@ check("it shows where this chat works", await button(page, "Works in: Cloud").is
 check("and how much it thinks, by the model", await page.getByRole("button", { name: /, Default$/ }).first().waitFor().then(() => true));
 await send(page, 'CALL subagent {"agent":"general","description":"Look up tides","prompt":"CALL shell {\\"command\\":\\"sleep 15\\",\\"description\\":\\"Wait\\"}"}');
 const details = page.locator("[data-thread-details-panel]").first();
-const showDetails = async () => { await button(page, "Details").waitFor(); await page.waitForTimeout(500); if (!(await details.isVisible())) await button(page, "Details").click(); };
+const showDetails = async () => { const toggle = button(page, "Details").first(); await toggle.waitFor(); await page.waitForTimeout(500); if (!(await details.isVisible())) await toggle.click(); }; // a notice can have a "Details" too
 await showDetails();
 check("the details tell of a helper at work", await details.getByText("1 working").waitFor().then(() => true));
 check("and nothing of git", !/branch|worktree|commit|repositor/i.test(await details.innerText()), await details.innerText());
@@ -73,8 +73,12 @@ check("a browser says why this computer cannot be chosen", await page.getByText(
 await page.keyboard.press("Escape");
 await page.getByText("Use the Maloka app").waitFor({ state: "detached" }); // until then a click only closes it
 
-await page.getByRole("button", { name: /^Menu: hello from the web/ }).first().click({ force: true });
-await page.getByText("Rename", { exact: true }).click();
+const rename = page.getByText("Rename", { exact: true });
+for (let n = 0; n < 5 && !(await rename.isVisible()); n++) { // the note above can still be closing, and takes the menu with it
+  await page.getByRole("button", { name: /^Menu: hello from the web/ }).first().click({ force: true });
+  await rename.waitFor({ timeout: 2000 }).catch(() => {});
+}
+await rename.click();
 await page.keyboard.type("Lighthouse"); await page.keyboard.press("Enter");
 check("a chat takes another name", await page.getByRole("link", { name: /Lighthouse/ }).first().waitFor().then(() => true));
 
@@ -272,7 +276,7 @@ await button(page, "Preferences").click();
 await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "New chats" }).click();
 check("how new chats start is a setting in the simple view", await page.getByText("Permissions", { exact: true }).first().waitFor().then(() => true) && !(await page.locator("body").innerText()).includes("Clone"));
 await page.keyboard.press("Escape");
-check("and closing it leads back to where one was", await page.getByRole("navigation", { name: "Settings" }).waitFor().then(() => true));
+check("and closing it leads back to where one was", await page.getByRole("navigation", { name: "Settings", exact: true }).waitFor().then(() => true));
 await account(page, "Switch to advanced view");
 check("the advanced way is T3 Code's own", await page.locator("h1", { hasText: "What should we build" }).waitFor().then(() => true));
 check("a bot that was only opened is not among the drafts", (await page.getByTestId("sidebar-draft-row").filter({ hasText: /harbor/i }).count()) === 0);
