@@ -40,7 +40,7 @@ const company = http.createServer(async (request, answer) => {
 await new Promise((good) => company.once("listening", good));
 
 // A home of its own has no keychain, and macOS would ask the person about it.
-const app = spawn(program, [`--user-data-dir=${path.join(home, "app")}`, `--remote-debugging-port=${debugPort}`, "--use-mock-keychain", ...(process.env.CHECK_FLAGS?.split(" ") ?? [])], {
+const app = spawn(program, [`--user-data-dir=${path.join(home, "app")}`, `--remote-debugging-port=${debugPort}`, "--use-mock-keychain"], {
   env: { ...process.env, HOME: home, USERPROFILE: home }, stdio: ["ignore", "ignore", "inherit"],
 });
 try {
@@ -62,7 +62,7 @@ try {
   assert.match(await inPage("maloka.ssh.discoverSshHosts().then(JSON.stringify, String)"), /"alias":"devbox"/);
   ok("it knows the devices of ssh's settings");
 
-  await quit();
+  await debug("Browser.close").catch(() => {});
   await within(20, "T3 Code goes off with the app", () => assert.rejects(fetch(it.httpBaseUrl)));
 } catch (error) {
   for (const log of fs.globSync(path.join(home, "app/computer/*/t3.log"))) console.error(fs.readFileSync(log, "utf8").slice(-3000));
@@ -90,10 +90,6 @@ async function within(seconds: number, what: string, check: () => Promise<void>)
 async function inPage(expression: string) {
   const { result } = await debug("Runtime.evaluate", { expression, userGesture: true, awaitPromise: true });
   return result.value;
-}
-
-async function quit() {
-  await debug("Browser.close").catch(() => {});
 }
 
 async function debug(method: string, params = {}) {

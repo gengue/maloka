@@ -1,5 +1,6 @@
 // How the installers are made. They are signed when the accounts are in the environment, see docs/develop/desktop.md.
 import type { Configuration } from "electron-builder";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -18,12 +19,10 @@ if (macSigned && !(process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && 
 
 /** An app for one company knows its address. Without one it asks. */
 const ofCompany = path.join(import.meta.dirname, ".run/maloka.json");
-fs.mkdirSync(path.dirname(ofCompany), { recursive: true });
 if (url) fs.writeFileSync(ofCompany, JSON.stringify({ url: new URL(url).origin }));
 
 const config: Configuration = {
   appId: "dev.maloka.app",
-  productName: "Maloka",
   artifactName: "Maloka-${arch}.${ext}",
   directories: { output: "dist", buildResources: "icons" },
   files: ["main.ts", "preload.cjs", "address.html", "icons/icon.png", ".run/ssh.cjs"],
@@ -52,7 +51,8 @@ const config: Configuration = {
   npmRebuild: false,
   publish: updates ? { provider: "generic", url: updates } : null,
   afterPack: ({ electronPlatformName, appOutDir }) => {
-    if (electronPlatformName === "linux") onlyOwnerWrites(appOutDir);
+    // Electron's files for Linux come writable for everyone.
+    if (electronPlatformName === "linux") execFileSync("chmod", ["-R", "go-w", appOutDir]);
   },
   mac: {
     target: ["dmg", ...(updates ? (["zip"] as const) : [])],
@@ -85,11 +85,3 @@ const config: Configuration = {
   toolsets: { appimage: "1.0.3" },
 };
 export default config;
-
-/** Electron's files for Linux come writable for everyone. */
-function onlyOwnerWrites(at: string) {
-  const { mode } = fs.lstatSync(at);
-  if (fs.lstatSync(at).isSymbolicLink()) return;
-  if (mode & 0o022) fs.chmodSync(at, mode & 0o7755);
-  if (fs.statSync(at).isDirectory()) for (const name of fs.readdirSync(at)) onlyOwnerWrites(path.join(at, name));
-}
