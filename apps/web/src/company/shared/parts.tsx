@@ -440,6 +440,22 @@ export function useApi<T>(path: string, state = ""): [T | undefined, () => Promi
 /** The time, in milliseconds. What shows it is drawn again each minute. */
 export const useNow = () => Date.parse(`${useNowMinute()}Z`);
 
+/** How long ago, in as little as fits. */
+export function Ago({ at }: { at: number }): string {
+  const now = useNow();
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;
+  const how: Intl.DateTimeFormatOptions =
+    minutes < 6 * 24 * 60
+      ? { weekday: "short" }
+      : new Date(at).getFullYear() === new Date(now).getFullYear()
+        ? { day: "numeric", month: "short" }
+        : { month: "short", year: "numeric" };
+  return new Date(at).toLocaleDateString("en", how);
+}
+
 /** Asks again while somebody looks at the page. */
 export function useEvery(seconds: number, ask: () => Promise<void>): void {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer that asks the company's server

@@ -44,7 +44,7 @@ check("an administrator chooses where it goes", await until(async () => (await l
 
 // Writing it, with a picture from the clipboard.
 const page = bruno.page;
-await page.goto(`${APP}/files`);
+await page.goto(`${APP}/library`);
 const write = async () => { await page.getByRole("button", { name: /^Account: / }).click(); await page.getByRole("menuitem", { name: "Send feedback" }).click(); };
 await write();
 const dialog = page.getByRole("dialog", { name: "Send feedback" });
@@ -81,7 +81,7 @@ await page.setViewportSize({ width: 1280, height: 800 });
 await until(async () => (await list()).list[0]?.state === "sent");
 const [sent] = (await list()).list;
 check("the app makes an issue, and its address comes back", sent?.state === "sent" && /^https:\/\/tracker\.example\.test\/issues\/\d+$/.test(sent.url), sent);
-check("with where the person was", sent.context.page === "Files" && sent.context.device.startsWith("Chrome ") && sent.images === 2, sent);
+check("with where the person was", sent.context.page === "Library" && sent.context.device.startsWith("Chrome ") && sent.images === 2, sent);
 const issues = () => JSON.parse(docker("exec", `${PREFIX}-llm-1`, "node", "-e", "fetch('http://localhost:8090/issues').then((r) => r.text()).then((t) => console.log(t))"));
 const [issue] = issues().slice(-1);
 check("the issue has the text, the name and the pictures' addresses", issue.title === "The table is cut off" && issue.body.includes("bruno") && issue.body.includes(`/company/admin/feedback/${sent.id}/images/1`), issue);

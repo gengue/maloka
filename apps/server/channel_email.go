@@ -400,7 +400,7 @@ func (a *App) keepFiles(ctx context.Context, account db.User, b *mailbox, m inco
 		}
 		// A folder of its own, so that nothing there is replaced. The key is the same if this has to be done again.
 		name = "inbox/email-" + key[:8] + "/" + name
-		if err := a.put(ctx, account.ID, name, int64(len(f.content)), bytes.NewReader(f.content)); err != nil {
+		if err := a.put(ctx, account.ID, name, time.Now(), int64(len(f.content)), bytes.NewReader(f.content)); err != nil {
 			return nil, err
 		}
 		names = append(names, name)

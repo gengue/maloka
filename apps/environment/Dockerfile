@@ -15,6 +15,14 @@ RUN set -eu; \
   base="https://github.com/pingdotgg/t3code/releases/download/v${T3_VERSION}"; \
   cd /tmp; curl -fsSLO "$base/$f"; curl -fsSL "$base/SHA256SUMS" | grep -E "[ *]$f\$" | sha256sum -c -; \
   mkdir -p /opt/t3; tar -xzf "$f" -C /opt/t3 --strip-components=1; rm "$f"; ln -s /opt/t3/t3 /usr/local/bin/t3
+# The browser that T3 Code downloads for each person when it is first needed, once for everyone. Its own code says which one, and its hash.
+RUN set -eu; \
+  arch=$(uname -m | sed 's/x86_64/linux64/;s/aarch64/linux-arm64/'); f="chrome-headless-shell-$arch.zip"; cd /tmp; \
+  curl -fsSLo pin "https://raw.githubusercontent.com/pingdotgg/t3code/v${T3_VERSION}/apps/server/src/preview/PreviewBrowser.ts"; \
+  version=$(sed -n 's/^export const VERSION = "\(.*\)";/\1/p' pin); hash=$(grep -A3 -E "^  \"?$arch\"?: " pin | sed -n 's/.*sha256: "\(.*\)".*/\1/p'); \
+  curl -fsSLO "https://storage.googleapis.com/chrome-for-testing-public/$version/$arch/$f"; echo "$hash  $f" | sha256sum -c -; \
+  mkdir -p "/opt/browser/$arch"; python3 -m zipfile -e "$f" .; mv "chrome-headless-shell-$arch" "/opt/browser/$arch/$version"; \
+  chmod -R a+rX /opt/browser; chmod a+x "/opt/browser/$arch/$version/chrome-headless-shell"; rm pin "$f"
 # T3 Code needs it for GitLab.
 ARG GLAB_VERSION=1.133.0
 RUN set -eu; \

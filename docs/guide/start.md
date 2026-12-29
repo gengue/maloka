@@ -32,8 +32,8 @@ The sidebar has, from top to bottom:
 - **Assistant**, one chat that can give work to your bots. See [bots and skills](bots-and-skills.md#give-work-to-several-bots).
 - Your bots.
 - Your chats. Those under **Needs you** wait for your answer.
-- **Marketplace**, with [bots, skills and connections](bots-and-skills.md).
-- Your name. Behind it are your [team spaces](teams.md), **Automations**, **Files** and **Settings**, and **Admin** if you have that role. The icons
+- **Library**, with your [apps, pages and files](files-and-sharing.md), **[Automations](automations.md)**, and **Marketplace**, with [bots, skills and connections](bots-and-skills.md).
+- Your name. Behind it are your [team spaces](teams.md) and **Settings**, and **Admin** if you have that role. The icons
   at the end are **Send feedback**, **Switch to advanced view** and **Sign out**. Administrators read the feedback, with your name and the page you were on.
   You can paste screenshots into it.
 

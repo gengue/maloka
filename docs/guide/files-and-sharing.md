@@ -1,19 +1,22 @@
 # Files and sharing
 
-**Files**, in the menu behind your name, holds the folder your assistant works in and everything you have shared.
+**Library**, at the foot of the sidebar, has what the assistant made and what you added: apps, pages and files, the newest first. Other people do not see yours. Each [team space](teams.md) has its own, which every member sees.
+
+- **Apps** and **Pages** show a picture of each. An app's picture is taken without its data, so it never shows what people entered.
+- **Files** has everything in the folder your assistant works in, with its folders.
+- **Shared** has what you shared and what others shared with you.
+- Under each name is who made it: a bot, a chat or a person. **Open chat** in its menu takes you there. When two chats worked at the same time and it cannot be known which one it was, nothing is shown.
 
 ## Your files
-
-**My files** shows what you uploaded and what the assistant made. Other people do not see it. In a [team space](teams.md) the tab is called **Team files** and every member sees it.
 
 - **Upload** adds files of up to 200 MB each. A file with a name that is already taken gets a number.
 - Click a file to look at it.
 - The menu of a file has **Download**, **Share** and **Delete**. A deleted file cannot be brought back here.
-- **Download all** gives you the whole folder as one file, `files.tar`. The button is not shown on small screens.
+- **Download all**, under **Files**, gives you the whole folder as one file, `files.tar`. The button is not shown on small screens.
 
 ## Share a file or a chat
 
-1. For a file, open its menu in **Files** and choose **Share**. For a chat, open the chat's menu and choose **Share a copy**.
+1. For a file, open its menu in **Library** and choose **Share**. For a chat, open the chat's menu and choose **Share a copy**.
 2. Under **Who can open it?**, choose one:
    - **Everyone in the company**
    - **Teams and people I choose**
@@ -44,7 +47,7 @@ A page cannot load anything from the internet or keep what visitors enter. For t
 
 ## Change or end access
 
-Open **Files**, **Pages and apps**. **Shared by you** also lists your shared files and chats, and **Shared with you** lists what others opened to you.
+Open **Library**, **Shared**. **Shared by you** lists your apps, pages, and shared files and chats, and **Shared with you** lists what others opened to you.
 
 - **Change access** changes who can open it.
 - **Stop sharing** ends the link of a file or chat. Your original stays.

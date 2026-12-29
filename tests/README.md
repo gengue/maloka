@@ -31,6 +31,7 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `27-feedback` | Feedback with screenshots, and the app that makes issues of it, in Chrome |
 | `28-automations` | Automations that people share, their copies and newer versions, in Chrome |
 | `29-computers` | A person's other computer: allowing it, a chat there from a browser, and all that cuts it, in Chrome |
+| `30-library` | Who made each file, pictures of pages and apps, and the library itself, in Chrome |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 
 By hand:

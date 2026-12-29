@@ -13,7 +13,7 @@ import { Initial } from "../shared/avatar";
 import { Waiting } from "./company-menu";
 import { SendFeedback } from "./feedback";
 import { chooseMode, me } from "../shared/me";
-import { myPages } from "../shared/pages";
+import { DOCK, myPages } from "../shared/pages";
 import { failed } from "../shared/parts";
 import { NewSpace, SpaceItems } from "./space-menu";
 
@@ -53,7 +53,7 @@ export function AccountMenu() {
           <SpaceItems onCreate={() => setOpen("space")} />
           <MenuSeparator />
           {myPages()
-            .filter(({ to }) => to !== "/skills")
+            .filter((page) => !DOCK.includes(page))
             .map(({ to, name: page, icon: Icon }) => (
               <MenuItem key={to} data-goes onClick={() => void navigate({ to })}>
                 <Icon />

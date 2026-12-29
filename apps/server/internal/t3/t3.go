@@ -350,6 +350,88 @@ func Ran(ctx context.Context, address, token string, task Task) (string, error) 
 	return answer, nil
 }
 
+// Work is when a chat was working, and on which files if it said so. "To" is empty while it goes on.
+type Work struct {
+	From  time.Time  `json:"from"`
+	To    *time.Time `json:"to"`
+	Files []string   `json:"files"`
+}
+
+type Worked struct {
+	Chat, Parent string
+	First        string // what it was asked first
+	UpdatedAt    time.Time
+	Work         []Work
+}
+
+// WorkSince reads the chats that went on after we last read them, the latest first, and gives each one to "keep".
+func WorkSince(ctx context.Context, address, token string, read map[string]time.Time, keep func(Worked) error) error {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return err
+	}
+	defer t.conn.CloseNow()
+	type listed struct {
+		ID        string
+		UpdatedAt time.Time
+		Lineage   struct{ ParentThreadID, RelationshipToParent string }
+	}
+	var shell struct{ Snapshot struct{ Threads []listed } }
+	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
+		return err
+	}
+	list := shell.Snapshot.Threads
+	slices.SortFunc(list, func(x, y listed) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
+	for _, thread := range list {
+		if last, ok := read[thread.ID]; ok && !thread.UpdatedAt.After(last) {
+			continue
+		}
+		chat, err := t.chat(ctx, thread.ID)
+		if errors.Is(err, ErrChatGone) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		one := Worked{Chat: thread.ID, UpdatedAt: thread.UpdatedAt, Work: chat.work(thread.UpdatedAt)}
+		if thread.Lineage.RelationshipToParent == "subagent" {
+			one.Parent = thread.Lineage.ParentThreadID
+		}
+		if len(chat.Messages) > 0 {
+			one.First = chat.Messages[0].Text
+		}
+		if err := keep(one); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c Chat) work(until time.Time) []Work {
+	out := []Work{}
+	for _, r := range c.Runs {
+		if r.StartedAt == nil {
+			continue
+		}
+		one := Work{From: *r.StartedAt, To: r.CompletedAt, Files: []string{}}
+		if one.To == nil && !r.working() {
+			one.To = &until
+		}
+		for _, item := range c.Items {
+			if item.Type != "file_change" || item.RunID != r.ID {
+				continue
+			}
+			for _, change := range item.Changes {
+				one.Files = append(one.Files, change.Path)
+			}
+			if len(item.Changes) == 0 {
+				one.Files = append(one.Files, item.FileName)
+			}
+		}
+		out = append(out, one)
+	}
+	return out
+}
+
 // Named finds a chat by its id, or by what its agent calls it.
 func Named(ctx context.Context, address, token, name string) (id, title string, err error) {
 	t, err := dial(ctx, address, token)
@@ -463,6 +545,8 @@ type Chat struct {
 	} `json:"providerThreads"`
 	Items []struct {
 		Type, RunID, RequestID string
+		FileName               string
+		Changes                []struct{ Path string }
 		Failure                struct{ Message string }
 		Questions              []struct {
 			Question string
@@ -471,7 +555,10 @@ type Chat struct {
 	} `json:"turnItems"`
 }
 
-type run struct{ ID, UserMessageID, Status, RootNodeID string }
+type run struct {
+	ID, UserMessageID, Status, RootNodeID string
+	StartedAt, CompletedAt                *time.Time
+}
 
 type written struct {
 	ID, RunID, Role, Text, ScheduledTaskID string

@@ -30,6 +30,7 @@ func (a *App) routes() http.Handler {
 	}
 
 	m.HandleFunc("GET /shared/{id}", a.openShared)
+	m.HandleFunc("GET /shared/{id}/look", a.showLook)
 	m.HandleFunc("GET /shared/{id}/{ticket}/{path...}", a.pageFile)
 	m.HandleFunc("POST /shared/{id}/version", a.signedIn(a.usePageVersion))
 	m.HandleFunc("POST /channels/{address}", a.hear)
@@ -88,6 +89,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("DELETE /company/spaces/{id}", a.signedIn(a.deleteSpace))
 	m.HandleFunc("PUT /company/spaces/{id}/members", a.signedIn(a.setMember))
 
+	m.HandleFunc("GET /company/library", a.account("viewer", a.library))
 	m.HandleFunc("GET /company/shares", a.account("viewer", a.shares))
 	m.HandleFunc("POST /company/shares", a.account("editor", a.share))
 	m.HandleFunc("PATCH /company/shares/{id}", a.account("editor", a.changeShare))

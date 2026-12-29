@@ -295,12 +295,18 @@ func (a *App) listWork(w http.ResponseWriter, r *http.Request, account db.User) 
 	if _, _, err := a.startForAPI(r.Context(), account.ID); err != nil {
 		return err
 	}
-	out, err := a.envs.on(account.ID).docker.Run(r.Context(), a.envs.name(account.ID), workFolder,
-		"find", ".", "-ignore_readdir_race", "(", "-name", ".?*", "-o", "-name", "node_modules", ")", "-prune", "-o", "-type", "f", "-printf", `%T@ %s %P\0`)
+	files, err := a.workFiles(r.Context(), account.ID)
 	if err != nil {
 		return err
 	}
-	return reply(w, filesIn(string(out)))
+	return reply(w, files)
+}
+
+// workFiles needs the environment to be on.
+func (a *App) workFiles(ctx context.Context, account int64) ([]workFile, error) {
+	out, err := a.envs.on(account).docker.Run(ctx, a.envs.name(account), workFolder,
+		"find", ".", "-ignore_readdir_race", "(", "-name", ".?*", "-o", "-name", "node_modules", ")", "-prune", "-o", "-type", "f", "-printf", `%T@ %s %P\0`)
+	return filesIn(string(out)), err
 }
 
 func filesIn(out string) []workFile {
