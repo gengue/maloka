@@ -15,6 +15,7 @@ import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
 import { api, type Catalog, type Content } from "../shared/api";
 import { PickAvatar } from "../shared/avatar";
+import { describe } from "../shared/format";
 import { PickLook } from "../shared/look";
 import { me } from "../shared/me";
 import { done, failed, Labeled, Question, Tabs } from "../shared/parts";
@@ -57,6 +58,8 @@ export function ItemEditor({
     canPublish?: boolean;
     private?: boolean;
     icon?: string;
+    /** The automation of one's own that it is made from. */
+    task?: string;
   };
   catalog: Catalog;
   onClose: (saved: boolean) => void;
@@ -66,7 +69,11 @@ export function ItemEditor({
   const [busy, setBusy] = useState(false);
   // For a name with nothing to make an address of, as in Chinese.
   const [unnamed] = useState(() => `${draft.kind}-${Math.random().toString(36).slice(2, 10)}`);
-  const mayBePrivate = draft.id === undefined && (value.kind === "skill" || value.kind === "bot");
+  // What one shares from a team space with only some people would not be seen in it.
+  const mayBePrivate =
+    draft.id === undefined &&
+    value.kind !== "context" &&
+    !(value.kind === "routine" && me.space !== null);
   const [mine, setMine] = useState(mayBePrivate);
   const set = (change: Partial<Content>) => setValue({ ...value, ...change });
   const [part, setPart] = useState<(typeof PARTS)[number]>("About");
@@ -111,11 +118,14 @@ export function ItemEditor({
       private: mine,
       everyone,
       publish,
+      ...(draft.task === undefined ? {} : { task: draft.task }),
     }).then(
       () => {
-        done(
-          mine ? "Created" : draft.private ? "Saved" : publish ? "Published" : "Sent for review",
-        );
+        // With whom comes next.
+        if (!(mine && value.kind === "routine"))
+          done(
+            mine ? "Created" : draft.private ? "Saved" : publish ? "Published" : "Sent for review",
+          );
         onClose(true);
       },
       (error) => {
@@ -127,7 +137,7 @@ export function ItemEditor({
   const heading = {
     skill: "New skill",
     bot: "New bot",
-    routine: "New automation",
+    routine: "Share automation",
     context: "Company",
   };
   const name = (
@@ -148,7 +158,9 @@ export function ItemEditor({
           label="Who can see it?"
           value={mine ? "me" : String(value.groupId ?? "")}
           options={[
-            ...(mayBePrivate ? [["me", "Only me"] as const] : []),
+            ...(mayBePrivate
+              ? [["me", value.kind === "routine" ? "Specific people" : "Only me"] as const]
+              : []),
             ["", "Everyone"],
             ...catalog.groups.map((group) => [String(group.id), group.name] as const),
           ]}
@@ -223,7 +235,7 @@ export function ItemEditor({
                       ? "Answers questions about our products. Ask it before you write to support."
                       : value.kind === "skill"
                         ? "Checks an invoice for mistakes. Use it before one is paid."
-                        : undefined
+                        : "Sends you the open invoices every Monday."
                   }
                   value={value.description}
                   // One line: that is how the assistant reads it.
@@ -268,6 +280,9 @@ export function ItemEditor({
             <Part name="Skills" shown={offered.length > 0 && shows("Skills")}>
               <Needs items={offered} value={value.needs} onChange={(needs) => set({ needs })} />
             </Part>
+            {value.schedule ? (
+              <p className="text-muted-foreground text-sm">{describe(value.schedule)}</p>
+            ) : null}
             {value.kind === "bot" ? null : audience}
           </DialogPanel>
           <DialogFooter>
@@ -275,7 +290,15 @@ export function ItemEditor({
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {mine ? "Create" : draft.private ? "Save" : publish ? "Publish" : "Submit for review"}
+              {mine
+                ? value.kind === "routine"
+                  ? "Choose people"
+                  : "Create"
+                : draft.private
+                  ? "Save"
+                  : publish
+                    ? "Publish"
+                    : "Submit for review"}
             </Button>
           </DialogFooter>
         </form>

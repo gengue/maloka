@@ -1,4 +1,4 @@
-import type { Catalog, Item } from "../shared/api";
+import { isUnverified, type Catalog, type Item } from "../shared/api";
 import { Toggle } from "../../components/ui/toggle-group";
 
 /** Which skills something uses. */
@@ -34,6 +34,15 @@ export function Needs({
     </div>
   );
 }
+
+/** Asks before something is added that nobody who looks after the company's has seen. */
+export const trusted = (item: Item) =>
+  item.mine ||
+  item.role === "own" ||
+  !(item.private || isUnverified(item)) ||
+  confirm(
+    `A colleague made this. It works with your files and connections${item.kind === "routine" ? "" : ", and they can change it later"}. Add it?`,
+  );
 
 /** The names of the skills that something uses. */
 export const needsOf = (item: Item, catalog: Catalog) =>

@@ -45,7 +45,7 @@ has to take them again.
 | `src/company/` | |
 | --- | --- |
 | `chat` | The sidebar, a new chat, where it runs, its details and the screen |
-| `catalog` | Skills and bots |
+| `catalog` | The Marketplace: skills, bots and what people share |
 | `automations` | Automations and webhooks |
 | `files` | Files and sharing |
 | `admin` | The Admin pages |

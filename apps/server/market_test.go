@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -203,6 +204,132 @@ func checkMarket(t *testing.T, a *App, ana, bruno, carla, dora *tester, person f
 	if a.pool.QueryRow(ctx, "select count(*) from audit where action in ('verify', 'unverify', 'add for everyone')").Scan(&asked); asked < 5 {
 		t.Error("not in the audit:", asked)
 	}
+}
+
+// checkSharedAutomations: who gets one, that the copy is theirs, and that they learn of a newer version.
+func checkSharedAutomations(t *testing.T, bruno, carla, dora *tester) {
+	const at, mine = "/company/catalog", "/company/automations"
+	type link struct {
+		Task          string
+		Item          int64
+		Shared, Newer bool
+	}
+	links := func(who *tester) (list []link) {
+		t.Helper()
+		status, out := who.do(t, "GET", mine, nil)
+		if err := json.Unmarshal([]byte(out), &list); status != 200 || err != nil {
+			t.Fatal(status, err, out)
+		}
+		return list
+	}
+	write := func(body string, more map[string]any) {
+		t.Helper()
+		in := written("routine", "bilge-check", map[string]any{"body": body, "task": "bruno's"})
+		maps.Copy(in, more)
+		bruno.must(t, 204, "POST", at, in)
+	}
+	write("one", map[string]any{"private": true})
+	item := bruno.market(t, "bilge-check")
+	if got := links(bruno); len(got) != 1 || got[0] != (link{"bruno's", item.ID, true, false}) {
+		t.Error("its author has:", got)
+	}
+	if carla.item(t, "bilge-check") != "" {
+		t.Error("carla sees it before it is shared")
+	}
+	copied := func(who *tester, want int, task string, revision int64) {
+		t.Helper()
+		who.must(t, want, "PUT", mine+"/"+task, map[string]any{"item": item.ID, "revision": revision})
+	}
+	copied(carla, 403, "a", item.Revision)
+	people := func(list ...map[string]any) {
+		t.Helper()
+		bruno.must(t, 204, "PUT", fmt.Sprintf("%s/%d/people", at, item.ID), map[string]any{"private": true, "people": append(list, map[string]any{"email": "bruno@example.test", "role": "own"})})
+	}
+	people(map[string]any{"email": "carla@example.test", "role": "use"})
+	if dora.item(t, "bilge-check") != "" || carla.item(t, "bilge-check") != "use private=true mine=false" {
+		t.Error("shared with carla:", dora.item(t, "bilge-check"), carla.item(t, "bilge-check"))
+	}
+	copied(carla, 409, "a", 1) // a version of something else
+	copied(carla, 204, "a", item.Revision)
+	copied(carla, 204, "b", item.Revision)
+	if !carla.market(t, "bilge-check").Mine {
+		t.Error("carla does not have it")
+	}
+
+	// Another time is each person's own, other words are news.
+	write("one", map[string]any{"slug": item.Slug, "schedule": map[string]any{"type": "interval", "everyMs": 3600000}})
+	for _, l := range links(carla) {
+		if l.Newer {
+			t.Error("another time is news:", l)
+		}
+	}
+	write("two", map[string]any{"slug": item.Slug})
+	if got := links(carla); len(got) != 2 || !got[0].Newer || got[0].Shared {
+		t.Error("carla is not told:", got)
+	}
+	if got := links(bruno); len(got) != 1 || got[0].Newer || !got[0].Shared {
+		t.Error("its author has:", got)
+	}
+	copied(carla, 204, "a", carla.market(t, "bilge-check").Revision)
+	for _, l := range links(carla) {
+		if l.Newer != (l.Task == "b") {
+			t.Error("after updating one:", l)
+		}
+	}
+
+	// Sharing a copy as something new leaves the first behind.
+	carla.must(t, 204, "POST", at, written("routine", "bilge-mine", map[string]any{"private": true, "task": "b"}))
+	copied(carla, 204, "b", carla.market(t, "bilge-check").Revision)
+	if carla.market(t, "bilge-mine").Mine || !carla.market(t, "bilge-check").Mine {
+		t.Error("the task is a copy of one thing at a time")
+	}
+
+	// The last copy decides whether they have it.
+	carla.must(t, 204, "DELETE", mine+"/a", nil)
+	if !carla.market(t, "bilge-check").Mine {
+		t.Error("the other copy counts too")
+	}
+	carla.must(t, 204, "DELETE", mine+"/b", nil)
+	if carla.market(t, "bilge-check").Mine {
+		t.Error("carla still has it")
+	}
+	people()
+	if carla.item(t, "bilge-check") != "" {
+		t.Error("carla still sees it")
+	}
+	bruno.must(t, 204, "POST", fmt.Sprintf("%s/%d/propose", at, item.ID), nil)
+	// Published, its author's next version waits, and what is in use is no news to them.
+	for _, p := range dora.catalog(t).Proposals {
+		if p.ItemID == item.ID && p.State == "proposed" {
+			dora.must(t, 204, "POST", fmt.Sprintf("/company/revisions/%d/publish", p.ID), nil)
+		}
+	}
+	write("three", map[string]any{"slug": item.Slug})
+	if got := links(bruno); bruno.market(t, item.Slug).Body != "two" || len(got) != 1 || got[0].Newer {
+		t.Error("while it waits:", got)
+	}
+	for _, p := range dora.catalog(t).Proposals {
+		if p.ItemID == item.ID && p.State == "proposed" {
+			dora.must(t, 204, "POST", fmt.Sprintf("/company/revisions/%d/reject", p.ID), map[string]any{"note": "Shorter"})
+		}
+	}
+	if got := links(bruno); len(got) != 1 || !got[0].Newer {
+		t.Error("sent back, theirs differs from what is in use:", got)
+	}
+
+	// What someone runs is old even while its author asks to go back to it.
+	copied(carla, 204, "c", carla.market(t, item.Slug).Revision)
+	write("three", map[string]any{"slug": item.Slug})
+	for _, p := range dora.catalog(t).Proposals {
+		if p.ItemID == item.ID && p.State == "proposed" {
+			dora.must(t, 204, "POST", fmt.Sprintf("/company/revisions/%d/publish", p.ID), nil)
+		}
+	}
+	write("two", map[string]any{"slug": item.Slug})
+	if got := links(carla); len(got) != 1 || !got[0].Newer {
+		t.Error("carla runs what is no longer in use:", got)
+	}
+	carla.must(t, 204, "DELETE", mine+"/c", nil)
 }
 
 func TestIcons(t *testing.T) {

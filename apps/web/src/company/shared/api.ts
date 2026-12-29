@@ -208,6 +208,8 @@ export type Catalog = {
   /** People publish for everyone without a review. */
   open: boolean;
 };
+/** An automation here that was made from one in the catalog, or shared there. */
+export type Copied = { task: string; item: number; shared: boolean; newer: boolean };
 export type Revision = { id: number; body: string; createdAt: string; author: string };
 export type Found = Pick<Content, "slug" | "title" | "description" | "body" | "files"> & {
   skipped: number;

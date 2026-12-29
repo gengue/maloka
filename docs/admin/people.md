@@ -40,7 +40,7 @@ whoever goes. A team has no assistant of its own: that is a [team space](../guid
 In **Admin**, **Teams**, write a name and choose **Add team**. Open the team to add people and to choose **Models they can use**. Someone in several teams can use the
 models of all the teams that have a list. A team with **All models** does not widen another team's list.
 
-**Delete team** leaves the team's bots, skills and automation templates with the people in it, for them alone: they keep using them, and the author and the
+**Delete team** leaves the team's bots, skills and shared automations with the people in it, for them alone: they keep using them, and the author and the
 team leads own them. If the author has left, whoever deletes the team owns them too. What waited for a review becomes its author's own copy. What someone shared with
 the team stays with its owner and with the people in the team. The team's limit, instructions, notes, connections and programs are deleted.
 A [server](../operate/servers.md) that was only for the team is then for everyone. To keep new people off it, choose another team for it before.
@@ -83,7 +83,7 @@ Read skills with care: their files run in the environment of whoever uses them.
 
 ### Without a review
 
-An administrator can turn off **Require review** in **Admin**, **Marketplace**. From then on, anyone publishes a bot, a skill or an automation template for the whole company at once, and
+An administrator can turn off **Require review** in **Admin**, **Marketplace**. From then on, anyone publishes a bot, a skill or an automation for the whole company at once, and
 goes on changing it. Changes to the instructions and to what a team shares are still reviewed.
 
 What nobody has looked at is under **Not verified** in **Reviews**. Open one and turn on **Verified** if it is good. Then:
@@ -105,7 +105,7 @@ A team lead or a content editor does the same for a team: open the bot or the sk
 
 ### Icons
 
-The company's cheapest model chooses the icon of a skill or an automation template once, if its author chose none. It costs about 0.0002 USD, on the author's spending. Without a
+The company's cheapest model chooses the icon of a skill or a shared automation once, if its author chose none. It costs about 0.0002 USD, on the author's spending. Without a
 model, the words in the name and the description decide.
 
 ### Feedback

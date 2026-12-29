@@ -29,6 +29,7 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `25-market` | Icons, what is verified, who publishes, and what everyone has, in Chrome |
 | `26-servers` | A second server, in a Docker inside Docker: connecting it, moving someone, going away in the middle, its copies and losing it |
 | `27-feedback` | Feedback with screenshots, and the app that makes issues of it, in Chrome |
+| `28-automations` | Automations that people share, their copies and newer versions, in Chrome |
 | `29-computers` | A person's other computer: allowing it, a chat there from a browser, and all that cuts it, in Chrome |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 

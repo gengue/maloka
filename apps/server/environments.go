@@ -705,9 +705,25 @@ func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool,
 		return false, false, err
 	}
 	address, token := fmt.Sprintf("%s:%d", e.address(id, 3), envPort), e.on(id).shelf.token(ctx, id, "token")
+	copies, err := e.q.CopiedTasks(ctx, id) // before asking, so that one made meanwhile is not taken for one that is gone
+	if err != nil {
+		return false, false, err
+	}
 	busy, tasks, err := t3.Busy(ctx, address, token)
 	if err != nil {
 		return false, false, err
+	}
+	// Their agent, or T3 Code's own pages, delete automations without telling us.
+	gone := slices.DeleteFunc(copies, func(copy string) bool {
+		return slices.ContainsFunc(tasks, func(t t3.Task) bool { return t.ID == copy })
+	})
+	if len(gone) > 0 {
+		if err := e.q.ForgetAutomations(ctx, db.ForgetAutomationsParams{UserID: id, Tasks: gone}); err != nil {
+			return false, false, err
+		}
+		if err := e.WriteCatalog(ctx, id); err != nil { // without the skills that only those needed
+			return false, false, err
+		}
 	}
 	if err := e.ran(ctx, id, address, token, tasks); err != nil {
 		log.Printf("environment %d: automations: %v", id, err)

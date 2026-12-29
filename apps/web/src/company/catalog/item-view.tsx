@@ -50,6 +50,8 @@ export function ItemView({
   /** The names of the skills it works with. */
   uses?: string[];
 }) {
+  // An automation can be added more than once, and each copy is removed where it runs.
+  const removes = item.mine && item.kind !== "routine";
   const [sharing, setSharing] = useState(share);
   const [versions, setVersions] = useState<Revision[]>();
   const act = (work: Promise<unknown>) =>
@@ -190,9 +192,7 @@ export function ItemView({
               </MenuPopup>
             </Menu>
           ) : null}
-          {item.role === "own" &&
-          item.revision > 0 &&
-          (item.kind === "bot" || item.kind === "skill") ? (
+          {item.role === "own" && item.revision > 0 ? (
             <Button variant="outline" onClick={() => setSharing(true)}>
               Share
             </Button>
@@ -203,8 +203,8 @@ export function ItemView({
             </Button>
           )}
           {onChoose ? (
-            <Button variant={item.mine ? "ghost" : "default"} onClick={onChoose}>
-              {item.mine ? "Remove" : "Add"}
+            <Button variant={removes ? "ghost" : "default"} onClick={onChoose}>
+              {removes ? "Remove" : "Add"}
             </Button>
           ) : null}
         </DialogFooter>

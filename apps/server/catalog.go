@@ -219,7 +219,8 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		Schedule, Settings                   json.RawMessage
 		Everyone                             bool
 		Publish                              bool
-		Private                              bool // only for whoever writes it, until they share it
+		Private                              bool   // only for whoever writes it, until they share it
+		Task                                 string // the automation of theirs that it is made from
 	}
 	if err := read(r, &in); err != nil {
 		return err
@@ -229,13 +230,25 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if in.Kind == "context" {
 		in.Slug, in.Title, in.Description, in.Files, in.Needs, in.Everyone = "context", "", "", nil, nil, true
 	}
-	if in.Private && (in.Kind == "skill" || in.Kind == "bot") {
+	if in.Private && in.Kind != "context" {
 		in.GroupID, in.Everyone, in.Publish, in.Slug = nil, false, true, privateSlug(in.Slug)
 	} else {
 		in.Private = false
 	}
 	if in.Kind != "routine" {
 		in.Schedule = nil
+	}
+	account := user
+	if in.Task != "" {
+		if in.Kind != "routine" || len(in.Task) > maxTask {
+			return problem{http.StatusBadRequest, "The request is not valid."}
+		}
+		if id := spaceOf(r); id != "" {
+			var err error
+			if account, _, err = a.space(ctx, id, user, "editor"); err != nil {
+				return err
+			}
+		}
 	}
 	size := len(in.Body)
 	for name, content := range in.Files {
@@ -319,7 +332,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 			}
 			publish = (in.Publish || item.Private) && publishes(user, role, item, open)
 			in.Everyone = in.Everyone && !item.Private
-			asks = item.Private && role == "own" && !in.Publish && (item.Kind == "skill" || item.Kind == "bot")
+			asks = item.Private && role == "own" && !in.Publish
 		}
 		if err != nil {
 			return err
@@ -333,6 +346,11 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 			return err
 		}
 		saved = item
+		if in.Task != "" {
+			if _, err := q.CopyAutomation(ctx, db.CopyAutomationParams{Account: account.ID, Task: in.Task, Item: item.ID, Revision: revision.ID, Shared: true}); err != nil {
+				return err
+			}
+		}
 		if publish {
 			if leads || item.Private {
 				if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: in.Everyone}); err != nil {
@@ -363,7 +381,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 
 // theirs gives something new to whoever wrote it.
 func theirs(ctx context.Context, q *db.Queries, user db.User, item db.CatalogItem, role string) error {
-	if err := q.AddItemPerson(ctx, db.AddItemPersonParams{ItemID: item.ID, UserID: &user.ID, Role: role}); err != nil {
+	if err := q.AddItemPerson(ctx, db.AddItemPersonParams{ItemID: item.ID, UserID: &user.ID, Role: role}); err != nil || item.Kind == "routine" { // whoever runs a copy has it
 		return err
 	}
 	return q.Install(ctx, db.InstallParams{UserID: user.ID, ItemID: item.ID})
@@ -663,7 +681,7 @@ func (a *App) proposePrivate(w http.ResponseWriter, r *http.Request, user db.Use
 	if err != nil {
 		return err
 	}
-	if !item.Private || item.CurrentRevision == nil || item.Kind != "skill" && item.Kind != "bot" {
+	if !item.Private || item.CurrentRevision == nil || item.Kind == "context" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	now, err := a.q.Revision(ctx, *item.CurrentRevision)
@@ -755,7 +773,7 @@ func (a *App) choose(add bool) handler {
 			return orForbidden(err)
 		}
 		if add {
-			if item.CurrentRevision == nil || item.Kind == "context" {
+			if item.CurrentRevision == nil || item.Kind == "context" || item.Kind == "routine" {
 				return pgx.ErrNoRows
 			}
 			err = a.q.Install(ctx, db.InstallParams{UserID: user.ID, ItemID: item.ID})
@@ -771,6 +789,57 @@ func (a *App) choose(add bool) handler {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
+}
+
+const maxTask = 200 // characters in the name that T3 Code gives an automation
+
+// automations says which of the account's come from the catalog.
+func (a *App) automations(w http.ResponseWriter, r *http.Request, user db.User) error {
+	list, err := a.q.AutomationCopies(r.Context(), user.ID)
+	if err != nil {
+		return err
+	}
+	return reply(w, list)
+}
+
+// copyAutomation notes that one of the account's now says what this version of the item does.
+func (a *App) copyAutomation(w http.ResponseWriter, r *http.Request, user db.User) error {
+	ctx, task := r.Context(), r.PathValue("task")
+	var in struct{ Item, Revision int64 }
+	if err := read(r, &in); err != nil {
+		return err
+	}
+	item, err := a.q.Item(ctx, in.Item)
+	if err != nil {
+		return err
+	}
+	if role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: item.ID, Person: user.ID}); err != nil || role == "" {
+		return orForbidden(err)
+	}
+	if item.Kind != "routine" || len(task) > maxTask {
+		return problem{http.StatusBadRequest, "The request is not valid."}
+	}
+	if n, err := a.q.CopyAutomation(ctx, db.CopyAutomationParams{Account: user.ID, Task: task, Item: item.ID, Revision: in.Revision}); err != nil {
+		return err
+	} else if n == 0 {
+		return errChanged
+	}
+	if err := a.envs.WriteCatalog(ctx, user.ID); err != nil { // the skills that it needs
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (a *App) forgetAutomation(w http.ResponseWriter, r *http.Request, user db.User) error {
+	if err := a.q.ForgetAutomations(r.Context(), db.ForgetAutomationsParams{UserID: user.ID, Tasks: []string{r.PathValue("task")}}); err != nil {
+		return err
+	}
+	if err := a.envs.WriteCatalog(r.Context(), user.ID); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // Someone signed in with their own ChatGPT account must not publish the company's data through that account's apps.

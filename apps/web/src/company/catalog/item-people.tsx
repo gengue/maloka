@@ -24,7 +24,7 @@ const ROLES: [Role, string][] = [
   ["own", "Owner"],
 ];
 
-/** Who has a bot or a skill, and what they may do with it. */
+/** Who has a bot, a skill or an automation, and what they may do with it. */
 export function ItemPeople({
   item,
   open,
@@ -78,7 +78,11 @@ function Form({
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>Share “{item.title}”</DialogTitle>
-          <DialogDescription>Nobody sees your chats with it.</DialogDescription>
+          <DialogDescription>
+            {item.kind === "routine"
+              ? "Each person runs their own copy."
+              : "Nobody sees your chats with it."}
+          </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <Choice
@@ -108,7 +112,7 @@ function Form({
                               {count(teams?.find((team) => team.id === who.groupId)?.people ?? 0)}
                             </p>
                           ) : null}
-                          {who.groupId && runs(who.groupId) ? (
+                          {who.groupId && item.kind !== "routine" && runs(who.groupId) ? (
                             <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-xs">
                               <Switch
                                 checked={who.given}

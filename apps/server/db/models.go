@@ -29,6 +29,14 @@ type Audit struct {
 	Target  string    `json:"target"`
 }
 
+type AutomationCopy struct {
+	UserID int64  `json:"userId"`
+	TaskID string `json:"taskId"`
+	ItemID int64  `json:"itemId"`
+	Shared bool   `json:"shared"`
+	Said   string `json:"said"`
+}
+
 type BotJob struct {
 	ID        int64     `json:"id"`
 	AccountID int64     `json:"accountId"`

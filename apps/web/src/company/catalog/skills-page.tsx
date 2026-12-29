@@ -1,5 +1,6 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
+  AlarmClockIcon,
   BadgeCheckIcon,
   BotIcon,
   CheckIcon,
@@ -34,11 +35,12 @@ import {
   type Item,
 } from "../shared/api";
 import { Avatar, colorOf } from "../shared/avatar";
+import { describe } from "../shared/format";
 import { Look, Verified } from "../shared/look";
 import { DescribeBot } from "./describe-bot";
 import { BLANK, ItemEditor, slugOf } from "./item-editor";
 import { ItemView } from "./item-view";
-import { needsOf } from "./needs";
+import { needsOf, trusted } from "./needs";
 import {
   Choice,
   done,
@@ -58,7 +60,7 @@ import {
 import { Reviews } from "../admin/reviews";
 import { useNewChat } from "../chat/simple-sidebar";
 
-const PARTS = ["All", "Bots", "Skills", "Connections", "Added"] as const;
+const PARTS = ["All", "Bots", "Skills", "Automations", "Connections", "Added"] as const;
 type Part = (typeof PARTS)[number];
 
 const KINDS = [
@@ -68,6 +70,7 @@ const KINDS = [
     part: "Skills",
     about: "What your assistant can learn to do.",
   },
+  { kind: "routine", part: "Automations", about: "Tasks your assistant does on its own." },
 ] as const;
 
 /** Everything the company shares, to add to one's own with a click. */
@@ -124,15 +127,20 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
     );
   const act = (work: Promise<unknown>) => work.then(() => reload().then(() => true), failed);
   const choose = (item: Item) =>
-    (item.mine || item.role === "own" || !(item.private || isUnverified(item)) || confirm(TRUST)) &&
-    act(api(`catalog/${item.id}/mine`, item.mine ? "DELETE" : "PUT"));
+    trusted(item) && act(api(`catalog/${item.id}/mine`, item.mine ? "DELETE" : "PUT"));
   const start = async (item: Item, text = "") => {
     if (!has(item) && !(await choose(item))) return;
     await chat(`$bot-${item.slug} ${text}`);
   };
   const open = catalog.items.find((item) => item.id === shown);
-  const make = (kind: "bot" | "skill") =>
-    kind === "bot" ? setDescribing(true) : setDraft({ ...BLANK, kind });
+  const make = (kind: (typeof KINDS)[number]["kind"]) =>
+    kind === "bot"
+      ? setDescribing(true)
+      : kind === "skill"
+        ? setDraft({ ...BLANK, kind })
+        : void navigate({ to: "/automations" });
+  // One of one's own is made there, where one also says when it runs.
+  const copy = (item: Item) => void navigate({ to: "/automations", hash: `add-${item.id}` });
 
   return (
     <Page
@@ -204,7 +212,11 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
                 setSharing(true);
                 setShown(item.id);
               }}
-              onUse={() => void (kind === "bot" ? start(item).catch(failed) : choose(item))}
+              onUse={() =>
+                kind === "routine"
+                  ? copy(item)
+                  : void (kind === "bot" ? start(item).catch(failed) : choose(item))
+              }
             />
           )}
         </Shelf>
@@ -227,7 +239,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
             : {})}
           {...(open.revision === 0 || open.everyone || open.given
             ? {}
-            : { onChoose: () => void choose(open) })}
+            : { onChoose: () => (open.kind === "routine" ? copy(open) : void choose(open)) })}
           onClose={() => {
             setShown(undefined);
             setSharing(false);
@@ -289,7 +301,7 @@ function Shelf({
   onMake,
   children,
 }: {
-  title: "Bots" | "Skills";
+  title: (typeof KINDS)[number]["part"];
   about: string;
   items: Item[];
   /** What is shown, to start from the top when it changes. */
@@ -301,7 +313,9 @@ function Shelf({
   children: (item: Item) => ReactNode;
 }) {
   const [some, more] = useSome(items, of, onAll ? 6 : 24);
-  const bots = title === "Bots";
+  const empty = EMPTY[title];
+  // Next to the others, only what there is.
+  if (title === "Automations" && onAll && items.length === 0) return null;
   return (
     <Section title={title} about={about}>
       {items.length > 0 ? (
@@ -310,17 +324,15 @@ function Shelf({
         <Note>{searching ? "Nothing found." : "Nothing added yet."}</Note>
       ) : (
         <Empty
-          icon={bots ? BotIcon : SparklesIcon}
-          title={bots ? "Assistants with one job" : "Teach the assistant a task"}
+          icon={empty.icon}
+          title={empty.title}
           actions={
             <Button size="sm" variant="outline" onClick={onMake}>
-              {bots ? "Create a bot" : "Create a skill"}
+              {empty.action}
             </Button>
           }
         >
-          {bots
-            ? "For example, one that knows your holiday policy. Write what it should know, and share it with whom you want."
-            : "For example, how your company writes an offer. Explain it once, and the assistant does it that way every time."}
+          {empty.about}
         </Empty>
       )}
       {!onAll ? (
@@ -333,6 +345,29 @@ function Shelf({
     </Section>
   );
 }
+
+const EMPTY = {
+  Bots: {
+    icon: BotIcon,
+    title: "Assistants with one job",
+    about:
+      "For example, one that knows your holiday policy. Write what it should know, and share it with whom you want.",
+    action: "Create a bot",
+  },
+  Skills: {
+    icon: SparklesIcon,
+    title: "Teach the assistant a task",
+    about:
+      "For example, how your company writes an offer. Explain it once, and the assistant does it that way every time.",
+    action: "Create a skill",
+  },
+  Automations: {
+    icon: AlarmClockIcon,
+    title: "Tasks that run on their own",
+    about: "Share one of yours, and colleagues can run it too.",
+    action: "Your automations",
+  },
+};
 
 function Card({
   item,
@@ -348,7 +383,7 @@ function Card({
   group: string | undefined;
   onOpen: () => void;
   onShare: () => void;
-  /** Starts a chat with a bot, or adds a skill. */
+  /** Starts a chat with a bot, or adds the rest. */
   onUse: () => void;
 }) {
   const company = item.groupId === null;
@@ -380,7 +415,12 @@ function Card({
           <Avatar icon={item.settings.icon} name={item.slug} className="size-22" />
         </div>
       ) : (
-        <Look icon={item.icon} name={item.slug} className="mt-5 ml-5 size-11" />
+        <Look
+          icon={item.icon}
+          name={item.slug}
+          {...(item.kind === "routine" ? { fallback: AlarmClockIcon } : {})}
+          className="mt-5 ml-5 size-11"
+        />
       )}
       <div className="flex-1 px-5 pt-3.5">
         <div className="flex items-center gap-1">
@@ -396,6 +436,9 @@ function Card({
         <p className="mt-0.5 line-clamp-2 min-h-10 text-muted-foreground text-sm">
           {item.description}
         </p>
+        {item.schedule ? (
+          <p className="mt-2 truncate text-muted-foreground text-xs">{describe(item.schedule)}</p>
+        ) : null}
       </div>
       <div className="relative z-1 flex min-h-8 items-center justify-between gap-2 p-5 pt-3">
         {item.role === "own" && item.revision > 0 ? (
@@ -439,9 +482,6 @@ const WHOSE: Record<string, (item: Item) => boolean> = {
   teams: (item) => item.groupId !== null || item.teams.length > 0,
   own: (item) => item.private && item.teams.length === 0,
 };
-
-const TRUST =
-  "A colleague made this. It works with your files and connections, and they can change it later. Add it?";
 
 /** Brings skills written elsewhere, from a repository or a zip. */
 function Import({ onClose, onPick }: { onClose: () => void; onPick: (found: Found) => void }) {
