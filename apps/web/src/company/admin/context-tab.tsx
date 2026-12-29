@@ -90,12 +90,7 @@ export function ContextEditor({
     }, failed);
   return (
     <div className="flex flex-col gap-2">
-      <Words
-        label="Instructions"
-        rows={groupId === null ? 14 : 6}
-        value={text}
-        onChange={setText}
-      />
+      <Words rows={groupId === null ? 14 : 6} value={text} onChange={setText} />
       <div className="flex items-center justify-end gap-2">
         {item && item.revision > 0 && !versions ? (
           <Button
@@ -134,12 +129,10 @@ export function ContextEditor({
 
 /** The text, with topics to start from and how much it is. */
 function Words({
-  label,
   rows,
   value,
   onChange,
 }: {
-  label: string;
   rows: number;
   value: string;
   onChange: (text: string) => void;
@@ -170,7 +163,7 @@ function Words({
       ) : null}
       <Textarea
         ref={box}
-        aria-label={label}
+        aria-label="Instructions"
         rows={rows}
         value={value}
         placeholder="Start with a topic above, or just write."

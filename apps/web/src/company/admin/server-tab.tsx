@@ -6,7 +6,7 @@ import { api, type Size } from "../shared/api";
 import { when } from "../shared/format";
 import { done, failed, List, Row, Section, useApi, useEvery } from "../shared/parts";
 import { usePeople } from "./people";
-import { Servers } from "./servers";
+import { gb, Servers } from "./servers";
 
 type Room = { free: number; total: number };
 type Server = {
@@ -19,7 +19,6 @@ type Server = {
   backup: { on: boolean; working: boolean; last: string; problem: string };
 };
 
-const gigabytes = (bytes: number) => `${Math.round(bytes / 2 ** 30)} GB`;
 const FIELDS = [
   ["memoryGb", "Memory (GB)"],
   ["cpus", "Processors"],
@@ -159,7 +158,7 @@ function Room({ name, room }: { name: string; room: Room }) {
         />
       </span>
       <span className="w-36 text-right tabular-nums">
-        {gigabytes(room.free)} of {gigabytes(room.total)} free
+        {gb(room.free)} of {gb(room.total)} free
       </span>
     </Row>
   );

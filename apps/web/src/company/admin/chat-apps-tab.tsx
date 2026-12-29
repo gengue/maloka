@@ -24,6 +24,7 @@ import {
   List,
   Note,
   PickFiles,
+  Question,
   Row,
   useApi,
 } from "../shared/parts";
@@ -255,29 +256,20 @@ function NewChatApp({ onClose }: { onClose: () => void }) {
               </>
             )}
             {spaces.length > 0 && !email ? (
-              <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-medium">Which team space answers?</span>
-                <Choice
-                  label="Which team space answers?"
-                  value={String(value.spaceId)}
-                  options={spaces.map((space) => [String(space.id), space.name] as const)}
-                  onChange={(id) => set({ spaceId: Number(id) })}
-                />
-              </div>
+              <Question
+                label="Which team space answers?"
+                value={String(value.spaceId)}
+                options={spaces.map((space) => [String(space.id), space.name] as const)}
+                onChange={(id) => set({ spaceId: Number(id) })}
+              />
             ) : null}
             {bots.length > 0 ? (
-              <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-medium">Bot</span>
-                <Choice
-                  label="Bot"
-                  value={String(value.itemId ?? "")}
-                  options={[
-                    ["", "None"],
-                    ...bots.map((bot) => [String(bot.id), bot.title] as const),
-                  ]}
-                  onChange={(id) => set({ itemId: id === "" ? null : Number(id) })}
-                />
-              </div>
+              <Question
+                label="Bot"
+                value={String(value.itemId ?? "")}
+                options={[["", "None"], ...bots.map((bot) => [String(bot.id), bot.title] as const)]}
+                onChange={(id) => set({ itemId: id === "" ? null : Number(id) })}
+              />
             ) : null}
             {email ? null : (
               <label className="flex items-center gap-3 text-sm">

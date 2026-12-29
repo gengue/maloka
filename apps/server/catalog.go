@@ -28,9 +28,9 @@ const botPrefix = "bot-"
 
 var slugFormat = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// A bot has a face: one of ours, a small picture, or an emoji. The rest has a logo, a drawing, or a small picture.
+// A bot has a face: one of ours, or a small picture. The rest has a logo, a drawing, or a small picture.
 var (
-	faceFormat = regexp.MustCompile(`^(face:[a-z]+:[a-z]+:[a-z]+|data:image/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+|[^\x00-\x7f]{0,8})$`)
+	faceFormat = regexp.MustCompile(`^(face:[a-z]+:[a-z]+:[a-z]+|data:image/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+)?$`)
 	iconFormat = regexp.MustCompile(`^(logo:[a-z0-9]{1,60}|glyph:[a-z0-9-]{1,40}|data:image/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+)?$`)
 )
 

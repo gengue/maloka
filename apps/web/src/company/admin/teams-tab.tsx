@@ -32,7 +32,7 @@ export function TeamsTab() {
             <li key={group.id} className="px-4 text-sm">
               <details>
                 <summary className="flex min-h-15 cursor-pointer items-center gap-3">
-                  <Tile icon={UsersIcon} name={group.name} hue={hueOf(group.name)} />
+                  <Tile icon={UsersIcon} hue={hueOf(group.name)} />
                   <span className="flex-1 font-medium">{group.name}</span>
                   <span className="text-muted-foreground">
                     {people(data.people.filter((one) => one.groups.includes(group.id)).length)}

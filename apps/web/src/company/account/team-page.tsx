@@ -42,12 +42,7 @@ export function TeamPage() {
 function Team({ id }: { id: number }) {
   const [space, reload] = useApi<Space>(`spaces/${id}`);
   const [adding, setAdding] = useState<string[]>([]);
-  if (!space)
-    return (
-      <Page title="Team space" icon={UsersIcon}>
-        {null}
-      </Page>
-    );
+  if (!space) return <Page title="Team space" icon={UsersIcon} />;
   const owner = space.role === "owner";
   const set = (email: string, role: Role | "") =>
     api(`spaces/${id}/members`, "PUT", { email, role });

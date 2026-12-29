@@ -362,7 +362,7 @@ function AdminParts() {
                   className="h-auto gap-3 py-1.5"
                   render={<Link to="/admin" hash={id} data-goes />}
                 >
-                  <Tile icon={icon} name={part} hue={hue} className="size-8" />
+                  <Tile icon={icon} hue={hue} className="size-8" />
                   <span className="flex-1 truncate font-medium text-sidebar-foreground">
                     {part}
                   </span>
@@ -464,7 +464,7 @@ function Main({ pathname }: { pathname: string }) {
   const environmentId = usePrimaryEnvironmentId();
   const threads = useVisibleThreadShells().filter((thread) => thread.archivedAt === null);
   const opening = useRef(false);
-  const main = threads.find((thread) => thread.id.startsWith("main-"));
+  const main = threads.find((thread) => isMain(thread.id));
   const open = async () => {
     if (environmentId === null || opening.current) return;
     opening.current = true;

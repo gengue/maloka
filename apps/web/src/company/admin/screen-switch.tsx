@@ -1,14 +1,9 @@
 import { Switch } from "../../components/ui/switch";
 import type { Person } from "../shared/api";
+import type { Act } from "./people";
 
 /** An administrator's switch for someone's screen. */
-export function ScreenSwitch({
-  person,
-  act,
-}: {
-  person: Person;
-  act: (path: string, method: string, body?: unknown) => Promise<void>;
-}) {
+export function ScreenSwitch({ person, act }: { person: Person; act: Act }) {
   if (person.space) return null;
   return (
     <label className="flex cursor-pointer items-center gap-3">

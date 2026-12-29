@@ -2,8 +2,8 @@ import { LoaderCircleIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { api, type Person, type Server } from "../shared/api";
-import { Choice, failed, useApi, useEvery } from "../shared/parts";
+import type { Person, Server } from "../shared/api";
+import { Choice, useApi, useEvery } from "../shared/parts";
 import type { Act } from "./people";
 
 export function PersonServer({ person, act }: { person: Person; act: Act }) {
@@ -15,36 +15,16 @@ export function PersonServer({ person, act }: { person: Person; act: Act }) {
   };
   useEvery(3, refresh);
   if (!servers || servers.length < 2) return null;
-  const change = async (server?: number) => {
-    if (
-      server !== undefined &&
-      (server === person.serverId ||
-        !servers.some((one) => one.id === server && one.state === "on"))
-    )
-      return;
-    if (
-      server !== undefined &&
-      !confirm(
-        "Their files go with them. It starts when their assistant has nothing to do, and they cannot use it for a few minutes.",
-      )
-    )
-      return;
-    await send(
-      server === undefined ? "DELETE" : "POST",
-      server === undefined ? undefined : { server },
-    );
-  };
-  const send = async (method: "POST" | "DELETE", body?: object) => {
+  const send = (method: "POST" | "DELETE", body?: object) => {
     setBusy(true);
-    try {
-      await api(`admin/people/${person.id}/move`, method, body);
-      await refresh();
-    } catch (error) {
-      failed(error);
-    } finally {
-      setBusy(false);
-    }
+    void act(`people/${person.id}/move`, method, body).finally(() => setBusy(false));
   };
+  const move = (server: number) =>
+    server !== person.serverId &&
+    confirm(
+      "Their files go with them. It starts when their assistant has nothing to do, and they cannot use it for a few minutes.",
+    ) &&
+    send("POST", { server });
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center justify-between gap-3">
@@ -58,7 +38,7 @@ export function PersonServer({ person, act }: { person: Person; act: Act }) {
               ...(person.serverId === 0 ? [["0", "None yet", true] as const] : []),
               ...servers.map((one) => [String(one.id), one.name, one.state !== "on"] as const),
             ]}
-            onChange={(id) => void change(Number(id))}
+            onChange={(id) => move(Number(id))}
           />
         </div>
       </div>
@@ -76,7 +56,7 @@ export function PersonServer({ person, act }: { person: Person; act: Act }) {
             variant="ghost"
             disabled={busy}
             aria-label="Stop move"
-            onClick={() => void change()}
+            onClick={() => send("DELETE")}
           >
             <XIcon />
           </Button>
@@ -97,7 +77,7 @@ export function PersonServer({ person, act }: { person: Person; act: Act }) {
           onClick={() =>
             confirm(
               "Their server does not answer. This gives them an assistant on another one without any files or chats. Only do it if their server is lost and there is no copy. If it comes back, their old files are still on it.",
-            ) && void send("POST", { empty: true })
+            ) && send("POST", { empty: true })
           }
         >
           Start with empty files

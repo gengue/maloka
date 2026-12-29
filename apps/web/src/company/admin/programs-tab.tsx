@@ -25,7 +25,6 @@ import {
 import { day } from "../shared/format";
 import { Look } from "../shared/look";
 import {
-  Choice,
   count,
   done,
   Empty,
@@ -34,10 +33,11 @@ import {
   List,
   NotConnected,
   PickFiles,
+  Question,
   Row,
   useApi,
 } from "../shared/parts";
-import { ACCESS, Callback, Step } from "./connectors-tab";
+import { ACCESS, Callback, SignInApp, Steps } from "./connectors-tab";
 
 /** The files of a program, and what else the server has to know. */
 type Source = { address: string; key: string; seen?: string };
@@ -378,15 +378,12 @@ function NewProgram({
             </Labeled>
             {found.defined ? null : (
               <>
-                <div className="flex flex-col gap-1.5 text-sm">
-                  <span className="font-medium">How do people connect?</span>
-                  <Choice
-                    label="How do people connect?"
-                    value={value.access}
-                    options={accesses}
-                    onChange={(access) => set({ access: access as Access })}
-                  />
-                </div>
+                <Question
+                  label="How do people connect?"
+                  value={value.access}
+                  options={accesses}
+                  onChange={(access) => set({ access: access as Access })}
+                />
                 {value.access === "open" ? null : (
                   <>
                     <Labeled label="Variable it reads its key from">
@@ -424,13 +421,7 @@ function NewProgram({
             {signsIn(value.access) ? (
               <>
                 {steps.length > 0 ? (
-                  <ol className="list-decimal space-y-2 pl-5 text-sm">
-                    {steps.map((step) => (
-                      <li key={step}>
-                        <Step text={step} />
-                      </li>
-                    ))}
-                  </ol>
+                  <Steps steps={steps} />
                 ) : (
                   <>
                     <p className="text-sm">
@@ -439,40 +430,19 @@ function NewProgram({
                     <Callback />
                   </>
                 )}
-                <Labeled label="Client ID">
-                  <Input
-                    required
-                    value={value.entry.clientId ?? ""}
-                    onChange={(event) =>
-                      set({ entry: { ...value.entry, clientId: event.target.value } })
-                    }
-                  />
-                </Labeled>
-                <Labeled label="Client secret">
-                  <Input
-                    type="password"
-                    autoComplete="off"
-                    value={value.entry.clientSecret ?? ""}
-                    onChange={(event) =>
-                      set({ entry: { ...value.entry, clientSecret: event.target.value } })
-                    }
-                  />
-                </Labeled>
+                <SignInApp entry={value.entry} onChange={(entry) => set({ entry })} />
               </>
             ) : null}
             {groups.length > 0 ? (
-              <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-medium">Who gets it?</span>
-                <Choice
-                  label="Who gets it?"
-                  value={String(value.groupId ?? "")}
-                  options={[
-                    ["", "Everyone"],
-                    ...groups.map((group) => [String(group.id), group.name] as const),
-                  ]}
-                  onChange={(id) => set({ groupId: id === "" ? null : Number(id) })}
-                />
-              </div>
+              <Question
+                label="Who gets it?"
+                value={String(value.groupId ?? "")}
+                options={[
+                  ["", "Everyone"],
+                  ...groups.map((group) => [String(group.id), group.name] as const),
+                ]}
+                onChange={(id) => set({ groupId: id === "" ? null : Number(id) })}
+              />
             ) : null}
             {found.defined && value.access !== "open" ? (
               <details className="text-muted-foreground text-xs">

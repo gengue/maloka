@@ -21,6 +21,7 @@ import {
   type Known,
   type People,
   Refused,
+  type SignInAt,
 } from "../shared/api";
 import { Look } from "../shared/look";
 import {
@@ -33,6 +34,7 @@ import {
   List,
   Note,
   PickFiles,
+  Question,
   Row,
   Search,
   Section,
@@ -198,7 +200,7 @@ const Offers = ({ list, onPick }: { list: Known[]; onPick: (one: Known) => void 
       <li key={one.title}>
         <button
           type="button"
-          className="company-card company-lift flex h-full w-full cursor-pointer items-start gap-3.5 rounded-2xl border bg-card p-4 text-left focus-visible:outline-2 focus-visible:outline-ring"
+          className="company-lift flex h-full w-full cursor-pointer items-start gap-3.5 rounded-2xl border bg-card p-4 text-left focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => onPick(one)}
         >
           <Look icon={one.icon} name={one.title} fallback={PlugIcon} className="size-10" />
@@ -249,7 +251,6 @@ export function NewConnector({
     ...rest,
     about,
     url: ownAddress ? "" : siteOf(rest.url ?? ""),
-    header: rest.header || "Authorization",
   });
   const [on, setOn] = useState(parts.filter((one) => !one.off && !more).map((one) => one.title));
   /** The other system wants an application made by hand, so it knows who asks. */
@@ -260,9 +261,7 @@ export function NewConnector({
   const question = own ? "How do you connect?" : "How do people connect?";
   const possible = ([access]: [Access, string]) =>
     value.kind === "mcp" ||
-    (((access !== "account" && access !== "shared") ||
-      value.access === access ||
-      rest.access === access) &&
+    (((access !== "account" && access !== "shared") || rest.access === access) &&
       (value.kind !== "cli" || access !== "open"));
   const accesses = (own ? OWN_ACCESS : (Object.entries(ACCESS) as [Access, string][])).filter(
     possible,
@@ -330,15 +329,12 @@ export function NewConnector({
           />
         </Labeled>
       ) : null}
-      <div className="flex flex-col gap-1.5 text-sm">
-        <span className="font-medium">{question}</span>
-        <Choice
-          label={question}
-          value={value.access}
-          options={accesses}
-          onChange={(access) => set({ access: access as Access })}
-        />
-      </div>
+      <Question
+        label={question}
+        value={value.access}
+        options={accesses}
+        onChange={(access) => set({ access: access as Access })}
+      />
       {value.kind !== "cli" && (value.access === "company" || value.access === "key") ? (
         <Labeled label="Header name">
           <Input
@@ -376,15 +372,7 @@ export function NewConnector({
             {about ? <DialogDescription>{about}</DialogDescription> : null}
           </DialogHeader>
           <DialogPanel>
-            {steps.length > 0 ? (
-              <ol className="list-decimal space-y-2 pl-5 text-sm">
-                {steps.map((step) => (
-                  <li key={step}>
-                    <Step text={step} />
-                  </li>
-                ))}
-              </ol>
-            ) : null}
+            {steps.length > 0 ? <Steps steps={steps} /> : null}
             {parts.length > 0 ? (
               <fieldset className="flex flex-col gap-2 text-sm">
                 <legend className="mb-1.5 font-medium">What to connect</legend>
@@ -437,25 +425,7 @@ export function NewConnector({
                     <Callback />
                   </>
                 )}
-                <Labeled label="Client ID">
-                  <Input
-                    required
-                    value={value.entry.clientId ?? ""}
-                    onChange={(event) =>
-                      set({ entry: { ...value.entry, clientId: event.target.value } })
-                    }
-                  />
-                </Labeled>
-                <Labeled label="Client secret">
-                  <Input
-                    type="password"
-                    autoComplete="off"
-                    value={value.entry.clientSecret ?? ""}
-                    onChange={(event) =>
-                      set({ entry: { ...value.entry, clientSecret: event.target.value } })
-                    }
-                  />
-                </Labeled>
+                <SignInApp entry={value.entry} onChange={(entry) => set({ entry })} />
               </>
             ) : null}
             {help && !more ? (
@@ -485,18 +455,15 @@ export function NewConnector({
               </p>
             ) : null}
             {groups.length > 0 && !more ? (
-              <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-medium">Who can see it?</span>
-                <Choice
-                  label="Who can see it?"
-                  value={String(value.groupId ?? "")}
-                  options={[
-                    ["", "Everyone"],
-                    ...groups.map((group) => [String(group.id), group.name] as const),
-                  ]}
-                  onChange={(id) => set({ groupId: id === "" ? null : Number(id) })}
-                />
-              </div>
+              <Question
+                label="Who can see it?"
+                value={String(value.groupId ?? "")}
+                options={[
+                  ["", "Everyone"],
+                  ...groups.map((group) => [String(group.id), group.name] as const),
+                ]}
+                onChange={(id) => set({ groupId: id === "" ? null : Number(id) })}
+              />
             ) : null}
           </DialogPanel>
           <DialogFooter>
@@ -523,7 +490,7 @@ export const Callback = () => (
 );
 
 /** A step, with its links to click and our address to copy. */
-export const Step = ({ text }: { text: string }) =>
+const Step = ({ text }: { text: string }) =>
   text.split(/(\{callback\}|https:\/\/\S+)/).map((piece) =>
     piece === "{callback}" ? (
       <Callback key={piece} />
@@ -541,6 +508,43 @@ export const Step = ({ text }: { text: string }) =>
       piece
     ),
   );
+
+export const Steps = ({ steps }: { steps: string[] }) => (
+  <ol className="list-decimal space-y-2 pl-5 text-sm">
+    {steps.map((step) => (
+      <li key={step}>
+        <Step text={step} />
+      </li>
+    ))}
+  </ol>
+);
+
+/** What the other system gave for the application made there. */
+export const SignInApp = ({
+  entry,
+  onChange,
+}: {
+  entry: SignInAt;
+  onChange: (entry: SignInAt) => void;
+}) => (
+  <>
+    <Labeled label="Client ID">
+      <Input
+        required
+        value={entry.clientId ?? ""}
+        onChange={(event) => onChange({ ...entry, clientId: event.target.value })}
+      />
+    </Labeled>
+    <Labeled label="Client secret">
+      <Input
+        type="password"
+        autoComplete="off"
+        value={entry.clientSecret ?? ""}
+        onChange={(event) => onChange({ ...entry, clientSecret: event.target.value })}
+      />
+    </Labeled>
+  </>
+);
 
 const CALLBACK = `${location.origin}/connected`;
 

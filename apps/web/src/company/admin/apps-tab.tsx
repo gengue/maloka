@@ -78,7 +78,7 @@ function AppRow({
     <li className="px-4 text-sm">
       <details>
         <summary className="flex min-h-15 cursor-pointer items-center gap-3">
-          <Tile icon={AppWindowIcon} name={app.title} hue={140} />
+          <Tile icon={AppWindowIcon} hue={140} />
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium">{app.title}</span>
             <span className="block truncate text-muted-foreground text-xs">

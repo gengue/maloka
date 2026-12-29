@@ -31,7 +31,7 @@ const AddAccount = lazy(async () => {
   return { default: AddProviderInstanceDialog };
 });
 
-const OWN = { claudeAgent: "Claude", codex: "ChatGPT" } as const;
+const OWN = ["claudeAgent", "codex"] as const;
 
 /** One's own Claude and ChatGPT, for whoever pays for them already, and any other assistant T3 Code can run. */
 export function Subscriptions() {
@@ -42,7 +42,7 @@ export function Subscriptions() {
   const navigate = useNavigate();
   const m = useMessages();
   if (environmentId === null) return null;
-  const own = (Object.keys(OWN) as (keyof typeof OWN)[]).flatMap((driver) => {
+  const own = OWN.flatMap((driver) => {
     const provider = providers.find((one) => one.driver === driver && one.enabled);
     return provider ? [{ driver, provider }] : [];
   });

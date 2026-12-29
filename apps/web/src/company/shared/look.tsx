@@ -48,7 +48,6 @@ export function Look({
   return (
     <Tile
       icon={GLYPHS[icon.slice(6)] ?? fallback}
-      name={name}
       hue={hueOf(name)}
       {...(className ? { className } : {})}
     />
@@ -58,7 +57,7 @@ export function Look({
 /** What stands for something of the catalog, in a list. */
 export const ItemLook = ({ item }: { item: Content & { icon: string } }) =>
   item.kind === "bot" ? (
-    <Avatar icon={item.settings.icon} name={item.slug} className="size-9 text-3xl" />
+    <Avatar icon={item.settings.icon} name={item.slug} className="size-9" />
   ) : item.kind === "context" ? null : (
     <Look icon={item.icon} name={item.slug} />
   );

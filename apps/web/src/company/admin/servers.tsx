@@ -40,7 +40,7 @@ const STATES = {
   away: ["Away", "bg-destructive"],
   new: ["New", "bg-zinc-400"],
 } as const;
-const gb = (bytes: number) => `${Math.round(bytes / 2 ** 30)} GB`;
+export const gb = (bytes: number) => `${Math.round(bytes / 2 ** 30)} GB`;
 type Command = { id: number; command: string };
 type Teams = { groups: Group[] };
 

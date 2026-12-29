@@ -30,9 +30,9 @@ import { useEnvironmentQuery } from "../../state/query";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { api } from "../shared/api";
-import { projectFileResource, typed, WORK_FOLDER } from "./files";
+import { projectFileResource, typed } from "./files";
 import { address } from "../shared/format";
-import { me } from "../shared/me";
+import { me, WORK_FOLDER } from "../shared/me";
 import { done, Empty, failed, List, Page, PickFiles, Row, Tabs, Tile } from "../shared/parts";
 import { SharedList } from "./shared-list";
 import { share } from "./sharing";
@@ -61,6 +61,7 @@ export function FilesPage() {
     <Page
       title="Files"
       icon={FolderOpenIcon}
+      hue={232}
       about="Pages and apps the assistant made, and what you shared."
     >
       {tabs}
@@ -310,5 +311,5 @@ const kindOf = (path: string): Look =>
 
 function FileTile({ path, folder }: { path: string; folder: boolean }) {
   const [icon, hue] = folder ? ([FolderIcon, 232] as const) : kindOf(path);
-  return <Tile icon={icon} name={path} hue={hue} />;
+  return <Tile icon={icon} hue={hue} />;
 }

@@ -10,12 +10,10 @@ import { done, failed, families, List, NotConnected, Row, Section, useApi } from
 
 /** Integrations of this account, and the company's that need something from it. */
 export function Connections({
-  title = "Connections",
   words = "",
   only = "needed",
   adds = true,
 }: {
-  title?: string;
   /** Only those with this in them. */
   words?: string;
   /** Those that need something from this account, all of them, or those that work already. */
@@ -52,7 +50,7 @@ export function Connections({
   const signIn = (id: number) =>
     location.assign(`/company/connectors/${id}/sign-in${space === null ? "" : `?space=${space}`}`);
   return (
-    <Section title={title} about="The assistant uses them with your permissions.">
+    <Section title="Connections" about="The assistant uses them with your permissions.">
       <NotConnected />
       {shown.length > 0 ? (
         <List>

@@ -58,7 +58,7 @@ export function FilesTab() {
         <List>
           {some.map((file) => (
             <Row key={file.path}>
-              <Tile icon={FileTextIcon} name={file.path} hue={200} />
+              <Tile icon={FileTextIcon} hue={200} />
               <a
                 className="min-w-0 flex-1 truncate hover:underline"
                 href={`/company/files/${address(file.path)}`}

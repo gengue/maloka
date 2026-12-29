@@ -23,9 +23,9 @@ import { useNewChat } from "./simple-sidebar";
 
 const READ = "company:announcement";
 
-/** Above the box of a new chat: who is there to help, and what the company announces. */
 type Draft = { draftId: DraftId | null; activeProjectRef: ScopedProjectRef | null };
 
+/** Above the box of a new chat: who is there to help, and what the company announces. */
 export function SimpleHeadline(draft: Draft) {
   const hour = new Date(useNow()).getHours();
   const greeting =
@@ -57,7 +57,7 @@ function Crew() {
         className="cursor-pointer rounded-full transition-transform hover:-translate-y-1.5 focus-visible:outline-2 focus-visible:outline-ring"
         onClick={() => void chat(`$bot-${bot.slug} `).catch(failed)}
       >
-        <Avatar icon={bot.settings.icon} name={bot.slug} className="size-11 text-4xl sm:size-13" />
+        <Avatar icon={bot.settings.icon} name={bot.slug} className="size-11 sm:size-13" />
       </button>
     </Hint>
   );
@@ -104,10 +104,10 @@ export function Starters() {
           <Hint key={title} text={text}>
             <button
               type="button"
-              className="company-card company-lift flex cursor-pointer flex-col items-start gap-3 rounded-2xl border bg-card p-3.5 text-left font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring"
+              className="company-lift flex cursor-pointer flex-col items-start gap-3 rounded-2xl border bg-card p-3.5 text-left font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring"
               onClick={() => void chat(text).catch(failed)}
             >
-              <Tile icon={icon ?? SparklesIcon} name={title} hue={HUES[n % HUES.length]!} />
+              <Tile icon={icon ?? SparklesIcon} hue={HUES[n % HUES.length]!} />
               {title}
             </button>
           </Hint>
@@ -122,8 +122,8 @@ function Announcement() {
   const [read, setRead] = useState(() => localStorage.getItem(READ) === id);
   if (!text || read) return null;
   return (
-    <div className="company-card flex w-full items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-sm">
-      <Tile icon={MegaphoneIcon} name="Announcement" hue={52} />
+    <div className="flex w-full items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-sm">
+      <Tile icon={MegaphoneIcon} hue={52} />
       <p className="flex-1 whitespace-pre-wrap">{text}</p>
       <Button
         size="icon-xs"

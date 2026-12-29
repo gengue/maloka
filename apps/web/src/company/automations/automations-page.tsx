@@ -63,9 +63,7 @@ const MORNING: Schedule = { type: "fixed_time", timeOfDay: "09:00", weekdays: [1
 export function AutomationsPage() {
   const environmentId = usePrimaryEnvironmentId();
   return environmentId === null ? (
-    <Page title="Automations" icon={AlarmClockIcon}>
-      {null}
-    </Page>
+    <Page title="Automations" icon={AlarmClockIcon} hue={52} />
   ) : (
     <Automations environmentId={environmentId} />
   );
@@ -150,6 +148,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
     <Page
       title="Automations"
       icon={AlarmClockIcon}
+      hue={52}
       about="Tasks the assistant does on its own."
       actions={
         <Button
@@ -174,7 +173,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
           <List>
             {tasks.map((task) => (
               <Row key={task.id}>
-                <Tile icon={AlarmClockIcon} name="Automations" hue={hueOf(task.title)} />
+                <Tile icon={AlarmClockIcon} hue={hueOf(task.title)} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{task.title}</p>
                   <p className="text-muted-foreground text-xs">
