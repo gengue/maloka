@@ -6,7 +6,7 @@ A connection lets assistants use another system, such as Notion or Google Worksp
 
 ### Add one
 
-1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Asana, Atlassian, BigQuery, Box, Canva, ClickUp, Datadog, Dropbox, GitHub, GitLab, Google Workspace, Grafana, Grafana Cloud, HubSpot, Linear, Microsoft 365, Miro, monday.com, Notion, Outline, Salesforce, Sentry, Slack, Snowflake, Vercel and Zoom.
+1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Amplitude, Asana, Atlassian, BigQuery, Box, Calendly, Canva, ClickUp, Datadog, Dropbox, Fireflies, Front, GitHub, GitLab, Gong, Google Workspace, Grafana, Grafana Cloud, HubSpot, Klaviyo, Linear, Mailchimp, Microsoft 365, Miro, Mixpanel, monday.com, Notion, Outline, PagerDuty, PostHog, Salesforce, Sentry, Slack, Smartsheet, Snowflake, Todoist, Typeform, Vercel and Zoom.
 2. Follow the steps in the form. Some systems want an app made there first: copy the **Redirect address** from the form, and paste the app's **Client ID** and **Client secret** back into it.
 3. Under **Who can see it?** choose everyone or one team, then **Add**.
 4. If each person signs in, tell them to do it in **Marketplace** or in **Settings**, **Connections**. The list under **In use** shows how many have connected.
@@ -37,11 +37,20 @@ About some of them:
 - **Sentry** asks each person what to allow when they sign in. At first it marks reading and Seer, Sentry's own AI, which spends your company's Seer credit. People can also allow changes there.
 - **Vercel** can do there what the person can: change projects, deploy, change settings and buy domains, which costs money. We found no way to ask it only for reading, so what limits it is the person's role in Vercel.
   Vercel has to be able to read this site from the internet.
-- **Snowflake** has the tools that you put in its MCP server. The one for SQL only reads unless you change that, but agents and your own procedures can do what the role allows. Snowflake charges for the use, such as
-  the warehouse and the tokens of its agents.
+- **Snowflake** has the tools that you put in its MCP server. The one for SQL only reads unless you change that, and agents work with the person's role. A stored procedure
+  normally [runs with the rights of its owner](https://docs.snowflake.com/en/developer-guide/stored-procedure/stored-procedures-rights), so it can change data that the person's role cannot. Look at what it does and whose rights it has before you offer one, also
+  through an agent. Snowflake charges for the use, such as the warehouse and the tokens of its agents.
 - **Canva** can create and edit designs, and some of that uses the person's Canva credits. It does not ask to upload pictures, write comments or change folders, so tools for that may fail.
   On plans other than Enterprise, try it with a second person before you announce it.
 - **Dropbox** is a beta and only asks to read. When 50 people have connected to your app there, Dropbox has to approve it within two weeks, or no more can connect.
+- **Amplitude**, **Calendly**, **Klaviyo**, **Mailchimp**, **PagerDuty**, **PostHog** and **Typeform** are set to ask only for reading. Some tools of PostHog use its own AI, which PostHog may charge for.
+- **Front** does what you allow in the app that you make there. If you choose send, assistants can send messages to your customers.
+- **Gong** is asked only for reading, but it can also run your company's Gong agents, and those can change data in Gong or in your CRM. Questions, summaries and agents use your company's Gong credits.
+- **Smartsheet** can also change and delete, because each person's token can do all that the person can do there. Its administrators can set how long a token lasts.
+- **Fireflies** can also rename and move meetings, change who can see them, and share them with any email address.
+- **Mixpanel** can also change data, such as the descriptions of events. We ask only for the permissions that Mixpanel calls mandatory.
+- **Todoist** can also add and change tasks. Each person can choose **Read-only** when they sign in.
+- **Klaviyo**, **PostHog**, **Todoist** and **Typeform** read who we are from this server when people sign in. That fails if it is only inside your network.
 - **Grafana Cloud** only reads, and people sign in.
 - **Grafana** is for one on your own servers. It needs [Grafana's MCP server](https://github.com/grafana/mcp-grafana) next to it, and each person adds the token of a service account
   as their key. Give it an https address that this server can reach. This is how to run it so that it only reads and never works without a person's key:

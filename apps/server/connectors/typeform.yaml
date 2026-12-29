@@ -1,0 +1,13 @@
+name: Typeform
+about: Read forms, their responses and how they perform
+kind: mcp
+address: https://api.typeform.com/mcp
+self-hosted: true # some companies' data is in Europe, at two other addresses
+sign-in: account
+help: https://www.typeform.com/developers/mcp/core-concepts/
+oauth:
+  # Its server names 22, also to change forms, contacts and automations.
+  scopes: ["accounts:read", "workspaces:read", "forms:read", "responses:read", "insights:read"]
+steps:
+  - Typeform reads who we are from this server, so it has to be reachable from the internet, with https.
+  - If your Typeform account is hosted in the EU, change the address below to https://api.eu.typeform.com/mcp or https://api.typeform.eu/mcp. Typeform tells you which one is yours.
