@@ -89,6 +89,8 @@ func connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	if _, set := config.ConnConfig.RuntimeParams["jit"]; !set {
 		config.ConnConfig.RuntimeParams["jit"] = "off"
 	}
+	// Renewing a sign-in holds a connection while the other service answers. pgx's own limit is 4 on a small machine.
+	config.MaxConns = max(config.MaxConns, 20)
 	return pgxpool.NewWithConfig(ctx, config)
 }
 

@@ -144,8 +144,12 @@ func TestDatabaseWithoutJIT(t *testing.T) {
 	if sim == "" {
 		t.Skip("needs INTEG_DB and INTEG_SIM")
 	}
+	pool := newApp(t.Context(), t.TempDir()).pool
+	if most := pool.Config().MaxConns; most < 20 {
+		t.Errorf("the pool stops at %d connections", most)
+	}
 	var jit string
-	if err := newApp(t.Context(), t.TempDir()).pool.QueryRow(t.Context(), "show jit").Scan(&jit); err != nil || jit != "off" {
+	if err := pool.QueryRow(t.Context(), "show jit").Scan(&jit); err != nil || jit != "off" {
 		t.Errorf("jit is %q: %v", jit, err)
 	}
 }
