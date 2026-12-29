@@ -139,42 +139,55 @@ func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusForbidden, "This app is not allowed to use AI")
 		return
 	}
-	var provider Provider // from here on this one, even if another one is chosen meanwhile
-	var err error
-	if p.alone || app != nil {
-		provider, err = p.modelProvider(r.Context(), p.q)
-	} else {
-		provider, err = p.providerFor(r.Context(), user.ID)
-	}
+	provider, err := p.modelProvider(r.Context(), p.q) // from here on this one, even if another one is chosen meanwhile
 	if err != nil {
 		log.Println("models:", err)
 		refuse(w, http.StatusInternalServerError, "Try again")
 		return
 	}
-	models, more, err := p.allowedOf(r.Context(), provider, user.ID)
-	if err != nil {
-		log.Println("models:", err)
-		refuse(w, http.StatusInternalServerError, "Try again")
-		return
+	providers := []Provider{provider}
+	isAssistant := !p.alone && app == nil
+	if isAssistant {
+		providers = append(providers, p.earlier.still(provider)...)
 	}
-	call, isCall := modelCalls[r.URL.Path]
-	how := modelCall{path: call}
-	if isCall {
-		isCall = provider.calls(call)
-	} else if !p.alone && app == nil { // assistants only
-		how, isCall = provider.nativeCall(r.URL.Path)
-	}
-	switch {
-	case r.Method == "GET" && (r.URL.Path == "/api/v1/models" || r.URL.Path == "/api/v1/models/user"):
-		if p.alone { // an assistant would offer them for its chats
-			models = slices.Concat(models, more)
+	ways := []way{}
+	for i, one := range providers {
+		models, more, err := p.allowedOf(r.Context(), one, user.ID)
+		if err != nil {
+			log.Println("models:", err)
+			refuse(w, http.StatusInternalServerError, "Try again")
+			return
 		}
-		p.models(w, r, provider, models)
-	case r.Method == "POST" && isCall:
-		p.call(w, r, user, app, provider, slices.Concat(models, more), how)
-	default:
-		refuse(w, http.StatusNotFound, "Not available")
+		if i == 0 && r.Method == "GET" && (r.URL.Path == "/api/v1/models" || r.URL.Path == "/api/v1/models/user") {
+			if p.alone { // an assistant would offer them for its chats
+				models = slices.Concat(models, more)
+			}
+			p.models(w, r, one, models)
+			return
+		}
+		call, isCall := modelCalls[r.URL.Path]
+		how := modelCall{path: call}
+		if isCall {
+			isCall = one.calls(call)
+		} else if isAssistant {
+			how, isCall = one.nativeCall(r.URL.Path)
+		}
+		if isCall {
+			ways = append(ways, way{one, how, slices.Concat(models, more)})
+		}
 	}
+	if r.Method != "POST" || len(ways) == 0 {
+		refuse(w, http.StatusNotFound, "Not available")
+		return
+	}
+	p.call(w, r, user, app, ways)
+}
+
+// way is how a call can be made: whom to ask, in which language and for which models.
+type way struct {
+	provider Provider
+	how      modelCall
+	allowed  []string
 }
 
 func refuse(w http.ResponseWriter, status int, message string) {
@@ -274,8 +287,8 @@ func (a *App) knownModels(ctx context.Context, p Provider) []model {
 
 // catalogueOf keeps apart the list of the provider that was changed, or both would take each other's place while it is still in use.
 func (a *App) catalogueOf(p Provider) *catalogue {
-	if old := a.before.Load(); old != nil && old.Provider == p {
-		return &old.offers
+	if old := a.earlier.of(p); old != nil {
+		return old
 	}
 	return &a.catalogue
 }
@@ -348,28 +361,30 @@ func readModels(ctx context.Context, p Provider) ([]model, error) {
 	return list, nil
 }
 
-func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, app *db.ProgramRow, provider Provider, allowed []string, how modelCall) {
+func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, app *db.ProgramRow, ways []way) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
 	if err != nil {
 		refuse(w, http.StatusRequestEntityTooLarge, "The request is too large")
 		return
 	}
 	var body map[string]json.RawMessage
-	model := how.model
+	model := ways[0].how.model // Gemini's
 	if json.Unmarshal(raw, &body) != nil || body == nil || model == "" && json.Unmarshal(body["model"], &model) != nil {
 		refuse(w, http.StatusBadRequest, "The request is not valid")
 		return
 	}
+	at := slices.IndexFunc(ways, func(one way) bool { return slices.Contains(one.allowed, model) })
+	if at < 0 {
+		refuse(w, http.StatusForbidden, "This model is not allowed")
+		return
+	}
+	provider, how := ways[at].provider, ways[at].how
 	if provider.Kind == openRouter {
 		// Both name further models, which would go around the list.
 		delete(body, "models")
 		delete(body, "preset")
 	} else if err := provider.clean(how.speaks, raw, body); err != nil {
 		refuse(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if !slices.Contains(allowed, model) {
-		refuse(w, http.StatusForbidden, "This model is not allowed")
 		return
 	}
 	about, err := p.priced(r.Context(), provider, model)

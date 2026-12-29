@@ -87,6 +87,8 @@ func TestCostOfDirectProviders(t *testing.T) {
 			30 + 100 + 6*12.5 + 4*20 + 700, true},
 		"gemini, with sound": {contents, false, `{"usageMetadata":{"promptTokenCount":100,"promptTokensDetails":[{"modality":"TEXT","tokenCount":60},{"modality":"AUDIO","tokenCount":40}],"candidatesTokenCount":1}}`,
 			100*10 + 40*5 + 100, true},
+		"gemini, with sound from the cache": {contents, false, `{"usageMetadata":{"promptTokenCount":100,"cachedContentTokenCount":40,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":40}],"cacheTokensDetails":[{"modality":"AUDIO","tokenCount":40}]}}`,
+			60*10 + 40*1.5, true},
 		"anthropic, cut short": {messages, true, "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n", 0, false},
 		"openai": {responses, true, "data: {\"type\":\"response.created\",\"response\":{\"usage\":null}}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":100,\"input_tokens_details\":{\"cached_tokens\":60,\"cache_write_tokens\":30,\"cache_write_tokens_details\":{\"ttl_12h_tokens\":10}},\"output_tokens\":2}}}\n\n",
 			10*10 + 60 + 20*12.5 + 10*25 + 200, true},
@@ -175,7 +177,7 @@ func TestChangeProvider(t *testing.T) {
 		}
 	}))
 	defer provider.Close()
-	a.envs.Models = []string{"one"}
+	a.envs.Models = []string{"one", "routed"}
 	a.AnthropicURL, a.ModelsDevURL, a.OpenRouterURL = provider.URL, provider.URL, provider.URL
 	change := func(body string) (int, string) {
 		w := httptest.NewRecorder()
@@ -233,13 +235,11 @@ func TestChangeProvider(t *testing.T) {
 	}
 	// An assistant that was in the middle of something goes on with the provider it knows. Another key of the same one ends that.
 	a.pool.Exec(ctx, "truncate usage")
-	a.envs.of(admin.ID).stale.Store(true)
-	if code, said := call("/api/v1/chat/completions", `{"model":"one","messages":[]}`); code != http.StatusOK || !asked("/api/v1/chat/completions Bearer test") {
+	if code, said := call("/api/v1/chat/completions", `{"model":"routed","messages":[]}`); code != http.StatusOK || !asked("/api/v1/chat/completions Bearer test") {
 		t.Error("in the middle:", code, said)
 	}
-	a.envs.of(admin.ID).stale.Store(false)
 	if call("/api/v1/chat/completions", `{"model":"one","messages":[]}`); !asked("/v1/chat/completions Bearer good") {
-		t.Error("after it: still the earlier one")
+		t.Error("the one of now does not come first")
 	}
 	a.pool.Exec(ctx, "truncate usage")
 	if code, said := call("/api/v1/messages", `{"model":"one","messages":[{"role":"user","content":"x"}]}`); code != http.StatusOK {
@@ -251,7 +251,7 @@ func TestChangeProvider(t *testing.T) {
 	if usd := spent(); usd != 5 {
 		t.Error("cost:", usd)
 	}
-	for path, want := range map[string]int{"/api/v1/responses": http.StatusNotFound, "/api/v1/rerank": http.StatusNotFound, "/api/v1/embeddings": http.StatusNotFound, "/api/v1/messages": http.StatusForbidden, "/api/v1/chat/completions": http.StatusForbidden} {
+	for path, want := range map[string]int{"/api/v1/responses": http.StatusNotFound, "/api/v1/rerank": http.StatusForbidden, "/api/v1/embeddings": http.StatusForbidden, "/api/v1/messages": http.StatusForbidden, "/api/v1/chat/completions": http.StatusForbidden} {
 		if code, said := call(path, `{"model":"old"}`); code != want {
 			t.Error(path, code, said)
 		}

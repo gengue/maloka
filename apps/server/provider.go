@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -53,20 +54,47 @@ type savedProvider struct {
 
 const aboutProvider = "provider"
 
-// before is the provider until a moment ago. An assistant that was working goes on with it until it can start again: it only knows
-// that one's models and language. The key goes when the hour does.
-type before struct {
+// earlier are the providers until a moment ago. An assistant that was working goes on with the one it knows until it starts again: it
+// has no other models and speaks no other language. Their keys go when the hour does.
+type earlier struct {
+	mu   sync.Mutex
+	list []*earlierOne
+}
+
+type earlierOne struct {
 	Provider
 	until  time.Time
 	offers catalogue
 }
 
-// providerFor is the provider for a call of someone's assistant.
-func (a *App) providerFor(ctx context.Context, id int64) (Provider, error) {
-	if old := a.before.Load(); old != nil && time.Now().Before(old.until) && a.envs.of(id).stale.Load() {
-		return old.Provider, nil
+// change keeps the one that was, and forgets those that have the kind of the new one: their key may be known to someone. With nobody,
+// the company stops paying at once.
+func (e *earlier) change(was, now Provider) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.list = slices.DeleteFunc(e.list, func(one *earlierOne) bool { return one.Kind == now.Kind || one.Kind == was.Kind || now.Kind == nobody })
+	if was.Kind != now.Kind && now.Kind != nobody && was.Kind != nobody {
+		e.list = append(e.list, &earlierOne{Provider: was, until: time.Now().Add(time.Hour)})
 	}
-	return a.modelProvider(ctx, a.q)
+}
+
+func (e *earlier) still(now Provider) (out []Provider) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.list = slices.DeleteFunc(e.list, func(one *earlierOne) bool { return time.Now().After(one.until) || one.Kind == now.Kind })
+	for _, one := range e.list {
+		out = append(out, one.Provider)
+	}
+	return out
+}
+
+func (e *earlier) of(p Provider) *catalogue {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if at := slices.IndexFunc(e.list, func(one *earlierOne) bool { return one.Provider == p }); at >= 0 {
+		return &e.list[at].offers
+	}
+	return nil
 }
 
 func (c Config) modelProvider(ctx context.Context, q *db.Queries) (Provider, error) {
@@ -655,11 +683,7 @@ func (a *App) changeProvider(w http.ResponseWriter, r *http.Request, user db.Use
 	}); err != nil {
 		return err
 	}
-	if was.Kind != p.Kind { // with another key of the same one, the old key may be known to someone
-		a.before.Store(&before{Provider: was, until: time.Now().Add(time.Hour)})
-	} else {
-		a.before.Store(nil)
-	}
+	a.earlier.change(was, p)
 	if err := a.modelsChanged(ctx); err != nil {
 		return err
 	}

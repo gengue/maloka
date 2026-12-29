@@ -339,17 +339,30 @@ type tokens struct {
 		Hour int64 `json:"ephemeral_1h_input_tokens"`
 	} `json:"cache_creation"`
 
-	Asked   int64 `json:"promptTokenCount"`
-	Tools   int64 `json:"toolUsePromptTokenCount"`
-	Cached  int64 `json:"cachedContentTokenCount"`
-	AskedOf []struct {
-		Modality string
-		Count    int64 `json:"tokenCount"`
-	} `json:"promptTokensDetails"`
+	Asked    int64 `json:"promptTokenCount"`
+	Tools    int64 `json:"toolUsePromptTokenCount"`
+	Cached   int64 `json:"cachedContentTokenCount"`
+	AskedOf  kinds `json:"promptTokensDetails"`
+	CachedOf kinds `json:"cacheTokensDetails"`
 	Said     int64 `json:"candidatesTokenCount"`
 	Thoughts int64 `json:"thoughtsTokenCount"`
 
 	Cost *float64 `json:"cost"` // of some gateways
+}
+
+// kinds are how many tokens were of each kind, as Gemini says it.
+type kinds []struct {
+	Modality string
+	Count    int64 `json:"tokenCount"`
+}
+
+func (k kinds) audio() (n int64) {
+	for _, one := range k {
+		if one.Modality == "AUDIO" {
+			n += one.Count
+		}
+	}
+	return n
 }
 
 type split struct {
@@ -365,21 +378,16 @@ type split struct {
 type taken struct {
 	fresh, read, wrote, wroteLong, output int64
 	long                                  float64 // what the long part costs, times the price of the input
-	audio                                 int64   // of what went in: it is also in one of the others
+	audio, audioRead                      int64   // of what was fresh and of what was read: they are also there
 }
 
 func (t tokens) taken(speaks dialect) taken {
 	switch speaks {
 	case messages: // what it counts as input has nothing of the cache
-		return taken{t.Input, t.Read, t.Wrote - min(t.Made.Hour, t.Wrote), min(t.Made.Hour, t.Wrote), t.Output, 2, 0}
+		return taken{t.Input, t.Read, t.Wrote - min(t.Made.Hour, t.Wrote), min(t.Made.Hour, t.Wrote), t.Output, 2, 0, 0}
 	case contents:
-		audio := int64(0)
-		for _, part := range t.AskedOf {
-			if part.Modality == "AUDIO" {
-				audio += part.Count
-			}
-		}
-		return taken{fresh: max(0, t.Asked+t.Tools-t.Cached), read: t.Cached, output: t.Said + t.Thoughts, audio: audio}
+		read := t.CachedOf.audio()
+		return taken{fresh: max(0, t.Asked+t.Tools-t.Cached), read: t.Cached, output: t.Said + t.Thoughts, audio: max(0, t.AskedOf.audio()-read), audioRead: read}
 	}
 	all, out, of := t.Prompt, t.Completion, t.PromptOf
 	if speaks == responses {
@@ -389,7 +397,7 @@ func (t tokens) taken(speaks dialect) taken {
 		all = max(0, t.Total-out)
 	}
 	long := min(of.WroteOf.Long, of.Wrote)
-	return taken{max(0, all-of.Cached-of.Wrote), of.Cached, of.Wrote - long, long, out, 2.5, of.Audio}
+	return taken{max(0, all-of.Cached-of.Wrote), of.Cached, of.Wrote - long, long, out, 2.5, of.Audio, 0}
 }
 
 func (t taken) input() int64 { return t.fresh + t.read + t.wrote + t.wroteLong }
@@ -402,7 +410,11 @@ func (t taken) cost(all []rates) float64 {
 			at = r
 		}
 	}
-	return float64(t.fresh)*at.Input + float64(t.read)*at.Read + float64(t.wrote)*at.Write + float64(t.wroteLong)*at.Input*t.long + float64(t.output)*at.Output + float64(t.audio)*at.Audio
+	audio := float64(t.audio) * at.Audio
+	if at.Input > 0 { // from the cache it is as much cheaper as text is
+		audio += float64(t.audioRead) * at.Audio * at.Read / at.Input
+	}
+	return float64(t.fresh)*at.Input + float64(t.read)*at.Read + float64(t.wrote)*at.Write + float64(t.wroteLong)*at.Input*t.long + float64(t.output)*at.Output + audio
 }
 
 // meter reads an answer while it goes by, for what it took. A stream says it in parts: Anthropic what went in at the start and what

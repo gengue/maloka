@@ -81,11 +81,12 @@ select count(*) from users where role = 'owner' and disabled_at is null and id <
 select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen, coalesce(e.size, '') as size, (u.id in (select user_id from power_users))::bool as power,
   coalesce(e.server_id, 0)::bigint as server_id, coalesce((select m.to_server from moves m where m.user_id = u.id and m.moved_at is null and m.problem is null), 0)::bigint as moving_to,
   coalesce((select m.problem from moves m where m.user_id = u.id and m.started_at > now() - interval '1 day' order by m.id desc limit 1), '')::text as move_problem,
-  coalesce((select sum(usd) from usage where user_id = u.id and at >= date_trunc('month', now())), 0)::float8 as month_usd,
+  coalesce(s.usd, 0)::float8 as month_usd,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id), '{}')::bigint[] as groups,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
   coalesce((select l.at from usage l where l.user_id = u.id order by l.at desc limit 1), 'epoch')::timestamptz as last_at
 from users u left join environments e on e.user_id = u.id
+  left join (select user_id, sum(usd) as usd from usage where at >= date_trunc('month', now()) group by user_id) s on s.user_id = u.id
 where not u.deleted
 order by u.space, u.email;
 
@@ -93,6 +94,9 @@ order by u.space, u.email;
 insert into environments (user_id) values ($1)
 on conflict (user_id) do update set user_id = excluded.user_id
 returning *;
+
+-- name: EnvironmentNow :one
+select * from environments where user_id = $1;
 
 -- name: Holder :one
 select sqlc.embed(u), e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null;

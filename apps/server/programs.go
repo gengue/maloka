@@ -459,11 +459,11 @@ func (p *Programs) sweep(ctx context.Context) error {
 		due := time.Since(env.failed) > programRetry
 		env.lock.Unlock()
 		if always && due {
-			looks.Go(func() {
+			go func() { // one that never answers would keep the others from being looked at
 				if _, err := p.Start(ctx, id); err != nil {
 					log.Printf("app %d: %v", id, err)
 				}
-			})
+			}()
 		}
 	}
 	looks.Wait()

@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 	_ "time/tzdata" // the image has none
@@ -40,7 +39,7 @@ type App struct {
 	reached     reached // people's computers that are on
 	profile     *Profile
 	catalogue   catalogue
-	before      atomic.Pointer[before] // the provider that was changed
+	earlier     earlier
 	renewals    singleflight.Group
 	icons       singleflight.Group                                                                    // one choice at a time for each item
 	hookTurns   sync.Map                                                                              // by account, a place for each hook's work at a time

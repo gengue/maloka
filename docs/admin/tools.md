@@ -172,7 +172,7 @@ Under **Provider**, **Change** says who answers. There is one at a time, and Mal
 With **Nobody**, what works in the company's name is off: chat apps, webhooks, emails that start a task, [API](../develop/api.md) keys, AI in apps, drafts of bots and skills, and learning from
 chats. Chats, automations at set times and the memory that people write go on, and memory is then found by its words only.
 
-When you change it, assistants finish what they are doing with the earlier provider, for an hour at most, and start again. With only another key of the same provider, the earlier key is not used any more. Chats go on with the first model of the new list, and so do automations that used one of the company's. The
+When you change it, assistants finish what they are doing with the earlier provider, for an hour at most, and start again. With only another key of the same provider, the earlier key is not used any more, and with **Nobody** what the company pays for stops at once. Chats go on with the first model of the new list, and so do automations that used one of the company's. The
 lists of [teams](people.md#teams) name models of one provider: a team with a list has none of the new ones until you choose them. Each provider's list is kept for when you go back.
 
 ### The list

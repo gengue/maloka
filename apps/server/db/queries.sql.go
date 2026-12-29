@@ -2195,6 +2195,28 @@ func (q *Queries) Environment(ctx context.Context, userID int64) (Environment, e
 	return i, err
 }
 
+const environmentNow = `-- name: EnvironmentNow :one
+select user_id, generation, keep_on, image, told, main, apps, screen, size, server_id from environments where user_id = $1
+`
+
+func (q *Queries) EnvironmentNow(ctx context.Context, userID int64) (Environment, error) {
+	row := q.db.QueryRow(ctx, environmentNow, userID)
+	var i Environment
+	err := row.Scan(
+		&i.UserID,
+		&i.Generation,
+		&i.KeepOn,
+		&i.Image,
+		&i.Told,
+		&i.Main,
+		&i.Apps,
+		&i.Screen,
+		&i.Size,
+		&i.ServerID,
+	)
+	return i, err
+}
+
 const extendSession = `-- name: ExtendSession :execrows
 update sessions set expires_at = $2 where token_hash = $1 and expires_at > now()
 `
@@ -4362,11 +4384,12 @@ const people = `-- name: People :many
 select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen, coalesce(e.size, '') as size, (u.id in (select user_id from power_users))::bool as power,
   coalesce(e.server_id, 0)::bigint as server_id, coalesce((select m.to_server from moves m where m.user_id = u.id and m.moved_at is null and m.problem is null), 0)::bigint as moving_to,
   coalesce((select m.problem from moves m where m.user_id = u.id and m.started_at > now() - interval '1 day' order by m.id desc limit 1), '')::text as move_problem,
-  coalesce((select sum(usd) from usage where user_id = u.id and at >= date_trunc('month', now())), 0)::float8 as month_usd,
+  coalesce(s.usd, 0)::float8 as month_usd,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id), '{}')::bigint[] as groups,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
   coalesce((select l.at from usage l where l.user_id = u.id order by l.at desc limit 1), 'epoch')::timestamptz as last_at
 from users u left join environments e on e.user_id = u.id
+  left join (select user_id, sum(usd) as usd from usage where at >= date_trunc('month', now()) group by user_id) s on s.user_id = u.id
 where not u.deleted
 order by u.space, u.email
 `

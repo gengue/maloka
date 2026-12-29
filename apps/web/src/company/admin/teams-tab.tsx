@@ -79,7 +79,10 @@ export function TeamsTab() {
                         const now = modelsOf(group);
                         const next = on ? [...now, model] : now.filter((one) => one !== model);
                         // An empty list allows all of them, also those added later.
-                        const all = data.models.every((one) => next.includes(one));
+                        // Not if some are of an earlier provider: they are for when the company goes back to it.
+                        const all =
+                          data.models.every((one) => next.includes(one)) &&
+                          group.models.every((one) => data.models.includes(one));
                         void act(`groups/${group.id}`, "PATCH", { models: all ? [] : next });
                       }}
                     />
