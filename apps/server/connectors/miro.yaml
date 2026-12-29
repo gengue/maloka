@@ -9,4 +9,4 @@ oauth:
   scopes: ["boards:read", "boards:write"]
 steps:
   - Only on Miro's Enterprise plan, an administrator has to turn it on first, in Admin settings, Apps and integrations, MCP. If only specific clients are allowed there, under Access control, they also add this one by the name of this product.
-  - When people sign in, they choose one team. The assistant sees only the boards of that team.
+  - When people sign in, they choose one team. The assistant sees only the boards of that team, unless your Enterprise settings for app data access allow others that the person can see.
