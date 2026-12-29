@@ -44,6 +44,7 @@ type App struct {
 	hookTurns   sync.Map                                                                              // by account, a place for each hook's work at a time
 	feedbackNow chan struct{}                                                                         // to look at once for what an app has to get
 	updates     sync.Mutex                                                                            // held while a program is changed for another version
+	spending    sync.Mutex                                                                            // held while a call to a model is written down against the limits
 	asks        func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
 	google      func(context.Context) (*oidc.Provider, error)                                         // who signs what Google Chat sends
 }
