@@ -39,6 +39,18 @@ export function useDevices() {
   );
 }
 
+/** Whether a place goes off with the app: this computer, and where the app started T3 Code over SSH. */
+export function useIsOfApp() {
+  const { entries } = useAtomValue(environmentCatalog.catalogValueAtom);
+  return (environment: EnvironmentId) => {
+    const target = entries.get(environment)?.target;
+    return (
+      target !== undefined &&
+      (isDesktopLocalConnectionTarget(target) || target._tag === "SshConnectionTarget")
+    );
+  };
+}
+
 /** The computer in front of the person, if this is the app. */
 export const useHere = (): EnvironmentId | null =>
   useAtomValue(
