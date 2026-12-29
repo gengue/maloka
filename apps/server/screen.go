@@ -14,6 +14,8 @@ import (
 
 	"platform/db"
 	"platform/internal/t3"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The assistant's screen: programs that are not made for the terminal, which the person can watch and take over. It is in
@@ -37,7 +39,10 @@ func (a *App) screenRoutes(m *http.ServeMux) {
 
 // imageOf is the image of someone's environment, and whether it comes with a screen.
 func (e *Environments) imageOf(ctx context.Context, user db.User) (image string, screen bool, err error) {
-	record, err := e.q.Environment(ctx, user.ID)
+	record, err := e.q.EnvironmentNow(ctx, user.ID) // GET /company/me asks each time, and Environment always writes
+	if errors.Is(err, pgx.ErrNoRows) {
+		record, err = e.q.Environment(ctx, user.ID)
+	}
 	if err != nil {
 		return "", false, err
 	}

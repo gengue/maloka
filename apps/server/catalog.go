@@ -135,6 +135,7 @@ func (a *App) waiting(ctx context.Context, user db.User) (n int, err error) {
 }
 
 // listCatalog: what is installed depends on the space the page is in, and what may be decided on the person.
+// With "brief", only the items, without texts, files and roles: each chat asks for the names and faces.
 func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) error {
 	ctx, who := r.Context(), person(r, user)
 	type item struct {
@@ -142,9 +143,25 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 		CanPublish bool   `json:"canPublish"`
 		Role       string `json:"role"`
 	}
-	rows, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID, Everything: edits(who)}) // also what belongs to groups they are not in
+	brief := r.URL.Query().Has("brief")
+	rows, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID, Everything: edits(who), Brief: brief}) // also what belongs to groups they are not in
 	if err != nil {
 		return err
+	}
+	if brief {
+		items := []item{}
+		for _, i := range rows {
+			can := false // only counts for the private bots they have: the menu of a chat asks no more
+			if i.Kind == "bot" && i.Private && i.Mine {
+				role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: i.ID, Person: who.ID})
+				if err != nil {
+					return err
+				}
+				can = publishes(who, role, db.CatalogItem{Private: true}, false)
+			}
+			items = append(items, item{CatalogForRow: i, CanPublish: can})
+		}
+		return reply(w, map[string]any{"items": items})
 	}
 	open, err := setting[bool](ctx, a.q, openMarket)
 	if err != nil {

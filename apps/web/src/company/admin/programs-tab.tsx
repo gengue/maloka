@@ -18,8 +18,8 @@ import {
   type Access,
   type Connector,
   type Group,
-  type People,
   Refused,
+  type Team,
   type UploadedProgram,
 } from "../shared/api";
 import { day } from "../shared/format";
@@ -55,7 +55,7 @@ const signsIn = (access: Access) => access === "account" || access === "shared";
 
 export function ProgramsTab() {
   const [connectors, reload] = useApi<Connector[]>("admin/connectors");
-  const [people] = useApi<People>("admin/people");
+  const [teams] = useApi<Team[]>("teams");
   const [adding, setAdding] = useState<{ from: Origin; found: UploadedProgram }>();
   const [asking, setAsking] = useState<Connector | true>();
   const [busy, setBusy] = useState(false);
@@ -143,7 +143,7 @@ export function ProgramsTab() {
                     {[
                       one.groupId === null
                         ? "Everyone"
-                        : `Only ${people?.groups.find((group) => group.id === one.groupId)?.name ?? "one team"}`,
+                        : `Only ${teams?.find((team) => team.id === one.groupId)?.name ?? "one team"}`,
                       ACCESS[one.access],
                       one.access === "account" || one.access === "key"
                         ? `${count(one.people)} connected`
@@ -217,7 +217,7 @@ export function ProgramsTab() {
       {adding ? (
         <NewProgram
           {...adding}
-          groups={people?.groups ?? []}
+          groups={teams ?? []}
           onClose={() => {
             setAdding(undefined);
             void reload();
@@ -311,7 +311,7 @@ function NewProgram({
 }: {
   from: Origin;
   found: UploadedProgram;
-  groups: Group[];
+  groups: Pick<Group, "id" | "name">[];
   onClose: () => void;
 }) {
   const [value, setValue] = useState({

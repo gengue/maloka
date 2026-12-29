@@ -747,24 +747,24 @@ func (q *Queries) AutomationCopies(ctx context.Context, userID int64) ([]Automat
 
 const catalogFor = `-- name: CatalogFor :many
 with every as (
-  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $1))
-    or i.id in (select p.item_id from item_people p where p.user_id = $1 or p.group_id in (select m.group_id from group_members m where m.user_id = $1)))::bool as theirs
+  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $2))
+    or i.id in (select p.item_id from item_people p where p.user_id = $2 or p.group_id in (select m.group_id from group_members m where m.user_id = $2)))::bool as theirs
   from catalog_items i
 ), seen as (
-  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, theirs from every where theirs or $2::bool and not private
+  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, theirs from every where theirs or $3::bool and not private
 ), chosen as (
-  select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = $1)
-    or s.id in (select c.item_id from automation_copies c where c.user_id = $1)
-    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))
+  select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = $2)
+    or s.id in (select c.item_id from automation_copies c where c.user_id = $2)
+    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $2 where p.given))
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
 select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
-  coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
+  coalesce(r.description, '')::text as description, (case when $1::bool then '' else coalesce(r.body, '') end)::text as body, (case when $1::bool then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
-  (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))::bool as given,
+  (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $2 where p.given))::bool as given,
   ((select count(*) from installs n where n.item_id = i.id) + (select count(distinct c.user_id) from automation_copies c where c.item_id = i.id))::bigint as people,
   (i.id in (select c.id from chosen c) or (i.theirs and i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine
 from seen i left join catalog_revisions r on r.id = i.current_revision
@@ -772,6 +772,7 @@ order by i.theirs desc, i.group_id nulls first, i.kind, i.slug
 `
 
 type CatalogForParams struct {
+	Brief      bool  `json:"brief"`
 	UserID     int64 `json:"userId"`
 	Everything bool  `json:"everything"`
 }
@@ -803,8 +804,9 @@ type CatalogForRow struct {
 
 // What the person sees. "mine": given to everyone, added by the person, or needed by something of theirs.
 // With "everything", also what is not for them ("theirs") and is not private, at the end.
+// With "brief", without the texts and files.
 func (q *Queries) CatalogFor(ctx context.Context, arg CatalogForParams) ([]CatalogForRow, error) {
-	rows, err := q.db.Query(ctx, catalogFor, arg.UserID, arg.Everything)
+	rows, err := q.db.Query(ctx, catalogFor, arg.Brief, arg.UserID, arg.Everything)
 	if err != nil {
 		return nil, err
 	}
@@ -2179,6 +2181,28 @@ returning user_id, generation, keep_on, image, told, main, apps, screen, size, s
 
 func (q *Queries) Environment(ctx context.Context, userID int64) (Environment, error) {
 	row := q.db.QueryRow(ctx, environment, userID)
+	var i Environment
+	err := row.Scan(
+		&i.UserID,
+		&i.Generation,
+		&i.KeepOn,
+		&i.Image,
+		&i.Told,
+		&i.Main,
+		&i.Apps,
+		&i.Screen,
+		&i.Size,
+		&i.ServerID,
+	)
+	return i, err
+}
+
+const environmentNow = `-- name: EnvironmentNow :one
+select user_id, generation, keep_on, image, told, main, apps, screen, size, server_id from environments where user_id = $1
+`
+
+func (q *Queries) EnvironmentNow(ctx context.Context, userID int64) (Environment, error) {
+	row := q.db.QueryRow(ctx, environmentNow, userID)
 	var i Environment
 	err := row.Scan(
 		&i.UserID,
@@ -4359,11 +4383,12 @@ const people = `-- name: People :many
 select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen, coalesce(e.size, '') as size, (u.id in (select user_id from power_users))::bool as power,
   coalesce(e.server_id, 0)::bigint as server_id, coalesce((select m.to_server from moves m where m.user_id = u.id and m.moved_at is null and m.problem is null), 0)::bigint as moving_to,
   coalesce((select m.problem from moves m where m.user_id = u.id and m.started_at > now() - interval '1 day' order by m.id desc limit 1), '')::text as move_problem,
-  coalesce((select sum(usd) from usage where user_id = u.id and at >= date_trunc('month', now())), 0)::float8 as month_usd,
+  coalesce(s.usd, 0)::float8 as month_usd,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id), '{}')::bigint[] as groups,
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
   coalesce((select l.at from usage l where l.user_id = u.id order by l.at desc limit 1), 'epoch')::timestamptz as last_at
 from users u left join environments e on e.user_id = u.id
+  left join (select user_id, sum(usd) as usd from usage where at >= date_trunc('month', now()) group by user_id) s on s.user_id = u.id
 where not u.deleted
 order by u.space, u.email
 `
