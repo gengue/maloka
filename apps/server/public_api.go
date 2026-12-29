@@ -132,7 +132,7 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request, account db.Use
 		q.Thread = numbered(a.Secret, "api-chat:"+once, account.ID)
 	}
 	if in.Bot != "" {
-		items, err := a.q.CatalogFor(r.Context(), account.ID)
+		items, err := a.q.CatalogFor(r.Context(), db.CatalogForParams{UserID: account.ID})
 		if err != nil {
 			return err
 		}
@@ -216,7 +216,7 @@ func (a *App) stopChat(w http.ResponseWriter, r *http.Request, account db.User) 
 
 // listBots are those that a message can go to.
 func (a *App) listBots(w http.ResponseWriter, r *http.Request, account db.User) error {
-	items, err := a.q.CatalogFor(r.Context(), account.ID)
+	items, err := a.q.CatalogFor(r.Context(), db.CatalogForParams{UserID: account.ID})
 	if err != nil {
 		return err
 	}

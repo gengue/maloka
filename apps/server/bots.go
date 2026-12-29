@@ -101,7 +101,7 @@ func listed(bots []db.CatalogForRow) (out string) {
 
 func (a *App) botsTool(w http.ResponseWriter, r *http.Request, account db.User) error {
 	bots := func() ([]db.CatalogForRow, error) {
-		items, err := a.q.CatalogFor(r.Context(), account.ID)
+		items, err := a.q.CatalogFor(r.Context(), db.CatalogForParams{UserID: account.ID})
 		return botsOf(items), err
 	}
 	return speakMCP(w, r, botsServer, func() ([]any, error) {

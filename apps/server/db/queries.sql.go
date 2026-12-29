@@ -583,94 +583,16 @@ func (q *Queries) Audit(ctx context.Context, arg AuditParams) ([]AuditRow, error
 	return items, nil
 }
 
-const catalog = `-- name: Catalog :many
-select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
-  coalesce(r.description, '')::text as description, coalesce(r.body, '')::text as body, coalesce(r.files, '{}')::jsonb as files,
-  coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
-  coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
-  coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
-  false::bool as given,
-  (select count(*) from installs n where n.item_id = i.id) as people, false::bool as mine
-from catalog_items i left join catalog_revisions r on r.id = i.current_revision where not i.private
-order by i.group_id nulls first, i.kind, i.slug
-`
-
-type CatalogRow struct {
-	ID          int64           `json:"id"`
-	GroupID     *int64          `json:"groupId"`
-	Kind        string          `json:"kind"`
-	Slug        string          `json:"slug"`
-	Everyone    bool            `json:"everyone"`
-	Private     bool            `json:"private"`
-	Verified    bool            `json:"verified"`
-	Icon        string          `json:"icon"`
-	Settings    json.RawMessage `json:"settings"`
-	Revision    int64           `json:"revision"`
-	Title       string          `json:"title"`
-	Description string          `json:"description"`
-	Body        string          `json:"body"`
-	Files       json.RawMessage `json:"files"`
-	Needs       []string        `json:"needs"`
-	Schedule    json.RawMessage `json:"schedule"`
-	Author      string          `json:"author"`
-	ChangedAt   time.Time       `json:"changedAt"`
-	Teams       []string        `json:"teams"`
-	Given       bool            `json:"given"`
-	People      int64           `json:"people"`
-	Mine        bool            `json:"mine"`
-}
-
-func (q *Queries) Catalog(ctx context.Context) ([]CatalogRow, error) {
-	rows, err := q.db.Query(ctx, catalog)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []CatalogRow{}
-	for rows.Next() {
-		var i CatalogRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.GroupID,
-			&i.Kind,
-			&i.Slug,
-			&i.Everyone,
-			&i.Private,
-			&i.Verified,
-			&i.Icon,
-			&i.Settings,
-			&i.Revision,
-			&i.Title,
-			&i.Description,
-			&i.Body,
-			&i.Files,
-			&i.Needs,
-			&i.Schedule,
-			&i.Author,
-			&i.ChangedAt,
-			&i.Teams,
-			&i.Given,
-			&i.People,
-			&i.Mine,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const catalogFor = `-- name: CatalogFor :many
-with seen as (
-  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified from catalog_items i where
-    not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $1))
-    or i.id in (select p.item_id from item_people p where p.user_id = $1 or p.group_id in (select m.group_id from group_members m where m.user_id = $1))
+with every as (
+  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $1))
+    or i.id in (select p.item_id from item_people p where p.user_id = $1 or p.group_id in (select m.group_id from group_members m where m.user_id = $1)))::bool as theirs
+  from catalog_items i
+), seen as (
+  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, theirs from every where theirs or $2::bool and not private
 ), chosen as (
-  select s.id, s.current_revision from seen s where s.everyone or s.id in (select n.item_id from installs n where n.user_id = $1)
-    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given)
+  select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = $1)
+    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
@@ -681,10 +603,15 @@ select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.ic
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
   (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))::bool as given,
   (select count(*) from installs n where n.item_id = i.id) as people,
-  (i.id in (select c.id from chosen c) or (i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine
+  (i.id in (select c.id from chosen c) or (i.theirs and i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine
 from seen i left join catalog_revisions r on r.id = i.current_revision
-order by i.group_id nulls first, i.kind, i.slug
+order by i.theirs desc, i.group_id nulls first, i.kind, i.slug
 `
+
+type CatalogForParams struct {
+	UserID     int64 `json:"userId"`
+	Everything bool  `json:"everything"`
+}
 
 type CatalogForRow struct {
 	ID          int64           `json:"id"`
@@ -712,8 +639,9 @@ type CatalogForRow struct {
 }
 
 // What the person sees. "mine": given to everyone, added by the person, or needed by something of theirs.
-func (q *Queries) CatalogFor(ctx context.Context, userID int64) ([]CatalogForRow, error) {
-	rows, err := q.db.Query(ctx, catalogFor, userID)
+// With "everything", also what is not for them ("theirs") and is not private, at the end.
+func (q *Queries) CatalogFor(ctx context.Context, arg CatalogForParams) ([]CatalogForRow, error) {
+	rows, err := q.db.Query(ctx, catalogFor, arg.UserID, arg.Everything)
 	if err != nil {
 		return nil, err
 	}
