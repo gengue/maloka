@@ -1,0 +1,14 @@
+name: Mailchimp
+about: Look up campaigns, audiences, contacts, reports and store sales
+kind: mcp
+address: https://mcp.mailchimp.com/mcp
+sign-in: account
+help: https://mailchimp.com/developer/mcp/guides/connect
+oauth:
+  # Its documentation only names registering.
+  register: true
+  # It has others to create, change, delete and send.
+  scopes: ["accounts:read", "audiences:read", "campaigns:read", "contacts:read", "content:read", "ecommerce:read", "reports:read", "segments:read"]
+steps:
+  - Nothing to prepare. Add it, and each person signs in with their own Mailchimp login. If they have several accounts, they choose one.
+  - Mailchimp then shows the permissions Read, Write and Send. Leave Write and Send off so that assistants only read. This has to be checked at every sign-in, because Mailchimp does not remember it.

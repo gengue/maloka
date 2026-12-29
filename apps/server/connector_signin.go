@@ -48,7 +48,8 @@ type Entry struct {
 	RevokeURL    string   `json:"revoke" yaml:"revoke"`
 	ClientID     string   `json:"clientId" yaml:"client-id"`
 	ClientSecret string   `json:"clientSecret" yaml:"-"`
-	Tenant       string   `json:"tenant" yaml:"-"` // of the company there, for {tenant} in the addresses
+	Tenant       string   `json:"tenant" yaml:"-"`                    // of the company there, for {tenant} in the addresses
+	Resource     string   `json:"resource,omitempty" yaml:"resource"` // what the server calls itself, if that is not its address
 	Scopes       []string `json:"scopes" yaml:"scopes"`
 	Register     bool     `json:"register,omitempty" yaml:"register"` // it says that it reads our document, but then refuses it
 
@@ -98,7 +99,7 @@ func (e Entry) inBraces() bool {
 	if x := e.Exchange; x != nil && inBraces(x.Address, x.Renew) {
 		return true
 	}
-	return inBraces(e.Issuer, e.AuthURL, e.TokenURL, e.RevokeURL)
+	return inBraces(e.Issuer, e.AuthURL, e.TokenURL, e.RevokeURL, e.Resource)
 }
 
 // Exchange is for a system where people sign in with an account of somewhere else, and that gives its own key for it. Both
@@ -136,9 +137,12 @@ func (a *App) whoWeAre(w http.ResponseWriter, _ *http.Request) {
 // findDoor follows the MCP rules (2026-07-28): the server says who signs people in. There we are the application made by
 // hand if there is one, or else our document, or else we register, which those rules keep only for older systems.
 func findDoor(ctx context.Context, client *http.Client, address, app, product string, by Entry) (Door, error) {
-	d := Door{Issuer: by.Issuer, Resource: address, Scopes: by.Scopes, ClientID: by.ClientID, ClientSecret: by.ClientSecret, Style: styleOf(by.ClientSecret, nil), Exchange: by.Exchange}
+	d := Door{Issuer: by.Issuer, Resource: cmp.Or(by.Resource, address), Scopes: by.Scopes, ClientID: by.ClientID, ClientSecret: by.ClientSecret, Style: styleOf(by.ClientSecret, nil), Exchange: by.Exchange}
 	if by.inBraces() {
 		return d, errTenant
+	}
+	if at, err := url.Parse(address); by.Resource != "" && (err != nil || !strings.HasPrefix(by.Resource, at.Scheme+"://"+at.Host+"/")) {
+		return d, errors.New("what it calls itself is on another site") // which would then get keys that are for that one
 	}
 	if by.AuthURL != "" && by.TokenURL != "" {
 		d.AuthURL, d.TokenURL, d.RevokeURL, d.Resource = by.AuthURL, by.TokenURL, by.RevokeURL, ""
@@ -160,7 +164,7 @@ func findDoor(ctx context.Context, client *http.Client, address, app, product st
 		return d, nil
 	}
 	if d.Issuer == "" {
-		if err := d.ask(ctx, client, address); err != nil {
+		if err := d.ask(ctx, client, address, by.Resource); err != nil {
 			return d, err
 		}
 	}
@@ -231,17 +235,22 @@ func companyClient(ctx context.Context, host string) *http.Client {
 	return &http.Client{Transport: way, Timeout: 30 * time.Second}
 }
 
-// ask learns from an MCP server who signs people in to it, and with which permissions.
-func (d *Door) ask(ctx context.Context, client *http.Client, address string) error {
+// ask learns from an MCP server who signs people in to it, and with which permissions if nobody chose them.
+func (d *Door) ask(ctx context.Context, client *http.Client, address, told string) error {
 	target, err := url.Parse(address)
 	if err != nil {
 		return err
 	}
+	chosen := len(d.Scopes) > 0
 	origin := target.Scheme + "://" + target.Host
+	name, site := address, origin // it may call itself either, unless we were told what
+	if told != "" {
+		name, site = told, told
+	}
 	d.Issuer = origin
 	rules, scope := announced(ctx, client, address)
-	for _, at := range [][2]string{{rules, address}, {origin + "/.well-known/oauth-protected-resource" + strings.TrimSuffix(target.Path, "/"), address},
-		{origin + "/.well-known/oauth-protected-resource", origin}, {rules, origin}} {
+	for _, at := range [][2]string{{rules, name}, {origin + "/.well-known/oauth-protected-resource" + strings.TrimSuffix(target.Path, "/"), name},
+		{origin + "/.well-known/oauth-protected-resource", site}, {rules, site}} {
 		if at[0] == "" {
 			continue
 		}
@@ -250,7 +259,7 @@ func (d *Door) ask(ctx context.Context, client *http.Client, address string) err
 			continue
 		}
 		d.Resource = about.Resource
-		if len(d.Scopes) == 0 {
+		if !chosen {
 			d.Scopes = about.ScopesSupported
 		}
 		if len(about.AuthorizationServers) > 0 {
@@ -258,7 +267,7 @@ func (d *Door) ask(ctx context.Context, client *http.Client, address string) err
 		}
 		break
 	}
-	if scope != "" {
+	if scope != "" && !chosen {
 		d.Scopes = strings.Fields(scope)
 	}
 	return nil

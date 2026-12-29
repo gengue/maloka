@@ -6,7 +6,7 @@ A connection lets assistants use another system, such as Notion or Google Worksp
 
 ### Add one
 
-1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Asana, Atlassian, BigQuery, Box, ClickUp, Datadog, GitHub, GitLab, Google Workspace, Grafana, Grafana Cloud, HubSpot, Linear, Microsoft 365, Miro, monday.com, Notion, Outline, Salesforce, Slack and Zoom.
+1. In **Admin**, **Connections**, choose one under **Ready to set up** (called **More** once you have some). The list has Airtable, Amplitude, Asana, Atlassian, BigQuery, Box, Calendly, ClickUp, Datadog, Fireflies, Front, GitHub, GitLab, Gong, Google Workspace, Grafana, Grafana Cloud, HubSpot, Klaviyo, Linear, Mailchimp, Microsoft 365, Miro, Mixpanel, monday.com, Notion, Outline, PagerDuty, PostHog, Salesforce, Slack, Smartsheet, Todoist, Typeform and Zoom.
 2. Follow the steps in the form. Some systems want an app made there first: copy the **Redirect address** from the form, and paste the app's **Client ID** and **Client secret** back into it.
 3. Under **Who can see it?** choose everyone or one team, then **Add**.
 4. If each person signs in, tell them to do it in **Marketplace** or in **Settings**, **Connections**. The list under **In use** shows how many have connected.
@@ -34,6 +34,19 @@ About some of them:
   In production Salesforce needs usage-based billing and may charge for the use.
 - **Datadog** can change and delete what the person's role allows, such as monitors and notebooks. A Datadog administrator allows this site there first, and can turn off **MCP Write Access**
   so that it only reads. That counts for every AI tool the company connects to Datadog.
+- **Amplitude**, **Calendly**, **PagerDuty**, **PostHog** and **Typeform** are asked only for reading. Some tools of PostHog use its own AI, which PostHog may charge for.
+- **Klaviyo** only reads because its address ends in `?read-only=true`. Do not take that out under **Details**: without it, assistants can also change your data there and send campaigns.
+- **Mailchimp** is asked only for reading, but each person sees the permissions **Write** and **Send** when they sign in, and can turn them on. Tell people to leave both off, and to check it at every sign-in,
+  because Mailchimp does not remember the choice. We have not tried if what we ask for prevents it.
+- **Front** does what you allow in the app that you make there. If you choose send, assistants can send messages to your customers.
+- **Gong** is asked only for reading. It also has a tool that runs your company's Gong agents, which can change data in Gong or in your CRM. We do not know if it works with only that permission.
+  What Gong analyzes with AI [uses your company's credits](https://help.gong.io/docs/how-mcp-server-tools-and-apis-consume-credits): questions about accounts, deals and conversations, briefs, and agents.
+  Searching calls and reading transcripts does not.
+- **Smartsheet** can also change and delete, because each person's token can do all that the person can do there. Its administrators can set how long a token lasts.
+- **Fireflies** can also rename and move meetings, and share them with any email address, if the person owns the meeting or administers the Fireflies team.
+- **Mixpanel** can also change data, such as the descriptions of events. We ask only for the permissions that Mixpanel calls mandatory.
+- **Todoist** can also add and change tasks. Each person can choose **Read-only** when they sign in.
+- **Klaviyo**, **PostHog**, **Todoist** and **Typeform** read who we are from this server when people sign in. That fails if it is only inside your network.
 - **Grafana Cloud** only reads, and people sign in.
 - **Grafana** is for one on your own servers. It needs [Grafana's MCP server](https://github.com/grafana/mcp-grafana) next to it, and each person adds the token of a service account
   as their key. Give it an https address that this server can reach. This is how to run it so that it only reads and never works without a person's key:
@@ -75,6 +88,8 @@ steps:
 ```
 
 If people sign in at an address with your company's tenant in it, write `{tenant}` in its place, in the addresses under `oauth`. The form then asks for it.
+
+An MCP server says what it calls itself, and that has to be its address. If it leaves something out, such as settings after a `?`, write what it says as `resource` under `oauth`. It has to be on the same site.
 
 The files of the ready connections are in [apps/server/connectors](../../apps/server/connectors) and show the other fields. To offer your own files to every administrator
 under **Chosen for your company**, set `CONNECTIONS_DIR` in the [settings](../operate/settings.md).

@@ -1,6 +1,6 @@
 # Research: more connections for companies
 
-Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Salesforce, Datadog, Google Slides, Google Contacts, Asana, monday.com, Miro, Zoom, Box and Microsoft 365.
+Checked on 2026-12-29. No sign-in was completed. Added afterwards: Grafana on one's own servers and, still to be tried with real accounts, Atlassian, Airtable, HubSpot, Grafana Cloud, BigQuery, Salesforce, Datadog, Google Slides, Google Contacts, Asana, monday.com, Miro, Zoom, Box and Microsoft 365. Then, from the [second round](#second-round): Smartsheet, Front, Gong, PagerDuty, Calendly, Klaviyo, PostHog, Amplitude, Mixpanel, Todoist, Fireflies, Mailchimp and Typeform.
 
 ## What makes a service easy
 
@@ -68,17 +68,44 @@ What the vendors' pages say about five of them, and what is still open:
 - **Canva** (C): the customer [makes an app and turns on Canva MCP](https://www.canva.dev/docs/apps/mcp/access/), although its metadata offers CIMD.
 - **Dropbox** (C, beta): registers by itself only [a trusted set of clients](https://help.dropbox.com/integrations/connect-dropbox-mcp-server). Others use an app of their own.
 - **Vercel** (A): [no review is needed with CIMD](https://vercel.com/docs/agent-resources/vercel-mcp). The address must be `https://mcp.vercel.com/`, with the slash.
-- **Docusign, Smartsheet, Front** (C by their metadata): they offer neither CIMD nor DCR.
 
 These offer CIMD or DCR and pass `findDoor`, but **their rules for unknown callbacks were not read**. Try one sign-in before adding any of them:
 
-- Sales and support: Gong, Apollo, ZoomInfo, Attio, Close, Outreach, Clay, Pylon, Plain
-- Meetings: Fireflies, Granola, Calendly (with a slash at the end)
-- Data and product: PostHog, Amplitude, Mixpanel, Hex
-- Engineering: Cloudflare, New Relic, PagerDuty, Supabase, Neon, Buildkite, Postman, Netlify
-- Marketing and content: Klaviyo, Mailchimp, Webflow, Ahrefs, Typeform, Jotform, Gamma, Lucid, Contentful, Sanity
-- Work: Todoist, Shortcut, Coda, Guru, Egnyte, Zapier, Make
-- Money: Stripe, Ramp, Brex, Mercury, PayPal, Square, Gusto. These can move money or show salaries, so they should start with read-only permissions.
+- Sales and support: Apollo, ZoomInfo, Attio, Close, Outreach, Clay, Pylon, Plain
+- Meetings: Granola
+- Data and product: Hex
+- Engineering: New Relic, Neon, Buildkite, Postman, Netlify
+- Marketing and content: Ahrefs, Jotform, Gamma, Lucid, Contentful, Sanity
+- Work: Shortcut, Coda, Guru, Egnyte, Zapier, Make
+- Money: Ramp, Brex, Mercury, PayPal, Square, Gusto. These can move money or show salaries, so they should start with read-only permissions.
+
+### Added from it
+
+The vendors' own pages were read, and `findDoor` was run on every address with registering blocked. Nobody has signed in. "Any client" means that the documentation says so, not that our callback was tried.
+
+| Service | Group | What its documentation says about clients like ours | Still open |
+| --- | --- | --- | --- |
+| Smartsheet | a key of each person | [Other assistants use an API token](https://developers.smartsheet.com/ai-mcp/smartsheet/install-the-smartsheet-mcp-server/manually-configure-the-mcp-server). Its OAuth is for the tools that it names, so there is no app to make | |
+| Front | C | [An app with the feature Front MCP](https://dev.frontapp.com/docs/mcp-server). No DCR | Its general [OAuth page](https://dev.frontapp.com/docs/oauth) says that only admins can authorize an app. The one about MCP says any teammate |
+| Gong | C | [A manual integration with our redirect address](https://help.gong.io/docs/create-an-integration-to-connect-to-the-mcp-server). Its DCR is only for approved addresses | Whether `run_agent` works with only `mcp:read` |
+| PagerDuty | C | [An OAuth app of the customer](https://support.pagerduty.com/main/docs/pagerduty-mcp-server). CIMD is only for the clients on its list | |
+| Calendly | A | [DCR for any https address](https://developer.calendly.com/docs/mcp/calendly-mcp-server) | The page says that full access needs reading and writing. We ask only for reading |
+| Klaviyo | A | [Any client, with CIMD or DCR](https://developers.klaviyo.com/en/docs/connect_to_the_klaviyo_mcp_server) | It names no permissions. That it only reads depends on `read-only=true` in the address, which an administrator can change |
+| PostHog | A | [CIMD on any domain, without registering](https://posthog.com/docs/api/oauth), and [any MCP client](https://posthog.com/docs/model-context-protocol/faq) | If the seven groups of permissions are enough for its tools |
+| Amplitude | A | [Any client with OAuth](https://amplitude.com/docs/amplitude-ai/amplitude-mcp/other-clients) | It does not say CIMD or DCR. We register |
+| Mixpanel | A | [DCR for other clients](https://docs.mixpanel.com/docs/mcp) | For the EU and India it names other places to register and sign in than its servers do. We follow the servers |
+| Todoist | A | [CIMD or DCR for any https address](https://developer.todoist.com/api/v1/) | |
+| Fireflies | A | [Any tool with Streamable HTTP](https://docs.fireflies.ai/getting-started/mcp-configuration) | It does not say CIMD or DCR. We register. Whether `profile` and `email` are enough to read meetings, and to [rename, move and share them](https://docs.fireflies.ai/mcp-tools/overview). Changing who can see them needs `meetings.write.user` or `meetings.write.team`, which we do not ask for |
+| Mailchimp | A | [Any client with DCR](https://mailchimp.com/developer/mcp/guides/connect) | It says that some clients have to sign in again every hour. People [can turn on Write and Send](https://mailchimp.com/developer/mcp/guides/permissions/) when they sign in, and whether our scopes prevent it was not tried |
+| Typeform | A | [CIMD without asking first](https://www.typeform.com/developers/mcp/build-a-connector/). DCR only for approved clients | It says that people cannot choose among the permissions a client asks for. That we may ask for fewer than all is only in its example |
+
+### Read and left out
+
+- **Docusign**: the customer's own app needs its Go-Live process, and then Docusign itself [has to approve it for MCP](https://developers.docusign.com/platform/mcp-server/create-ik-mcp-connector).
+- **Stripe**: it has one permission, `mcp`, and each person [chooses what it may do](https://docs.stripe.com/mcp) when they sign in. We cannot ask for only reading. A sign-in also ends after 14 days.
+- **Cloudflare**: any client may connect, but at first only with `user:read` and `account:read`. More is [asked for while it works](https://github.com/cloudflare/mcp#missing-permissions), which we do not support.
+- **Supabase**: with DCR it reaches [the whole organization](https://supabase.com/docs/guides/integrations/build-a-supabase-oauth-integration/mcp-scoped-access). Limiting an app to some projects or to each member's role is a [private beta](https://supabase.com/docs/guides/integrations/build-a-supabase-oauth-integration).
+- **Webflow**: [any agent may connect](https://developers.webflow.com/mcp/reference/getting-started), but no way to only read was found, and it can publish, delete and invite people.
 
 ## Leave out for now
 
@@ -90,7 +117,8 @@ These offer CIMD or DCR and pass `findDoor`, but **their rules for unknown callb
 
 1. **CIMD needs a server that is reachable from the internet.** The vendor reads `/connected/application.json` from us. `findDoor` chooses CIMD whenever the vendor offers it and our address is https, and does not fall back to DCR. From the code, a server that is only inside a VPN would fail when the person signs in. This would already affect Linear and Notion. Not reproduced. A service can also offer CIMD and then refuse it, as [Airtable says of itself](https://support.airtable.com/docs/using-the-airtable-mcp-server). For those, `oauth.register: true` in the file makes us register.
 2. **The slash at the end matters.** `https://mcp.vercel.com` fails and `https://mcp.vercel.com/` works, because the address has to be the same as the `resource` that the server declares. An administrator who writes the address by hand can hit this. At Miro the sign-in is found without the slash too, but then its scopes are not.
-3. **Permissions.** Without `oauth.scopes` we ask for all that the server declares: 86 at PagerDuty, 71 at Ramp, 44 at Atlassian. Set them in the file. A server that names scopes in its refusal overrides ours.
+3. **Permissions.** Without `oauth.scopes` we ask for all that the server declares: 86 at PagerDuty, 71 at Ramp, 44 at Atlassian. Set them in the file. They also count more than the ones a server names in its refusal, as Typeform and Mixpanel do.
+4. **Settings in the address.** Klaviyo takes `?read-only=true` there, but declares its `resource` without it. The two [have to be the same](https://datatracker.ietf.org/doc/html/rfc9728#section-3.3), so its file says the other name in `oauth.resource`. `findDoor` compares with that, and takes it only on the same site as the address. Calls keep the whole address. Without it a sign-in is found too, but for `https://mcp.klaviyo.com`, which its server also declares. Whether a key for that opens `/mcp` was not tried.
 
 ## Microsoft 365
 

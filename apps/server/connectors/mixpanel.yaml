@@ -1,0 +1,13 @@
+name: Mixpanel
+about: Ask about events, funnels, retention and flows, and edit how events are described
+kind: mcp
+address: https://mcp.mixpanel.com/mcp
+self-hosted: true # Europe and India have their own
+sign-in: account
+help: https://docs.mixpanel.com/docs/mcp
+oauth:
+  # Those that Mixpanel calls mandatory. It has 15 more, such as for dashboards, experiments and feature flags.
+  scopes: [projects, analysis, events, insights, segmentation, retention, "data:read", funnels, flows, data_definitions]
+steps:
+  - In Mixpanel, an organization admin opens Settings, Org, AI Settings, and turns MCP on. It can already be on in free and growth accounts made after August 1, 2026.
+  - If your data is in the EU, change the address below to https://mcp-eu.mixpanel.com/mcp and in India to https://mcp-in.mixpanel.com/mcp

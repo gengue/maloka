@@ -1,0 +1,12 @@
+name: PostHog
+about: Look into product analytics, web analytics, session replays, feature flags, errors and logs
+kind: mcp
+address: https://mcp.posthog.com/mcp
+sign-in: account
+help: https://posthog.com/docs/model-context-protocol/faq
+oauth:
+  # Its server names the same ones with write. The one for the organization is what finds the person's projects.
+  scopes: ["group.organization:read", "group.product_analytics:read", "group.web_analytics:read", "group.data_model:read", "group.session_replay:read", "group.feature_flags:read", "group.observability:read"]
+steps:
+  - PostHog reads who we are from this server, so it has to be reachable from the internet.
+  - When people sign in, they can choose which projects the assistant reaches.

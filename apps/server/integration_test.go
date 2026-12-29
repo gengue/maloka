@@ -328,6 +328,27 @@ func TestChecks(t *testing.T) {
 			t.Error(status, out)
 		}
 	})
+	t.Run("12b settings in the address, which the server leaves out of what it calls itself", func(t *testing.T) {
+		file := "name: Set notes\nkind: mcp\nsign-in: account\naddress: " + sim + "/dcr/mcp?read-only=true\n"
+		form := func(file string) (in map[string]any) {
+			status, out := ana.do(t, "POST", "/company/admin/connectors/read", map[string]string{"text": file})
+			if json.Unmarshal(out, &in); status != 200 {
+				t.Fatal(status, string(out))
+			}
+			delete(in, "icon") // as the form does
+			delete(in, "chosen")
+			return in
+		}
+		if status, out := ana.do(t, "POST", "/company/admin/connectors", form(file)); status != 502 {
+			t.Error("taken without being told:", status, string(out))
+		}
+		add(t, form(file+"oauth: {resource: "+sim+"/dcr/mcp}\n"))
+		bruno.signIn(t, "Set notes")
+		if status, out := bruno.tool(modelAt, "set-notes", "debug"); status != 200 || !strings.Contains(out, "query: read-only=true") {
+			t.Error(status, out)
+		}
+		ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", ana.find(t, "Set notes").ID), nil)
+	})
 	for _, header := range []string{"X-Api-Key", "Authorization"} {
 		add(t, map[string]any{"kind": "api", "title": "Shop " + header, "url": sim + "/api", "access": "company", "header": header, "key": "key-company-0123456789"})
 	}

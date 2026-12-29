@@ -1,0 +1,15 @@
+name: PagerDuty
+about: Look up incidents, services, schedules and who is on call
+kind: mcp
+address: https://mcp.pagerduty.com/mcp
+self-hosted: true # Europe has its own
+sign-in: account
+help: https://support.pagerduty.com/main/docs/pagerduty-mcp-server
+oauth:
+  # Without this it asks for more than 80, also to change and delete.
+  scopes: [read]
+steps:
+  - "You need to be a Manager, Global Admin or Account Owner. In PagerDuty, open Integrations, Developer Tools, App Registration, and make a new app."
+  - "In the app, under Functionality, add OAuth and choose Classic User OAuth with read access. Give it this redirect address: {callback}"
+  - Paste its client ID and secret here.
+  - If your PagerDuty is in the EU service region, change the address below to https://mcp.eu.pagerduty.com/mcp

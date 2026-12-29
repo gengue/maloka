@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 
 	"platform/db"
@@ -24,8 +25,15 @@ func TestDoor(t *testing.T) {
 		}
 	}
 	m.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Www-Authenticate", `Bearer resource_metadata="`+at+`/about"`)
+		w.Header().Set("Www-Authenticate", `Bearer resource_metadata="`+at+`/about", scope="read write"`)
 		w.WriteHeader(http.StatusUnauthorized)
+	})
+	m.HandleFunc("/short", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Www-Authenticate", `Bearer resource_metadata="`+at+`/about-site"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	m.HandleFunc("/about-site", func(w http.ResponseWriter, r *http.Request) {
+		say(map[string]any{"resource": at, "authorization_servers": []string{at + "/login"}})(w, r)
 	})
 	m.HandleFunc("/about", func(w http.ResponseWriter, r *http.Request) {
 		say(map[string]any{"resource": at + "/mcp", "authorization_servers": []string{at + "/login"}, "scopes_supported": []string{"read"}})(w, r)
@@ -61,8 +69,25 @@ func TestDoor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if door.ClientID != "us" || door.Resource != at+"/mcp" || len(door.Scopes) != 1 {
+	if door.ClientID != "us" || door.Resource != at+"/mcp" || len(door.Scopes) != 2 {
 		t.Fatalf("%+v", door)
+	}
+	// It calls itself something else than its address, which we only take if the file says so, and only on the same site.
+	for _, called := range []string{"", at + "/", at + "/mcp?read-only=true", "https://else.test/mcp"} {
+		if door, err := findDoor(context.Background(), http.DefaultClient, at+"/mcp?read-only=true", "http://app.test", "Workspace", Entry{Resource: called}); err == nil {
+			t.Errorf("%q: %+v", called, door)
+		}
+	}
+	// It may call itself by its site alone, unless the file says something else, even if that is its address.
+	for _, called := range []string{"", at + "/short"} {
+		if door, err := findDoor(context.Background(), http.DefaultClient, at+"/short", "http://app.test", "Workspace", Entry{Resource: called}); (err == nil) != (called == "") {
+			t.Errorf("%q: %+v %v", called, door, err)
+		}
+	}
+	// Our scopes count more than those it names.
+	door, err = findDoor(context.Background(), http.DefaultClient, at+"/mcp?read-only=true", "http://app.test", "Workspace", Entry{Resource: at + "/mcp", Scopes: []string{"read"}})
+	if err != nil || door.Resource != at+"/mcp" || door.Issuer != at+"/login" || !slices.Equal(door.Scopes, []string{"read"}) {
+		t.Fatalf("%+v %v", door, err)
 	}
 	config := door.config("http://app.test")
 	to, _ := url.Parse(config.AuthCodeURL("s"))
