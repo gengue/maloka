@@ -30,6 +30,8 @@ export type Me = {
   feedbackTo: string;
   /** Whether the assistant has a screen that one can watch. */
   screen: boolean;
+  /** Whether the company pays for a model that this account may use. Some things do not work with one's own subscription. */
+  ai: boolean;
 };
 export type Channel = {
   id: number;
@@ -158,7 +160,7 @@ export type RunningApp = {
   ai: boolean;
   alwaysOn: boolean;
 };
-export type Offer = { id: string; name: string; input: number; output: number };
+export type Offer = { id: string; name: string; input: number | null; output: number | null };
 export type OtherOffer = { id: string; name: string; gives: string[] };
 export type Schedule =
   | { type: "interval"; everyMs: number }

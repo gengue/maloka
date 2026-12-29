@@ -34,7 +34,7 @@ carry `email` and `email_verified: true`. Without them people get "No access."
 
 ### 4. Write `.env`
 
-Run `OPENROUTER_API_KEY=... scripts/setup.sh`. It creates the secrets, and does not need `htpasswd` for this. Then delete `TEST_PASSWORD`, `TEST_PASSWORD_HASH` and
+Run `scripts/setup.sh`. It creates the secrets, and does not need `htpasswd` for this. Then delete `TEST_PASSWORD`, `TEST_PASSWORD_HASH` and
 `OIDC_CLIENT_SECRET`, and add:
 
     APP_URL=https://maloka.example.com
@@ -92,7 +92,8 @@ A proxy in a container cannot reach `127.0.0.1` of the server. Connect it to the
     docker compose up -d --build
     curl -f http://127.0.0.1:48180/healthz
 
-Sign in with an address of `OWNER_EMAILS`: it is an owner from the first time. Open a chat and ask something. Then set up [backups](backups.md) and go
+Sign in with an address of `OWNER_EMAILS`: it is an owner from the first time. In **Admin**, **Models**, choose the [model provider](../admin/tools.md#model-provider), or leave it at each person's own account.
+Open a chat and ask something. Then set up [backups](backups.md) and go
 through the [checklist](security.md#before-real-use).
 
 ## The screen image

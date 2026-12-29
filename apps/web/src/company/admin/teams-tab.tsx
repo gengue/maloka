@@ -20,6 +20,9 @@ export function TeamsTab() {
     words,
   );
   if (!data) return null;
+  /** Without those of a provider that the company has no more. */
+  const modelsOf = ({ models }: { models: readonly string[] }) =>
+    models.length === 0 ? data.models : models.filter((one) => data.models.includes(one));
   return (
     <>
       {data.groups.length > FEW ? (
@@ -38,9 +41,11 @@ export function TeamsTab() {
                     {people(data.people.filter((one) => one.groups.includes(group.id)).length)}
                   </span>
                   <span className="truncate text-muted-foreground">
-                    {group.models.length > 0
-                      ? group.models.map(shortModel).join(", ")
-                      : "All models"}
+                    {data.models.length === 0
+                      ? null
+                      : group.models.length > 0
+                        ? modelsOf(group).map(shortModel).join(", ") || "No models"
+                        : "All models"}
                   </span>
                 </summary>
                 <div className="flex flex-col gap-3 pb-4">
@@ -61,21 +66,23 @@ export function TeamsTab() {
                     on={group.power}
                     onChange={(power) => void act(`groups/${group.id}`, "PATCH", { power })}
                   />
-                  <p className="font-medium">Models they can use</p>
+                  {data.models.length > 0 ? (
+                    <p className="font-medium">Models they can use</p>
+                  ) : null}
                   {data.models.map((model) => (
                     <Check
                       key={model}
                       label={shortModel(model)}
-                      on={group.models.length === 0 || group.models.includes(model)}
-                      disabled={
-                        (group.models.length === 0 ? data.models : group.models).length === 1 &&
-                        (group.models.length === 0 || group.models.includes(model))
-                      }
+                      on={modelsOf(group).includes(model)}
+                      disabled={modelsOf(group).length === 1 && modelsOf(group).includes(model)}
                       onChange={(on) => {
-                        const now = group.models.length === 0 ? data.models : group.models;
+                        const now = modelsOf(group);
                         const next = on ? [...now, model] : now.filter((one) => one !== model);
                         // An empty list allows all of them, also those added later.
-                        const all = data.models.every((one) => next.includes(one));
+                        // Not if some are of an earlier provider: they are for when the company goes back to it.
+                        const all =
+                          data.models.every((one) => next.includes(one)) &&
+                          group.models.every((one) => data.models.includes(one));
                         void act(`groups/${group.id}`, "PATCH", { models: all ? [] : next });
                       }}
                     />

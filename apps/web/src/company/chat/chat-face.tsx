@@ -2,8 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { ASSISTANT, Avatar } from "../shared/avatar";
-import type { Item } from "../shared/api";
-import { isMain, nameFor, useBots, useMyBots } from "./main-chat";
+import { type BriefItem, isMain, nameFor, useBots, useMyBots } from "./main-chat";
 import { isSimple } from "../shared/me";
 
 const SUBTHREAD = "thread:delegated-task:";
@@ -23,7 +22,7 @@ export function useBotOf() {
 }
 
 /** The same, for what is not a component. */
-export function botOf({ id, title }: { id: string; title: string }): Item | undefined {
+export function botOf({ id, title }: { id: string; title: string }): BriefItem | undefined {
   const slug = useChatBots.getState()[id] ?? botIn(title);
   // Chats that the assistant gave to a bot are called like it.
   return useBots

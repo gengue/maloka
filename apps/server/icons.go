@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"errors"
 	"log"
 	"math"
 	"net/url"
@@ -198,29 +197,26 @@ func (a *App) askIcon(ctx context.Context, user db.User, item int64, title, abou
 	for n, g := range glyphs {
 		names[n] = g.name
 	}
-	model, err := a.smallest(ctx, user)
+	provider, model, err := a.smallest(ctx, user)
 	if err != nil {
 		return err
 	}
 	var out struct{ Service, Icon string }
-	if err := a.askModel(ctx, user, model, iconRules+strings.Join(names, ", "), map[string]string{"name": title, "about": about}, &out); err != nil {
+	if err := a.askModel(ctx, provider, user, model, iconRules+strings.Join(names, ", "), map[string]string{"name": title, "about": about}, &out); err != nil {
 		return err
 	}
 	return a.q.SetIcon(ctx, db.SetIconParams{ID: item, Icon: cmp.Or(a.iconFrom(out.Service, out.Icon), a.guessIcon(title, about))})
 }
 
 // smallest is the cheapest model of those that the person may use, for what any of them can do.
-func (a *App) smallest(ctx context.Context, user db.User) (string, error) {
-	models, err := a.modelsFor(ctx, user.ID)
+func (a *App) smallest(ctx context.Context, user db.User) (Provider, string, error) {
+	p, models, err := a.allowedNow(ctx, user)
 	if err != nil {
-		return "", err
+		return p, "", err
 	}
-	if len(models) == 0 {
-		return "", errors.New("there is no model")
-	}
-	known, err := a.catalogue.list(ctx, a.OpenRouterURL)
+	known, err := a.offeredBy(ctx, p)
 	if err != nil {
-		return "", err
+		return p, "", err
 	}
 	best, least := models[0], math.Inf(1)
 	for _, m := range known {
@@ -229,7 +225,7 @@ func (a *App) smallest(ctx context.Context, user db.User) (string, error) {
 			best, least = m.ID, input+output
 		}
 	}
-	return best, nil
+	return p, best, nil
 }
 
 // pickIcons tries again those for which no icon could be chosen. It stops when several in a row fail, because the next would too.

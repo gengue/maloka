@@ -34,6 +34,19 @@ type Task struct {
 	LastRunAt                *time.Time
 	LastRunQueued            bool
 	LastRunInProgress        bool
+	ThreadID                 string // the chat where it always goes on, if it has one
+	Model                    Model  `json:"modelSelection"`
+	whole                    json.RawMessage
+}
+
+// Model is what a chat or a routine uses.
+type Model struct{ InstanceID, Model string }
+
+func (t *Task) UnmarshalJSON(raw []byte) error {
+	type plain Task
+	err := json.Unmarshal(raw, (*plain)(t))
+	t.whole = slices.Clone(raw)
+	return err
 }
 
 // Waiting is a chat that cannot go on without the person.
@@ -42,25 +55,26 @@ type Waiting struct {
 	Since                  time.Time
 }
 
-// Busy says whether an agent is working, which routines there are, and which chats wait for the person.
-func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, waits []Waiting, err error) {
+// Busy says whether an agent is working, which routines there are, which chats wait for the person, and the model of each chat.
+func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, waits []Waiting, models map[string]Model, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	t, err := dial(ctx, address, token)
 	if err != nil {
-		return false, nil, nil, err
+		return false, nil, nil, nil, err
 	}
 	defer t.conn.CloseNow()
 
 	var list struct{ Tasks []Task }
 	if err := t.call(ctx, "scheduledTasks.subscribe", nil, &list); err != nil {
-		return false, nil, nil, err
+		return false, nil, nil, nil, err
 	}
 	var shell struct {
 		Kind     string
 		Snapshot struct {
 			Threads []struct {
 				ID, Title, Status string
+				Model             Model `json:"modelSelection"`
 				ArchivedAt        *time.Time
 				Lineage           struct{ RelationshipToParent string }
 				Asks              *struct {
@@ -72,12 +86,14 @@ func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, 
 		}
 	}
 	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
-		return false, nil, nil, err
+		return false, nil, nil, nil, err
 	}
 	if shell.Kind != "snapshot" {
-		return false, nil, nil, fmt.Errorf("unexpected %q", shell.Kind)
+		return false, nil, nil, nil, fmt.Errorf("unexpected %q", shell.Kind)
 	}
+	models = map[string]Model{}
 	for _, thread := range shell.Snapshot.Threads {
+		models[thread.ID] = thread.Model
 		busy = busy || slices.Contains([]string{"preparing", "queued", "starting", "running"}, thread.Status)
 		// What a helper asks goes to the chat that gave it the work, and a sign-in is renewed without anyone.
 		if asks := thread.Asks; asks != nil && asks.Kind != "auth_refresh" && (asks.Blocking == nil || *asks.Blocking) &&
@@ -85,13 +101,51 @@ func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, 
 			waits = append(waits, Waiting{thread.ID, thread.Title, asks.ID, asks.CreatedAt})
 		}
 	}
-	return busy, list.Tasks, waits, nil
+	return busy, list.Tasks, waits, models, nil
+}
+
+// Change gives a routine another model, and the chat where it goes on as well, because that is the one such a routine uses. "Gone" says
+// whether a model has to change: the person may have chosen another one a moment ago.
+func Change(ctx context.Context, address, token string, task Task, to string, gone func(Model) bool) error {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return err
+	}
+	defer t.conn.CloseNow()
+	if gone(task.Model) {
+		var all map[string]json.RawMessage
+		if err := json.Unmarshal(task.whole, &all); err != nil {
+			return err
+		}
+		// Only what T3 Code takes when a person changes one. What is left out stays, also the secret of a webhook.
+		save := map[string]any{"requireExisting": true, "modelSelection": Selection(to)}
+		for _, name := range []string{"id", "title", "prompt", "enabled", "schedule", "projectId", "workspaceStrategy", "runtimeMode", "interactionMode"} {
+			save[name] = all[name]
+		}
+		if err := t.call(ctx, "scheduledTasks.upsert", save, nil); err != nil {
+			return err
+		}
+	}
+	if task.ThreadID == "" {
+		return nil
+	}
+	chat, err := t.chat(ctx, task.ThreadID)
+	if errors.Is(err, ErrChatGone) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var has Model
+	if json.Unmarshal(chat.Thread.ModelSelection, &has) != nil || !gone(has) {
+		return nil
+	}
+	return t.command(ctx, map[string]any{"type": "thread.model-selection.set", "threadId": task.ThreadID, "modelSelection": Selection(to)})
 }
 
 // Question is a message for a chat. Its numbers are chosen by whoever asks, so asking again after a failure does no harm.
 type Question struct {
 	Thread, Message, Title, Text string
-	Models                       []string        // which it may use. A new chat takes the first
+	Models                       []string        // which it may use, as OpenCode calls them. A new chat takes the first
 	Selection                    json.RawMessage // T3 Code's own way to say which model. Empty: the chat's, or one of Models
 }
 
@@ -185,10 +239,15 @@ func (c Chat) model(allowed []string) (json.RawMessage, error) {
 	if has.InstanceID != "" && has.InstanceID != "opencode" {
 		return nil, fmt.Errorf("%w: this chat uses a subscription of its own, so it only goes on in the app", ErrAsked)
 	}
-	if id, ok := strings.CutPrefix(has.Model, "openrouter/"); ok && slices.Contains(allowed, id) {
+	if slices.Contains(allowed, has.Model) {
 		return c.Thread.ModelSelection, nil
 	}
-	return json.Marshal(map[string]string{"instanceId": "opencode", "model": "openrouter/" + allowed[0]})
+	return json.Marshal(Selection(allowed[0]))
+}
+
+// Selection is how T3 Code writes a model that the company pays for.
+func Selection(model string) map[string]any {
+	return map[string]any{"instanceId": "opencode", "model": model}
 }
 
 // Environment is the name that T3 Code gives itself in its addresses.
@@ -227,7 +286,7 @@ func Settle(ctx context.Context, address, token, thread, message string) error {
 }
 
 // Create makes an empty chat.
-func Create(ctx context.Context, address, token, id, title, model string) error {
+func Create(ctx context.Context, address, token, id, title string, model map[string]any) error {
 	if err := makeProject(ctx, address, token); err != nil {
 		return err
 	}
@@ -237,7 +296,7 @@ func Create(ctx context.Context, address, token, id, title, model string) error 
 	}
 	defer t.conn.CloseNow()
 	return t.command(ctx, map[string]any{"type": "thread.create", "threadId": id, "projectId": project, "title": title, "titleRenamed": true,
-		"createdBy": "user", "creationSource": "web", "modelSelection": map[string]string{"instanceId": "opencode", "model": "openrouter/" + model},
+		"createdBy": "user", "creationSource": "web", "modelSelection": model,
 		"runtimeMode": "full-access", "interactionMode": "default", "branch": nil, "worktreePath": nil})
 }
 

@@ -50,6 +50,8 @@ models through the [API](docs/develop/api.md).
 ## For whoever runs it
 
 - **[People and teams](docs/admin/people.md).** Sign-in with your identity provider, four roles, and team leads who look after their own team.
+- **[Your model provider](docs/admin/tools.md#model-provider).** OpenRouter, OpenAI, Anthropic, Gemini or any address compatible with OpenAI, also a model on your
+  own servers. Or none, and each person uses a subscription of their own.
 - **[Spending](docs/admin/control.md#usage-and-limits).** Limits for each person, each team and the whole company, and the models each team may use.
 - **[What assistants know](docs/admin/knowledge.md).** Instructions, company files and shared memory. Members propose changes to the
   instructions.
@@ -67,14 +69,15 @@ models through the [API](docs/develop/api.md).
 
 ## Try it
 
-Needs Docker 28 or later, `openssl`, `htpasswd` (in `apache2-utils` on Debian and Ubuntu) and an [OpenRouter](https://openrouter.ai) key.
+Needs Docker 28 or later, `openssl` and `htpasswd` (in `apache2-utils` on Debian and Ubuntu).
 
-    OPENROUTER_API_KEY=... scripts/setup.sh   # writes .env
-    scripts/images.sh                         # the image of a person's container
+    scripts/setup.sh    # writes .env
+    scripts/images.sh   # the image of a person's container
     docker compose up -d --build
 
 Open http://localhost:48180 as `ana@example.test`, the owner, or as `bruno@example.test` or `carla@example.test`, who are members. The password is
-`TEST_PASSWORD` in `.env`. For more than a try, follow [Install](docs/operate/install.md).
+`TEST_PASSWORD` in `.env`. To chat, sign in to your Claude or ChatGPT account in **Settings**, **AI accounts**, or give the company a
+[model provider](docs/admin/tools.md#model-provider) in **Admin**, **Models**. For more than a try, follow [Install](docs/operate/install.md).
 
 `PREFIX=workspace scripts/reset.sh` removes it with **all its data**.
 

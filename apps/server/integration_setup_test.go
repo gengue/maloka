@@ -11,8 +11,6 @@ import (
 	"platform/db"
 	"platform/internal/docker"
 	"platform/internal/tunnel"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // The checks need a database and the simulated services: INTEG_DB and INTEG_SIM.
@@ -25,11 +23,11 @@ const (
 
 func newApp(ctx context.Context, shared string) *App {
 	config := Config{Product: "Workspace", AppURL: "http://" + appAt, Secret: "0123456789abcdef0123456789abcdef", SharedDir: shared,
-		Prefix: "integ-test", Models: []string{"m/one"}, Images: []string{"x"}}
+		Prefix: "integ-test", OpenRouterKey: "test", Models: []string{"m/one"}, Images: []string{"x"}}
 	config.WebDir = shared
 	os.WriteFile(shared+"/index.html", []byte("<html></html>"), 0o600)
 	os.WriteFile(shared+"/manifest.webmanifest", []byte("{}"), 0o600)
-	pool, err := pgxpool.New(ctx, os.Getenv("INTEG_DB"))
+	pool, err := connect(ctx, os.Getenv("INTEG_DB"))
 	if err != nil {
 		panic(err)
 	}
