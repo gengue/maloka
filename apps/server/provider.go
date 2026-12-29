@@ -81,9 +81,11 @@ func (e *earlier) change(was, now Provider) {
 func (e *earlier) still(now Provider) (out []Provider) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.list = slices.DeleteFunc(e.list, func(one *earlierOne) bool { return time.Now().After(one.until) || one.Kind == now.Kind })
+	e.list = slices.DeleteFunc(e.list, func(one *earlierOne) bool { return time.Now().After(one.until) })
 	for _, one := range e.list {
-		out = append(out, one.Provider)
+		if one.Kind != now.Kind { // it may have changed since the call came
+			out = append(out, one.Provider)
+		}
 	}
 	return out
 }

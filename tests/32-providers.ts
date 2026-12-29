@@ -124,12 +124,14 @@ check("in the page: nobody", (await ana.api("me")).body.ai === false && (await a
 check("then nothing is asked for in the company's name", (await ana.api("catalog/draft", "POST", { text: "tides" })).status === 409 && (await bruno.api("main", "POST", {})).status === 409);
 check("and the company's assistant is off, with no models", await until(async () => { const now = await offers().catch(() => null); return now && !now.enabled && now.models.length === 0; }, 30), await offers());
 check("and the assistant offers no model of the company's", await until(() => !inside(id, "cat /catalog/opencode.json").includes('"model"'), 20), inside(id, "cat /catalog/opencode.json"));
-await page.goto(APP);
-check("who has no account is sent to connect one", await page.getByRole("link", { name: "Connect your AI account" }).or(page.getByRole("button", { name: "Connect your AI account" })).waitFor().then(() => true, () => false));
-await shot(page, "8-connect");
-await page.getByText("Connect your AI account").click();
-await page.getByRole("heading", { name: "AI accounts" }).first().waitFor();
-await shot(page, "9-accounts");
+// Not Ana: 1-basic gave her an assistant of her own.
+const hisPage = await pageFor(browser, bruno);
+await hisPage.goto(APP);
+check("who has no account is sent to connect one", await hisPage.getByRole("link", { name: "Connect your AI account" }).or(hisPage.getByRole("button", { name: "Connect your AI account" })).waitFor().then(() => true, () => false));
+await shot(hisPage, "8-connect");
+await hisPage.getByText("Connect your AI account").click();
+await hisPage.getByRole("heading", { name: "AI accounts" }).first().waitFor();
+await shot(hisPage, "9-accounts");
 await page.goto(`${APP}/admin#chat-apps`);
 await page.getByText("Off until the company has a").waitFor();
 await shot(page, "10-chat-apps");
