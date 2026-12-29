@@ -1,17 +1,14 @@
 // Writes every logo and icon from the two drawings: the mark and the word.
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { execFileSync as run } from "node:child_process";
-import { MARK } from "./mark.ts";
+import { MARK as d } from "./mark.ts";
 import { word } from "./word.ts";
 const out = "../..",
   ink = "#10291d",
   sun = "#ff9f45",
   paper = "#f4f3e6",
   roof = "#14523a",
-  night = "#123b2a",
-  d = MARK.replace(/(\.\d*?)0+(?=\D)/g, "$1").replace(/\.(?=\D)/g, "");
-mkdirSync(out + "/brand/logo", { recursive: true });
-mkdirSync(out + "/apps/web/public", { recursive: true });
+  night = "#123b2a";
 const svg = (w: number, h: number, inner: string, attrs = "") =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"${attrs}>${inner}</svg>\n`;
 const save = (f: string, t: string) => writeFileSync(`${out}/${f}`, t);
@@ -52,7 +49,6 @@ png(tile(0.72, 0), 180, "apps/web/public/apple-touch-icon.png");
 for (const s of [192, 512]) png(tile(0.72, 22), s, `apps/web/public/icon-${s}x${s}.png`);
 png(tile(0.6, 0), 512, "apps/web/public/icon-maskable-512x512.png");
 // The desktop app's. macOS expects room around the tile.
-mkdirSync(out + "/apps/desktop/icons", { recursive: true });
 png(tile(0.72, 22), 1024, "apps/desktop/icons/icon.png");
 png(
   svg(
@@ -62,27 +58,4 @@ png(
   ),
   1024,
   "apps/desktop/icons/mac.png",
-);
-const icon = (src: string, sizes: string, purpose: string) => ({ src, sizes, type: "image/png", purpose });
-save(
-  "apps/web/public/manifest.webmanifest",
-  JSON.stringify(
-    {
-      id: "/",
-      name: "T3 Code",
-      short_name: "T3 Code",
-      start_url: "/",
-      scope: "/",
-      display: "standalone",
-      background_color: "#08130d",
-      theme_color: "#08130d",
-      icons: [
-        icon("/icon-192x192.png", "192x192", "any"),
-        icon("/icon-512x512.png", "512x512", "any"),
-        icon("/icon-maskable-512x512.png", "512x512", "maskable"),
-      ],
-    },
-    null,
-    2,
-  ) + "\n",
 );

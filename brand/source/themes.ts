@@ -1,5 +1,4 @@
-// Every Maloka theme. `node themes.ts` checks the contrast and writes themes.json.
-import { writeFileSync } from "node:fs";
+// Every Maloka theme. `node themes.ts` checks the contrast.
 const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const mix = (a: string, b: string, t: number) =>
   "#" +
@@ -216,4 +215,3 @@ for (const t of themes)
       }
     }
 console.log(bad ? `${bad} below 4.5` : "all pairs >= 4.5");
-writeFileSync(new URL("themes.json", import.meta.url), JSON.stringify(themes, null, 1) + "\n");

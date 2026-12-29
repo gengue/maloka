@@ -1,5 +1,5 @@
-// maloka, drawn: one stroke width, arches like the doors. baseline y=100, x-height 58
-export function word(s = 17, cap = "butt") {
+// maloka, drawn: one stroke width, arches like the doors. baseline y=100, x-height 60
+export function word(s: number) {
   const h = s / 2,
     xh = 60,
     top = 100 - xh + h,
@@ -34,6 +34,6 @@ export function word(s = 17, cap = "butt") {
   a();
   return {
     w: x - g - s / 2,
-    svg: `<g fill="none" stroke="currentColor" stroke-width="${s}" stroke-linecap="${cap}">${o}</g><g fill="currentColor">${f}</g>`,
+    svg: `<g fill="none" stroke="currentColor" stroke-width="${s}">${o}</g><g fill="currentColor">${f}</g>`,
   };
 }
