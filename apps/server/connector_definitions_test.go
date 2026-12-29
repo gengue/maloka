@@ -260,33 +260,63 @@ func TestChosenConnections(t *testing.T) {
 	}
 }
 
-// What some systems need when a person is sent there to sign in, and only their files say.
-func TestSentToSignIn(t *testing.T) {
-	for name, want := range map[string]url.Values{
-		"canva":   {"resource": {"https://api.canva.com/connect/v1/mcp"}},
-		"dropbox": {"resource": {"https://mcp.dropbox.com/mcp"}, "token_access_type": {"offline"}},
+// The key is asked for one system, in all three requests, and for the permissions of the file and not those that the system names.
+// What the systems say about themselves is a copy of what they said on 2026-12-29.
+func TestAskedFor(t *testing.T) {
+	for name, one := range map[string]struct{ resource, issuer, authorize, token, offline string }{
+		"canva":   {"https://api.canva.com/connect/v1/mcp", "https://www.canva.com", "https://www.canva.com/api/oauth/authorize", "https://api.canva.com/auth/v1/oauth/token", ""},
+		"dropbox": {"https://mcp.dropbox.com/mcp", "https://www.dropbox.com", "https://www.dropbox.com/oauth2/authorize", "https://api.dropboxapi.com/oauth2/token", "offline"},
 	} {
 		raw, _ := known.ReadFile("connectors/" + name + ".yaml")
 		d, err := readDefinition(raw)
 		if err != nil {
 			t.Fatal(name, err)
 		}
+		asked := []url.Values{}
+		client := &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			res := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Request: r}
+			var says any
+			switch {
+			case r.URL.String() == one.resource:
+				res.StatusCode = http.StatusUnauthorized
+				res.Header.Set("Www-Authenticate", `Bearer resource_metadata="`+one.resource+`/about", scope="all of them"`)
+			case r.URL.String() == one.resource+"/about":
+				says = map[string]any{"resource": one.resource, "authorization_servers": []string{one.issuer}, "scopes_supported": []string{"all", "of", "them"}}
+			case r.URL.String() == one.issuer+"/.well-known/oauth-authorization-server":
+				says = map[string]any{"issuer": one.issuer, "authorization_endpoint": one.authorize, "token_endpoint": one.token, "response_types_supported": []string{"code"}, "code_challenge_methods_supported": []string{"S256"}}
+			case r.URL.String() == one.token:
+				r.ParseForm()
+				asked = append(asked, r.PostForm)
+				says = map[string]any{"access_token": "key", "refresh_token": "next", "token_type": "Bearer", "expires_in": 3600}
+			default:
+				res.StatusCode = http.StatusNotFound
+			}
+			body, _ := json.Marshal(says)
+			res.Body = io.NopCloser(strings.NewReader(string(body)))
+			return res, nil
+		})}
 		d.OAuth.ClientID, d.OAuth.ClientSecret = "us", "secret"
-		door, err := findDoor(t.Context(), http.DefaultClient, d.Address, "https://app.test", "Workspace", d.OAuth)
+		door, err := findDoor(t.Context(), client, d.Address, "https://app.test", "Workspace", d.OAuth)
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		to, err := url.Parse(door.config("https://app.test").AuthCodeURL("s", door.extra()...))
-		if err != nil {
-			t.Fatal(name, err)
+		to, _ := url.Parse(door.config("https://app.test").AuthCodeURL("s", append(door.extra(), door.consent()...)...))
+		if to.Query().Get("scope") != strings.Join(d.OAuth.Scopes, " ") || to.Query().Get("token_access_type") != one.offline || !strings.HasPrefix(to.String(), one.authorize+"?") {
+			t.Error(name, to)
 		}
-		got := to.Query()
-		want.Set("scope", strings.Join(d.OAuth.Scopes, " "))
-		want.Set("client_id", "us")
-		want.Set("redirect_uri", "https://app.test/connected")
-		for key := range want {
-			if !slices.Equal(got[key], want[key]) {
-				t.Errorf("%s: %s is %q", name, key, got[key])
+		ctx := context.WithValue(t.Context(), oauth2.HTTPClient, client)
+		if _, err := door.config("https://app.test").Exchange(ctx, "code", door.extra()...); err != nil {
+			t.Error(name, err)
+		}
+		if _, err := door.renew(ctx, &oauth2.Token{RefreshToken: "old"}); err != nil {
+			t.Error(name, err)
+		}
+		if asked = append(asked, to.Query()); len(asked) != 3 {
+			t.Fatal(name, asked)
+		}
+		for _, sent := range asked {
+			if !slices.Equal(sent["resource"], []string{one.resource}) {
+				t.Errorf("%s: %v", name, sent)
 			}
 		}
 	}

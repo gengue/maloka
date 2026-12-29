@@ -5,9 +5,6 @@ address: https://mcp.dropbox.com/mcp
 sign-in: account
 help: https://help.dropbox.com/integrations/connect-dropbox-mcp-server
 oauth:
-  # Written here because Dropbox only gives a renewal key if it is asked with token_access_type.
-  authorize: https://www.dropbox.com/oauth2/authorize?token_access_type=offline&resource=https%3A%2F%2Fmcp.dropbox.com%2Fmcp
-  token: https://api.dropboxapi.com/oauth2/token
   # Only the ones that read. The same as in the steps.
   scopes: [account_info.read, files.metadata.read, files.content.read, sharing.read]
 steps:

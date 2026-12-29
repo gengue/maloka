@@ -9,8 +9,8 @@ oauth:
   # Without it, people would have to sign in again every ten minutes. Without a role here, it is the person's default role.
   scopes: [refresh_token]
 steps:
-  - "In Snowflake, create an MCP server with the tools to offer: https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp Snowflake recommends a Cortex Agent. The tool that runs SQL only reads, unless you set read_only to false."
-  - Create a role for it, with USAGE on the server, its database, its schema and a warehouse, and with what each tool needs. Make it the default role of the people who will use it, and give them that warehouse as DEFAULT_WAREHOUSE.
+  - "In Snowflake, create an MCP server with the tools to offer: https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp Snowflake recommends a Cortex Agent. The tool that runs SQL only reads, unless you set read_only to false. A stored procedure normally runs with the rights of its owner, not of the person."
+  - Create a role for it, with USAGE on the server, its database, its schema and a warehouse, and with what each tool needs. Give it to the people who will use it with GRANT ROLE ... TO USER. Then, with ALTER USER, make it their DEFAULT_ROLE and that warehouse their DEFAULT_WAREHOUSE.
   - "As ACCOUNTADMIN, run CREATE SECURITY INTEGRATION with TYPE = OAUTH, OAUTH_CLIENT = CUSTOM, ENABLED = TRUE, OAUTH_CLIENT_TYPE = 'CONFIDENTIAL', OAUTH_USE_SECONDARY_ROLES = NONE, that role in ALLOWED_ROLES_LIST, and this as OAUTH_REDIRECT_URI: {callback}"
   - Run SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS with the integration's name in capitals, and paste here the client ID and secret it gives.
   - Write the server's address here. Use your organization and account name, with hyphens instead of underscores in that part.
