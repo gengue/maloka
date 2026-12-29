@@ -168,6 +168,7 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 	}
 	if in.Disabled != nil && *in.Disabled {
 		a.envs.PartWith(0, person.ID) // from every team space
+		a.reached.look(ctx)
 	}
 	if in.Disabled != nil && *in.Disabled || in.Image != nil {
 		if err := a.envs.Stop(ctx, person.ID); err != nil {

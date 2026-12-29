@@ -16,10 +16,10 @@ import { Apps } from "./apps";
 import { Connections } from "./connections";
 import { CompanyWords } from "../admin/context-tab";
 import { Computers } from "./computers";
-import { Devices } from "./devices";
 import { Keys } from "./keys";
 import { LedTeams } from "./led-teams";
 import { MemoryTab } from "./memory";
+import { Servers } from "./servers";
 import { Subscriptions } from "./subscriptions";
 import { UsageOf } from "./usage-of";
 import { chooseMode, isSimple, me } from "../shared/me";
@@ -56,9 +56,9 @@ export function YouPage() {
         <>
           <Subscriptions />
           <Connections />
-          <Apps />
-          <Devices />
           <Computers />
+          <Servers />
+          <Apps />
           <Keys />
         </>
       ) : null}

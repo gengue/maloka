@@ -13,18 +13,27 @@
   <script>
     const post = (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
     const enter = () => location.replace("/");
-    fetch("/company/me").then((r) => (r.ok ? enter() : (document.body.hidden = false)));
+    const app = window.maloka;
+    // A computer that signed in before has a key, and the app gets a new session with it.
+    Promise.resolve(app?.renew?.())
+      .catch(() => {})
+      .then(() => fetch("/company/me"))
+      .then((r) => (r.ok ? enter() : (document.body.hidden = false)));
     document.querySelector("button").onclick = async () => {
       const answer = await post("/desktop/ask").catch(() => {});
       if (!answer?.ok) return void (document.querySelector("#say").textContent = "This did not work. Try again in a few minutes.");
       const { id, secret, link } = await answer.json();
+      const name = await app?.name?.();
       open(link);
       document.querySelector("#say").textContent = "Continue in your browser.";
       const again = setInterval(async () => {
-        const { status } = await post("/desktop/session", { ID: id, Secret: secret });
-        if (status === 202) return;
+        const answer = await post("/desktop/session", { ID: id, Secret: secret, ...(app?.keep && { Name: name, Key: true }) }).catch(() => {});
+        if (!answer || answer.status === 202) return;
         clearInterval(again);
-        if (status === 204) enter();
+        if (answer.ok) {
+          await app?.keep?.((await answer.json()).key);
+          enter();
+        }
         else document.querySelector("#say").textContent = "That took too long. Try again.";
       }, 1500);
     };

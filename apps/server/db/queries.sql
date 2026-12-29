@@ -22,11 +22,18 @@ where s.token_hash = $1 and s.expires_at > now() and u.disabled_at is null;
 -- name: DeleteSession :exec
 delete from sessions where token_hash = $1;
 
+-- name: ExtendSession :execrows
+update sessions set expires_at = $2 where token_hash = $1 and expires_at > now();
+
 -- name: DeleteExpiredSessions :exec
 delete from sessions where expires_at < now();
 
 -- name: DeleteUserSessions :exec
-delete from sessions where user_id = $1;
+with gone as (delete from computers c where c.user_id = $1) delete from sessions s where s.user_id = $1;
+
+-- name: SignOut :exec
+-- A computer with the app goes with it.
+with gone as (delete from computers c where c.session_hash = $1) delete from sessions s where s.token_hash = $1;
 
 -- name: User :one
 select * from users where id = $1;
@@ -828,22 +835,59 @@ group by g.id order by g.name;
 update users set recorded_at = now() where id = $1 and recorded_at < now() - interval '12 hours';
 
 -- name: AddComputer :exec
-insert into computers (session_hash, name, pass_hash) values ($1, $2, $3);
+insert into computers (user_id, session_hash, name, pass_hash, key_hash) values ($1, $2, $3, $4, sqlc.narg(key_hash));
 
 -- name: Computers :many
-select c.id, c.name, c.created_at, c.used_at from computers c join sessions s on s.token_hash = c.session_hash
-where s.user_id = $1 and s.expires_at > now() order by c.id;
+-- With what the session that asks knows them by.
+select c.id, c.name, c.created_at, c.used_at, coalesce(c.session_hash = sqlc.arg(session), false)::bool as this,
+  (c.key_hash is not null)::bool as ready, c.remote, c.environment, coalesce(a.own, '') as address
+from live_computers c left join computer_addresses a on a.computer_id = c.id and a.session_hash = sqlc.arg(session)
+where c.user_id = sqlc.arg(user_id) order by c.id;
 
 -- name: Computer :one
-select c.name, c.session_hash from computers c join sessions s on s.token_hash = c.session_hash where c.id = $1 and s.user_id = $2;
+select * from live_computers where id = $1 and user_id = $2;
 
 -- name: ComputerOf :one
-select id from computers where session_hash = $1;
+select * from live_computers where session_hash = $1;
+
+-- name: ComputerWithKey :one
+-- Asking counts as using it.
+update computers set used_at = now() where id = (select l.id from live_computers l where l.key_hash = $1) returning *;
 
 -- name: ComputerUsed :one
-update computers c set used_at = now() from sessions s, users u
-where c.pass_hash = $1 and s.token_hash = c.session_hash and s.expires_at > now() and u.id = s.user_id and u.disabled_at is null
-returning u.id;
+update computers set used_at = now() where id = (select l.id from live_computers l where l.pass_hash = $1) returning user_id;
+
+-- name: SetComputerSession :exec
+update computers set session_hash = $2 where id = $1;
+
+-- name: SetComputerEnvironment :exec
+update computers set environment = $2 where id = $1;
+
+-- name: RenameComputer :exec
+update computers set name = $2 where id = $1;
+
+-- name: AllowComputer :exec
+update computers set remote = true where id = $1;
+
+-- name: CloseComputer :exec
+-- Those that reached it need a new address if it is opened again.
+with gone as (delete from computer_addresses a where a.computer_id = $1) update computers p set remote = false where p.id = $1;
+
+-- name: DeleteComputer :exec
+with gone as (delete from sessions s where s.token_hash = (select c.session_hash from computers c where c.id = $1)) delete from computers p where p.id = $1;
+
+-- name: DeleteOldComputers :exec
+delete from computers c where not exists (select from live_computers l where l.id = c.id);
+
+-- name: ComputerAddress :one
+insert into computer_addresses (own, computer_id, session_hash) values ($1, $2, $3)
+on conflict (computer_id, session_hash) do update set own = computer_addresses.own returning own;
+
+-- name: ComputerAt :one
+-- Everything is asked again each time: the session, the person, the computer and the company.
+select c.id from computer_addresses a join live_computers c on c.id = a.computer_id join sessions s on s.token_hash = a.session_hash
+where a.own = $1 and c.remote and s.user_id = c.user_id and s.expires_at > now()
+  and not exists (select from settings where key = 'own-computers' and value = 'false');
 
 -- name: PublishApp :one
 -- Its link opens the new version only once that one has started.

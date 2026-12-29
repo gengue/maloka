@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 out=.dev/results; rm -rf $out; mkdir -p $out
 fresh
 # 17-hundred is the last because it leaves its people there.
-[ $# -gt 0 ] || set -- 1-basic 4-files 5-company 6-web 7-teams 8-channels 9-more 10-work 11-bots 12-apps 13-teams 14-email 15-programs 16-programs-web 18-screen 19-roles 20-server 21-tools 22-memory 23-listening 24-gitlab 25-market 26-servers 27-feedback 17-hundred
+[ $# -gt 0 ] || set -- 1-basic 4-files 5-company 6-web 7-teams 8-channels 9-more 10-work 11-bots 12-apps 13-teams 14-email 15-programs 16-programs-web 18-screen 19-roles 20-server 21-tools 22-memory 23-listening 24-gitlab 25-market 26-servers 27-feedback 28-computers 17-hundred
 wrong=0
 for suite; do
   start=$(date +%s); ended=0

@@ -8,6 +8,7 @@ import { environmentCatalog } from "../../connection/catalog";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useChoosing } from "./choosing";
 import { done, failed } from "../shared/parts";
 
 /** Later than this the person may no longer mean it, so the message stays in its field. */
@@ -41,12 +42,21 @@ export function useSendOnceAwake<How extends readonly unknown[]>({
   send: (...how: How) => void;
 }): (...how: How) => boolean {
   /** `files` is null until those on their way are in. */
-  type Held = { chat: string; text: string; files: string | null; since: number; how: How };
+  type Held = {
+    chat: string;
+    text: string;
+    files: string | null;
+    since: number;
+    choice: number;
+    how: How;
+  };
   const [held, setHeld] = useState<Held | null>(null);
   const reconnect = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
   const files = () => (preparing() ? null : JSON.stringify(attached(draft())));
   const look = useStableCallback((held: Held) => {
     if (held.chat !== chat || !mayWait() || held.text !== text()) return setHeld(null);
+    // It was for a place that did not come to be, and not for the one where the chat is.
+    if (held.choice !== useChoosing.getState().turn) return setHeld(null);
     const now = files();
     if (held.files === null && now !== null) return setHeld({ ...held, files: now });
     if (held.files !== now) return setHeld(null);
@@ -70,7 +80,8 @@ export function useSendOnceAwake<How extends readonly unknown[]>({
   return (...how) => {
     const empty = text().trim() === "" && files() === "[]";
     if (empty || !mayWait()) return false;
-    setHeld({ chat, text: text(), files: files(), since: Date.now(), how });
+    const { turn: choice } = useChoosing.getState();
+    setHeld({ chat, text: text(), files: files(), since: Date.now(), choice, how });
     done("Getting ready. Your message goes in a moment.");
     return true;
   };

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -9,11 +10,11 @@ import (
 	"errors"
 	"html/template"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,10 +51,7 @@ func (a *App) desktopRoutes(m *http.ServeMux) {
 	m.Handle("/computer/", http.StripPrefix("/computer", &ModelProxy{App: a, holder: a.computerHolder}))
 	m.HandleFunc("GET /company/installers", a.signedIn(a.installers))
 	m.HandleFunc("GET /company/installers/{name}", a.signedIn(a.installer))
-	m.HandleFunc("GET /company/computers", a.signedIn(a.computers))
-	m.HandleFunc("DELETE /company/computers/{id}", a.signedIn(a.signOutComputer))
-	m.HandleFunc("GET /company/admin/people/{person}/computers", a.admin(a.computers))
-	m.HandleFunc("DELETE /company/admin/people/{person}/computers/{id}", a.admin(a.signOutComputer))
+	m.HandleFunc("GET /get", a.getPage)
 }
 
 //go:embed desktop.html
@@ -113,7 +111,11 @@ func (a *App) allowDesktop(w http.ResponseWriter, r *http.Request, user db.User)
 
 func (a *App) desktopSession(w http.ResponseWriter, r *http.Request) {
 	answering(w, r, func() error {
-		var body struct{ ID, Secret string }
+		var body struct {
+			ID, Secret string
+			Name       string // what the computer calls itself. Older apps do not say
+			Key        bool   // whether the app can keep one
+		}
 		if err := read(r, &body); err != nil {
 			return err
 		}
@@ -134,20 +136,16 @@ func (a *App) desktopSession(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusAccepted)
 			return nil
 		}
-		token := rand.Text() + rand.Text()
-		if err := a.q.CreateSession(r.Context(), db.CreateSessionParams{TokenHash: hash(token), UserID: id, ExpiresAt: time.Now().Add(sessionLength)}); err != nil {
-			return err
+		token, key := rand.Text()+rand.Text(), ""
+		if body.Key {
+			key = "key_" + rand.Text() + rand.Text()
 		}
-		name := computerName(r.UserAgent())
-		if err := a.q.AddComputer(r.Context(), db.AddComputerParams{SessionHash: hash(token), Name: name, PassHash: hash(a.computerPass(token))}); err != nil {
-			return err
-		}
-		if err := a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &id, Action: "sign-in on a computer", Target: name}); err != nil {
+		name := cmp.Or(computerTitle(body.Name), computerName(r.UserAgent()))
+		if err := a.addComputer(r.Context(), id, token, key, name); err != nil {
 			return err
 		}
 		http.SetCookie(w, a.auth.cookie(sessionCookie, token, sessionLength))
-		w.WriteHeader(http.StatusNoContent)
-		return nil
+		return reply(w, map[string]string{"key": key})
 	})
 }
 
@@ -164,7 +162,8 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	if err != nil {
 		return err
 	}
-	if _, err := a.q.ComputerOf(ctx, hash(session.Value)); errors.Is(err, pgx.ErrNoRows) {
+	one, err := a.q.ComputerOf(ctx, hash(session.Value))
+	if errors.Is(err, pgx.ErrNoRows) {
 		return problem{http.StatusForbidden, "Only for the app."}
 	} else if err != nil {
 		return err
@@ -208,32 +207,7 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	}
 	// These are the person's own files: until they say otherwise, it asks.
 	settings["defaultRuntimeMode"] = json.RawMessage(`"approval-required"`)
-	return reply(w, map[string]any{"pass": a.computerPass(session.Value), "files": files, "settings": settings})
-}
-
-// computerPass is what a computer uses in place of the real model key. It follows from its session, so it is the same each
-// time the app opens, and only a hash of it is stored.
-func (a *App) computerPass(session string) string {
-	return "pc_" + a.mac("computer:"+session)
-}
-
-func (a *App) computerHolder(ctx context.Context, pass string) (db.User, bool) {
-	id, err := a.q.ComputerUsed(ctx, hash(pass))
-	if err != nil {
-		return db.User{}, false
-	}
-	user, err := a.q.User(ctx, id)
-	return user, err == nil
-}
-
-// computerName is as much as a browser says of where it runs.
-func computerName(agent string) string {
-	for _, one := range [][2]string{{"Mac OS", "Mac"}, {"Windows", "Windows computer"}, {"Linux", "Linux computer"}} {
-		if strings.Contains(agent, one[0]) {
-			return one[1]
-		}
-	}
-	return "Computer"
+	return reply(w, map[string]any{"pass": a.computerPass(session.Value, one.KeyHash), "files": files, "settings": settings, "remote": one.Remote})
 }
 
 var systems = map[string]string{".dmg": "Mac", ".pkg": "Mac", ".exe": "Windows", ".msi": "Windows", ".deb": "Linux", ".rpm": "Linux", ".AppImage": "Linux"}
@@ -243,19 +217,25 @@ type installer struct {
 	System string `json:"system"`
 }
 
-// installers lists the app for each system, as the company put it in the folder.
-func (a *App) installers(w http.ResponseWriter, _ *http.Request, _ db.User) error {
+// offeredInstallers lists the app for each system, as the company put it in the folder.
+func (a *App) offeredInstallers() ([]installer, error) {
 	list := []installer{}
-	if a.Installers != "" {
-		files, err := os.ReadDir(a.Installers)
-		if err != nil {
-			return err
+	if a.Installers == "" {
+		return list, nil
+	}
+	files, err := os.ReadDir(a.Installers)
+	for _, file := range files {
+		if system := systems[filepath.Ext(file.Name())]; system != "" && !file.IsDir() {
+			list = append(list, installer{file.Name(), system})
 		}
-		for _, file := range files {
-			if system := systems[filepath.Ext(file.Name())]; system != "" && !file.IsDir() {
-				list = append(list, installer{file.Name(), system})
-			}
-		}
+	}
+	return list, err
+}
+
+func (a *App) installers(w http.ResponseWriter, _ *http.Request, _ db.User) error {
+	list, err := a.offeredInstallers()
+	if err != nil {
+		return err
 	}
 	return reply(w, list)
 }
@@ -270,31 +250,39 @@ func (a *App) installer(w http.ResponseWriter, r *http.Request, _ db.User) error
 	return nil
 }
 
-// computers are one's own, or for an administrator those of the person in the address.
-func (a *App) computers(w http.ResponseWriter, r *http.Request, user db.User) error {
-	list, err := a.q.Computers(r.Context(), ownerOf(r, user))
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
-}
+var getHTML = template.Must(template.New("").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Get {{.Product}}</title><style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 system-ui,sans-serif;display:grid;place-content:center;justify-items:center;min-height:95vh;margin:0;padding:0 1.5rem;text-align:center;gap:14px}
+h1{margin:0}p{margin:0;opacity:.7}img{height:3rem;max-width:12rem;object-fit:contain;border-radius:8px}
+a{color:inherit}.get{padding:11px 26px;border-radius:99px;background:CanvasText;color:Canvas;text-decoration:none}
+nav{display:flex;gap:1rem;font-size:14px}code{font:inherit;font-weight:600;opacity:1;user-select:all}
+</style>{{with .Company.Picture}}<img src="{{.}}" alt="">{{end}}
+<h1>Get {{.Product}}</h1>
+{{if .All}}{{range .Here}}<a class="get" href="/company/installers/{{.Name}}">Download for {{.System}}</a>{{end}}
+<p>Then open it and write <code>{{.Address}}</code></p>
+{{with .Others}}<nav>{{range .}}<a href="/company/installers/{{.Name}}">{{.System}}</a>{{end}}</nav>{{end}}
+{{else}}<p>Ask your administrator for the app.</p>{{end}}`))
 
-func (a *App) signOutComputer(w http.ResponseWriter, r *http.Request, user db.User) error {
-	one, err := a.q.Computer(r.Context(), db.ComputerParams{ID: pathID(r), UserID: ownerOf(r, user)})
+// getPage is what a person opens on another computer to get the app there.
+func (a *App) getPage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.auth.User(r); !ok {
+		a.auth.Login(w, r)
+		return
+	}
+	all, err := a.offeredInstallers()
 	if err != nil {
-		return err
+		log.Println("installers:", err)
 	}
-	// The computer and its pass go with the session.
-	if err := a.q.DeleteSession(r.Context(), one.SessionHash); err != nil {
-		return err
+	var here, others []installer
+	for _, one := range all {
+		if strings.HasPrefix(computerName(r.UserAgent()), one.System) {
+			here = append(here, one)
+		} else {
+			others = append(others, one)
+		}
 	}
-	return a.noted(w, r, user, "sign out a computer", one.Name)
-}
-
-func ownerOf(r *http.Request, user db.User) int64 {
-	if person := r.PathValue("person"); person != "" {
-		id, _ := strconv.ParseInt(person, 10, 64)
-		return id
-	}
-	return user.ID
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	getHTML.Execute(w, map[string]any{"Product": a.Product, "Company": a.company(r.Context()), "Address": strings.TrimPrefix(a.AppURL, "https://"),
+		"All": all, "Here": here, "Others": others})
 }

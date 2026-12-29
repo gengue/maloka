@@ -1,32 +1,62 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
-import { CloudIcon, LaptopIcon, PlusIcon, ServerIcon } from "lucide-react";
-import { type ReactElement, type ReactNode, useState } from "react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CloudIcon,
+  LaptopIcon,
+  type LucideIcon,
+  PlusIcon,
+  ServerIcon,
+} from "lucide-react";
+import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
+import { Dialog, DialogPanel, DialogPopup, DialogTitle } from "../../components/ui/dialog";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "../../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../components/ui/popover";
-import { type DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { Spinner } from "../../components/ui/spinner";
+import { composerTargetKey, type DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
-import { cn } from "../../lib/utils";
 import { moveDraftToProject } from "../../lib/moveDraftToProject";
 import { useProjects } from "../../state/entities";
-import { usePrimaryEnvironmentId } from "../../state/environments";
-import { AddDevice } from "./add-device";
+import { readEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
+import { AddComputer } from "./add-computer";
+import { endChoosing, giveUpChoosing, startChoosing, useChoosing } from "./choosing";
 import { useComputer } from "./computer";
-import { useDeviceName, useDevices, useFolder } from "./devices";
+import { type Computer, type Computers, lookForComputers, reach, useComputers } from "./computers";
+import { useDeviceName, useDevices, useFolder, useHere, useOtherComputer } from "./devices";
+import { offlineSince } from "../shared/format";
 import { me } from "../shared/me";
-import { failed, Hint, useApi } from "../shared/parts";
+import { Dot, failed, useApi } from "../shared/parts";
 
-// Where an assistant works: in the company's cloud, on the computer in front of the person, or on another device of theirs.
+// Where an assistant works: in the company's cloud, on the computer in front of the person, on another of theirs, or on a server.
+
+/** The app is not for these. An iPad says that it is a Mac. */
+const isPhone =
+  /Android|iPhone|iPad/.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 
 type Installer = { name: string; system: string };
 
 /** What a place is called, with its sign. */
-export function usePlace(environment: EnvironmentId) {
+export function usePlace(environment: EnvironmentId | null) {
   const primary = usePrimaryEnvironmentId();
   const device = useDeviceName(environment);
-  if (environment === primary) return { name: "Cloud", icon: CloudIcon, cloud: true };
+  const other = useOtherComputer(environment);
+  if (environment === null || environment === primary)
+    return { name: "Cloud", icon: CloudIcon, cloud: true };
+  if (other !== null) return { name: other, icon: LaptopIcon, cloud: false, other: true };
   return device === null
     ? { name: "This computer", icon: LaptopIcon, cloud: false }
     : { name: device, icon: ServerIcon, cloud: false, device: true };
@@ -42,7 +72,7 @@ export function PlaceHelp({
   trigger: ReactElement<Record<string, unknown>>;
   children: ReactNode;
 }) {
-  const { name, cloud, device } = usePlace(environment);
+  const { name, cloud, device, other } = usePlace(environment);
   return (
     <Popover>
       <PopoverTrigger render={trigger}>{children}</PopoverTrigger>
@@ -52,9 +82,11 @@ export function PlaceHelp({
           <p className="text-muted-foreground">
             {cloud
               ? "The assistant uses a private computer in your company's cloud. It keeps working after you close this page."
-              : device
-                ? "The assistant is the one installed on this device, with its files and programs."
-                : "The assistant uses the files and programs of this computer. It stops when the app closes or the computer sleeps."}
+              : other
+                ? "The assistant uses the files and programs of this other computer. It stops when it sleeps."
+                : device
+                  ? "The assistant is the one installed on this server, with its files and programs."
+                  : "The assistant uses the files and programs of this computer. It stops when the app closes or the computer sleeps."}
           </p>
           <p className="text-muted-foreground">
             A chat stays where it started. To change the place, start a new chat.
@@ -95,84 +127,196 @@ export function ChoosePlace({
   const primary = usePrimaryEnvironmentId();
   const projects = useProjects();
   const open = useNewThreadHandler();
-  const mine = useDevices();
-  const devices = me.space ? [] : mine;
+  const computers = useComputers();
+  const servers = useDevices();
+  const here = useHere();
   const folder = useFolder();
-  const [adding, setAdding] = useState(false);
-  const chosen = activeProjectRef?.environmentId;
+  const going = useChoosing((now) => now.name);
+  const [asking, setAsking] = useState<"computer" | "app">();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- whoever leaves the page while a computer connects does not go there any more
+  useEffect(() => giveUpChoosing, []);
+  const chosen = activeProjectRef?.environmentId ?? primary;
+  const now = usePlace(chosen);
+  const { name, icon: Icon } = going === null ? now : { name: going, icon: LaptopIcon };
   const cloud = projects.find((one) => one.environmentId === primary);
-  const computer = projects.find(
-    ({ environmentId }) =>
-      environmentId !== primary && !mine.some((one) => one.environmentId === environmentId),
-  );
-  const choose = (project: typeof cloud) => {
-    if (!project || project.environmentId === activeProjectRef?.environmentId) return;
+  const mine = projects.find((one) => one.environmentId === here);
+  const goTo = async (project: EnvironmentProject) => {
+    if (project.environmentId === chosen) return;
     if (draftId !== null && moveDraftToProject(draftId, project)) return;
     const draft = draftId && useComposerDraftStore.getState().getComposerDraft(draftId);
     const prompt = draft?.prompt ?? "";
-    void open(scopeProjectRef(project.environmentId, project.id), { prompt }); // the bot's name goes along
+    await open(scopeProjectRef(project.environmentId, project.id), { prompt }); // the bot's name goes along
   };
-  const chooseDevice = (environment: EnvironmentId) => folder(environment).then(choose, failed);
-  const look = (on: boolean) => ({
-    size: "sm" as const,
-    variant: on ? ("secondary" as const) : ("ghost" as const),
-    "aria-pressed": on,
-    className: cn("rounded-full", !on && "text-muted-foreground"),
-  });
+  const choose = (to: string, find: () => Promise<EnvironmentProject | undefined>) => {
+    const turn = startChoosing(to, draftId && composerTargetKey(draftId));
+    const isStillIt = () => useChoosing.getState().turn === turn;
+    return find()
+      .then((project) => (project && isStillIt() ? goTo(project) : undefined))
+      .then(
+        () => isStillIt() && endChoosing(),
+        (error) => {
+          if (!isStillIt()) return;
+          giveUpChoosing();
+          failed(error);
+        },
+      );
+  };
+  const chooseComputer = (one: Computer) => choose(one.name, async () => folder(await reach(one)));
+  const chooseServer = (environment: EnvironmentId) =>
+    choose(readEnvironment(environment)?.label ?? "Server", () => folder(environment));
+  const mark = (environment: string) => going === null && environment === chosen;
   return (
-    <div
-      role="group"
-      aria-label="Where it works"
-      className="flex flex-wrap items-center justify-center gap-1 rounded-3xl border bg-background/60 p-1"
-    >
-      <Button {...look(chosen === undefined || chosen === primary)} onClick={() => choose(cloud)}>
-        <CloudIcon />
-        Cloud
-      </Button>
-      {computer ? (
-        <Button {...look(chosen === computer.environmentId)} onClick={() => choose(computer)}>
-          <LaptopIcon />
-          This computer
-        </Button>
-      ) : (
-        <Popover>
-          <PopoverTrigger render={<Button {...look(false)} aria-pressed={undefined} />}>
-            <LaptopIcon />
-            This computer
-          </PopoverTrigger>
-          <PopoverPopup className="w-80">
-            <GetComputer />
-          </PopoverPopup>
-        </Popover>
-      )}
-      {devices.map(({ environmentId, label, connection }) => (
-        <Button
-          key={environmentId}
-          {...look(chosen === environmentId)}
-          disabled={connection.phase !== "connected"}
-          onClick={() => void chooseDevice(environmentId)}
+    <div role="group" aria-label="Where it works" className="flex max-w-full justify-center">
+      <Menu onOpenChange={(isOpen) => isOpen && !me.space && void lookForComputers()}>
+        <MenuTrigger
+          render={
+            <Button
+              variant="outline"
+              className="max-w-full rounded-full before:rounded-full"
+              aria-label={`Works in: ${name}`}
+              aria-busy={going !== null}
+            />
+          }
         >
-          <ServerIcon />
-          <span className="max-w-40 truncate">{label}</span>
-        </Button>
-      ))}
-      {me.space ? null : (
-        <Hint text="Add a device">
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            className="rounded-full text-muted-foreground"
-            aria-label="Add a device"
-            onClick={() => setAdding(true)}
-          >
-            <PlusIcon />
-          </Button>
-        </Hint>
-      )}
-      {adding ? (
-        <AddDevice onClose={() => setAdding(false)} onAdded={(one) => void chooseDevice(one)} />
+          {going === null ? <Icon /> : <Spinner />}
+          <span className="max-w-60 truncate">{name}</span>
+          <ChevronDownIcon />
+        </MenuTrigger>
+        <MenuPopup className="w-75">
+          <MenuRadioGroup value={going === null ? chosen : null}>
+            <Place
+              value={primary}
+              icon={CloudIcon}
+              name="Cloud"
+              isChosen={mark(primary ?? "")}
+              onChoose={() => void choose("Cloud", async () => cloud)}
+            />
+            {mine ? (
+              <Place
+                value={mine.environmentId}
+                icon={LaptopIcon}
+                name="This computer"
+                isChosen={mark(mine.environmentId)}
+                onChoose={() => void choose("This computer", async () => mine)}
+              >
+                <Dot on />
+              </Place>
+            ) : isPhone ? null : (
+              <MenuItem className="min-h-10 gap-3 sm:min-h-9" onClick={() => setAsking("app")}>
+                <LaptopIcon />
+                This computer
+              </MenuItem>
+            )}
+            {me.space
+              ? null
+              : listed(computers).map((one) => (
+                  <Place
+                    key={one.id}
+                    value={one.environment || String(one.id)}
+                    icon={LaptopIcon}
+                    name={one.name}
+                    isOff={!one.ready || !one.online}
+                    isChosen={one.online && mark(one.environment)}
+                    onChoose={() => void chooseComputer(one)}
+                  >
+                    {!one.ready ? (
+                      `Update ${me.product} there`
+                    ) : one.online ? (
+                      <Dot on />
+                    ) : (
+                      offlineSince(one.usedAt)
+                    )}
+                  </Place>
+                ))}
+            {me.space
+              ? null
+              : servers.map(({ environmentId, label, connection }) => (
+                  <Place
+                    key={environmentId}
+                    value={environmentId}
+                    icon={ServerIcon}
+                    name={label}
+                    isOff={connection.phase !== "connected"}
+                    isChosen={mark(environmentId)}
+                    onChoose={() => void chooseServer(environmentId)}
+                  >
+                    {connection.phase === "connected" ? <Dot on /> : "Offline"}
+                  </Place>
+                ))}
+          </MenuRadioGroup>
+          {me.space ? null : (
+            <>
+              <MenuSeparator />
+              <MenuItem className="min-h-10 gap-3 sm:min-h-9" onClick={() => setAsking("computer")}>
+                <PlusIcon />
+                Add a computer
+              </MenuItem>
+            </>
+          )}
+        </MenuPopup>
+      </Menu>
+      {asking === "computer" ? (
+        <AddComputer
+          onClose={() => setAsking(undefined)}
+          onStart={async (one) => void chooseComputer(one)}
+          onServer={(one) => void chooseServer(one)}
+        />
+      ) : null}
+      {asking === "app" ? (
+        <Dialog open onOpenChange={(isOpen) => isOpen || setAsking(undefined)}>
+          <DialogPopup className="max-w-sm">
+            <DialogPanel>
+              <GetComputer />
+            </DialogPanel>
+          </DialogPopup>
+        </Dialog>
       ) : null}
     </div>
+  );
+}
+
+/** The computers to show: those that can be used, on or not, and those that only miss a newer app. */
+const listed = (computers: Computers) =>
+  computers.offered ? computers.list.filter((one) => !one.this && (one.remote || !one.ready)) : [];
+
+/** One place to choose. What is beside its name says whether it is on. */
+function Place({
+  value,
+  icon: Icon,
+  name,
+  isOff = false,
+  isChosen,
+  onChoose,
+  children,
+}: {
+  value: string | null;
+  icon: LucideIcon;
+  name: string;
+  isOff?: boolean;
+  isChosen: boolean;
+  onChoose: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <MenuRadioItem
+      closeOnClick
+      value={value}
+      disabled={isOff}
+      className="min-h-10 sm:min-h-9"
+      onClick={onChoose}
+    >
+      <span className="flex items-center gap-3">
+        <Icon className="text-muted-foreground" />
+        <span className="min-w-16 flex-1 truncate">{name}</span>
+        {isChosen ? (
+          <CheckIcon />
+        ) : typeof children === "string" ? (
+          <span className="truncate text-muted-foreground text-xs">{children}</span>
+        ) : (
+          children
+        )}
+      </span>
+    </MenuRadioItem>
   );
 }
 
@@ -221,7 +365,7 @@ function Installers() {
 
 const Why = ({ title, children }: { title: string; children: ReactNode }) => (
   <div className="flex flex-col gap-1.5 text-sm">
-    <PopoverTitle className="text-base">{title}</PopoverTitle>
+    <DialogTitle className="pr-8">{title}</DialogTitle>
     <div className="text-muted-foreground">{children}</div>
   </div>
 );

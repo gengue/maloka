@@ -8,7 +8,7 @@ import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { api, type People, type Person } from "../shared/api";
 import { Initial } from "../shared/avatar";
-import { Computers } from "../account/computers";
+import { ComputersOf } from "../account/computers";
 import { day, money } from "../shared/format";
 import { me } from "../shared/me";
 import {
@@ -27,6 +27,7 @@ import {
   Section,
   useSome,
 } from "../shared/parts";
+import { OwnComputers } from "./own-computers";
 import { type Act, teamsWith, usePeople } from "./people";
 import { PersonServer } from "./person-server";
 import { ScreenSwitch } from "./screen-switch";
@@ -201,6 +202,7 @@ export function PeopleTab() {
           </List>
         </Section>
       ) : null}
+      {me.admin && !words && !show && !team ? <OwnComputers /> : null}
       {adding ? <AddPeople data={data} act={act} onClose={() => setAdding(false)} /> : null}
     </>
   );
@@ -525,7 +527,7 @@ function PersonForm({
         </div>
       ) : null}
       {data.screens || person.screen ? <ScreenSwitch person={person} act={act} /> : null}
-      {person.space ? null : <Computers of={person.id} />}
+      {person.space ? null : <ComputersOf person={person.id} />}
       <div className="flex justify-end gap-2">
         {on ? (
           <Button

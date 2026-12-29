@@ -96,13 +96,14 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		Models       *[]string
 		MoreModels   *[]string
 		Start        *Start
+		OwnComputers *bool              // people use their computers from their others
 		OpenMarket   *bool              // people publish for everyone without a review
 		ModelNames   *map[string]string // what people see instead of the provider's name. Those not here stay
 	}
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	if (in.Company != nil || in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil || in.OpenMarket != nil) && !administers(user) {
+	if (in.Company != nil || in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil || in.OpenMarket != nil || in.OwnComputers != nil) && !administers(user) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
 	save := func(q *db.Queries, key string, value any) error {
@@ -147,6 +148,12 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		if err := save(a.q, "company", company); err != nil {
 			return err
 		}
+	}
+	if in.OwnComputers != nil {
+		if err := save(a.q, ownComputers, *in.OwnComputers); err != nil {
+			return err
+		}
+		a.reached.look(ctx)
 	}
 	if in.OpenMarket != nil {
 		if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
@@ -249,6 +256,19 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// settings are the switches that no other page of the administration shows.
+func (a *App) settings(w http.ResponseWriter, r *http.Request, _ db.User) error {
+	var computers *bool // nothing without an address for them
+	if a.AppsURL != "" {
+		on, err := a.usesComputers(r.Context())
+		if err != nil {
+			return err
+		}
+		computers = &on
+	}
+	return reply(w, map[string]any{"ownComputers": computers})
 }
 
 // offeredModels is what the provider has, for administrators to choose from.

@@ -25,7 +25,9 @@ const config: Configuration = {
   appId: "dev.maloka.app",
   artifactName: "Maloka-${arch}.${ext}",
   directories: { output: "dist", buildResources: "icons" },
-  files: ["main.ts", "preload.cjs", "address.html", "icons/icon.png", ".run/ssh.cjs"],
+  files: ["main.ts", "line.ts", "preload.cjs", "address.html", "icons/icon.png", "icons/tray*.png", ".run/ssh.cjs"],
+  // See main.ts: only there would the keychain ask.
+  extraMetadata: { keepsKeys: macSigned || process.platform !== "darwin" },
   extraResources: [
     // Without its web, a quarter of the installer: the window shows the company's.
     { from: ".run/${os}-${arch}/t3", to: "t3", filter: ["**/*", "!client/assets"] },

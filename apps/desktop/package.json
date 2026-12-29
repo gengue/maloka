@@ -15,7 +15,8 @@
     "check": "node check.ts"
   },
   "dependencies": {
-    "electron-updater": "6.8.11"
+    "electron-updater": "6.8.11",
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "electron": "45.8.2",

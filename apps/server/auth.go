@@ -198,7 +198,7 @@ func signIn(ctx context.Context, q *db.Queries, email, name, role string) (db.Us
 
 func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionName(a.AppURL)); err == nil {
-		a.q.DeleteSession(r.Context(), hash(c.Value))
+		a.q.SignOut(r.Context(), hash(c.Value))
 	}
 	http.SetCookie(w, a.cookie(sessionCookie, "", 0))
 	w.WriteHeader(http.StatusNoContent)

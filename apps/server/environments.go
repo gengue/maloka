@@ -640,7 +640,7 @@ func (e *Environments) sweep(ctx context.Context) {
 		}
 	}
 	e.tidyMoves(ctx)
-	if err := e.q.DeleteExpiredSessions(ctx); err != nil {
+	if err := errors.Join(e.q.DeleteExpiredSessions(ctx), e.q.DeleteOldComputers(ctx)); err != nil {
 		log.Println("watch:", err)
 	}
 	if err := e.q.ForgetNotes(ctx); err != nil {

@@ -63,7 +63,8 @@ What differs:
 - **Own subscriptions** of Claude or ChatGPT go out through `egress.go`, straight to their provider.
 - **Messages from other places**, which are the [API](api.md), webhooks, Google Chat, ClickUp and email, start at step 4. The control plane writes to T3 Code by
   itself, with `internal/t3`.
-- **The desktop app** reaches the models and connections at `/computer/` on port 8080, with a pass that ends with its session (`desktop.go`).
+- **The desktop app** reaches the models and connections at `/computer/` on port 8080, with a pass that ends when the computer is signed out (`desktop.go`).
+- **A person's other computers** call the server, which carries what their browser asks to T3 Code there (`computers.go`). See [desktop app](desktop.md#use-it-from-other-devices).
 
 ## Trust boundaries
 
@@ -75,6 +76,7 @@ An environment runs whatever its agent decides, so nothing in it is trusted. Wha
 | Browser and control plane | A session of 12 hours in a cookie, of which only a hash is stored. Changes asked for by pages of other sites are refused |
 | Browser and environment | Our cookie never reaches the environment, and it cannot set one with that name. What it answers opens without our origin, so a page made by an agent cannot act as the person |
 | One environment and the others | Each has a network of its own, where only the control plane is. That network has no way out and does not reach the server itself |
+| Browser and another computer of the person | An address for each session, under `APPS_URL`. The server checks for each connection that the computer is theirs, allowed there and by the company. Our cookie does not go there |
 | Environment and model provider | The environment has a pass, not the key. The pass is derived from `APP_SECRET`, the account and a number. Raising that number ends every earlier pass |
 | Environment and connections | Keys stay in the control plane. Command-line programs hold a stand-in, which is changed for the key on its way to the hosts it is for. Only for those hosts does `connector_programs.go` open the TLS connection |
 | Environment and internet | Only public addresses, on ports 80, 443 and 22. The address is checked after the name is resolved |

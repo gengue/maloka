@@ -142,21 +142,22 @@ index a27a0ea4..99a3be09 100644
      case "preview":
        return surface.resourceId === null || typeof surface.resourceId === "string";
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index c610de97..326e99a3 100644
+index c610de97..46f356d4 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
-@@ -45,6 +45,10 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+@@ -45,6 +45,11 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
  import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
  import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
  import ThreadSidebar from "./Sidebar";
 +import { isSimple } from "../company/shared/me";
 +import { SimpleSidebar } from "../company/chat/simple-sidebar";
++import { MyComputers } from "../company/chat/my-computers";
 +import { MakeSkill } from "../company/catalog/make-skill";
 +import { ShareDialog } from "../company/files/share-dialog";
  import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
  import { isAppModalPage } from "./sidebar/mainAppLocation";
  import type { SidebarRouteReveal } from "./sidebar/routeReveal";
-@@ -481,7 +485,11 @@ export function AppSidebarLayout({
+@@ -481,7 +486,11 @@ export function AppSidebarLayout({
    } as CSSProperties;
    const threadsLabel = gt`Threads`;
    const sidebarArea = workspaceAreaProps("sidebar", 0, threadsLabel);
@@ -169,12 +170,13 @@ index c610de97..326e99a3 100644
  
    return (
      <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
-@@ -521,6 +529,8 @@ export function AppSidebarLayout({
+@@ -521,6 +530,9 @@ export function AppSidebarLayout({
          ) : null}
          {children}
          <BackgroundThreadAnnouncer />
 +        <ShareDialog />
 +        <MakeSkill />
++        <MyComputers />
          <RecentThreadSwitcher />
          <SidebarControl showSidebar={showSidebar} />
          {isElectron ? <HistorySwipeNavigation /> : null}
@@ -671,15 +673,16 @@ index b4ca6304..08962d94 100644
    );
    const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 05aca846..e8500548 100644
+index 05aca846..ef1a9695 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++import { useIsChoosing } from "../../company/chat/choosing";
 +import { useSendOnceAwake } from "../../company/chat/send-once-awake";
  import { copySnapshot } from "./copySnapshot";
  import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
  import { voiceMessageDuration } from "@t3tools/shared/speech";
-@@ -380,6 +381,7 @@ import {
+@@ -380,6 +382,7 @@ import {
    readEnvironmentScope,
    readPreparedConnection,
    useEnvironmentScope,
@@ -687,14 +690,16 @@ index 05aca846..e8500548 100644
    usePreparedConnection,
  } from "../../state/session";
  import type { ReviewCommentContext } from "../../reviewCommentContext";
-@@ -1700,14 +1702,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -1700,14 +1703,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      !composerDraftHasUserContent(composerDraft) &&
      !messageHasPreparingImages &&
      !isEditingQueuedMessage;
 +  // A message may wait for the connection, and for what it tells about models and permissions
 +  // (company/chat/send-once-awake). An answer may not.
 +  const isForbidden = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
++  const isChoosingPlace = useIsChoosing(composerDraftTargetKey);
 +  const asleep =
++    isChoosingPlace ||
 +    environmentUnavailable !== null ||
 +    providerCatalogPending ||
 +    (!canOperateThread && !isForbidden);
@@ -713,7 +718,7 @@ index 05aca846..e8500548 100644
      (!hasMessageToSend && !showResumeAction);
    const collapsedComposerPrimaryActionLabel = composerSendHeld
      ? gt`Sending when ready`
-@@ -2538,11 +2548,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -2538,11 +2551,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    );
    // The pending Submit button follows the answer's own blockers, matching submitComposer.
    const primaryActionSendDisabledReason =
@@ -733,7 +738,7 @@ index 05aca846..e8500548 100644
    const composerSuggestionsVisible =
      composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
    const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
-@@ -3017,6 +3031,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3017,6 +3034,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        staysInThread: followsUp && (isFollowUpDraft(composerDraftTarget) || threadOwesWork()),
      };
    };
@@ -752,7 +757,7 @@ index 05aca846..e8500548 100644
    const submitComposer = (
      event?: { preventDefault: () => void },
      dispatchMode?: ComposerDispatchMode,
-@@ -3105,6 +3131,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3105,6 +3134,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        });
        return false;
      }
@@ -763,7 +768,7 @@ index 05aca846..e8500548 100644
      if (
        (activePendingProgress?.isLastQuestion && otherQuestionVoiceActive) ||
        submissionBlocked ||
-@@ -5568,7 +5598,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5568,7 +5601,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                      // Stop state belongs to one thread; the composer stays mounted across threads.
                      key={`${environmentId}:${activeThreadId ?? "new"}`}
                      compact={isComposerPrimaryActionsCompact}

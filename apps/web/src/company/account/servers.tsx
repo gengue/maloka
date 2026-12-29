@@ -6,22 +6,22 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { environmentCatalog } from "../../connection/catalog";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { AddDevice } from "../chat/add-device";
+import { ConnectServer } from "../chat/connect-server";
 import { useDevices } from "../chat/devices";
 import { Hint, List, Row, Section } from "../shared/parts";
 
-/** The person's own servers and computers, as this app or browser knows them. */
-export function Devices() {
-  const devices = useDevices();
+/** The person's own servers, as this app or browser knows them. */
+export function Servers() {
+  const servers = useDevices();
   const words = useMessages();
   const [adding, setAdding] = useState(false);
   const remove = useAtomCommand(environmentCatalog.remove);
   const retry = useAtomCommand(environmentCatalog.retryNow);
   return (
-    <Section title="My devices">
-      {devices.length > 0 ? (
+    <Section title="Servers" about="Uses the assistants installed there.">
+      {servers.length > 0 ? (
         <List>
-          {devices.map(({ environmentId, label, connection }) => (
+          {servers.map(({ environmentId, label, connection }) => (
             <Row key={environmentId}>
               <ServerIcon className="size-4 text-muted-foreground" />
               <div className="min-w-0 flex-1">
@@ -60,9 +60,9 @@ export function Devices() {
       ) : null}
       <Button className="self-start" size="sm" variant="outline" onClick={() => setAdding(true)}>
         <PlusIcon />
-        Add device
+        Connect a server
       </Button>
-      {adding ? <AddDevice onClose={() => setAdding(false)} /> : null}
+      {adding ? <ConnectServer onClose={() => setAdding(false)} /> : null}
     </Section>
   );
 }

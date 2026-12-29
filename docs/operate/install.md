@@ -22,8 +22,8 @@ own settings, your company's sign-in and HTTPS in front.
 
 ### 2. Point the domains at it
 
-Maloka needs one name, like `maloka.example.com`. The apps that people make, and T3 Code's desktop and phone apps, need a wildcard name too, like
-`*.maloka.example.com`. Without it both are missing.
+Maloka needs one name, like `maloka.example.com`. The apps that people make, their own computers from other devices, and T3 Code's desktop and phone apps
+need a wildcard name too, like `*.maloka.example.com`. Without it all three are missing.
 
 The wildcard must not cover Maloka's own name: with `*.example.com` and Maloka at `maloka.example.com`, Maloka is unreachable.
 

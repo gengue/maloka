@@ -36,6 +36,7 @@ type App struct {
 	listening   *Listening
 	programs    *Programs
 	auth        *Auth
+	reached     reached // people's computers that are on
 	profile     *Profile
 	catalogue   catalogue
 	renewals    singleflight.Group
@@ -123,6 +124,7 @@ func main() {
 		log.Fatal(err)
 	}
 	t3.Transport.DialContext = app.envs.dial
+	go app.reached.watch(ctx)
 	app.programs = &Programs{App: app, all: map[int64]*environment{}}
 	app.backups = &Backups{App: app, now: make(chan struct{}, 1)}
 	app.listening = &Listening{App: app, now: make(chan struct{}, 1)}

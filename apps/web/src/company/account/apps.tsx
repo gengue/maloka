@@ -41,7 +41,7 @@ export function Apps() {
       return reload();
     }, failed);
   return (
-    <Section title="Desktop, phone and email">
+    <Section title="Phone and email">
       <List>
         {apps.mail.map(({ title, address }) => (
           <Row key={address}>

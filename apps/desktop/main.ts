@@ -1,5 +1,5 @@
 // A window on the company's Maloka, and an unmodified T3 Code server beside it for work on this computer.
-import { app, BrowserWindow, ipcMain, Menu, net as web, powerMonitor, shell, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, net as web, powerMonitor, safeStorage, session, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -9,6 +9,8 @@ import path from "node:path";
 import type { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+
+import type { Line } from "./line.ts";
 
 // The company's address: from an app that was made for one company, or what the person wrote the first time.
 const chosen = path.join(app.getPath("userData"), "company.json");
@@ -21,10 +23,11 @@ const t3 = path.join(process.resourcesPath, "t3", process.platform === "win32" ?
 /** What this computer keeps for a company. Another company's web does not see its chats. */
 const own = (...names: string[]) => path.join(app.getPath("userData"), "computer", new URL(company!).host.replace(/[^\w.-]/g, "_"), ...names);
 
-/** What the company's page sends: the person's own key for the models, the files of the catalog, and T3 Code's settings. */
-type Setup = { pass: string; files: Record<string, string>; settings: Record<string, unknown> };
+/** What the company's page sends: the person's own pass for the models, the files of the catalog, T3 Code's settings, and whether
+ *  this computer may be used from the person's others. */
+type Setup = { pass: string; files: Record<string, string>; settings: Record<string, unknown>; remote?: boolean };
 /** `ready` becomes what the page needs to reach it. */
-let server: { child: ChildProcess; pass: string; ready: ReturnType<typeof opened> } | undefined;
+let server: { child: ChildProcess; pass: string; ready: ReturnType<typeof opened>; access?: Promise<string> } | undefined;
 
 /** What starts and ends T3 Code, one after the other: two of them cannot use the same chats at once. */
 let turn: Promise<unknown> = Promise.resolve();
@@ -107,7 +110,7 @@ async function opened(child: ChildProcess, port: number, token: string) {
     if (!runs(child) || tries > 480) throw new Error("T3 Code did not start");
     await new Promise((next) => setTimeout(next, 250));
   }
-  await makeFolder(address, token);
+  await makeFolder(address, await exchange(address, token));
   return { id: "this-computer", label: "This computer", runningDistro: null, httpBaseUrl: address,
     wsBaseUrl: address.replace("http", "ws"), bootstrapToken: token };
 }
@@ -123,20 +126,23 @@ function programs() {
   }
 }
 
-/** T3 Code's chats belong to a folder. Here there is one, and nobody has to know. */
-async function makeFolder(address: string, token: string) {
+/** What T3 Code gives for a token of the kind that starts it, or for a code that lets someone in. */
+async function exchange(address: string, token: string): Promise<string> {
   const kind = "urn:ietf:params:oauth";
   const access = await fetch(`${address}oauth/token`, {
     method: "POST",
     body: new URLSearchParams({ grant_type: `${kind}:grant-type:token-exchange`, subject_token: token,
       subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap", requested_token_type: `${kind}:token-type:access_token` }),
   }).then((r) => r.json());
-  await fetch(`${address}api/projects/mutate`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${access.access_token}`, "content-type": "application/json" },
-    body: JSON.stringify({ type: "project.create", commandId: crypto.randomUUID(), projectId: "work", title: "Maloka", workspaceRoot: work }),
-  }); // refused if it is there already
+  return access.access_token;
 }
+
+const change = (address: string, access: string, what: string, body: unknown) =>
+  fetch(`${address}api/${what}`, { method: "POST", headers: { authorization: `Bearer ${access}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+
+/** T3 Code's chats belong to a folder. Here there is one, and nobody has to know. */
+const makeFolder = (address: string, access: string) =>
+  change(address, access, "projects/mutate", { type: "project.create", commandId: crypto.randomUUID(), projectId: "work", title: "Maloka", workspaceRoot: work }); // refused if it is there already
 
 /** Puts settings with names like "a.b" in T3 Code's file, and leaves the others as they are. */
 function keep(file: string, settings: Setup["settings"]) {
@@ -164,7 +170,131 @@ const answer = <A extends unknown[]>(name: string, does: (...asked: A) => unknow
     if (!senderFrame || senderFrame !== sender.mainFrame || new URL(senderFrame.url).origin !== company) throw new Error("Not allowed");
     return does(...(asked as A));
   });
-answer("start", (setup: Setup) => inTurn(() => start(setup)).then(({ ready }) => ready));
+answer("start", async (setup: Setup) => {
+  const { child, ready: getting } = await inTurn(() => start(setup));
+  const ready = await getting;
+  reach(setup.remote === true).catch((error) => runs(child) && console.error("Not reachable from other computers:", error.message));
+  return ready;
+});
+
+// ---- This computer's own key, with which it stays signed in ----
+
+/** Kept by the system for this person. Without a safe place it lasts until the app closes, and then the person signs in again. */
+let key: { company: string; text: string } | undefined;
+// On a Mac without a real signature, each new version would ask for the password of the keychain.
+const safe = async () => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "package.json"), "utf8")).keepsKeys !== false
+  && (await safeStorage.isAsyncEncryptionAvailable()) && (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text");
+
+async function readKey() {
+  const from = company!;
+  const file = own("key");
+  if (key?.company !== from && fs.existsSync(file) && (await safe())) {
+    const text = await safeStorage.decryptStringAsync(fs.readFileSync(file)).then(({ result }) => result, () => ""); // or of another person here
+    if (text) key = { company: from, text };
+  }
+  return key?.company === from ? key.text : undefined;
+}
+
+async function keepKey(text: string) {
+  const file = own("key");
+  key = text ? { company: company!, text } : undefined;
+  fs.rmSync(file, { force: true });
+  if (!text || !(await safe())) return;
+  const locked = await safeStorage.encryptStringAsync(text);
+  if (key?.text !== text) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, locked, { mode: 0o600 });
+}
+
+/** Gives the window a session, if this computer has a key that works. */
+async function renew() {
+  const text = await readKey();
+  if (!text) return;
+  const { status } = await session.defaultSession.fetch(`${company}/desktop/renew`, { method: "POST", credentials: "include",
+    headers: { authorization: `Bearer ${text}` }, signal: AbortSignal.timeout(20_000) });
+  if (status === 401 && key?.text === text) await keepKey("");
+}
+
+answer("renew", renew);
+answer("keep", keepKey);
+answer("name", async () => {
+  if (process.platform === "darwin") {
+    const said = await promisify(execFile)("/usr/sbin/scutil", ["--get", "ComputerName"]).catch(() => undefined);
+    if (said?.stdout.trim()) return said.stdout.trim();
+  }
+  return os.hostname().replace(/\.local$/, "");
+});
+
+// ---- Used from the person's other computers, if they allowed it here ----
+
+let line: (Line & { to: typeof server }) | undefined;
+let tray: Tray | undefined;
+let wanted = false;
+
+/** Starts or ends the line. While it is on, the app stays without its window. */
+async function reach(on: boolean) {
+  wanted = on;
+  const mine = server;
+  if (on && line && line.to === mine) return;
+  line?.end();
+  line = undefined;
+  const text = await readKey();
+  if (on && text && mine) {
+    const { httpBaseUrl: address, bootstrapToken } = await mine.ready;
+    // Of its own: the page trades the same token again, and T3 Code then ends what it gave before.
+    const access = await (mine.access ??= exchange(address, bootstrapToken).then((first) => invite(address, first, [...scopes, "access:write"])).then((code) => exchange(address, code)));
+    const { environmentId } = await fetch(`${address}.well-known/t3/environment`).then((r) => r.json());
+    const { call } = await import("./line.ts");
+    if (!wanted || mine !== server || line) return;
+    const refused = (signedOut: boolean) => {
+      line = undefined;
+      showTray();
+      if (!signedOut) return;
+      void keepKey("").then(() => { if (!window.isDestroyed()) void openCompany(); });
+    };
+    const code = () => invite(address, access, scopes);
+    line = { to: mine, ...call({ company: company!, key: text, environment: environmentId, port: Number(new URL(address).port), code, refused }) };
+  }
+  showTray();
+}
+answer("remote", (on: boolean) => reach(on));
+
+/** What another computer's page needs. Not to let others in, nor to change T3 Code itself. */
+const scopes = ["orchestration:read", "orchestration:operate", "settings:write", "providers:manage", "preview:operate", "diagnostics:read",
+  "terminal:read", "terminal:operate", "source-control:write", "filesystem:read", "filesystem:write", "access:read"];
+
+/** A code of T3 Code that lets someone in once. */
+async function invite(address: string, access: string, scopes: string[]) {
+  const { credential } = await change(address, access, "auth/pairing-token", { label: app.name, scopes }).then((r) => r.json());
+  if (!credential) throw new Error("T3 Code gave no code");
+  return credential as string;
+}
+
+function show() {
+  void app.dock?.show();
+  if (window.isDestroyed()) return void openWindow();
+  if (window.isMinimized()) window.restore();
+  window.focus();
+}
+
+/** The sign that the app is on while it has no window, and the way to stop it. */
+function showTray() {
+  if (!line) {
+    tray?.destroy();
+    tray = undefined;
+    if (window.isDestroyed()) app.quit(); // nothing keeps it on any more
+    return;
+  }
+  if (tray) return;
+  const mac = process.platform === "darwin";
+  const icon = nativeImage.createFromPath(path.join(import.meta.dirname, mac ? "icons/trayTemplate.png" : "icons/icon.png"));
+  tray = new Tray(mac ? icon : icon.resize({ width: 32, height: 32 }));
+  tray.setToolTip(app.name);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "Used from your other computers", enabled: false }, { type: "separator" },
+    { label: `Open ${app.name}`, click: show }, { label: `Quit ${app.name}`, click: () => app.quit() }]));
+  if (!mac) tray.on("click", show);
+}
 
 type Device = { alias: string; hostname: string; username: string | null; port: number | null };
 /** What ssh.ts makes. */
@@ -220,7 +350,7 @@ async function tailscale() {
       const peers: { DNSName: string; TailscaleIPs?: string[]; OS: string; Online: boolean }[] = Object.values(JSON.parse(stdout).Peer ?? {});
       return peers.filter(({ Online, OS, DNSName }) => Online && DNSName && /^(linux|macOS|windows)$/.test(OS)).map(({ DNSName, TailscaleIPs = [] }) => {
         const name = DNSName.replace(/\.$/, "");
-        return { names: [name, name.split(".")[0]!, ...TailscaleIPs], device: { alias: name, hostname: name, username: null, port: null, source: "known-hosts" } };
+        return { names: [name, name.split(".")[0]!, ...TailscaleIPs], device: { alias: name, hostname: name, username: null, port: null, source: "tailscale" } };
       });
     } catch {}
   }
@@ -236,6 +366,7 @@ function askPassword({ destination, username, prompt }: { destination: string; u
   return new Promise<string | null>((good) => {
     asked.set(requestId, good);
     setTimeout(good, most, null);
+    if (window.isDestroyed()) return good(null);
     window.webContents.send("ssh-password", { requestId, destination, username, prompt, expiresAt: new Date(Date.now() + most).toISOString() });
   }).finally(() => {
     asked.delete(requestId);
@@ -277,6 +408,7 @@ const openCompany = () => window.loadURL(`${company}/desktop`).catch(() => {}); 
 const askAddress = (say = "") => window.loadFile(addressPage, { query: { url: company ?? "", say, ...(fixed && { fixed: "yes" }) } });
 
 function changeCompany() {
+  void reach(false);
   void inTurn(stop);
   leaveDevices();
   void askAddress();
@@ -301,9 +433,19 @@ async function keepUpdated() {
 }
 
 if (!app.requestSingleInstanceLock()) app.exit();
-app.on("second-instance", () => (window?.restore(), window?.focus()));
+app.on("second-instance", () => window && show());
+app.on("activate", () => window && show());
+app.on("window-all-closed", () => (line ? app.dock?.hide() : app.quit()));
 app.whenReady().then(() => {
   Menu.setApplicationMenu(menu());
+  openWindow();
+  const stay = () => company && void renew().catch(() => {});
+  setInterval(stay, 4 * 60 * 60 * 1000);
+  powerMonitor.on("resume", () => (stay(), line?.again(), void ssh?.then((it) => it.check()).catch(() => {})));
+  void keepUpdated();
+});
+
+function openWindow() {
   window = new BrowserWindow({ width: 1200, height: 800, title: app.name, autoHideMenuBar: true,
     ...(process.platform === "linux" && { icon: path.join(import.meta.dirname, "icons/icon.png") }),
     webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false } });
@@ -323,11 +465,10 @@ app.whenReady().then(() => {
     const stopped = -3; // by another page that opens instead
     if (isMainFrame && code !== stopped) void askAddress("Could not reach it. Check your connection.");
   });
-  powerMonitor.on("resume", () => void ssh?.then((it) => it.check()).catch(() => {}));
   void (company ? openCompany() : askAddress());
-  void keepUpdated();
-});
+}
 app.on("will-quit", (event) => {
+  line?.end();
   server?.child.kill();
   leaveDevices();
   if (!leaving) return;

@@ -20,6 +20,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("GET /login", a.auth.Login)
 	m.HandleFunc("GET /callback", a.auth.Callback)
 	a.desktopRoutes(m)
+	a.computerRoutes(m)
 	a.screenRoutes(m)
 	a.workerRoutes(m)
 
@@ -54,7 +55,10 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /company/admin/feedback/{id}/send", a.admin(a.sendFeedback))
 	m.HandleFunc("DELETE /company/admin/feedback/{id}", a.admin(a.finishFeedback))
 
-	m.HandleFunc("POST /company/logout", a.auth.Logout)
+	m.HandleFunc("POST /company/logout", func(w http.ResponseWriter, r *http.Request) {
+		a.auth.Logout(w, r)
+		a.reached.look(r.Context())
+	})
 	m.HandleFunc("GET /company/me", a.signedIn(a.me))
 	m.HandleFunc("PATCH /company/me", a.signedIn(a.changeMe))
 	m.HandleFunc("GET /company/files", a.signedIn(a.companyFiles))
@@ -162,6 +166,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /company/admin/people/{id}/stop", a.admin(a.stopPerson))
 	m.HandleFunc("DELETE /company/admin/people/{id}/data", a.owner(a.deleteData))
 	m.HandleFunc("GET /company/admin/models", a.admin(a.offeredModels))
+	m.HandleFunc("GET /company/admin/settings", a.admin(a.settings))
 	m.HandleFunc("PUT /company/admin/settings", a.editor(a.changeSettings))
 	m.HandleFunc("POST /company/admin/groups", a.admin(a.addGroup))
 	m.HandleFunc("PATCH /company/admin/groups/{id}", a.admin(a.changeGroup))

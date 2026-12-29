@@ -7,6 +7,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { createWebSocketStream, WebSocketServer, type WebSocket as Socket } from "ws";
 
 const packed: Partial<Record<NodeJS.Platform, string>> = { darwin: "mac-arm64/Maloka.app/Contents/MacOS/Maloka", linux: "linux-unpacked/maloka", win32: "win-unpacked/Maloka.exe" };
 const program = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, "dist", packed[process.platform]!));
@@ -30,14 +31,57 @@ const company = http.createServer(async (request, answer) => {
     for await (const piece of request) text += piece;
     started(JSON.parse(text));
   }
+  if (request.url === "/desktop/renew") {
+    answer.writeHead(request.headers.authorization === "Bearer its-key" ? 204 : 401, { "set-cookie": "ws_session=renewed; HttpOnly; Path=/" }).end();
+    return;
+  }
+  if (request.url === "/cookie") {
+    answer.end(request.headers.cookie ?? "none");
+    return;
+  }
   answer.setHeader("content-type", "text/html");
   answer.end(`<script>/* /desktop/session */
-    const start = (pass) => maloka.start({ pass, files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: {} });
+    const start = (pass) => maloka.start({ pass, files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: {}, remote: true });
     // Twice, as when someone signs in again while the app is open.
-    start("before").then(() => start("check")).catch((error) => ({ error: String(error) }))
+    maloka.keep("its-key").then(() => start("before")).then(() => start("check")).catch((error) => ({ error: String(error) }))
       .then((it) => fetch("/started", { method: "POST", body: JSON.stringify(it) }))</script>`);
 }).listen(0, "127.0.0.1");
 await new Promise((good) => company.once("listening", good));
+
+// The line on which this computer is reached from others, as the company has it.
+const calls = new WebSocketServer({ noServer: true });
+let line: Socket | undefined;
+const said: Record<string, (what: any) => void> = {};
+let signedOut = false;
+company.on("upgrade", (request, socket, head) => {
+  if (signedOut) return void socket.end("HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: 0\r\n\r\n");
+  calls.handleUpgrade(request, socket, head, (one) => {
+    assert.equal(request.headers.authorization, "Bearer its-key");
+    const id = request.url!.split("/")[3];
+    if (id) return said[id]!(createWebSocketStream(one));
+    line = one;
+    one.on("message", (text) => {
+      const { id, code } = JSON.parse(String(text));
+      said[id]!(code);
+    });
+  });
+});
+const asked = <A>(what: "open" | "pair") =>
+  new Promise<A>((good, bad) => {
+    setTimeout(() => bad(new Error(`The app does not answer: ${what}`)), 20_000).unref();
+    const id = crypto.randomUUID();
+    said[id] = good;
+    line!.send(JSON.stringify({ [what]: id }));
+  });
+/** What T3 Code answers to a request that comes on the line. */
+async function throughLine(request: string, body = "") {
+  const stream = await asked<import("node:stream").Duplex>("open");
+  stream.write(`${request} HTTP/1.1\r\nhost: pc-x.example.com\r\nconnection: close\r\ncontent-type: application/x-www-form-urlencoded\r\ncontent-length: ${body.length}\r\n\r\n${body}`);
+  setTimeout(() => stream.destroy(new Error(`No answer: ${request}`)), 20_000).unref();
+  let text = "";
+  for await (const piece of stream) text += piece;
+  return text;
+}
 
 // A home of its own has no keychain, and macOS would ask the person about it.
 const app = spawn(program, [`--user-data-dir=${path.join(home, "app")}`, `--remote-debugging-port=${debugPort}`, "--use-mock-keychain"], {
@@ -62,8 +106,32 @@ try {
   assert.match(await inPage("maloka.ssh.discoverSshHosts().then(JSON.stringify, String)"), /"alias":"devbox"/);
   ok("it knows the devices of ssh's settings");
 
-  await debug("Browser.close").catch(() => {});
-  await within(20, "T3 Code goes off with the app", () => assert.rejects(fetch(it.httpBaseUrl)));
+  await inPage("maloka.renew()");
+  assert.equal(await inPage("fetch('/cookie').then((answer) => answer.text())"), "ws_session=renewed");
+  ok("its key gives the window a session");
+
+  await within(20, "the line to the company", async () => assert.equal(line?.readyState, 1));
+  assert.match(await throughLine("GET /.well-known/t3/environment"), /^HTTP\/1.1 200 [^]*environmentId/);
+  const code = await asked<string>("pair");
+  const kind = "urn:ietf:params:oauth";
+  const form = new URLSearchParams({ grant_type: `${kind}:grant-type:token-exchange`, subject_token: code,
+    subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap", requested_token_type: `${kind}:token-type:access_token` });
+  const got = await throughLine("POST /oauth/token", String(form));
+  assert.match(got, /"access_token":"[^"]+"/, got);
+  assert.doesNotMatch(got, /access:write|relay:/);
+  ok("another computer gets in on the line, and cannot let others in");
+
+  await inPage("window.close()").catch(() => {});
+  await new Promise((next) => setTimeout(next, 1500));
+  assert.match(await throughLine("GET /.well-known/t3/environment"), /^HTTP\/1.1 200 /);
+  ok("it stays on without its window");
+  line!.terminate();
+  await within(20, "it calls again when the line breaks", async () => assert.equal(line?.readyState, 1));
+
+  // Without its window only the line keeps it on.
+  signedOut = true;
+  line!.terminate();
+  await within(20, "signed out from elsewhere, the app ends, and T3 Code with it", () => assert.rejects(fetch(it.httpBaseUrl)));
 } catch (error) {
   for (const log of fs.globSync(path.join(home, "app/computer/*/t3.log"))) console.error(fs.readFileSync(log, "utf8").slice(-3000));
   throw error;

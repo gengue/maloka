@@ -168,6 +168,15 @@ export const Hint = ({ text, children }: { text: ReactNode; children: ReactEleme
   </Tooltip>
 );
 
+/** Whether something is on. */
+export const Dot = ({ on }: { on: boolean }) => (
+  <span
+    role="img"
+    aria-label={on ? "Online" : "Offline"}
+    className={cn("size-2 shrink-0 rounded-full", on ? "bg-success" : "bg-muted-foreground/50")}
+  />
+);
+
 export function Labeled({
   label,
   className,

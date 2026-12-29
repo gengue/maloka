@@ -105,17 +105,25 @@ func (q *Queries) AddChannelMessage(ctx context.Context, arg AddChannelMessagePa
 }
 
 const addComputer = `-- name: AddComputer :exec
-insert into computers (session_hash, name, pass_hash) values ($1, $2, $3)
+insert into computers (user_id, session_hash, name, pass_hash, key_hash) values ($1, $2, $3, $4, $5)
 `
 
 type AddComputerParams struct {
+	UserID      int64  `json:"userId"`
 	SessionHash []byte `json:"sessionHash"`
 	Name        string `json:"name"`
 	PassHash    []byte `json:"passHash"`
+	KeyHash     []byte `json:"keyHash"`
 }
 
 func (q *Queries) AddComputer(ctx context.Context, arg AddComputerParams) error {
-	_, err := q.db.Exec(ctx, addComputer, arg.SessionHash, arg.Name, arg.PassHash)
+	_, err := q.db.Exec(ctx, addComputer,
+		arg.UserID,
+		arg.SessionHash,
+		arg.Name,
+		arg.PassHash,
+		arg.KeyHash,
+	)
 	return err
 }
 
@@ -506,6 +514,15 @@ func (q *Queries) Administrators(ctx context.Context) ([]User, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const allowComputer = `-- name: AllowComputer :exec
+update computers set remote = true where id = $1
+`
+
+func (q *Queries) AllowComputer(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, allowComputer, id)
+	return err
 }
 
 const allowProgram = `-- name: AllowProgram :exec
@@ -955,6 +972,16 @@ func (q *Queries) ClearToolBuilds(ctx context.Context, connectorID int64) error 
 	return err
 }
 
+const closeComputer = `-- name: CloseComputer :exec
+with gone as (delete from computer_addresses a where a.computer_id = $1) update computers p set remote = false where p.id = $1
+`
+
+// Those that reached it need a new address if it is opened again.
+func (q *Queries) CloseComputer(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, closeComputer, id)
+	return err
+}
+
 const colleagues = `-- name: Colleagues :many
 select email, name from users where not space and disabled_at is null order by name, email
 `
@@ -1026,7 +1053,7 @@ func (q *Queries) CompanyFiles(ctx context.Context) ([]CompanyFilesRow, error) {
 }
 
 const computer = `-- name: Computer :one
-select c.name, c.session_hash from computers c join sessions s on s.token_hash = c.session_hash where c.id = $1 and s.user_id = $2
+select id, session_hash, name, pass_hash, created_at, used_at, user_id, key_hash, remote, environment from live_computers where id = $1 and user_id = $2
 `
 
 type ComputerParams struct {
@@ -1034,56 +1061,139 @@ type ComputerParams struct {
 	UserID int64 `json:"userId"`
 }
 
-type ComputerRow struct {
-	Name        string `json:"name"`
-	SessionHash []byte `json:"sessionHash"`
-}
-
-func (q *Queries) Computer(ctx context.Context, arg ComputerParams) (ComputerRow, error) {
+func (q *Queries) Computer(ctx context.Context, arg ComputerParams) (LiveComputer, error) {
 	row := q.db.QueryRow(ctx, computer, arg.ID, arg.UserID)
-	var i ComputerRow
-	err := row.Scan(&i.Name, &i.SessionHash)
+	var i LiveComputer
+	err := row.Scan(
+		&i.ID,
+		&i.SessionHash,
+		&i.Name,
+		&i.PassHash,
+		&i.CreatedAt,
+		&i.UsedAt,
+		&i.UserID,
+		&i.KeyHash,
+		&i.Remote,
+		&i.Environment,
+	)
 	return i, err
 }
 
-const computerOf = `-- name: ComputerOf :one
-select id from computers where session_hash = $1
+const computerAddress = `-- name: ComputerAddress :one
+insert into computer_addresses (own, computer_id, session_hash) values ($1, $2, $3)
+on conflict (computer_id, session_hash) do update set own = computer_addresses.own returning own
 `
 
-func (q *Queries) ComputerOf(ctx context.Context, sessionHash []byte) (int64, error) {
-	row := q.db.QueryRow(ctx, computerOf, sessionHash)
+type ComputerAddressParams struct {
+	Own         string `json:"own"`
+	ComputerID  int64  `json:"computerId"`
+	SessionHash []byte `json:"sessionHash"`
+}
+
+func (q *Queries) ComputerAddress(ctx context.Context, arg ComputerAddressParams) (string, error) {
+	row := q.db.QueryRow(ctx, computerAddress, arg.Own, arg.ComputerID, arg.SessionHash)
+	var own string
+	err := row.Scan(&own)
+	return own, err
+}
+
+const computerAt = `-- name: ComputerAt :one
+select c.id from computer_addresses a join live_computers c on c.id = a.computer_id join sessions s on s.token_hash = a.session_hash
+where a.own = $1 and c.remote and s.user_id = c.user_id and s.expires_at > now()
+  and not exists (select from settings where key = 'own-computers' and value = 'false')
+`
+
+// Everything is asked again each time: the session, the person, the computer and the company.
+func (q *Queries) ComputerAt(ctx context.Context, own string) (int64, error) {
+	row := q.db.QueryRow(ctx, computerAt, own)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
 }
 
+const computerOf = `-- name: ComputerOf :one
+select id, session_hash, name, pass_hash, created_at, used_at, user_id, key_hash, remote, environment from live_computers where session_hash = $1
+`
+
+func (q *Queries) ComputerOf(ctx context.Context, sessionHash []byte) (LiveComputer, error) {
+	row := q.db.QueryRow(ctx, computerOf, sessionHash)
+	var i LiveComputer
+	err := row.Scan(
+		&i.ID,
+		&i.SessionHash,
+		&i.Name,
+		&i.PassHash,
+		&i.CreatedAt,
+		&i.UsedAt,
+		&i.UserID,
+		&i.KeyHash,
+		&i.Remote,
+		&i.Environment,
+	)
+	return i, err
+}
+
 const computerUsed = `-- name: ComputerUsed :one
-update computers c set used_at = now() from sessions s, users u
-where c.pass_hash = $1 and s.token_hash = c.session_hash and s.expires_at > now() and u.id = s.user_id and u.disabled_at is null
-returning u.id
+update computers set used_at = now() where id = (select l.id from live_computers l where l.pass_hash = $1) returning user_id
 `
 
 func (q *Queries) ComputerUsed(ctx context.Context, passHash []byte) (int64, error) {
 	row := q.db.QueryRow(ctx, computerUsed, passHash)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+	var user_id int64
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
+const computerWithKey = `-- name: ComputerWithKey :one
+update computers set used_at = now() where id = (select l.id from live_computers l where l.key_hash = $1) returning id, session_hash, name, pass_hash, created_at, used_at, user_id, key_hash, remote, environment
+`
+
+// Asking counts as using it.
+func (q *Queries) ComputerWithKey(ctx context.Context, keyHash []byte) (Computer, error) {
+	row := q.db.QueryRow(ctx, computerWithKey, keyHash)
+	var i Computer
+	err := row.Scan(
+		&i.ID,
+		&i.SessionHash,
+		&i.Name,
+		&i.PassHash,
+		&i.CreatedAt,
+		&i.UsedAt,
+		&i.UserID,
+		&i.KeyHash,
+		&i.Remote,
+		&i.Environment,
+	)
+	return i, err
 }
 
 const computers = `-- name: Computers :many
-select c.id, c.name, c.created_at, c.used_at from computers c join sessions s on s.token_hash = c.session_hash
-where s.user_id = $1 and s.expires_at > now() order by c.id
+select c.id, c.name, c.created_at, c.used_at, coalesce(c.session_hash = $1, false)::bool as this,
+  (c.key_hash is not null)::bool as ready, c.remote, c.environment, coalesce(a.own, '') as address
+from live_computers c left join computer_addresses a on a.computer_id = c.id and a.session_hash = $1
+where c.user_id = $2 order by c.id
 `
 
-type ComputersRow struct {
-	ID        int64      `json:"id"`
-	Name      string     `json:"name"`
-	CreatedAt time.Time  `json:"createdAt"`
-	UsedAt    *time.Time `json:"usedAt"`
+type ComputersParams struct {
+	Session []byte `json:"session"`
+	UserID  int64  `json:"userId"`
 }
 
-func (q *Queries) Computers(ctx context.Context, userID int64) ([]ComputersRow, error) {
-	rows, err := q.db.Query(ctx, computers, userID)
+type ComputersRow struct {
+	ID          int64      `json:"id"`
+	Name        string     `json:"name"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UsedAt      *time.Time `json:"usedAt"`
+	This        bool       `json:"this"`
+	Ready       bool       `json:"ready"`
+	Remote      bool       `json:"remote"`
+	Environment string     `json:"environment"`
+	Address     string     `json:"address"`
+}
+
+// With what the session that asks knows them by.
+func (q *Queries) Computers(ctx context.Context, arg ComputersParams) ([]ComputersRow, error) {
+	rows, err := q.db.Query(ctx, computers, arg.Session, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -1096,6 +1206,11 @@ func (q *Queries) Computers(ctx context.Context, userID int64) ([]ComputersRow, 
 			&i.Name,
 			&i.CreatedAt,
 			&i.UsedAt,
+			&i.This,
+			&i.Ready,
+			&i.Remote,
+			&i.Environment,
+			&i.Address,
 		); err != nil {
 			return nil, err
 		}
@@ -1493,6 +1608,15 @@ func (q *Queries) DeleteCompanyFile(ctx context.Context, path string) error {
 	return err
 }
 
+const deleteComputer = `-- name: DeleteComputer :exec
+with gone as (delete from sessions s where s.token_hash = (select c.session_hash from computers c where c.id = $1)) delete from computers p where p.id = $1
+`
+
+func (q *Queries) DeleteComputer(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteComputer, id)
+	return err
+}
+
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :exec
 delete from sessions where expires_at < now()
 `
@@ -1532,6 +1656,15 @@ func (q *Queries) DeleteItem(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteOldComputers = `-- name: DeleteOldComputers :exec
+delete from computers c where not exists (select from live_computers l where l.id = c.id)
+`
+
+func (q *Queries) DeleteOldComputers(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteOldComputers)
+	return err
+}
+
 const deleteServer = `-- name: DeleteServer :execrows
 delete from servers where id = $1 and id <> 1
 `
@@ -1554,7 +1687,7 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 }
 
 const deleteUserSessions = `-- name: DeleteUserSessions :exec
-delete from sessions where user_id = $1
+with gone as (delete from computers c where c.user_id = $1) delete from sessions s where s.user_id = $1
 `
 
 func (q *Queries) DeleteUserSessions(ctx context.Context, userID int64) error {
@@ -1789,6 +1922,23 @@ func (q *Queries) Environment(ctx context.Context, userID int64) (Environment, e
 		&i.ServerID,
 	)
 	return i, err
+}
+
+const extendSession = `-- name: ExtendSession :execrows
+update sessions set expires_at = $2 where token_hash = $1 and expires_at > now()
+`
+
+type ExtendSessionParams struct {
+	TokenHash []byte    `json:"tokenHash"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendSession, arg.TokenHash, arg.ExpiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const failMove = `-- name: FailMove :exec
@@ -4443,6 +4593,20 @@ func (q *Queries) RemovedNotes(ctx context.Context) ([]RemovedNotesRow, error) {
 	return items, nil
 }
 
+const renameComputer = `-- name: RenameComputer :exec
+update computers set name = $2 where id = $1
+`
+
+type RenameComputerParams struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+func (q *Queries) RenameComputer(ctx context.Context, arg RenameComputerParams) error {
+	_, err := q.db.Exec(ctx, renameComputer, arg.ID, arg.Name)
+	return err
+}
+
 const renameGroup = `-- name: RenameGroup :exec
 update groups set name = $2 where id = $1
 `
@@ -4752,6 +4916,34 @@ type SetChannelSecretParams struct {
 
 func (q *Queries) SetChannelSecret(ctx context.Context, arg SetChannelSecretParams) error {
 	_, err := q.db.Exec(ctx, setChannelSecret, arg.ID, arg.Secret)
+	return err
+}
+
+const setComputerEnvironment = `-- name: SetComputerEnvironment :exec
+update computers set environment = $2 where id = $1
+`
+
+type SetComputerEnvironmentParams struct {
+	ID          int64  `json:"id"`
+	Environment string `json:"environment"`
+}
+
+func (q *Queries) SetComputerEnvironment(ctx context.Context, arg SetComputerEnvironmentParams) error {
+	_, err := q.db.Exec(ctx, setComputerEnvironment, arg.ID, arg.Environment)
+	return err
+}
+
+const setComputerSession = `-- name: SetComputerSession :exec
+update computers set session_hash = $2 where id = $1
+`
+
+type SetComputerSessionParams struct {
+	ID          int64  `json:"id"`
+	SessionHash []byte `json:"sessionHash"`
+}
+
+func (q *Queries) SetComputerSession(ctx context.Context, arg SetComputerSessionParams) error {
+	_, err := q.db.Exec(ctx, setComputerSession, arg.ID, arg.SessionHash)
 	return err
 }
 
@@ -5509,6 +5701,16 @@ func (q *Queries) SignInAgain(ctx context.Context, arg SignInAgainParams) (User,
 		&i.RecordedAt,
 	)
 	return i, err
+}
+
+const signOut = `-- name: SignOut :exec
+with gone as (delete from computers c where c.session_hash = $1) delete from sessions s where s.token_hash = $1
+`
+
+// A computer with the app goes with it.
+func (q *Queries) SignOut(ctx context.Context, tokenHash []byte) error {
+	_, err := q.db.Exec(ctx, signOut, tokenHash)
+	return err
 }
 
 const spaceFor = `-- name: SpaceFor :one

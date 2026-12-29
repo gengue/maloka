@@ -1,5 +1,5 @@
 // Writes every logo and icon from the two drawings: the mark and the word.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync as run } from "node:child_process";
 import { MARK as d } from "./mark.ts";
 import { word } from "./word.ts";
@@ -59,3 +59,8 @@ png(
   1024,
   "apps/desktop/icons/mac.png",
 );
+// For the menu bar of a Mac, which colors it itself.
+for (const [size, name] of [[18, "trayTemplate.png"], [36, "trayTemplate@2x.png"]] as const) {
+  const mark = readFileSync(`${out}/brand/logo/mark.svg`, "utf8").replace('viewBox="0 0 100 100"', 'viewBox="-5 -5 110 110"');
+  png(mark, size, `apps/desktop/icons/${name}`);
+}

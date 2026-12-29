@@ -17,11 +17,17 @@ type Shell = {
   start: (setup: Setup) => Promise<DesktopEnvironmentBootstrap>;
   /** Not in the first versions of the app. */
   ssh?: Partial<DesktopBridge>;
+  /** Lets the person's other devices use this computer. Not in the first versions either. */
+  remote?: (on: boolean) => Promise<void>;
 };
 const shell = (window as { maloka?: Shell }).maloka;
 
 /** Whether this page is in our desktop app. */
 export const isInProgram = shell !== undefined;
+
+/** Whether this computer can be used from the person's other devices. */
+export const canServeOthers = shell?.remote !== undefined;
+export const serveOthers = async (on: boolean) => shell?.remote?.(on);
 
 let here: DesktopEnvironmentBootstrap[] = [];
 
@@ -66,10 +72,9 @@ export const sshBridge =
       } catch (error) {
         // Ours is newer than the one at work there, and would have to change its data to get in.
         if (String(error).includes("ServerOwnsDatabaseError"))
-          throw new Error(
-            "An older T3 Code is running there. Update it, or add the device with its T3 Code link.",
-            { cause: error },
-          );
+          throw new Error("An older T3 Code is running there. Update it, or use its link.", {
+            cause: error,
+          });
         throw error;
       }
     },

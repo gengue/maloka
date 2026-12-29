@@ -13,6 +13,12 @@ const hear = (name) => (listener) => {
 contextBridge.exposeInMainWorld("maloka", {
   start: (setup) => ask("start", setup),
   open: (address) => ask("open", address),
+  // Its own key: a session made with it, one to keep, and what this computer is called.
+  renew: () => ask("renew"),
+  keep: (key) => ask("keep", key),
+  name: () => ask("name"),
+  // Whether the person's other computers may use this one.
+  remote: (on) => ask("remote", on),
   // With the names that T3 Code's web uses.
   ssh: {
     discoverSshHosts: () => ask("ssh-hosts"),

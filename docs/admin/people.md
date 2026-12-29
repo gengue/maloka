@@ -140,3 +140,8 @@ their entries in the activity log stay.
   if it has automations.
 - **Assistant version** puts one person on another version, if the server has several. See [update](../operate/update.md).
 - **Virtual screen (optional)** is described in [tools](tools.md#the-assistants-screen).
+
+## People's own computers
+
+People can use their own computers [from their other devices](../guide/devices.md#your-other-computers). Each allows it on the computer itself. To turn it off for the
+whole company, open **Admin**, **People** and switch off **Use computers from other devices**, below the list. You do not see the switch if the server has no address for it: `APPS_URL` in the [settings](../operate/settings.md).

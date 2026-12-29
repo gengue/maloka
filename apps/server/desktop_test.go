@@ -75,7 +75,7 @@ func TestComputer(t *testing.T) {
 		want("agreeing", call(routes, "POST", "/desktop/allow/"+asked.ID, bruno, "", a.AppURL, nil), 204)
 		want("with another secret", call(routes, "POST", "/desktop/session", "", "", "", map[string]string{"ID": asked.ID, "Secret": "x"}), 404)
 		in := call(routes, "POST", "/desktop/session", "", "", "", asked)
-		want("signing in", in, 204)
+		want("signing in", in, 200)
 		want("twice", call(routes, "POST", "/desktop/session", "", "", "", asked), 404)
 		session = in.Result().Cookies()[0].Value
 		return session, passOf(t, call(routes, "GET", "/company/computer", session, "", "", nil))
@@ -130,9 +130,10 @@ func TestComputer(t *testing.T) {
 	want("the pass inside the cloud", call(inside, "GET", "/api/v1/models", "", pass, "", nil), 401)
 	want("the cloud's pass from outside", call(routes, "GET", models, "", a.envs.Pass(id, 1), "", nil), 401)
 
-	list := func(session, path string) (out []db.ComputersRow) {
+	list := func(session, path string) []db.ComputersRow {
+		var out struct{ List []db.ComputersRow }
 		json.Unmarshal(call(routes, "GET", path, session, "", "", nil).Body.Bytes(), &out)
-		return out
+		return out.List
 	}
 	admins := "/company/admin/people/" + strconv.FormatInt(id, 10) + "/computers"
 	mine := list(bruno, "/company/computers")

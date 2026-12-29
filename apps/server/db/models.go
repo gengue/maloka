@@ -118,6 +118,16 @@ type Computer struct {
 	PassHash    []byte     `json:"passHash"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	UsedAt      *time.Time `json:"usedAt"`
+	UserID      int64      `json:"userId"`
+	KeyHash     []byte     `json:"keyHash"`
+	Remote      bool       `json:"remote"`
+	Environment string     `json:"environment"`
+}
+
+type ComputerAddress struct {
+	Own         string `json:"own"`
+	ComputerID  int64  `json:"computerId"`
+	SessionHash []byte `json:"sessionHash"`
 }
 
 type Connection struct {
@@ -235,6 +245,19 @@ type Listened struct {
 	ReadAt   time.Time `json:"readAt"`
 	TriedAt  time.Time `json:"triedAt"`
 	Trouble  string    `json:"trouble"`
+}
+
+type LiveComputer struct {
+	ID          int64      `json:"id"`
+	SessionHash []byte     `json:"sessionHash"`
+	Name        string     `json:"name"`
+	PassHash    []byte     `json:"passHash"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UsedAt      *time.Time `json:"usedAt"`
+	UserID      int64      `json:"userId"`
+	KeyHash     []byte     `json:"keyHash"`
+	Remote      bool       `json:"remote"`
+	Environment string     `json:"environment"`
 }
 
 type Move struct {

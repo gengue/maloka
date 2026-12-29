@@ -43,7 +43,7 @@ Models, limits, connections and chat apps are set in **Admin** instead.
 
 | Variable | Default | What it is |
 | --- | --- | --- |
-| `APPS_URL` | None, or `http://*.localhost` with Maloka's port on localhost | Addresses of apps and of T3 Code's desktop and phone apps, like `https://*.maloka.example.com`. See [install](install.md#2-point-the-domains-at-it) |
+| `APPS_URL` | None, or `http://*.localhost` with Maloka's port on localhost | Addresses of apps, of people's own computers and of T3 Code's desktop and phone apps, like `https://*.maloka.example.com`. See [install](install.md#2-point-the-domains-at-it) |
 | `APPS_AT_ONCE` | `20` | Apps that run at the same time, from 2. The one idle the longest makes room |
 | `APPS_AI_DAILY_USD` | `1` | What one app can spend on AI a day, in whole dollars. It also counts for its owner. `0` gives none |
 | `PUBLIC_LINKS` | Off | `yes` lets people share with anyone who has the link |

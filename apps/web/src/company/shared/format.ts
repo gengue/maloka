@@ -15,6 +15,20 @@ export const day = (iso: string): string =>
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+/** Since when a computer is off, in as little as possible: the time if it is today, a weekday, or a date. */
+export function offlineSince(iso: string | null): string {
+  if (iso === null) return "Offline";
+  const at = new Date(iso);
+  const days = (new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86_400_000;
+  const since =
+    days < 1
+      ? at.toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false })
+      : days < 7
+        ? weekday(at.getDay())
+        : day(iso);
+  return `Offline since ${since}`;
+}
+
 /** 0 is Sunday, as in T3 Code's schedules. */
 export const weekday = (day: number): string => DAYS[day] ?? "";
 

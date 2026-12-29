@@ -55,6 +55,10 @@ func (a *App) withApps(rest http.Handler) http.Handler {
 
 func (a *App) fromApp(w http.ResponseWriter, r *http.Request) {
 	own, _ := a.appsPart(r.Host)
+	if strings.HasPrefix(own, computerHost) {
+		a.toComputer(w, r, own)
+		return
+	}
 	account, err := a.q.AccountByApps(r.Context(), own)
 	// Team spaces have no apps: whoever is taken out of one would keep theirs. Some got an address before that was checked.
 	if err != nil || account.Space {

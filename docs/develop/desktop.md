@@ -15,6 +15,21 @@ version and `ssh.ts`, and runs it in the app's main process. It uses the `ssh` p
 
 The first time, the app asks for the company's address. It accepts only a Maloka, and only with https unless it is on the same computer.
 
+## Use it from other devices
+
+`line.ts` makes this work without opening a port on the computer:
+
+1. Signing in gives the app a key of its own, which the server keeps only as a hash. It ends 30 days after its last use. The app keeps it with the safe storage of
+   the system. Where there is none, and on a Mac without a signed app, it forgets the key when it closes and the person signs in again.
+2. With the key, the app gets a session of 12 hours for its window (`POST /desktop/renew`).
+3. When the person allows it, the app opens a WebSocket to `/desktop/link` and keeps it. It stays on without its window, with an icon in the bar of the system.
+4. For each connection that somebody opens to this computer, the server asks on that line, and the app opens one more WebSocket that carries it to T3 Code. T3 Code listens only on
+   the computer itself.
+5. A browser reaches it at an address under `APPS_URL` that only works for one session of its owner. To enter, T3 Code gives a code that works once. It cannot let others in or
+   change T3 Code itself.
+
+Signing out, turning it off, removing the person or the switch of the company cuts what is open and refuses what comes after (`computers.go`).
+
 ## Make an installer
 
 Each is made on its own system:
@@ -38,7 +53,7 @@ run for three days.
 
 ## Offer it
 
-Put the installers in the folder of [`INSTALLERS_DIR`](../operate/settings.md). People see them under **This computer** in a new chat.
+Put the installers in the folder of [`INSTALLERS_DIR`](../operate/settings.md). People see them at `/get`, and under **This computer** in a new chat.
 
 For updates, put everything from `dist` that starts with `Maloka-` or ends in `.yml` in the folder of `MALOKA_UPDATES`. On a Mac they need a signed app.
 

@@ -9,6 +9,8 @@ Maloka gives each person's assistant a container of its own and keeps the keys o
 - An assistant's container has no Linux capabilities and cannot gain rights. Its memory, processors and processes are limited by its [size](../admin/people.md#sizes).
 - An app has less: 512 MB of memory, one processor, 128 processes, 1 GB of space, and a read-only system.
 - A normal container shares the server's kernel. gVisor puts a second kernel in between.
+- A person's own computer can be used from their other devices only if they allow it on it, and only by them. It opens no port. The app's key works for 30 days after its last use, and
+  whoever has it can act as that person until it is signed out. [Turn it off](../admin/people.md#peoples-own-computers) for the company if you do not want this.
 - [Other servers](servers.md) only speak for the people who are on them. Whoever takes one over can read the files of those people and use their passes, and
   reaches nobody else's.
 - What an assistant or an app shows in the browser never runs with the person's session.
