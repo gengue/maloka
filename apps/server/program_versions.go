@@ -120,7 +120,7 @@ func (p *Programs) use(ctx context.Context, id, account int64, version int32, op
 		if err := p.stop(ctx, id); err != nil {
 			return err
 		}
-		kept, err := p.keep(ctx, id, "before-update")
+		kept, had, err := p.keepFirst(ctx, row, version, m, "before-update")
 		if err != nil {
 			return err
 		}
@@ -145,7 +145,7 @@ func (p *Programs) use(ctx context.Context, id, account int64, version int32, op
 			back := p.stop(ctx, id)
 			if back == nil && kept && row.Version > 0 {
 				back = p.putBack(ctx, row, "before-update")
-			} else if back == nil {
+			} else if back == nil && (kept || !had) { // never what was there and has no copy
 				back = p.empty(ctx, id)
 			}
 			if back != nil {

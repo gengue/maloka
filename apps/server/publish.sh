@@ -3,7 +3,8 @@
 # Of an app: publish --logs FOLDER shows what it wrote, publish --code FOLDER brings its files back.
 set -eu
 at=${PAGES_URL:-http://platform:8090/pages}
-named() { basename "$1" .html | tr -cs 'A-Za-z0-9\n' -; }
+# A folder goes by its own name, also when it is given as a dot.
+named() { basename "$(cd "$1" 2> /dev/null && pwd || echo "$1")" .html | tr -cs 'A-Za-z0-9\n' -; }
 ask() { curl -sS --noproxy '*' -H "Authorization: Bearer $OPENROUTER_API_KEY" "$@"; }
 case ${1:-} in
   --logs) ask "$at/$(named "$2")?logs"; exit;;

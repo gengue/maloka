@@ -87,8 +87,10 @@ func (a *App) toEnvironment(w http.ResponseWriter, r *http.Request, user db.User
 			res.Header.Del("Clear-Site-Data")
 			return nil
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			a.envs.Lost(user.ID)
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if r.Context().Err() == nil { // or the browser only stopped waiting
+				a.envs.Lost(user.ID)
+			}
 			w.WriteHeader(http.StatusBadGateway)
 		},
 	}

@@ -77,6 +77,12 @@ func (a *App) tellRuns(ctx context.Context, id int64, address, token string, tas
 	if err != nil || len(people) == 0 {
 		return err
 	}
+	// Two looks at once would both find the same run and tell it twice. What one leaves out, the next one finds.
+	telling := &a.envs.of(id).telling
+	if !telling.TryLock() {
+		return nil
+	}
+	defer telling.Unlock()
 	env, err := a.q.Environment(ctx, id)
 	if err != nil {
 		return err
@@ -94,7 +100,7 @@ func (a *App) tellRuns(ctx context.Context, id int64, address, token string, tas
 		if task.LastRunAt == nil {
 			continue
 		}
-		if task.LastRunAt.Equal(before[task.ID]) || task.LastRunQueued || task.LastRunInProgress || task.LastRunStatus != "succeeded" && task.LastRunStatus != "failed" {
+		if !task.LastRunAt.After(before[task.ID]) || task.LastRunQueued || task.LastRunInProgress || task.LastRunStatus != "succeeded" && task.LastRunStatus != "failed" {
 			now[task.ID] = before[task.ID]
 			continue
 		}

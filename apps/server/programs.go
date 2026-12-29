@@ -342,32 +342,52 @@ func (p *Programs) logs(ctx context.Context, row db.ProgramRow) (string, error) 
 
 // Delete removes a program with everything it kept, and its link.
 func (p *Programs) Delete(ctx context.Context, id, account int64) error {
-	return p.hold(ctx, id, account, func(ctx context.Context, row db.ProgramRow) error {
-		if err := p.stop(ctx, id); err != nil {
-			return err
-		}
-		if err := p.empty(ctx, id); err != nil {
-			return err
-		}
-		d := p.envs.own.docker
-		d.Do(ctx, "POST", "/networks/"+p.name(id)+"/disconnect", map[string]any{"Container": p.envs.own.self(), "Force": true}, nil)
-		if err := d.Do(ctx, "DELETE", "/networks/"+p.name(id), nil, nil); err != nil && !docker.Missing(err) {
-			return err
-		}
-		if err := os.RemoveAll(p.folder(id)); err != nil {
-			return err
-		}
-		p.of(id).failed = time.Time{} // the next one with this number is another
-		_, err := p.q.Unshare(ctx, db.UnshareParams{ID: row.Program.ShareID, AccountID: account})
+	return p.hold(ctx, id, account, p.remove)
+}
+
+func (p *Programs) remove(ctx context.Context, row db.ProgramRow) error {
+	id := row.Program.ID
+	if err := p.stop(ctx, id); err != nil {
 		return err
+	}
+	if err := p.empty(ctx, id); err != nil {
+		return err
+	}
+	d := p.envs.own.docker
+	d.Do(ctx, "POST", "/networks/"+p.name(id)+"/disconnect", map[string]any{"Container": p.envs.own.self(), "Force": true}, nil)
+	if err := d.Do(ctx, "DELETE", "/networks/"+p.name(id), nil, nil); err != nil && !docker.Missing(err) {
+		return err
+	}
+	if err := os.RemoveAll(p.folder(id)); err != nil {
+		return err
+	}
+	p.of(id).failed = time.Time{} // the next one with this number is another
+	_, err := p.q.Unshare(ctx, db.UnshareParams{ID: row.Program.ShareID, AccountID: row.AccountID})
+	return err
+}
+
+// forget removes a program whose first version did not start: nobody sees it, and it would count as one of the account's.
+func (p *Programs) forget(ctx context.Context, id, account int64, page db.PublishAppRow) error {
+	err := p.hold(ctx, id, account, func(ctx context.Context, row db.ProgramRow) error {
+		versions, err := p.q.PageVersions(ctx, page.ID)
+		// It may have been published again since, and that one waits for its turn or has started.
+		if err != nil || row.Version > 0 || len(versions) == 0 || versions[0].Version != page.Last {
+			return err
+		}
+		return p.remove(ctx, row)
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
 // DeleteOf removes every app of an account.
 func (p *Programs) DeleteOf(ctx context.Context, account int64) error {
 	list, err := p.q.ProgramsOf(ctx, account)
 	for _, one := range list {
-		if err := p.Delete(ctx, one.ID, account); err != nil {
+		// One may have been deleted, or given to someone else, since we asked.
+		if err := p.Delete(ctx, one.ID, account); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 	}

@@ -58,8 +58,9 @@ func (a *App) withApps(rest http.Handler) http.Handler {
 func (a *App) fromApp(w http.ResponseWriter, r *http.Request) {
 	own, _ := a.appsPart(r.Host)
 	account, err := a.q.AccountByApps(r.Context(), own)
-	if err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
+	// Team spaces have no apps: whoever is taken out of one would keep theirs. Some got an address before that was checked.
+	if err != nil || account.Space {
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			log.Printf("apps: %v", err)
 		}
 		http.NotFound(w, r)
@@ -95,8 +96,10 @@ func (a *App) fromApp(w http.ResponseWriter, r *http.Request) {
 			res.Header.Set("X-Content-Type-Options", "nosniff")
 			return nil
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			a.envs.Lost(account.ID)
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) {
+			if r.Context().Err() == nil { // or the app only stopped waiting
+				a.envs.Lost(account.ID)
+			}
 			w.WriteHeader(http.StatusBadGateway)
 		},
 	}).ServeHTTP(w, r.WithContext(ctx))
@@ -151,7 +154,7 @@ func (a *App) connectApp(w http.ResponseWriter, r *http.Request, user db.User) e
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := (&http.Client{Transport: t3.Transport}).Do(req)
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -72,6 +73,11 @@ func (a *App) publishProgram(w http.ResponseWriter, r *http.Request, user db.Use
 		access, err = q.ShareProgram(ctx, to)
 		return err
 	}); err != nil {
+		if row.Version == 0 {
+			if err := a.programs.forget(ctx, row.Program.ID, user.ID, page); err != nil {
+				log.Printf("app %d stays, and it never started: %v", row.Program.ID, err)
+			}
+		}
 		return err
 	}
 	if err := a.q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "publish app", Target: to.Title + " (" + access + ")"}); err != nil {
@@ -244,7 +250,12 @@ func (a *App) turnProgram(w http.ResponseWriter, r *http.Request, user db.User, 
 		action = "turn off app"
 	}
 	id := row.Program.ID
-	if err := a.programs.hold(r.Context(), id, row.AccountID, func(ctx context.Context, _ db.ProgramRow) error {
+	if err := a.programs.hold(r.Context(), id, row.AccountID, func(ctx context.Context, row db.ProgramRow) error {
+		if !off && row.Program.Off && mayHave(row.Program).AlwaysOn {
+			if err := a.programs.mayStayOn(ctx); err != nil {
+				return err
+			}
+		}
 		if err := a.q.SetProgramOff(ctx, db.SetProgramOffParams{ID: id, Off: off}); err != nil || !off {
 			return err
 		}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"platform/db"
 
@@ -223,22 +224,28 @@ func (a *App) deleteSpace(w http.ResponseWriter, r *http.Request, user db.User) 
 	if err != nil {
 		return err
 	}
-	channels, err := a.q.ChannelsOf(r.Context(), &space.ID)
-	if err != nil {
-		return err
-	}
-	for _, c := range channels {
-		if err := a.closeChannel(r.Context(), c); err != nil {
+	// Closing the page does not stop it halfway.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+	defer cancel()
+	r = r.WithContext(ctx)
+	// The files go first, because a copy being made or a server that is away can refuse that. The space itself goes last:
+	// until everything is gone its owners still see it, and can ask again. Every step can be done twice.
+	err = a.envs.Delete(ctx, space.ID, func() error {
+		if err := a.programs.DeleteOf(ctx, space.ID); err != nil {
 			return err
 		}
-	}
-	if err := a.q.DisableUser(r.Context(), space.ID); err != nil {
-		return err
-	}
-	if err := a.programs.DeleteOf(r.Context(), space.ID); err != nil {
-		return err
-	}
-	if err := a.envs.Delete(r.Context(), space.ID); err != nil {
+		channels, err := a.q.ChannelsOf(ctx, &space.ID)
+		if err != nil {
+			return err
+		}
+		for _, c := range channels {
+			if err := a.closeChannel(ctx, c); err != nil {
+				return err
+			}
+		}
+		return a.q.DisableUser(ctx, space.ID)
+	})
+	if err != nil {
 		return err
 	}
 	return a.noted(w, r, user, "delete team space", space.Name)

@@ -353,10 +353,7 @@ func (a *App) deleteData(w http.ResponseWriter, r *http.Request, actor db.User) 
 	if person.DisabledAt == nil {
 		return problem{http.StatusConflict, "Remove their access first."}
 	}
-	if err := a.programs.DeleteOf(r.Context(), person.ID); err != nil {
-		return err
-	}
-	if err := a.envs.Delete(r.Context(), person.ID); err != nil {
+	if err := a.envs.Delete(r.Context(), person.ID, func() error { return a.programs.DeleteOf(r.Context(), person.ID) }); err != nil {
 		return err
 	}
 	if err := a.q.DeleteFeedbackOf(r.Context(), person.ID); err != nil {
