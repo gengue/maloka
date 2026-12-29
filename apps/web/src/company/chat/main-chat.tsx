@@ -7,7 +7,7 @@ import { Button } from "../../components/ui/button";
 import { useVisibleThreadShells } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { Avatar } from "../shared/avatar";
-import { api, type Catalog, CHANGED, type Item } from "../shared/api";
+import { api, CHANGED, type Item } from "../shared/api";
 import { me } from "../shared/me";
 import { failed } from "../shared/parts";
 
@@ -56,8 +56,11 @@ export function useChats(): EnvironmentThreadShell[] {
 
 export const WORKING = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
+/** Without what "brief" leaves out. canPublish only counts for a private bot. */
+export type BriefItem = Omit<Item, "body" | "files" | "role" | "icon">;
+
 /** The bots one has, asked for once for every place that shows their faces: each chat and each answer is one. */
-export const useBots = create<Item[]>(() => []);
+export const useBots = create<BriefItem[]>(() => []);
 const FRESH = 30_000;
 let asked = 0;
 let turn = 0;
@@ -67,7 +70,7 @@ async function loadBots() {
   const mine = ++turn;
   asked = Date.now();
   try {
-    const { items } = await api<Catalog>("catalog");
+    const { items } = await api<{ items: BriefItem[] }>("catalog?brief");
     if (mine < shown) return; // a newer answer came first
     shown = mine;
     for (const item of items) {
@@ -84,7 +87,7 @@ async function loadBots() {
 }
 addEventListener(CHANGED, () => void loadBots());
 
-export function useMyBots(): Item[] {
+export function useMyBots(): BriefItem[] {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- others can share a bot at any time, so opening a chat looks again
   useEffect(() => {
     if (Date.now() - asked > FRESH) void loadBots();
