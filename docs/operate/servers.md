@@ -38,8 +38,8 @@ If it is lost for good and there are [backups](backups.md), open it in **Admin**
 servers with their files from the last copy.
 
 Someone without a copy stays where they are, and their page in **Admin**, **People** says so. **Start with empty files**, there, gives them a new
-assistant on another server, without their files and chats. Their old files are not deleted from the lost server, in case it comes back. To move the person to
-that server again, first save what they need from the volume `workspace-home-NUMBER` and remove it: the message says which one.
+assistant on another server, without their files and chats. Their old files are not deleted from the lost server, in case it comes back, nor from one that they
+left in the last 7 days. To move the person to that server again, first save what they need from the volume `workspace-home-NUMBER` and remove it: the message says which one.
 
 ## Update
 

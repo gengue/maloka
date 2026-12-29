@@ -157,6 +157,9 @@ func (p *Programs) stop(ctx context.Context, id int64) error {
 // run starts one version and waits until it answers. With "strict" its first page has to work too.
 func (p *Programs) run(ctx context.Context, row db.ProgramRow, version int32, m manifest, strict bool) error {
 	id := row.Program.ID
+	if p.isHalfway(id) {
+		return errHalfway
+	}
 	started := time.Now()
 	err := func() error {
 		p.starting.Lock() // or several would take the same free place

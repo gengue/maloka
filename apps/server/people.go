@@ -75,7 +75,7 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 	if in.Role != nil && !slices.Contains([]string{"member", "content", "admin", "owner"}, *in.Role) || in.Image != nil && *in.Image != "" && !slices.Contains(a.Images, *in.Image) || in.Size != nil && !isSize(*in.Size) {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	if person.Space && in.Role != nil {
+	if person.Space && (in.Role != nil || in.Disabled != nil) {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	if actor.Role != "owner" && (in.Role != nil && (administers(person) || administers(db.User{Role: *in.Role})) || in.Disabled != nil && administers(person)) {
@@ -86,6 +86,11 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 		q := a.q.WithTx(tx)
 		note := func(action string) error {
 			return q.AddAudit(ctx, db.AddAuditParams{ActorID: &actor.ID, Action: action, Target: person.Email})
+		}
+		if in.Disabled != nil && !*in.Disabled { // their apps come back too
+			if err := q.LockAlwaysOn(ctx); err != nil {
+				return err
+			}
 		}
 		if losesOwner {
 			if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock(2)"); err != nil {
@@ -359,6 +364,9 @@ func (a *App) deleteData(w http.ResponseWriter, r *http.Request, actor db.User) 
 		return err
 	}
 	if err := a.q.DeleteFeedbackOf(r.Context(), person.ID); err != nil {
+		return err
+	}
+	if err := a.q.SpaceDeleted(r.Context(), person.ID); err != nil {
 		return err
 	}
 	return a.noted(w, r, actor, "delete data", person.Email)

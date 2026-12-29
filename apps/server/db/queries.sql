@@ -62,11 +62,15 @@ update users set disabled_at = now() where id = $1 and disabled_at is null;
 -- name: EnableUser :exec
 update users set disabled_at = null where id = $1;
 
+-- name: SpaceDeleted :exec
+-- Nothing is left of it.
+update users set disabled_at = coalesce(disabled_at, now()), deleted = true where id = $1 and space;
+
 -- name: OtherActiveOwners :one
 select count(*) from users where role = 'owner' and disabled_at is null and id <> $1;
 
 -- name: People :many
--- A deleted team space is not here, unless its deletion stopped halfway: the activity log only has those that ended.
+-- A deleted team space is not here, unless its deletion stopped halfway.
 select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool as disabled, e.image, coalesce(e.screen, false) as screen, coalesce(e.size, '') as size, (u.id in (select user_id from power_users))::bool as power,
   coalesce(e.server_id, 0)::bigint as server_id, coalesce((select m.to_server from moves m where m.user_id = u.id and m.moved_at is null and m.problem is null), 0)::bigint as moving_to,
   coalesce((select m.problem from moves m where m.user_id = u.id and m.started_at > now() - interval '1 day' order by m.id desc limit 1), '')::text as move_problem,
@@ -75,8 +79,7 @@ select u.id, u.email, u.name, u.role, u.space, (u.disabled_at is not null)::bool
   coalesce((select array_agg(group_id order by group_id) from group_members where user_id = u.id and editor), '{}')::bigint[] as editor_of,
   coalesce((select l.at from usage l where l.user_id = u.id order by l.at desc limit 1), 'epoch')::timestamptz as last_at
 from users u left join environments e on e.user_id = u.id
-where not u.space or u.disabled_at is null or not exists (select 1 from audit a where a.at >= u.disabled_at
-  and (a.action = 'delete team space' and a.target = u.name and a.at < u.disabled_at + interval '1 hour' or a.action = 'delete data' and a.target = u.email))
+where not u.deleted
 order by u.space, u.email;
 
 -- name: Environment :one
@@ -862,6 +865,10 @@ where id = sqlc.arg(id) returning access;
 -- name: LockPrograms :exec
 lock table programs in share row exclusive mode;
 
+-- name: LockAlwaysOn :exec
+-- Before anything else in what changes which apps are always on. Several at once would all count the same free place as theirs.
+select pg_advisory_xact_lock(4);
+
 -- name: AddProgram :exec
 insert into programs (id, share_id) select n, sqlc.arg(share_id)::text from generate_series(1, sqlc.arg(last)::bigint) n
 where n not in (select id from programs) and not exists (select 1 from programs where share_id = sqlc.arg(share_id)) order by n limit 1;
@@ -1100,9 +1107,9 @@ returning server_id::bigint;
 insert into moves (user_id, from_server, to_server) values ($1, $2, $3) returning id;
 
 -- name: EndMove :execrows
--- "keep": their old files are not in any copy, so they stay until the account is deleted. What was kept where they go now is gone.
-with done as (update moves set moved_at = case when sqlc.arg(keep)::bool then 'infinity' else now() end where moves.id = sqlc.arg(id) and problem is null returning user_id, to_server),
-  back as (update moves m set tidy = true from done where m.user_id = done.user_id and m.from_server = done.to_server and m.moved_at = 'infinity')
+-- What was kept where they go now is gone. If that server was removed meanwhile, they did not go.
+with done as (update moves set moved_at = case when sqlc.arg(keep)::bool then 'infinity' else now() end where moves.id = sqlc.arg(id) and problem is null and to_server is not null returning user_id, to_server),
+  back as (update moves m set tidy = true from done where m.user_id = done.user_id and m.from_server = done.to_server and m.moved_at is not null)
 update environments set server_id = done.to_server from done where environments.user_id = done.user_id;
 
 -- name: FailMove :exec
@@ -1117,8 +1124,13 @@ select * from moves where not tidy and (problem is not null or moved_at < now() 
 -- name: KeepsFiles :one
 select exists (select 1 from moves where user_id = $1 and from_server = $2 and moved_at = 'infinity' and not tidy);
 
+-- name: KeepOldFiles :exec
+-- They are not in any copy, so they stay until the account is deleted: those of every server where someone was.
+update moves set moved_at = 'infinity' where user_id = $1 and moved_at is not null and not tidy;
+
 -- name: TidyMove :exec
-update moves set tidy = true where id = $1;
+-- Not one that was kept for good since it was read.
+update moves set tidy = true where id = $1 and moved_at is distinct from 'infinity';
 
 -- name: PeopleOn :many
 select user_id from environments where server_id = $1 order by user_id;

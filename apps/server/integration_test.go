@@ -396,6 +396,16 @@ func TestChecks(t *testing.T) {
 		if status, _ := ana.tool(modelAt, "harbor-mail", "whoami"); status != 404 || ana.find(t, "Harbor mail").ID != 0 {
 			t.Error("the administrator can use what is the team's:", status)
 		}
+		end := func(p *tester) int {
+			status, _ := p.do(t, "DELETE", fmt.Sprintf("/company/connectors/%d/key", bruno.find(t, "Harbor mail").ID), nil)
+			return status
+		}
+		if got := []int{end(person("carla", "member")), end(bruno), end(ana)}; !slices.Equal(got, []int{404, 403, 204}) {
+			t.Error("who may end it:", got)
+		}
+		if bruno.find(t, "Harbor mail").Ready || bruno.find(t, "Harbor files").Ready {
+			t.Error("the administrator did not end all of it")
+		}
 		for _, title := range []string{"Harbor mail", "Harbor files", "Harbor notes"} {
 			ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", bruno.find(t, title).ID), nil)
 		}
