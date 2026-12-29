@@ -480,7 +480,7 @@ const offers = async (tab) => {
 await button(sameBrowser, "Works in: Cloud").waitFor();
 await sameBrowser.waitForTimeout(1500);
 check("whoever signs in next in that browser does not get it", !(await offers(sameBrowser)));
-check("nor in a tab that was open", await page.getByRole("button", { name: "Account: ana" }).waitFor().then(async () => !(await offers(page))));
+check("nor in a tab that was open", await page.getByRole("button", { name: "Account: ana" }).waitFor().then(() => button(page, "New chat").click()).then(async () => !(await offers(page))));
 await sameBrowser.close();
 await session("carla");
 await page.goto(APP);

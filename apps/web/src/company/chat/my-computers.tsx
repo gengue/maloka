@@ -40,8 +40,8 @@ function Mine() {
   }, [isReady]);
   const here = list.find((one) => one.this);
   const isCut = canServeOthers && offered && here?.remote === true && !here.online;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the app to call again after the company turned it off for a while. It does nothing if it is calling
   useEffect(() => {
-    // The company turned it off for a while. The app then waits to be told, and does nothing if it is only slow to call.
     if (isCut) void serveOthers(true).catch((error) => console.error("computers", error));
   }, [isCut]);
   if (!canServeOthers || !offered || answered || !here?.ready || here.remote) return null;
