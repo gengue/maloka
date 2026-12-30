@@ -194,6 +194,11 @@ func TestOtherComputers(t *testing.T) {
 			}
 			return
 		}
+		if r.URL.Path == "/api/early" {
+			http.NewResponseController(w).EnableFullDuplex()
+			w.WriteHeader(200)
+			http.NewResponseController(w).Flush()
+		}
 		io.WriteString(w, "from "+r.Host)
 		io.Copy(w, r.Body)
 	}))
@@ -270,6 +275,25 @@ func TestOtherComputers(t *testing.T) {
 	text, _ := io.ReadAll(want("through it", 200, ask("POST", host, "/api/x", phone, "", large)).Body)
 	if !strings.HasPrefix(string(text), "from "+host) || len(text) < 3<<20 {
 		t.Errorf("%.100s", text)
+	}
+	// An answer that begins before the question has ended does not lose the rest of it.
+	question, rest := io.Pipe()
+	asking, _ := http.NewRequestWithContext(ctx, "POST", server.URL+"/api/early", question)
+	asking.Host = host
+	go func() {
+		for range 5 {
+			time.Sleep(50 * time.Millisecond)
+			io.WriteString(rest, "more")
+		}
+		rest.Close()
+	}()
+	begun, err := http.DefaultTransport.RoundTrip(asking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer begun.Body.Close()
+	if text, err := io.ReadAll(begun.Body); err != nil || string(text) != "from "+host+strings.Repeat("more", 5) {
+		t.Errorf("an early answer: %q, %v", text, err)
 	}
 	want("an address that nobody has", 404, ask("GET", "pc-x.apps.example.test", "/api/x", "", "", nil))
 

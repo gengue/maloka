@@ -10,7 +10,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptrace"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -497,16 +496,40 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 var (
 	errLimit    = errors.New("Spending limit reached")
 	errAppLimit = errors.New("This app has used its AI for today")
-	// inline is a file inside of a request, which costs far less than text of its size.
-	inline = regexp.MustCompile(`data:[a-z]+/[^"]*`)
 )
+
+// outsideFiles is the length of a request without the files inside of it (data:[a-z]+/[^"]*), which cost far less than text of their size.
+// It searches for bytes because a regular expression takes a quarter of a second for 11 MB.
+func outsideFiles(request []byte) int {
+	n := len(request)
+	for {
+		_, rest, found := bytes.Cut(request, []byte("data:"))
+		if !found {
+			return n
+		}
+		request = rest // also after what is no file: the next one can start right here
+		kind := 0
+		for kind < len(rest) && 'a' <= rest[kind] && rest[kind] <= 'z' {
+			kind++
+		}
+		if kind == 0 || kind == len(rest) || rest[kind] != '/' {
+			continue
+		}
+		end := bytes.IndexByte(rest, '"')
+		if end < 0 {
+			end = len(rest)
+		}
+		n -= len("data:") + end
+		request = rest[end:]
+	}
+}
 
 // hold writes a call down before it is made, with what it may cost, so that many at once cannot go over a limit.
 // It stays that way if the real cost never comes or cannot be saved.
 // ponytail: the last call can go over, and so can those that cost more than the latest ones, by the difference.
 func (a *App) hold(ctx context.Context, user int64, m model, request []byte, program *int64) (id int64, err error) {
 	input, _ := m.prices()
-	least := max(0, input*float64(len(inline.ReplaceAll(request, nil))/4)) // about four letters a token
+	least := max(0, input*float64(outsideFiles(request)/4)) // about four letters a token
 	// Calls wait here and not each with a connection. The lock in the database is for other copies of the server.
 	select {
 	case a.spending <- struct{}{}:

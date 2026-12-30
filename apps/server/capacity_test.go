@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -66,6 +67,21 @@ func TestWhenACopyIsDue(t *testing.T) {
 	} {
 		if got := (backupState{Last: c.last, Tried: c.tried}).due(c.now, 3); got != c.due {
 			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+	// A night that goes on failing is tried less and less, and the next one starts at its hour again.
+	for _, c := range []struct {
+		name       string
+		tried, now time.Time
+		due        bool
+	}{
+		{"two hours after it was tried at +2h", at(4, 5), at(4, 7), true},
+		{"one hour after it was tried at +2h", at(4, 5), at(4, 6), false},
+		{"the night after it was tried at +16h", at(4, 19), at(5, 3), true},
+		{"before that night", at(4, 19), at(5, 2), false},
+	} {
+		if got := (backupState{Last: at(3, 3), Tried: c.tried}).dueAgain(c.now, 3); got != c.due {
+			t.Errorf("%s: due is %v", c.name, got)
 		}
 	}
 }
@@ -195,6 +211,15 @@ func TestTheGoogleKeyGoesInAFile(t *testing.T) {
 	for _, one := range resticVariables([]string{"RESTIC_REPOSITORY=gs:bucket:/x", "RESTIC_PASSWORD=p", "GOOGLE_BACKUP_KEY=k", "GOOGLE_URL=u"}) {
 		if strings.HasPrefix(one, "GOOGLE_") {
 			t.Error("it would be seen in the variables of the container:", one)
+		}
+	}
+}
+
+func TestCopiesLeaveOutCaches(t *testing.T) {
+	for file, want := range map[string]bool{".cache": true, ".npm/_cacache": true, ".npm/_npx": false, "work": false} {
+		out := slices.ContainsFunc(notCopied, func(one string) bool { ok, _ := path.Match(one, volumeKinds[0].path(7)+"/"+file); return ok })
+		if out != want {
+			t.Errorf("%s is left out of the copies: %t", file, out)
 		}
 	}
 }

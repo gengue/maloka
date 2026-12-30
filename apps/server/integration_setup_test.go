@@ -15,10 +15,10 @@ import (
 
 // The checks need a database and the simulated services: INTEG_DB and INTEG_SIM.
 const (
-	appAt     = "localhost:49220"
-	modelAt   = "127.0.0.1:49221"
-	egressAt  = "127.0.0.1:49222"
-	replicaAt = "127.0.0.1:49223"
+	appAt     = "localhost:29220"
+	modelAt   = "127.0.0.1:29221"
+	egressAt  = "127.0.0.1:29222"
+	replicaAt = "127.0.0.1:29223"
 )
 
 func newApp(ctx context.Context, shared string) *App {

@@ -35,7 +35,7 @@ connections in them are lost.
 - One copy is kept of each of the last 7 days, 4 weeks and 6 months.
 - When an owner deletes someone's data, the copies of their files go 30 to 37 days later. Anything else that is deleted stays in the monthly copies for up to
   six months. Both take longer if copies fail or are turned off, because old ones only go after a new one works.
-- Caches (`~/.cache`) and the earlier versions of apps' data are not copied.
+- Caches (`~/.cache`, and `~/.npm/_cacache` with what npm downloaded) and the earlier versions of apps' data are not copied.
 
 ## With several servers
 
@@ -46,7 +46,8 @@ A server that does not answer makes the copy fail, and the others are still copi
 
 **Admin**, **Server** shows the reason in red, and `docker compose logs platform` has it after `backup:`. Administrators and owners get one message when
 copies start to fail, in Google Chat or by email. For that, they must have written to the assistant in Google Chat, or `SMTP_URL` must be set. Maloka tries
-again every hour. If the files of one person fail, those of the others are still copied.
+again after longer and longer waits, an hour at least, and at the next `BACKUP_HOUR`, or up to an hour later if a try has just failed. After you fix the cause, use **Back up now**: the next try can be hours
+away. If the files of one person fail, those of the others are still copied.
 
 | It says | Do this |
 | --- | --- |
