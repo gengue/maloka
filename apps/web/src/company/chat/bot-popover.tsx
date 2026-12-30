@@ -1,4 +1,4 @@
-import { MessageCirclePlusIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
+import { MessageCirclePlusIcon, PencilIcon, PinIcon } from "lucide-react";
 import { type ReactElement, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -36,8 +36,8 @@ export function BotPopover({ bot, children }: { bot: BriefItem; children: ReactE
           {bot.description ? (
             <p className="text-muted-foreground text-sm">{bot.description}</p>
           ) : null}
-          {me.space?.role === "viewer" ? null : (
-            <div className="flex gap-2">
+          <div className="flex gap-2">
+            {me.space?.role === "viewer" ? null : (
               <Button
                 size="sm"
                 className="flex-1"
@@ -46,29 +46,29 @@ export function BotPopover({ bot, children }: { bot: BriefItem; children: ReactE
                 <MessageCirclePlusIcon />
                 New chat
               </Button>
-              {mayEdit(bot) ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="flex-1"
-                  onClick={then(() => void editBot(bot.id))}
-                >
-                  <PencilIcon />
-                  Edit
-                </Button>
-              ) : null}
-              <Hint text={pin}>
-                <Button
-                  size="icon-sm"
-                  variant="outline"
-                  aria-label={`${pin}: ${bot.title}`}
-                  onClick={() => pinBot(bot)}
-                >
-                  {bot.pinned ? <PinOffIcon /> : <PinIcon />}
-                </Button>
-              </Hint>
-            </div>
-          )}
+            )}
+            {mayEdit(bot) ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="flex-1"
+                onClick={then(() => void editBot(bot.id))}
+              >
+                <PencilIcon />
+                Edit
+              </Button>
+            ) : null}
+            <Hint text={pin}>
+              <Button
+                size="icon-sm"
+                variant="outline"
+                aria-label={`${pin}: ${bot.title}`}
+                onClick={() => pinBot(bot)}
+              >
+                <PinIcon className={bot.pinned ? "fill-current" : ""} />
+              </Button>
+            </Hint>
+          </div>
         </div>
       </PopoverPopup>
     </Popover>

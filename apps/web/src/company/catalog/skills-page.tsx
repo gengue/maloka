@@ -8,7 +8,6 @@ import {
   type LucideIcon,
   MessageCircleIcon,
   PinIcon,
-  PinOffIcon,
   PlusIcon,
   SlidersHorizontalIcon,
   SparklesIcon,
@@ -488,11 +487,12 @@ function Card({
         ) : null}
       </div>
       <div className="relative z-1 mr-3.5 flex w-8 shrink-0 flex-col items-center gap-2">
-        {own && me.space?.role !== "viewer" ? (
+        {own ? (
           <Round
             text={own.pinned ? "Unpin" : "Pin"}
             name={title}
-            icon={own.pinned ? PinOffIcon : PinIcon}
+            icon={PinIcon}
+            on={own.pinned}
             onClick={() => pinBot(own)}
           />
         ) : null}
@@ -541,12 +541,14 @@ const Round = ({
   text,
   name,
   icon: Icon,
+  on = false,
   onClick,
 }: {
   text: string;
   /** Of what it is done to. */
   name: string;
   icon: LucideIcon;
+  on?: boolean;
   onClick: () => void;
 }) => (
   <Hint text={text}>
@@ -557,7 +559,7 @@ const Round = ({
       aria-label={`${text}: ${name}`}
       onClick={onClick}
     >
-      <Icon />
+      <Icon className={on ? "fill-current" : ""} />
     </Button>
   </Hint>
 );

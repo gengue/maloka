@@ -262,7 +262,6 @@ check("a bot is pinned in the sidebar", await pinned.waitFor().then(() => true))
 await page.goto(`${APP}/skills#bots`);
 await button(page, "Unpin: Harbor").waitFor();
 check("and is still pinned after a reload, also in the Marketplace", await pinned.isVisible() && (await harbor()).pinned);
-sql(`update installs set at = now() - interval '15 days' where item_id = ${(await harbor()).id}`);
 await page.goto(talk);
 await page.getByRole("button", { name: "About Harbor" }).click();
 const about = page.getByRole("dialog").filter({ hasText: harborDoes });
@@ -271,7 +270,8 @@ await shot(page, "bot-face");
 await button(page, "Unpin: Harbor").click();
 check("and unpins it, which leaves it in the sidebar while it is in use", await pinned.waitFor({ state: "detached" }).then(() => true) && await harborRow.isVisible());
 await about.getByRole("button", { name: "Edit" }).click();
-await page.getByLabel("Instructions").waitFor();
+await page.getByLabel("Instructions").waitFor({ state: "attached" }); // closed until asked for
+await shot(page, "bot-edit");
 check("from there one can change it", (await page.getByLabel("Instructions").inputValue()) === "You answer about the harbor.");
 await page.keyboard.press("Escape");
 await page.getByLabel("Instructions").waitFor({ state: "detached" });

@@ -53,6 +53,11 @@ check("and the door", (await carla.api("me", "GET", undefined, space)).status ==
 const tide = (await bruno.api("catalog")).body.items.find((i) => i.slug === "tide-table");
 await bruno.api(`catalog/${tide.id}/mine`, "PUT", undefined, space);
 check("a skill added in the space is the space's", inside(space, "ls /catalog/skills").includes("tide-table"));
+await ana.api("catalog", "POST", { groupId: null, kind: "bot", slug: "buoy", title: "Buoy", description: "Floats", body: "You float.", publish: true });
+const buoy = async (who: Person) => (await who.api("catalog?brief", "GET", undefined, space)).body.items.find((i) => i.slug === "buoy");
+await bruno.api(`catalog/${(await buoy(bruno)).id}/pin`, "PUT", undefined, space);
+check("a bot pinned in the space is pinned only for who did it", (await buoy(bruno)).pinned && !(await buoy(ana)).pinned);
+await ana.api(`catalog/${(await buoy(ana)).id}`, "DELETE");
 const room = await bruno.api("room", "GET", undefined, space);
 check("a member sees how much its files take, and nobody else", room.body.used > 0 && room.body.total >= 0 && (await carla.api("room", "GET", undefined, space)).status === 404, room);
 check("its spending is its own", Number(sql(`select count(*) from usage where user_id = ${space}`)) > 0 && (await bruno.api("usage", "GET", undefined, space)).body.some((day) => day.usd > 0));

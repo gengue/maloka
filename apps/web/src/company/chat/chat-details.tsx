@@ -36,7 +36,7 @@ import { Look } from "../shared/look";
 import { me } from "../shared/me";
 import { Hint, useApi } from "../shared/parts";
 import { changedFiles } from "./changed-files";
-import { itemFor, useMyBots } from "./main-chat";
+import { useNamed } from "./main-chat";
 import { PlaceHelp, usePlace } from "./place";
 import { sameName, type Used, usedIn } from "./used";
 
@@ -61,8 +61,8 @@ export function ChatDetails({
   const spent = Math.max(0, ...me.limits.map((limit) => limit.used));
   const pages = Object.keys(useThreadPreviewState(chat).sessions).length;
   const files = useChangedFiles(chat, folder);
-  const published = usePublished(chat);
   const used = useQuietThreadVisibleTurnItemsValue(chat, usedIn);
+  const published = usePublished(chat, used.published);
   return (
     <>
       {files.length + published.length > 0 ? <Title>Made here</Title> : null}
@@ -121,7 +121,7 @@ export function ChatDetails({
 /** What of the company the chat used, and what it saved for later. */
 function WorkedWith({ used }: { used: Used }) {
   const navigate = useNavigate();
-  useMyBots(); // the names of the skills come with them
+  const named = useNamed();
   const [all] = useApi<Connector[]>(
     used.services.length + used.commands.length > 0 ? "connectors" : undefined,
   );
@@ -129,7 +129,7 @@ function WorkedWith({ used }: { used: Used }) {
     ({ slug, command }) =>
       used.services.some((one) => sameName(one, slug)) || used.commands.includes(command || "-"),
   );
-  const skills = used.skills.flatMap((name) => itemFor(name) ?? []);
+  const skills = used.skills.flatMap((name) => named.get(name) ?? []);
   return (
     <>
       {connections.length + skills.length + used.files.length > 0 ? <Title>Used</Title> : null}
@@ -155,11 +155,7 @@ function WorkedWith({ used }: { used: Used }) {
       ))}
       {used.saved.length > 0 ? <Title>Remembered</Title> : null}
       {used.saved.map((text) => (
-        <ThreadDetailsControl
-          key={text}
-          multiline
-          onClick={() => void navigate({ to: me.space ? "/team" : "/you", hash: "memory" })}
-        >
+        <ThreadDetailsControl key={text} multiline render={<p />} className="cursor-default">
           <BrainIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
           <span className="line-clamp-2 whitespace-normal font-normal" dir="auto">
             {text}
@@ -193,10 +189,10 @@ const Title = ({ children }: { children: string }) => (
   </h4>
 );
 
-/** One's own pages and apps that the assistant gave a link to. */
-function usePublished(chat: ScopedThreadRef) {
+/** The pages and apps that the assistant gave a link to, in a chat that made some. */
+function usePublished(chat: ScopedThreadRef, some: boolean) {
   const linked = useThreadStructureValue(chat, linkedIn);
-  const [shares] = useApi<Shares>(linked.length > 0 ? "shares" : undefined, linked.join());
+  const [shares] = useApi<Shares>(some && linked.length > 0 ? "shares" : undefined, linked.join());
   return (shares?.mine ?? []).filter(
     ({ id, kind }) => (kind === "page" || kind === "app") && linked.includes(id),
   );

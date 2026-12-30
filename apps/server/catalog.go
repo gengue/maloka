@@ -157,7 +157,7 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 		Role       string `json:"role"`
 	}
 	brief := r.URL.Query().Has("brief")
-	rows, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID, Everything: edits(who), Brief: brief}) // also what belongs to groups they are not in
+	rows, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID, Person: who.ID, Everything: edits(who), Brief: brief}) // also what belongs to groups they are not in
 	if err != nil {
 		return err
 	}
@@ -844,12 +844,12 @@ func (a *App) choose(add bool) handler {
 	}
 }
 
-// pin keeps a bot at the top of the account's list, or no longer.
+// pin keeps a bot at the top of the person's list, or no longer. In a team's space each member has their own.
 func (a *App) pin(on bool) handler {
 	return func(w http.ResponseWriter, r *http.Request, user db.User) error {
-		ctx := r.Context()
+		ctx, who := r.Context(), person(r, user)
 		if !on {
-			if err := a.q.Unpin(ctx, db.UnpinParams{UserID: user.ID, ItemID: pathID(r)}); err != nil {
+			if err := a.q.Unpin(ctx, db.UnpinParams{UserID: who.ID, ItemID: pathID(r)}); err != nil {
 				return err
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -865,7 +865,7 @@ func (a *App) pin(on bool) handler {
 		if item.Kind != "bot" {
 			return pgx.ErrNoRows
 		}
-		if err := a.q.Pin(ctx, db.PinParams{UserID: user.ID, ItemID: item.ID}); err != nil {
+		if err := a.q.Pin(ctx, db.PinParams{UserID: who.ID, ItemID: item.ID}); err != nil {
 			return err
 		}
 		w.WriteHeader(http.StatusNoContent)

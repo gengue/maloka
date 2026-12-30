@@ -871,7 +871,7 @@ with every as (
     or i.id in (select p.item_id from item_people p where p.user_id = $2 or p.group_id in (select m.group_id from group_members m where m.user_id = $2)))::bool as theirs
   from catalog_items i
 ), seen as (
-  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, topic, theirs from every where theirs or $3::bool and not private
+  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, topic, theirs from every where theirs or $4::bool and not private
 ), chosen as (
   select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = $2)
     or s.id in (select c.item_id from automation_copies c where c.user_id = $2)
@@ -888,7 +888,7 @@ select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.ic
   (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $2 where p.given))::bool as given,
   ((select count(*) from installs n where n.item_id = i.id) + (select count(distinct c.user_id) from automation_copies c where c.item_id = i.id))::bigint as people,
   (i.id in (select c.id from chosen c) or (i.theirs and i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine,
-  (i.id in (select p.item_id from pins p where p.user_id = $2))::bool as pinned,
+  (i.id in (select p.item_id from pins p where p.user_id = $3::bigint))::bool as pinned,
   coalesce((select n.at from installs n where n.item_id = i.id and n.user_id = $2), 'epoch')::timestamptz as added_at
 from seen i left join catalog_revisions r on r.id = i.current_revision
 order by i.theirs desc, i.group_id nulls first, i.kind, i.slug
@@ -897,6 +897,7 @@ order by i.theirs desc, i.group_id nulls first, i.kind, i.slug
 type CatalogForParams struct {
 	Brief      bool  `json:"brief"`
 	UserID     int64 `json:"userId"`
+	Person     int64 `json:"person"`
 	Everything bool  `json:"everything"`
 }
 
@@ -931,9 +932,14 @@ type CatalogForRow struct {
 
 // What the person sees. "mine": given to everyone, added by the person, or needed by something of theirs.
 // With "everything", also what is not for them ("theirs") and is not private, at the end.
-// With "brief", without the texts and files.
+// With "brief", without the texts and files. The pins are the person's own, also in a team's space.
 func (q *Queries) CatalogFor(ctx context.Context, arg CatalogForParams) ([]CatalogForRow, error) {
-	rows, err := q.db.Query(ctx, catalogFor, arg.Brief, arg.UserID, arg.Everything)
+	rows, err := q.db.Query(ctx, catalogFor,
+		arg.Brief,
+		arg.UserID,
+		arg.Person,
+		arg.Everything,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -7379,8 +7385,7 @@ func (q *Queries) Undecided(ctx context.Context, arg UndecidedParams) ([]Undecid
 }
 
 const uninstall = `-- name: Uninstall :exec
-with unpinned as (delete from pins p where p.user_id = $1 and p.item_id = $2)
-delete from installs i where i.user_id = $1 and i.item_id = $2
+delete from installs where user_id = $1 and item_id = $2
 `
 
 type UninstallParams struct {

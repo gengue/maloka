@@ -11,13 +11,11 @@ import { api, CHANGED, type Item } from "../shared/api";
 import { me } from "../shared/me";
 import { failed } from "../shared/parts";
 
-const named = new Map<string, BriefItem>();
+/** The bots and skills, by the name that assistants know them by. */
+export const useNamed = create<ReadonlyMap<string, BriefItem>>(() => new Map());
 
-/** The bot or the skill that assistants know by this name. */
-export const itemFor = (skill: string) => named.get(skill);
-
-/** What people call it. */
-export const nameFor = (skill: string) => itemFor(skill)?.title;
+/** What people call a bot or a skill that a message starts with. */
+export const nameFor = (skill: string) => useNamed.getState().get(skill)?.title;
 
 export const isMain = (thread: string) => thread.startsWith("main-");
 
@@ -76,9 +74,12 @@ async function loadBots() {
     const { items } = await api<{ items: BriefItem[] }>("catalog?brief");
     if (mine < shown) return; // a newer answer came first
     shown = mine;
-    for (const item of items) {
-      named.set(item.kind === "bot" ? `bot-${item.slug}` : item.slug, item);
-    }
+    useNamed.setState(
+      new Map(
+        items.map((item) => [item.kind === "bot" ? `bot-${item.slug}` : item.slug, item] as const),
+      ),
+      true,
+    );
     setBots(items.filter((item) => item.kind === "bot" && item.mine && item.revision > 0));
   } catch (error) {
     asked = 0;
@@ -93,13 +94,17 @@ const setBots = (bots: BriefItem[]) =>
     true,
   );
 
-/** Shown at once. The answer brings the bots again, also if the server said no. */
+let pinning = Promise.resolve();
+
+/** Shown at once, and sent one after another. The answer brings the bots again, also if the server said no. */
 export function pinBot({ id, pinned }: Pick<BriefItem, "id" | "pinned">) {
   setBots(useBots.getState().map((one) => (one.id === id ? { ...one, pinned: !pinned } : one)));
-  void api(`catalog/${id}/pin`, pinned ? "DELETE" : "PUT").catch((error: unknown) => {
-    failed(error);
-    void loadBots();
-  });
+  pinning = pinning
+    .then(() => api(`catalog/${id}/pin`, pinned ? "DELETE" : "PUT"))
+    .catch((error: unknown) => {
+      failed(error);
+      return loadBots();
+    });
 }
 
 /** Whether this person may change it, or at least ask for a change. */

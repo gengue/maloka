@@ -470,12 +470,12 @@ function Bot({
               <span
                 className={`min-w-0 flex-1 truncate text-sidebar-foreground ${status ? "font-semibold" : "font-medium"}`}
               >
-                {name}
+                {name}{" "}
                 {bot.pinned ? (
                   <PinIcon
                     role="img"
                     aria-label="Pinned"
-                    className="ml-1.5 inline size-3 text-sidebar-muted-foreground"
+                    className="ml-0.5 inline size-3 text-sidebar-muted-foreground"
                   />
                 ) : null}
               </span>
@@ -526,7 +526,6 @@ function BotMenu({
   open: boolean;
   onOpen: (open: boolean) => void;
 }) {
-  if (me.space?.role === "viewer") return null;
   return (
     <Menu open={open} onOpenChange={onOpen}>
       <MenuTrigger
@@ -548,7 +547,7 @@ function BotMenu({
             <PencilIcon /> Edit
           </MenuItem>
         ) : null}
-        {bot.everyone || bot.given ? null : (
+        {bot.everyone || bot.given || me.space?.role === "viewer" ? null : (
           <MenuItem onClick={() => void api(`catalog/${bot.id}/mine`, "DELETE").catch(failed)}>
             <XIcon /> Remove
           </MenuItem>

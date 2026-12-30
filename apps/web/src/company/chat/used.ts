@@ -16,6 +16,8 @@ export type Used = {
   files: string[];
   /** What was saved in the memory. */
   saved: string[];
+  /** It put a page or an app behind a link. */
+  published: boolean;
 };
 
 /** Reads it from what the chat did. Each assistant writes it in its own way. */
@@ -25,6 +27,7 @@ export function usedIn(rows: readonly Row[]): Used {
   const skills = new Set<string>();
   const files = new Set<string>();
   const saved = new Set<string>();
+  let published = false;
   for (const { item } of rows) {
     if (item.status !== "completed") continue;
     if (item.type === "command_execution") {
@@ -32,6 +35,7 @@ export function usedIn(rows: readonly Row[]): Used {
       for (const [, name] of command.matchAll(/(?:^|[;|&\n(]|\blc ["'])\s*([\w.-]+)/g)) {
         commands.add(name!);
       }
+      published ||= command.includes("/catalog/publish ");
       read(command);
     } else if (item.type === "dynamic_tool") {
       const input = (item.input ?? {}) as Record<string, unknown>;
@@ -43,7 +47,8 @@ export function usedIn(rows: readonly Row[]): Used {
       if (name === "execute") code(String(input["code"] ?? ""));
       else if (/^skill$/i.test(name)) skills.add(String(input["id"] ?? input["skill"] ?? ""));
       // Between quotes, since here a space is part of the name.
-      else if (/^read$/i.test(name)) read(`"${String(input["path"] ?? input["file_path"] ?? "")}"`);
+      else if (/^read$/i.test(name))
+        read(`"${String(input["path"] ?? input["filePath"] ?? input["file_path"] ?? "")}"`);
     }
   }
   return {
@@ -52,6 +57,7 @@ export function usedIn(rows: readonly Row[]): Used {
     skills: [...skills].toReversed(),
     files: [...files].toReversed(),
     saved: [...saved].filter(Boolean).toReversed(),
+    published,
   };
 
   /** OpenCode calls its tools from a program. */
