@@ -44,25 +44,22 @@
   <rect class="box" x="40" y="470" width="168" height="146" rx="10"/>
   <text x="124" y="494" class="name">Ana</text>
   <rect class="t3" x="52" y="506" width="144" height="72" rx="8"/>
-  <text x="124" y="526" class="name">T3 Code</text>
-  <text x="124" y="546" class="small">OpenCode, Codex,</text>
-  <text x="124" y="564" class="small">Claude Code</text>
+  <text x="124" y="538" class="name">T3 Code</text>
+  <text x="124" y="559" class="small">with a harness</text>
   <text x="124" y="601" class="small quiet">Files and chats</text>
   <path class="line" d="M306 436V464" marker-start="url(#to)" marker-end="url(#to)"/>
   <rect class="box" x="222" y="470" width="168" height="146" rx="10"/>
   <text x="306" y="494" class="name">Bruno</text>
   <rect class="t3" x="234" y="506" width="144" height="72" rx="8"/>
-  <text x="306" y="526" class="name">T3 Code</text>
-  <text x="306" y="546" class="small">OpenCode, Codex,</text>
-  <text x="306" y="564" class="small">Claude Code</text>
+  <text x="306" y="538" class="name">T3 Code</text>
+  <text x="306" y="559" class="small">with a harness</text>
   <text x="306" y="601" class="small quiet">Files and chats</text>
   <path class="line" d="M488 436V464" marker-start="url(#to)" marker-end="url(#to)"/>
   <rect class="box" x="404" y="470" width="168" height="146" rx="10"/>
   <text x="488" y="494" class="name">Sales team</text>
   <rect class="t3" x="416" y="506" width="144" height="72" rx="8"/>
-  <text x="488" y="526" class="name">T3 Code</text>
-  <text x="488" y="546" class="small">OpenCode, Codex,</text>
-  <text x="488" y="564" class="small">Claude Code</text>
+  <text x="488" y="538" class="name">T3 Code</text>
+  <text x="488" y="559" class="small">with a harness</text>
   <text x="488" y="601" class="small quiet">Files and chats</text>
   <path class="line" d="M653 436V464" marker-start="url(#to)" marker-end="url(#to)"/>
   <rect class="box" x="586" y="470" width="134" height="146" rx="10"/>
@@ -77,5 +74,5 @@
   <circle class="maloka" cx="48" cy="714" r="7"/>
   <text x="62" y="719" class="left small">Maloka</text>
   <circle class="t3" cx="132" cy="714" r="7"/>
-  <text x="146" y="719" class="left small">T3 Code, with the agents it runs</text>
+  <text x="146" y="719" class="left small">T3 Code, with the harness you choose: OpenCode, Codex, Claude Code and more</text>
 </svg>

@@ -24,7 +24,7 @@
   <text x="650" y="101" class="name">T3 Code</text>
   <rect class="box" x="576" y="162" width="148" height="62" rx="10"/>
   <text x="650" y="190" class="name">OpenCode</text>
-  <text x="650" y="209" class="small quiet">The agent</text>
+  <text x="650" y="209" class="small quiet">The harness</text>
   <rect class="box" x="576" y="320" width="148" height="62" rx="10"/>
   <text x="650" y="348" class="name">Commands</text>
   <text x="650" y="367" class="small quiet">Such as npm install</text>
