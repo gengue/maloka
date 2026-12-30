@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -366,10 +367,8 @@ func (a *App) getReady(s *Server, link *tunnel.Link, version string) {
 			}
 		}
 		for _, image := range a.Images {
-			for _, name := range []string{image, image + screenImage} {
-				if err := a.envs.sendImage(ctx, s, name); err != nil {
-					return err
-				}
+			if err := a.envs.sendImages(ctx, s, image, image+screenImage); err != nil {
+				return err
 			}
 		}
 		return a.envs.catchUp(ctx, s)
@@ -423,25 +422,38 @@ func (e *Environments) catchUp(ctx context.Context, s *Server) error {
 	return nil
 }
 
-// sendImage gives a server an image that it lacks and we have.
-func (e *Environments) sendImage(ctx context.Context, s *Server, name string) error {
-	if there, err := s.hasImage(ctx, name); there || err != nil {
-		return err
+// sendImages gives a server those of these images that it lacks and we have. They go in one export, because Docker puts every
+// layer in each and they share most. Docker refuses the whole export if we lack one of the names.
+func (e *Environments) sendImages(ctx context.Context, s *Server, names ...string) error {
+	var missing []string
+	for _, name := range names {
+		if there, err := s.hasImage(ctx, name); err != nil {
+			return err
+		} else if there {
+			continue
+		}
+		if here, err := e.own.hasImage(ctx, name); err != nil {
+			return err
+		} else if here {
+			missing = append(missing, name)
+		}
 	}
-	if here, err := e.own.hasImage(ctx, name); !here || err != nil {
-		return err
+	if len(missing) == 0 {
+		return nil
 	}
-	log.Printf("server %d: sending %s", s.id, name)
-	image, err := e.own.docker.Open(ctx, "GET", "/images/"+name+"/get", nil)
+	log.Printf("server %d: sending %s", s.id, strings.Join(missing, " and "))
+	images, err := e.own.docker.Open(ctx, "GET", "/images/get?"+url.Values{"names": missing}.Encode(), nil)
 	if err != nil {
 		return err
 	}
-	defer image.Close()
-	if err := s.docker.Do(ctx, "POST", "/images/load?quiet=1", image, new(any)); err != nil {
+	defer images.Close()
+	if err := s.docker.Do(ctx, "POST", "/images/load?quiet=1", images, new(any)); err != nil {
 		return err
 	}
-	if there, err := s.hasImage(ctx, name); err != nil || !there {
-		return errors.Join(err, errors.New("the image did not arrive"))
+	for _, name := range missing {
+		if there, err := s.hasImage(ctx, name); err != nil || !there {
+			return errors.Join(err, errors.New("the image did not arrive"))
+		}
 	}
 	return nil
 }

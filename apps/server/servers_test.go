@@ -103,6 +103,70 @@ func TestTheJoinScriptIsAScript(t *testing.T) {
 	}
 }
 
+// Docker exports every layer of what it is asked for, so images that share layers have to go in one export.
+func TestImagesGoTogether(t *testing.T) {
+	var exports [][]string
+	engine := func(has map[string]bool) *docker.Client {
+		return &docker.Client{HTTP: &http.Client{Transport: straight{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path := strings.TrimPrefix(r.URL.Path, "/v1.47/images/")
+			switch name := strings.TrimSuffix(path, "/json"); {
+			case path == "load":
+				sent, _ := io.ReadAll(r.Body)
+				for _, name := range strings.Fields(string(sent)) {
+					has[name] = true
+				}
+				io.WriteString(w, "{}")
+			case name != path && has[name]:
+				io.WriteString(w, "{}")
+			case path == "get":
+				names := r.URL.Query()["names"]
+				exports = append(exports, names)
+				for _, name := range names {
+					if !has[name] { // Docker then exports none of them
+						http.Error(w, "{}", http.StatusNotFound)
+						return
+					}
+				}
+				io.WriteString(w, strings.Join(names, " "))
+			default:
+				http.Error(w, "{}", http.StatusNotFound)
+			}
+		})}}}
+	}
+	plain, screen := "env:1", "env:1"+screenImage
+	for _, c := range []struct {
+		here, there []string
+		want        [][]string
+	}{
+		{[]string{plain, screen}, nil, [][]string{{plain, screen}}},
+		{[]string{plain}, nil, [][]string{{plain}}},
+		{[]string{plain, screen}, []string{plain}, [][]string{{screen}}},
+		{[]string{plain, screen}, []string{plain, screen}, nil},
+		{nil, nil, nil},
+	} {
+		here, there := map[string]bool{}, map[string]bool{}
+		for _, name := range c.here {
+			here[name] = true
+		}
+		for _, name := range c.there {
+			there[name] = true
+		}
+		exports = nil
+		e := &Environments{own: &Server{id: ownServer, docker: engine(here)}}
+		if err := e.sendImages(context.Background(), &Server{id: 2, docker: engine(there)}, plain, screen); err != nil {
+			t.Errorf("%v to %v: %v", c.here, c.there, err)
+		}
+		if !slices.EqualFunc(exports, c.want, slices.Equal) {
+			t.Errorf("%v to %v: exported %v, want %v", c.here, c.there, exports, c.want)
+		}
+		for _, name := range c.here {
+			if !there[name] {
+				t.Errorf("%v to %v: %s did not arrive", c.here, c.there, name)
+			}
+		}
+	}
+}
+
 // noReads is a server where the token of those who only read cannot be read.
 type noReads struct{ shelf }
 
