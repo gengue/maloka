@@ -21,11 +21,11 @@ import { ASSISTANT, Avatar } from "../shared/avatar";
 import { BotCard, Hover } from "./hover-card";
 import { Inbox } from "./inbox";
 import { useMyBots } from "./main-chat";
+import { useNewChat } from "./new-chat";
 import { CONNECT_AI, useOwnModel } from "./own-model";
 import { me } from "../shared/me";
 import { failed, Hint, Tile, useNow } from "../shared/parts";
 import { ChoosePlace } from "./place";
-import { useNewChat } from "./simple-sidebar";
 
 const READ = "company:announcement";
 

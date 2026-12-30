@@ -8,7 +8,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { me, WORK_FOLDER } from "../shared/me";
 import { done, failed, Section, Tabs } from "../shared/parts";
-import { useNewChat } from "../chat/simple-sidebar";
+import { useNewChat } from "../chat/new-chat";
 import { Notes } from "./notes";
 
 const FILE = { cwd: WORK_FOLDER, relativePath: ".memory.md" };

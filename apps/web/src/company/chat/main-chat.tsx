@@ -11,10 +11,11 @@ import { api, CHANGED, type Item } from "../shared/api";
 import { me } from "../shared/me";
 import { failed } from "../shared/parts";
 
-const named = new Map<string, string>();
+/** The bots and skills, by the name that assistants know them by. */
+export const useNamed = create<ReadonlyMap<string, BriefItem>>(() => new Map());
 
 /** What people call a bot or a skill that a message starts with. */
-export const nameFor = (skill: string) => named.get(skill);
+export const nameFor = (skill: string) => useNamed.getState().get(skill)?.title;
 
 export const isMain = (thread: string) => thread.startsWith("main-");
 
@@ -73,18 +74,53 @@ async function loadBots() {
     const { items } = await api<{ items: BriefItem[] }>("catalog?brief");
     if (mine < shown) return; // a newer answer came first
     shown = mine;
-    for (const item of items) {
-      named.set(item.kind === "bot" ? `bot-${item.slug}` : item.slug, item.title);
-    }
-    useBots.setState(
-      items.filter((item) => item.kind === "bot" && item.mine && item.revision > 0),
+    useNamed.setState(
+      new Map(
+        items.map((item) => [item.kind === "bot" ? `bot-${item.slug}` : item.slug, item] as const),
+      ),
       true,
     );
+    setBots(items.filter((item) => item.kind === "bot" && item.mine && item.revision > 0));
   } catch (error) {
     asked = 0;
     failed(error);
   }
 }
+
+/** What was chosen while the server does not have all of it yet, which its answers would undo. */
+const chosen = new Map<number, boolean>();
+let pinning = Promise.resolve();
+let unsent = 0;
+
+/** The pinned ones come first wherever bots are. */
+const setBots = (bots: BriefItem[]) =>
+  useBots.setState(
+    bots
+      .map((bot) => ({ ...bot, pinned: chosen.get(bot.id) ?? bot.pinned }))
+      .toSorted((a, b) => Number(b.pinned) - Number(a.pinned)),
+    true,
+  );
+
+/** Shown at once, and sent one after another. The answer brings the bots again, also if the server said no. */
+export function pinBot({ id, pinned }: Pick<BriefItem, "id" | "pinned">) {
+  chosen.set(id, !pinned);
+  setBots(useBots.getState());
+  unsent++;
+  pinning = pinning
+    .then(() => api(`catalog/${id}/pin`, pinned ? "DELETE" : "PUT"))
+    .catch((error: unknown) => {
+      failed(error);
+      void loadBots();
+    })
+    .then(() => {
+      if (--unsent === 0) chosen.clear();
+    });
+}
+
+/** Whether this person may change it, or at least ask for a change. */
+export const mayEdit = (bot: Pick<BriefItem, "canPublish" | "private">) =>
+  me.space?.role !== "viewer" && (bot.canPublish || !bot.private);
+
 addEventListener(CHANGED, () => void loadBots());
 
 export function useMyBots(): BriefItem[] {

@@ -34,6 +34,7 @@ const ourAddress = "http://platform:8090"
 
 type connectorView struct {
 	ID       int64  `json:"id"`
+	Slug     string `json:"slug"` // its name in the harnesses
 	GroupID  *int64 `json:"groupId"`
 	Kind     string `json:"kind"`
 	Mine     bool   `json:"mine"` // added by the person or the team space
@@ -65,7 +66,7 @@ func (a *App) myConnectors(w http.ResponseWriter, r *http.Request, user db.User)
 	}
 	out := []connectorView{}
 	for _, c := range list {
-		out = append(out, connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Family, c.Title), Category: categoryOf(known, c.Url, c.Family, c.Title), Command: c.Command, PartOf: c.PartOf})
+		out = append(out, connectorView{ID: c.ID, Slug: c.Slug, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Family, c.Title), Category: categoryOf(known, c.Url, c.Family, c.Title), Command: c.Command, PartOf: c.PartOf})
 	}
 	return reply(w, out)
 }
@@ -81,7 +82,7 @@ func (a *App) connectors(w http.ResponseWriter, r *http.Request, _ db.User) erro
 	}
 	out := []connectorView{}
 	for _, c := range list {
-		one := connectorView{ID: c.ID, GroupID: c.GroupID, Kind: c.Kind, Title: c.Title, URL: c.Url, Access: c.Access, People: c.People, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Title, c.Family), Category: categoryOf(known, c.Url, c.Family, c.Title), Command: c.Command}
+		one := connectorView{ID: c.ID, Slug: c.Slug, GroupID: c.GroupID, Kind: c.Kind, Title: c.Title, URL: c.Url, Access: c.Access, People: c.People, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Title, c.Family), Category: categoryOf(known, c.Url, c.Family, c.Title), Command: c.Command}
 		if c.Command != "" {
 			one.UpdatedAt, one.Source, one.Trouble, one.PartOf = &c.UpdatedAt, c.Source, c.Trouble, c.PartOf
 		}

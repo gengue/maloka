@@ -254,8 +254,9 @@ type HookCall struct {
 }
 
 type Install struct {
-	UserID int64 `json:"userId"`
-	ItemID int64 `json:"itemId"`
+	UserID int64     `json:"userId"`
+	ItemID int64     `json:"itemId"`
+	At     time.Time `json:"at"`
 }
 
 type ItemPerson struct {
@@ -326,6 +327,11 @@ type Notice struct {
 	AccountID int64     `json:"accountId"`
 	UserID    int64     `json:"userId"`
 	Since     time.Time `json:"since"`
+}
+
+type Pin struct {
+	UserID int64 `json:"userId"`
+	ItemID int64 `json:"itemId"`
 }
 
 type PowerUser struct {

@@ -7,6 +7,7 @@ import {
   LockIcon,
   type LucideIcon,
   MessageCircleIcon,
+  PinIcon,
   PlusIcon,
   SlidersHorizontalIcon,
   SparklesIcon,
@@ -71,7 +72,8 @@ import {
   useSome,
 } from "../shared/parts";
 import { Reviews } from "../admin/reviews";
-import { useNewChat } from "../chat/simple-sidebar";
+import { pinBot, useMyBots } from "../chat/main-chat";
+import { useNewChat } from "../chat/new-chat";
 
 const PARTS = ["All", "Bots", "Skills", "Automations", "Connections", "Added"] as const;
 type Part = (typeof PARTS)[number] | typeof REVIEW;
@@ -100,10 +102,8 @@ export function SkillsPage() {
 const has = (item: Item) => item.mine || item.everyone || item.given;
 
 function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Promise<void> }) {
-  const part = useLocation({
-    select: ({ hash }): Part =>
-      [...PARTS, REVIEW].find((one) => one.toLowerCase() === hash) ?? "All",
-  });
+  const hash = useLocation({ select: (location) => location.hash });
+  const part: Part = [...PARTS, REVIEW].find((one) => one.toLowerCase() === hash) ?? "All";
   const navigate = useNavigate();
   const go = (next: Part) =>
     void navigate({ to: "/skills", hash: next === "All" ? "" : next.toLowerCase() });
@@ -154,7 +154,13 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
     if (!has(item) && !(await choose(item))) return;
     await chat(`$bot-${item.slug} ${text}`);
   };
-  const open = catalog.items.find((item) => item.id === shown);
+  // A chat links to what it used.
+  const linked = hash.startsWith("item-") ? Number(hash.slice(5)) : undefined;
+  const open = catalog.items.find((item) => item.id === (shown ?? linked));
+  const close = () => {
+    setShown(undefined);
+    if (linked !== undefined) go("All");
+  };
   const make = (kind: (typeof KINDS)[number]["kind"]) =>
     kind === "bot" && me.ai
       ? setDescribing(true)
@@ -278,10 +284,10 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
           {...(open.revision === 0 || open.everyone || open.given
             ? {}
             : { onChoose: () => (open.kind === "routine" ? copy(open) : void choose(open)) })}
-          onClose={() => setShown(undefined)}
+          onClose={close}
           onChanged={() => void reload()}
           onEdit={() => {
-            setShown(undefined);
+            close();
             setDraft(open);
           }}
         />
@@ -420,6 +426,8 @@ function Card({
   onUse: () => void;
 }) {
   const bot = item.kind === "bot";
+  const bots = useMyBots();
+  const own = bot ? bots.find(({ id }) => id === item.id) : undefined;
   const title = item.title || item.slug;
   return (
     <li
@@ -479,7 +487,16 @@ function Card({
           <p className="truncate text-muted-foreground text-xs">{describe(item.schedule)}</p>
         ) : null}
       </div>
-      <div className="relative z-1 mr-3.5 flex w-8 shrink-0 justify-center">
+      <div className="relative z-1 mr-3.5 flex w-8 shrink-0 flex-col items-center gap-2">
+        {own ? (
+          <Round
+            text={own.pinned ? "Unpin" : "Pin"}
+            name={title}
+            icon={PinIcon}
+            on={own.pinned}
+            onClick={() => pinBot(own)}
+          />
+        ) : null}
         {item.revision === 0 ? null : bot ? (
           <Round text="Chat" name={title} icon={MessageCircleIcon} onClick={onUse} />
         ) : !has(item) || item.kind === "routine" ? (
@@ -525,12 +542,14 @@ const Round = ({
   text,
   name,
   icon: Icon,
+  on = false,
   onClick,
 }: {
   text: string;
   /** Of what it is done to. */
   name: string;
   icon: LucideIcon;
+  on?: boolean;
   onClick: () => void;
 }) => (
   <Hint text={text}>
@@ -541,7 +560,7 @@ const Round = ({
       aria-label={`${text}: ${name}`}
       onClick={onClick}
     >
-      <Icon />
+      <Icon className={on ? "fill-current" : ""} />
     </Button>
   </Hint>
 );

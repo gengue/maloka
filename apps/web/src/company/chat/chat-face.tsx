@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { ASSISTANT, Avatar } from "../shared/avatar";
+import { BotPopover } from "./bot-popover";
 import { type BriefItem, isMain, nameFor, useBots, useMyBots } from "./main-chat";
 import { isSimple } from "../shared/me";
 
@@ -49,19 +50,24 @@ export function useFace(chat: string, title: string) {
   const bots = useMyBots();
   const slug = useChatBots((known) => known[chat]) ?? botIn(title);
   if (isMain(chat)) return { icon: ASSISTANT, name: "", title: "Assistant" };
-  const subthread = chat.startsWith(SUBTHREAD);
   // Chats of bots are called like them.
-  const named = subthread && bots.find((one) => one.title === title);
-  if (named) return { icon: named.settings.icon, name: named.slug, title };
+  const named = chat.startsWith(SUBTHREAD) && bots.find((one) => one.title === title);
+  const bot = named || bots.find((one) => one.slug === slug);
+  if (bot) return { icon: bot.settings.icon, name: bot.slug, title: bot.title, bot };
   if (!slug) return { icon: undefined, name: "", title: undefined };
-  const bot = bots.find((one) => one.slug === slug);
-  return { icon: bot?.settings.icon, name: slug, title: bot?.title ?? nameFor(`bot-${slug}`) };
+  return { icon: undefined, name: slug, title: nameFor(`bot-${slug}`) };
 }
 
-/** Before the title of the open chat. */
+/** Before the title of the open chat. That of a bot one has says more about it. */
 export function HeaderFace({ chat, title }: { chat: string; title: string }) {
-  const { title: bot, ...face } = useFace(chat, title);
-  return bot ? <Avatar {...face} className="mr-1.5 size-7" /> : null;
+  const { title: known, icon, name, bot } = useFace(chat, title);
+  if (!known) return null;
+  const avatar = <Avatar icon={icon} name={name} className="size-7" />;
+  return (
+    <span className="mr-1.5 flex shrink-0">
+      {bot ? <BotPopover bot={bot}>{avatar}</BotPopover> : avatar}
+    </span>
+  );
 }
 
 /** Under what one wrote: who answers. */
