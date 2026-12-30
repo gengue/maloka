@@ -11,10 +11,13 @@ import { api, CHANGED, type Item } from "../shared/api";
 import { me } from "../shared/me";
 import { failed } from "../shared/parts";
 
-const named = new Map<string, string>();
+const named = new Map<string, BriefItem>();
 
-/** What people call a bot or a skill that a message starts with. */
-export const nameFor = (skill: string) => named.get(skill);
+/** The bot or the skill that assistants know by this name. */
+export const itemFor = (skill: string) => named.get(skill);
+
+/** What people call it. */
+export const nameFor = (skill: string) => itemFor(skill)?.title;
 
 export const isMain = (thread: string) => thread.startsWith("main-");
 
@@ -74,17 +77,35 @@ async function loadBots() {
     if (mine < shown) return; // a newer answer came first
     shown = mine;
     for (const item of items) {
-      named.set(item.kind === "bot" ? `bot-${item.slug}` : item.slug, item.title);
+      named.set(item.kind === "bot" ? `bot-${item.slug}` : item.slug, item);
     }
-    useBots.setState(
-      items.filter((item) => item.kind === "bot" && item.mine && item.revision > 0),
-      true,
-    );
+    setBots(items.filter((item) => item.kind === "bot" && item.mine && item.revision > 0));
   } catch (error) {
     asked = 0;
     failed(error);
   }
 }
+
+/** The pinned ones come first wherever bots are. */
+const setBots = (bots: BriefItem[]) =>
+  useBots.setState(
+    bots.toSorted((a, b) => Number(b.pinned) - Number(a.pinned)),
+    true,
+  );
+
+/** Shown at once. The answer brings the bots again, also if the server said no. */
+export function pinBot({ id, pinned }: Pick<BriefItem, "id" | "pinned">) {
+  setBots(useBots.getState().map((one) => (one.id === id ? { ...one, pinned: !pinned } : one)));
+  void api(`catalog/${id}/pin`, pinned ? "DELETE" : "PUT").catch((error: unknown) => {
+    failed(error);
+    void loadBots();
+  });
+}
+
+/** Whether this person may change it, or at least ask for a change. */
+export const mayEdit = (bot: Pick<BriefItem, "canPublish" | "private">) =>
+  me.space?.role !== "viewer" && (bot.canPublish || !bot.private);
+
 addEventListener(CHANGED, () => void loadBots());
 
 export function useMyBots(): BriefItem[] {

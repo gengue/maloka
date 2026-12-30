@@ -32,7 +32,7 @@ The sidebar has, from top to bottom:
 - Where you are: **Personal**, or one of your [team spaces](teams.md#switch). Select it to go to another. Until you have a team space, it shows your company's name or logo.
 - **Search**, for chats and pages.
 - **Assistant**, one chat that can give work to your bots. See [bots and skills](bots-and-skills.md#give-work-to-several-bots).
-- Your bots.
+- The bots you use, with those you pinned first. **More bots** opens the [Marketplace](bots-and-skills.md).
 - Your chats. Those under **Needs you** wait for your answer.
 - **Library**, with your [apps, pages and files](files-and-sharing.md), **[Automations](automations.md)**, and **Marketplace**, with [bots, skills, connections](bots-and-skills.md) and automations that people share.
 - Your name. Behind it are **Settings**, **Admin** if you have that role, **Send feedback**, **Advanced view** and **Sign out**. Administrators read the
@@ -49,8 +49,10 @@ at the end of a page, shows what few people need.
 
 ## What a chat made
 
-**Details**, at the top right of a chat, has the files it wrote. Select one to open it next to the chat. If the assistant worked on code, its changes and
-pull requests are there too, and so are the helpers it gave work to. **Side panel**, next to it, opens the browser, all your files, a terminal and a side chat.
+**Details**, at the top right of a chat, grows with the chat: the files, pages and apps it made, the connections, skills and company files it used, and what it
+saved in the [memory](memory.md). Select a file to open it next to the chat. If the assistant worked on code, its changes and pull requests are there too, and so are the helpers it gave work to. **Side panel**, next to it, opens the browser, all your files, a terminal and a side chat.
+
+In a chat with a bot, select the bot's face next to the title to read what it does, edit it, pin it or start a new chat with it.
 
 ## Put chats in order
 

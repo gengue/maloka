@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { ASSISTANT, Avatar } from "../shared/avatar";
+import { BotPopover } from "./bot-popover";
 import { type BriefItem, isMain, nameFor, useBots, useMyBots } from "./main-chat";
 import { isSimple } from "../shared/me";
 
@@ -58,10 +59,17 @@ export function useFace(chat: string, title: string) {
   return { icon: bot?.settings.icon, name: slug, title: bot?.title ?? nameFor(`bot-${slug}`) };
 }
 
-/** Before the title of the open chat. */
+/** Before the title of the open chat. That of a bot one has says more about it. */
 export function HeaderFace({ chat, title }: { chat: string; title: string }) {
-  const { title: bot, ...face } = useFace(chat, title);
-  return bot ? <Avatar {...face} className="mr-1.5 size-7" /> : null;
+  const { title: name, ...face } = useFace(chat, title);
+  const bot = useMyBots().find((one) => one.slug === face.name);
+  if (!name) return null;
+  const avatar = <Avatar {...face} className="size-7" />;
+  return (
+    <span className="mr-1.5 flex shrink-0">
+      {bot ? <BotPopover bot={bot}>{avatar}</BotPopover> : avatar}
+    </span>
+  );
 }
 
 /** Under what one wrote: who answers. */

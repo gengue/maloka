@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { resolveOlderSettledScopes } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
@@ -13,8 +13,12 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   EllipsisIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
   PlusIcon,
   SearchIcon,
+  XIcon,
 } from "lucide-react";
 import { useMessages } from "gt-react";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
@@ -24,6 +28,7 @@ import { resolveThreadStatusPill } from "../../components/Sidebar.logic";
 import { useThreadIntentPrefetch } from "../../components/sidebar/useThreadIntentPrefetch";
 import { Input } from "../../components/ui/input";
 import { Kbd } from "../../components/ui/kbd";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import {
   SidebarContent,
   SidebarGroup,
@@ -33,12 +38,11 @@ import {
   SidebarMenuItem,
   useSidebarMobile,
 } from "../../components/ui/sidebar";
-import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { undoLatestThreadAction, useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
 import { cn } from "../../lib/utils";
 import { useThreadActionMenu } from "../../hooks/useThreadActionMenu";
 import { useThreadActions } from "../../hooks/useThreadActions";
-import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { useProjects } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { registerSettleAndAdvance, settleAndAdvance } from "../../settleAndAdvance";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
@@ -47,7 +51,9 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { api } from "../shared/api";
 import { myAdmin } from "../admin/admin";
+import { editBot } from "../catalog/make-skill";
 import { ASSISTANT, Avatar } from "../shared/avatar";
+import { botsInUse } from "./bots-in-use";
 import { useBotOf, useFace } from "./chat-face";
 import { BotCard, ChatCard, Hover } from "./hover-card";
 import { DOCK } from "../shared/pages";
@@ -56,10 +62,13 @@ import {
   atWork,
   type BriefItem,
   isMain,
+  mayEdit,
+  pinBot,
   useChats,
   useMyBots,
   WORKING,
 } from "./main-chat";
+import { useNewChat } from "./new-chat";
 import { usePlace } from "./place";
 import { CONNECT_AI, useOwnModel } from "./own-model";
 import { UpdateButton } from "./update-button";
@@ -71,7 +80,6 @@ import { SpaceSwitcher } from "../account/space-menu";
 import { Waiting } from "../account/company-menu";
 import { Ago, failed, Heading, Hint, Tile, useNow } from "../shared/parts";
 
-const MOST_BOTS = 8;
 const SOME_DONE = 20;
 /** The groups that can be cleared at once: the others hold what someone chose to keep in sight. */
 const BY_DATE = ["Today", "Last 7 days", "Older"];
@@ -89,19 +97,14 @@ export function SimpleSidebar() {
   const all = useChats().toSorted((a, b) => lastUse(b) - lastUse(a));
   const botOf = useBotOf();
   const mine = all.filter((thread) => !ofMain(thread) && isListedThreadLineage(thread.lineage));
-  const [allBots, setAllBots] = useState(false);
-  const everyBot = useMyBots()
-    .map((bot) => ({ bot, thread: mine.find((thread) => botOf(thread) === bot.slug) }))
-    .toSorted((a, b) => (b.thread ? lastUse(b.thread) : 0) - (a.thread ? lastUse(a.thread) : 0));
-  const bots = allBots ? everyBot : everyBot.slice(0, MOST_BOTS);
-  // Those of the bots that are not in sight stay in the list below, wherever "All bots" is.
-  const threads = mine.filter(
-    (thread) => !everyBot.slice(0, MOST_BOTS).some((one) => one.thread === thread),
-  );
-  const asked = all.filter(askedByMain).slice(0, 6);
+  const lastWith = new Map<string, EnvironmentThreadShell>();
+  for (const thread of mine) {
+    const bot = botOf(thread);
+    if (bot && !lastWith.has(bot)) lastWith.set(bot, thread);
+  }
   const now = useNow();
   const today = new Date(now).setHours(0, 0, 0, 0);
-  const groupOf = (thread: EnvironmentThreadShell) =>
+  const groupOf = (thread: EnvironmentThreadShell): string =>
     effectiveSnoozed(thread, { now: new Date(now).toISOString() })
       ? "Later"
       : resolveThreadRequest(thread) !== null
@@ -117,6 +120,15 @@ export function SimpleSidebar() {
                 : lastUse(thread) >= today - 6 * DAY
                   ? "Last 7 days"
                   : "Older";
+  const bots = botsInUse(useMyBots(), lastWith, lastUse, now);
+  const inSight = new Set(bots.map(({ thread }) => thread));
+  const groups = Map.groupBy(
+    // A pinned chat is where one put it, also when its bot is in sight.
+    mine.filter((thread) => !inSight.has(thread) || thread.pinnedAt !== null),
+    groupOf,
+  );
+  const asked = all.filter(askedByMain);
+  const helping = new Set(asked.filter(atWork).map(({ title }) => title));
   const used = Math.max(0, ...me.limits.map((limit) => limit.used));
 
   return (
@@ -164,32 +176,29 @@ export function SimpleSidebar() {
             <SidebarGroup className="shrink-0">
               <SidebarMenu>
                 {environmentId === null ? null : (
-                  <Main pathname={pathname} environmentId={environmentId} />
+                  <Main
+                    main={all.find(({ id }) => isMain(id))}
+                    pathname={pathname}
+                    environmentId={environmentId}
+                  />
                 )}
                 {bots.map((one) => (
-                  <Bot key={one.bot.id} {...one} pathname={pathname} />
+                  <Bot
+                    key={one.bot.id}
+                    {...one}
+                    helps={helping.has(one.bot.title)}
+                    pathname={pathname}
+                  />
                 ))}
               </SidebarMenu>
-              <div className="flex h-8 items-center gap-1 pr-1.5 pl-2">
-                {everyBot.length > MOST_BOTS ? (
-                  <button
-                    type="button"
-                    aria-expanded={allBots}
-                    onClick={() => setAllBots(!allBots)}
-                    className="company-quiet"
-                  >
-                    {allBots ? "Fewer bots" : "All bots"}
-                  </button>
-                ) : null}
-                <Link to="/skills" hash="bots" data-goes className="company-quiet ml-auto">
-                  <PlusIcon className="size-3.5" />
-                  Add bot
-                </Link>
-              </div>
+              <Link to="/skills" hash="bots" data-goes className="company-quiet mt-1 ml-1.5 w-fit">
+                <PlusIcon className="size-3.5" />
+                More bots
+              </Link>
             </SidebarGroup>
             {["Needs you", "Working", "Pinned", ...BY_DATE, "Later"].map((group) => {
-              const own = threads.filter((thread) => groupOf(thread) === group);
-              return own.length === 0 ? null : (
+              const own = groups.get(group);
+              return own === undefined ? null : (
                 <SidebarGroup key={group}>
                   <div className="flex items-start justify-between">
                     <Heading>{group}</Heading>
@@ -207,17 +216,13 @@ export function SimpleSidebar() {
               <SidebarGroup>
                 <Heading>Asked by Assistant</Heading>
                 <SidebarMenu>
-                  {asked.map((thread) => (
+                  {asked.slice(0, 6).map((thread) => (
                     <Chat key={thread.id} thread={thread} pathname={pathname} />
                   ))}
                 </SidebarMenu>
               </SidebarGroup>
             ) : null}
-            <Done
-              threads={threads.filter((thread) => groupOf(thread) === "Done")}
-              all={all}
-              pathname={pathname}
-            />
+            <Done threads={groups.get("Done") ?? []} all={all} pathname={pathname} />
           </>
         )}
       </SidebarContent>
@@ -410,28 +415,35 @@ function AdminParts() {
 function Bot({
   bot,
   thread,
+  helps,
   pathname,
 }: {
   bot: BriefItem;
   thread: EnvironmentThreadShell | undefined;
+  /** It does something that the assistant asked. */
+  helps: boolean;
   pathname: string;
 }) {
   const chat = useNewChat();
   const navigate = useNavigate();
   const m = useMessages();
-  const busy = useVisibleThreadShells().some((one) => atWork(one) && one.title === bot.title);
   const status = thread ? resolveThreadStatusPill({ thread }) : null;
   const name = bot.title || bot.slug;
-  const [renaming, setRenaming] = useState(false);
+  const [menu, setMenu] = useState(false);
   const start = () => void chat(`$bot-${bot.slug} `).catch(failed);
   const open = () => {
     if (!thread) return start();
     const params = buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id));
     void navigate({ to: "/$environmentId/$threadId", params });
   };
-  if (renaming && thread) return <Rename thread={thread} onEnd={() => setRenaming(false)} />;
   return (
-    <SidebarMenuItem className="group/bot relative">
+    <SidebarMenuItem
+      className="group/bot relative"
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setMenu(true);
+      }}
+    >
       <Hover
         card={
           thread ? (
@@ -451,7 +463,7 @@ function Bot({
             icon={bot.settings.icon}
             name={bot.slug}
             className="size-9"
-            busy={busy || (status?.pulse ?? false)}
+            busy={helps || (status?.pulse ?? false)}
           />
           <span className="min-w-0 flex-1 text-left">
             <span className="flex items-baseline gap-2">
@@ -459,6 +471,13 @@ function Bot({
                 className={`min-w-0 flex-1 truncate text-sidebar-foreground ${status ? "font-semibold" : "font-medium"}`}
               >
                 {name}
+                {bot.pinned ? (
+                  <PinIcon
+                    role="img"
+                    aria-label="Pinned"
+                    className="ml-1.5 inline size-3 text-sidebar-muted-foreground"
+                  />
+                ) : null}
               </span>
               {thread && !status ? (
                 <span className="shrink-0 font-normal text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/bot:opacity-0 group-hover/bot:opacity-0 pointer-coarse:mr-13">
@@ -480,37 +499,62 @@ function Bot({
         </SidebarMenuButton>
       </Hover>
       {thread ? (
-        <>
-          <Hint text={`New chat with ${name}`}>
-            <button
-              type="button"
-              data-goes
-              aria-label={`New chat with ${name}`}
-              onClick={start}
-              className={cn(ROW_BUTTON, "right-8 group-hover/bot:opacity-100")}
-            >
-              <PlusIcon className="size-4" />
-            </button>
-          </Hint>
-          <BotMenu thread={thread} onStartRename={() => setRenaming(true)} />
-        </>
+        <Hint text={`New chat with ${name}`}>
+          <button
+            type="button"
+            data-goes
+            aria-label={`New chat with ${name}`}
+            onClick={start}
+            className={cn(ROW_BUTTON, "right-8 group-hover/bot:opacity-100")}
+          >
+            <PlusIcon className="size-4" />
+          </button>
+        </Hint>
       ) : null}
+      <BotMenu bot={bot} open={menu} onOpen={setMenu} />
     </SidebarMenuItem>
   );
 }
 
-/** The menu of the last chat with a bot, which is not in the list below. */
-function BotMenu(props: { thread: EnvironmentThreadShell; onStartRename: () => void }) {
+/** What can be done with a bot. That of a chat with it is in the chat. */
+function BotMenu({
+  bot,
+  open,
+  onOpen,
+}: {
+  bot: BriefItem;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+}) {
+  if (me.space?.role === "viewer") return null;
   return (
-    <button
-      type="button"
-      aria-label={`Menu: ${props.thread.title}`}
-      aria-haspopup="menu"
-      onClick={useChatMenu(props.thread, props.onStartRename)}
-      className={cn(ROW_BUTTON, "right-1.5 group-hover/bot:opacity-100")}
-    >
-      <EllipsisIcon className="size-4" />
-    </button>
+    <Menu open={open} onOpenChange={onOpen}>
+      <MenuTrigger
+        aria-label={`Menu: ${bot.title}`}
+        className={cn(
+          ROW_BUTTON,
+          "right-1.5 group-hover/bot:opacity-100 data-popup-open:opacity-100",
+        )}
+      >
+        <EllipsisIcon className="size-4" />
+      </MenuTrigger>
+      <MenuPopup align="start">
+        <MenuItem onClick={() => pinBot(bot)}>
+          {bot.pinned ? <PinOffIcon /> : <PinIcon />}
+          {bot.pinned ? "Unpin" : "Pin"}
+        </MenuItem>
+        {mayEdit(bot) ? (
+          <MenuItem onClick={() => void editBot(bot.id)}>
+            <PencilIcon /> Edit
+          </MenuItem>
+        ) : null}
+        {bot.everyone || bot.given ? null : (
+          <MenuItem onClick={() => void api(`catalog/${bot.id}/mine`, "DELETE").catch(failed)}>
+            <XIcon /> Remove
+          </MenuItem>
+        )}
+      </MenuPopup>
+    </Menu>
   );
 }
 
@@ -558,12 +602,18 @@ function Rename({ thread, onEnd }: { thread: EnvironmentThreadShell; onEnd: () =
 }
 
 /** The chat that gives work to bots. */
-function Main({ pathname, environmentId }: { pathname: string; environmentId: EnvironmentId }) {
+function Main({
+  main,
+  pathname,
+  environmentId,
+}: {
+  main: EnvironmentThreadShell | undefined;
+  pathname: string;
+  environmentId: EnvironmentId;
+}) {
   const navigate = useNavigate();
   const own = useOwnModel(environmentId);
-  const threads = useVisibleThreadShells().filter((thread) => thread.archivedAt === null);
   const opening = useRef(false);
-  const main = threads.find((thread) => isMain(thread.id));
   const open = async () => {
     if (opening.current) return;
     if (!main && !me.ai && own === null) return void navigate(CONNECT_AI);
@@ -692,24 +742,3 @@ const doneAt = (thread: EnvironmentThreadShell) => Date.parse(thread.settledAt ?
 
 const lastUse = (thread: EnvironmentThreadShell) =>
   Date.parse(thread.latestUserMessageAt ?? thread.createdAt);
-
-/** How long ago, in as little as possible: 5m, 3h, Mon, 2 Dec. */
-/** Opens an empty chat, with some text already written if given. */
-export function useNewChat(): (prompt?: string) => Promise<void> {
-  const projects = useProjects();
-  const open = useNewThreadHandler();
-  const navigate = useNavigate();
-  const cloud = usePrimaryEnvironmentId();
-  return async (prompt) => {
-    const project = projects.find((one) => one.id === "work" && one.environmentId === cloud);
-    if (!project) {
-      if (prompt !== undefined) throw new Error("The assistant is still starting. Try again.");
-      // The first page waits for it.
-      return navigate({ to: "/" });
-    }
-    await open(
-      scopeProjectRef(project.environmentId, project.id),
-      prompt === undefined ? undefined : { prompt },
-    );
-  };
-}

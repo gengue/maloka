@@ -1,9 +1,10 @@
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
-import { improveBot, makeSkill } from "../catalog/make-skill";
+import { editBot, improveBot, makeSkill } from "../catalog/make-skill";
 import { isSimple, me } from "../shared/me";
 import { botOf } from "./chat-face";
+import { isMain, mayEdit } from "./main-chat";
 import { ofCompany } from "./plain";
 import { chatTitle, shareChat } from "../files/sharing";
 
@@ -24,6 +25,9 @@ const SIMPLE: Record<string, string> = {
 const SHARE = "company:share";
 const SKILL = "company:skill";
 const IMPROVE = "company:improve";
+const EDIT = "company:edit";
+/** The assistant's chat is always there, above the others. */
+const NOT_OF_MAIN = ["pin", "settle", "snooze"];
 
 /** T3 Code's chat menu with ours in it, and without what only makes sense to someone who programs. */
 export function forMode<T extends string>(
@@ -41,14 +45,20 @@ export function forMode<T extends string>(
           ...(me.ai
             ? [{ id: SKILL as T, label: `Make a skill${how}`, icon: "sparkles" as const }]
             : []),
-          ...(me.ai && bot && (bot.canPublish || !bot.private)
-            ? [{ id: IMPROVE as T, label: `Improve this bot${how}`, icon: "sparkles" }]
+          ...(bot && mayEdit(bot)
+            ? [
+                { id: EDIT as T, label: "Edit bot", icon: "pencil" },
+                ...(me.ai
+                  ? [{ id: IMPROVE as T, label: `Improve this bot${how}`, icon: "sparkles" }]
+                  : []),
+              ]
             : []),
         ];
   if (!isSimple()) return [...ours, ...items];
   const known = items
     .flatMap((item) => (item.id in SIMPLE ? [item] : [item, ...(item.children ?? [])]))
     .filter((item) => item.id in SIMPLE && !item.disabled)
+    .filter((item) => !isMain(thread.id) || !NOT_OF_MAIN.includes(item.id))
     .map(({ separatorBefore: _, ...item }) => ({ ...item, label: SIMPLE[item.id]! }));
   return [...known.slice(0, -2), ...ours, ...known.slice(-2)];
 }
@@ -60,9 +70,11 @@ const used = ({ modelSelection, providerInstanceHistory }: EnvironmentThreadShel
 
 /** Does what our items say. T3 Code does the rest. */
 export function companyAction(action: string, thread: EnvironmentThreadShell): boolean {
+  const bot = botOf(thread);
   if (action === SHARE) shareChat(thread, chatTitle(thread.title));
   else if (action === SKILL) void makeSkill(thread);
-  else if (action === IMPROVE) void improveBot(thread, botOf(thread)?.id);
+  else if (action === IMPROVE) void improveBot(thread, bot?.id);
+  else if (action === EDIT && bot) void editBot(bot.id);
   else return false;
   return true;
 }

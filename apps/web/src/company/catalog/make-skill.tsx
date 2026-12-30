@@ -62,8 +62,7 @@ export const makeSkill = (chat: Chat) =>
 /** Changes a bot's instructions with what one had to correct in a chat with it. */
 export const improveBot = (chat: Chat, id: number | undefined) =>
   write("Reading the chat…", chat, async (text, catalog) => {
-    const bot = catalog.items.find((item) => item.id === id);
-    if (!bot) throw new Error("This bot is not there anymore.");
+    const bot = botIn(catalog, id);
     const { body, edits } = await api<{ body: string; edits: Edit[] }>(
       "catalog/draft/improvement",
       "POST",
@@ -73,6 +72,22 @@ export const improveBot = (chat: Chat, id: number | undefined) =>
     done("Nothing to improve from this chat");
     return undefined;
   });
+
+/** Opens a bot to be changed, from wherever it is. */
+export async function editBot(id: number) {
+  try {
+    const catalog = await api<Catalog>("catalog");
+    useWork.setState({ work: { title: "", ready: { draft: botIn(catalog, id), catalog } } });
+  } catch (error) {
+    failed(error);
+  }
+}
+
+function botIn(catalog: Catalog, id: number | undefined) {
+  const bot = catalog.items.find((item) => item.id === id);
+  if (!bot) throw new Error("This bot is not there anymore.");
+  return bot;
+}
 
 export function MakeSkill() {
   const work = useWork((state) => state.work);

@@ -11,8 +11,11 @@ Both are in **Marketplace**, at the foot of the sidebar, together with [connecti
 **All** shows some of each kind, and **See all** the rest. **Added** shows what you already have.
 
 - **Skill**: select **Add**. The assistant uses it when a task needs it.
-- **Bot**: select **Chat**. This adds the bot and starts a chat with it. The eight bots you used last are also in the sidebar, and **All bots**
-  shows the others. A click continues your last chat with the bot, and **+** starts a new one.
+- **Bot**: select **Chat**. This adds the bot and starts a chat with it. The bots you use are also in the sidebar: a click
+  continues your last chat with the bot, and **+** starts a new one.
+
+The sidebar has the bots you pinned and those you used or added in the last two weeks, six at most unless you pin more. The others are still yours, under **More bots**.
+To pin a bot, use the pin on its card or its **…** menu in the sidebar.
 
 To take one out, open it and select **Remove**. Those that say **For everyone** came from your company, and those that say **For the team** from your team: you cannot remove them.
 
@@ -49,7 +52,7 @@ You can follow its work under **Asked by Assistant**.
 A chat that went well can become a skill too: open its **…** menu and choose **Make a skill**. The company's AI writes it from the chat, also if you had
 that chat with your own subscription (then it is called **Make a skill with company AI**), and you check it before you save it. Until you share it, only you have it.
 
-A bot can learn from a chat in the same way. If you had to correct it, open the **…** menu of that chat and choose **Improve this bot**. You see what would change in its
+A bot can learn from a chat in the same way. If you had to correct it, select the title of that chat and choose **Improve this bot**. You see what would change in its
 instructions, and save it like any other change. The rest of the bot stays as it is.
 
 **Import a skill** brings one from a zip file, GitHub or GitLab. You see it before you save it.

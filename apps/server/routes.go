@@ -180,6 +180,8 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("PATCH /company/catalog/{id}", a.signedIn(a.markItem))
 	m.HandleFunc("PUT /company/catalog/{id}/mine", a.account("editor", a.choose(true)))
 	m.HandleFunc("DELETE /company/catalog/{id}/mine", a.account("editor", a.choose(false)))
+	m.HandleFunc("PUT /company/catalog/{id}/pin", a.account("editor", a.pin(true)))
+	m.HandleFunc("DELETE /company/catalog/{id}/pin", a.account("editor", a.pin(false)))
 	m.HandleFunc("POST /company/revisions/{id}/publish", a.signedIn(a.decide(true)))
 	m.HandleFunc("POST /company/revisions/{id}/reject", a.signedIn(a.decide(false)))
 

@@ -209,6 +209,10 @@ export type Item = Content & {
   icon: string;
   /** What it is for, such as "Data". Empty until a model has chosen. */
   topic: string;
+  /** Kept at the top of one's bots. */
+  pinned: boolean;
+  /** When one added it, or 1970. */
+  addedAt: string;
   /** Someone who looks after what the company shares has seen this version. */
   verified: boolean;
   /** Who wrote this version, and when. */
@@ -349,6 +353,8 @@ export type SignInAt = Partial<
 export type Hook = { id: number; title: string; usedAt: string };
 export type Connector = {
   id: number;
+  /** What assistants call it. */
+  slug: string;
   groupId: number | null;
   kind: "mcp" | "api" | "cli";
   /** Added by this person or team space, not by the company. */

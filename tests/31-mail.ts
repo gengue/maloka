@@ -120,7 +120,7 @@ await button("Chat: Keeper").click();
 await page.getByRole("textbox").getByText("Keeper").waitFor();
 await page.keyboard.type("ALWAYS say the hour"); await page.keyboard.press("Enter");
 await page.getByText(/ECHO .*ALWAYS say the hour/s).first().waitFor();
-const talk = async () => { await page.getByRole("button", { name: /^Menu: .*(Keeper|keeper|ALWAYS)/ }).first().click({ force: true }); await page.getByText("Improve this bot").click(); };
+const talk = async () => { await page.getByRole("button", { name: /^Thread actions for/ }).first().click({ force: true }); await page.getByText("Improve this bot").click(); };
 await talk();
 const changes = dialog.getByRole("list", { name: "Changes" });
 await changes.waitFor();

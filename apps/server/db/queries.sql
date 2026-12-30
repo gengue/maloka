@@ -233,7 +233,9 @@ select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.ic
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
   (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = sqlc.arg(user_id) where p.given))::bool as given,
   ((select count(*) from installs n where n.item_id = i.id) + (select count(distinct c.user_id) from automation_copies c where c.item_id = i.id))::bigint as people,
-  (i.id in (select c.id from chosen c) or (i.theirs and i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine
+  (i.id in (select c.id from chosen c) or (i.theirs and i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine,
+  (i.id in (select p.item_id from pins p where p.user_id = sqlc.arg(user_id)))::bool as pinned,
+  coalesce((select n.at from installs n where n.item_id = i.id and n.user_id = sqlc.arg(user_id)), 'epoch')::timestamptz as added_at
 from seen i left join catalog_revisions r on r.id = i.current_revision
 order by i.theirs desc, i.group_id nulls first, i.kind, i.slug;
 
@@ -259,7 +261,14 @@ update catalog_items set everyone = $2 where id = $1;
 insert into installs (user_id, item_id) values ($1, $2) on conflict do nothing;
 
 -- name: Uninstall :exec
-delete from installs where user_id = $1 and item_id = $2;
+with unpinned as (delete from pins p where p.user_id = $1 and p.item_id = $2)
+delete from installs i where i.user_id = $1 and i.item_id = $2;
+
+-- name: Pin :exec
+insert into pins (user_id, item_id) values ($1, $2) on conflict do nothing;
+
+-- name: Unpin :exec
+delete from pins where user_id = $1 and item_id = $2;
 
 -- name: PublishedSkill :one
 select i.* from catalog_items i where i.kind = 'skill' and i.slug = $1 and i.current_revision is not null and not i.private;

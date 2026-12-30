@@ -844,6 +844,35 @@ func (a *App) choose(add bool) handler {
 	}
 }
 
+// pin keeps a bot at the top of the account's list, or no longer.
+func (a *App) pin(on bool) handler {
+	return func(w http.ResponseWriter, r *http.Request, user db.User) error {
+		ctx := r.Context()
+		if !on {
+			if err := a.q.Unpin(ctx, db.UnpinParams{UserID: user.ID, ItemID: pathID(r)}); err != nil {
+				return err
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		}
+		item, err := a.q.Item(ctx, pathID(r))
+		if err != nil {
+			return err
+		}
+		if role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: item.ID, Person: user.ID}); err != nil || role == "" {
+			return orForbidden(err)
+		}
+		if item.Kind != "bot" {
+			return pgx.ErrNoRows
+		}
+		if err := a.q.Pin(ctx, db.PinParams{UserID: user.ID, ItemID: item.ID}); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}
+}
+
 const maxTask = 200 // characters in the name that T3 Code gives an automation
 
 // automations says which of the account's come from the catalog.
