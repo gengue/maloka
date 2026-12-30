@@ -191,7 +191,7 @@ func (a *App) watchScreen(w http.ResponseWriter, r *http.Request, user db.User) 
 			}
 		}
 	}()
-	(&httputil.ReverseProxy{
+	forward(&httputil.ReverseProxy{
 		Transport: t3.Transport,
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL = &url.URL{Scheme: "http", Host: fmt.Sprintf("%s:%d", a.envs.address(user.ID, 3), screenPort), Path: "/screen"}
@@ -199,7 +199,7 @@ func (a *App) watchScreen(w http.ResponseWriter, r *http.Request, user db.User) 
 			p.Out.Header.Set("Authorization", "Bearer "+token)
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
-	}).ServeHTTP(w, r.WithContext(ctx))
+	}, w, r.WithContext(ctx))
 	return nil
 }
 

@@ -124,7 +124,7 @@ func (a *App) toProgram(w http.ResponseWriter, r *http.Request, share string) {
 		}
 	}()
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
-	(&httputil.ReverseProxy{
+	forward(&httputil.ReverseProxy{
 		FlushInterval: -1,
 		Transport:     t3.Transport,
 		Rewrite: func(p *httputil.ProxyRequest) {
@@ -145,7 +145,7 @@ func (a *App) toProgram(w http.ResponseWriter, r *http.Request, share string) {
 			}
 			http.Error(w, "This app does not answer. Try again.", http.StatusBadGateway)
 		},
-	}).ServeHTTP(w, r.WithContext(ctx))
+	}, w, r.WithContext(ctx))
 }
 
 // fromItself says whether a request comes from the app's own pages, or is our frame opening it. Every app is a neighbour of

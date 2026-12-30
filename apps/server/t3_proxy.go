@@ -58,7 +58,7 @@ func (a *App) toEnvironment(w http.ResponseWriter, r *http.Request, user db.User
 		log.Printf("environment %d: %v", user.ID, err)
 		return notStarted(err)
 	}
-	proxy := httputil.ReverseProxy{
+	forward(&httputil.ReverseProxy{
 		FlushInterval: -1,
 		Transport:     wakes{a, user.ID, reads},
 		Rewrite: func(p *httputil.ProxyRequest) {
@@ -93,9 +93,14 @@ func (a *App) toEnvironment(w http.ResponseWriter, r *http.Request, user db.User
 			}
 			w.WriteHeader(http.StatusBadGateway)
 		},
-	}
-	proxy.ServeHTTP(w, r)
+	}, w, r)
 	return nil
+}
+
+// forward passes a request on. Go would stop reading it once the answer begins, and an answer that begins early would be cut.
+func forward(p *httputil.ReverseProxy, w http.ResponseWriter, r *http.Request) {
+	http.NewResponseController(w).EnableFullDuplex()
+	p.ServeHTTP(w, r)
 }
 
 // wakes turns an environment on again when it went down by itself, or waits for it if it was starting, and repeats the request that found out.

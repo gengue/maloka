@@ -80,7 +80,7 @@ func (a *App) fromApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secure := strings.HasPrefix(a.AppsURL, "https:")
-	(&httputil.ReverseProxy{
+	forward(&httputil.ReverseProxy{
 		FlushInterval: -1,
 		Transport:     t3.Transport,
 		Rewrite: func(p *httputil.ProxyRequest) {
@@ -104,7 +104,7 @@ func (a *App) fromApp(w http.ResponseWriter, r *http.Request) {
 			}
 			w.WriteHeader(http.StatusBadGateway)
 		},
-	}).ServeHTTP(w, r.WithContext(ctx))
+	}, w, r.WithContext(ctx))
 }
 
 // apps says whether the account's own address is on.
