@@ -479,7 +479,7 @@ func TestPickIcon(t *testing.T) {
 	defer provider.Close()
 	a.OpenRouterURL = provider.URL
 
-	icon := func(slug, says string) (got string) {
+	icon := func(slug, says string) (got, topic string) {
 		t.Helper()
 		answer = says
 		var id int64
@@ -490,17 +490,17 @@ func TestPickIcon(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.pickIcons(ctx)
-		a.pool.QueryRow(ctx, "select icon from catalog_items where id = $1", id).Scan(&got)
-		return got
+		a.pool.QueryRow(ctx, "select icon, topic from catalog_items where id = $1", id).Scan(&got, &topic)
+		return got, topic
 	}
-	if got := icon("one", `{"service": "", "icon": "scale"}`); got != "glyph:scale" {
-		t.Error("chosen:", got)
+	if got, topic := icon("one", `{"topic": "Finance and legal", "service": "", "icon": "scale"}`); got != "glyph:scale" || topic != "Finance and legal" {
+		t.Error("chosen:", got, topic)
 	}
-	if got := icon("two", `{"service": "Nobody", "icon": "skull"}`); got != "glyph:receipt" {
-		t.Error("made up:", got)
+	if got, topic := icon("two", `{"topic": "Pirates", "service": "Nobody", "icon": "skull"}`); got != "glyph:receipt" || topic != noTopic {
+		t.Error("made up:", got, topic)
 	}
-	if got := icon("three", ""); got != "" {
-		t.Error("no answer:", got)
+	if got, topic := icon("three", ""); got != "" || topic != "" {
+		t.Error("no answer:", got, topic)
 	}
 	if len(asked) != 3 || asked[0] != "m/small" {
 		t.Error("asked:", asked) // what has an icon is not asked again

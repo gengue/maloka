@@ -20,6 +20,8 @@ In a [team space](teams.md), what you add is for that space.
 
 If a colleague made it, Maloka asks before adding it: it works with your files and connections, and its owner can change it later.
 
+When there are many skills, **Skills** also has their topics, such as **Data** or **Customers**. Select one to see only those. Maloka chooses the topic of each skill by itself.
+
 **Not verified** means that nobody who looks after your company's bots and skills has seen this version. The button next to the search leaves them out with **Only verified**. It also
 shows only what is for everyone, for your teams or for specific people.
 

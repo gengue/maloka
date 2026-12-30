@@ -422,7 +422,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if err != nil {
 		return err
 	}
-	if in.Kind != "bot" && in.Kind != "context" && iconOf(in.Settings) == "" && saved.Icon == "" {
+	if in.Kind != "bot" && in.Kind != "context" && (saved.Topic == "" || iconOf(in.Settings) == "" && saved.Icon == "") {
 		go func() {
 			if err := a.pickIcon(context.WithoutCancel(ctx), user, saved.ID, in.Title, in.Description); err != nil {
 				log.Println("icon:", err)

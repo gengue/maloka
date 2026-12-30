@@ -165,7 +165,14 @@ func (c Config) logoFor(address string, names ...string) string {
 	return c.logoOf(parts[len(parts)-2])
 }
 
-const iconRules = `Choose the icon of a skill or an automation of an assistant. Answer only with JSON: {"service": "", "icon": ""}
+// topics are what the Marketplace can be browsed by. What fits none is in "Other".
+var topics = []string{"Writing", "Data", "Marketing and sales", "Customers", "People", "Finance and legal", "Operations", "Development"}
+
+const noTopic = "Other"
+
+const iconRules = `Choose the topic and the icon of a skill or an automation of an assistant. Answer only with JSON: {"topic": "", "service": "", "icon": ""}
+topic: the part of a company's work that it is for, by its purpose and not by its tool, written as in this list. "Other" if none fits:
+Writing (texts, documents, translation, design), Data (numbers, reports, dashboards), Marketing and sales (campaigns, SEO, offers), Customers (support, service, complaints), People (hiring, training, feedback, onboarding), Finance and legal (invoices, budgets, contracts, insurance), Operations (planning, suppliers, meetings, tasks, daily work), Development (software, code, servers)
 service: the outside product that it mainly works with, by its usual name, such as "GitHub" or "Google Drive". Empty if there is none, if there are several, or if it is only an example.
 icon: the one that fits best what it does, from this list and written the same: `
 
@@ -180,7 +187,7 @@ func (c Config) iconFrom(service, icon string) string {
 	return ""
 }
 
-// pickIcon has a small model choose, once, for something whose author chose nothing. It counts for that person's
+// pickIcon has a small model choose, once, an icon and a topic for something without them. It counts for that person's
 // spending. If it does not work, the words decide, and it is tried again with the next version or when the server starts.
 func (a *App) pickIcon(ctx context.Context, user db.User, item int64, title, about string) error {
 	_, err, _ := a.icons.Do(strconv.FormatInt(item, 10), func() (any, error) { return nil, a.askIcon(ctx, user, item, title, about) })
@@ -188,7 +195,8 @@ func (a *App) pickIcon(ctx context.Context, user db.User, item int64, title, abo
 }
 
 func (a *App) askIcon(ctx context.Context, user db.User, item int64, title, about string) error {
-	if now, err := a.q.Item(ctx, item); err != nil || now.Icon != "" { // someone may have been here just before
+	now, err := a.q.Item(ctx, item)
+	if err != nil || now.Icon != "" && now.Topic != "" { // someone may have been here just before
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -201,11 +209,15 @@ func (a *App) askIcon(ctx context.Context, user db.User, item int64, title, abou
 	if err != nil {
 		return err
 	}
-	var out struct{ Service, Icon string }
+	var out struct{ Topic, Service, Icon string }
 	if err := a.askModel(ctx, provider, user, model, iconRules+strings.Join(names, ", "), map[string]string{"name": title, "about": about}, &out); err != nil {
 		return err
 	}
-	return a.q.SetIcon(ctx, db.SetIconParams{ID: item, Icon: cmp.Or(a.iconFrom(out.Service, out.Icon), a.guessIcon(title, about))})
+	topic := noTopic
+	if slices.Contains(topics, out.Topic) {
+		topic = out.Topic
+	}
+	return a.q.SetIcon(ctx, db.SetIconParams{ID: item, Icon: cmp.Or(now.Icon, a.iconFrom(out.Service, out.Icon), a.guessIcon(title, about)), Topic: topic})
 }
 
 // smallest is the cheapest model of those that the person may use, for what any of them can do.
@@ -228,26 +240,28 @@ func (a *App) smallest(ctx context.Context, user db.User) (Provider, string, err
 	return p, best, nil
 }
 
-// pickIcons tries again those for which no icon could be chosen. It stops when several in a row fail, because the next would too.
+// pickIcons tries again those for which none could be chosen. After several of an author in a row fail, it
+// leaves out the rest of theirs, because they would too.
 func (a *App) pickIcons(ctx context.Context) {
 	list, err := a.q.WithoutIcon(ctx)
 	if err != nil {
 		log.Println("icons:", err)
 		return
 	}
-	failed := 0
+	failed := map[int64]int{} // by author
 	for _, i := range list {
+		if failed[i.AuthorID] == 3 {
+			continue
+		}
 		user, err := a.q.User(ctx, i.AuthorID)
 		if err == nil {
 			err = a.pickIcon(ctx, user, i.ID, i.Title, i.Description)
 		}
 		if err == nil {
-			failed = 0
+			failed[i.AuthorID] = 0
 			continue
 		}
 		log.Println("icons:", err)
-		if failed++; failed == 3 {
-			return
-		}
+		failed[i.AuthorID]++
 	}
 }

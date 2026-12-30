@@ -107,7 +107,7 @@ A team lead or a content editor does the same for a team: open the bot or the sk
 
 ### Icons
 
-The company's cheapest model chooses the icon of a skill or a shared automation once, if its author chose none. It costs about 0.0002 USD, on the author's spending. Without a
+The company's cheapest model chooses the topic of a skill or a shared automation once, and its icon if its author chose none. It costs about 0.0002 USD, on the author's spending. Without a
 model, the words in the name and the description decide.
 
 ### Feedback

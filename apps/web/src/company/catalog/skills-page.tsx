@@ -85,6 +85,11 @@ const KINDS = [
   { kind: "routine", part: "Automations", some: 6 },
 ] as const;
 
+/** Up to so many skills, one finds them without topics. */
+const FEW = 24;
+const OTHER = "Other";
+const topicOf = (item: Item) => item.topic || OTHER;
+
 /** Everything the company shares, to add to one's own with a click. */
 export function SkillsPage() {
   const [catalog, reload] = useApi<Catalog>("catalog");
@@ -105,6 +110,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
   const [search, setSearch] = useState("");
   const [whose, setWhose] = useState("");
   const [checked, setChecked] = useState(false);
+  const [picked, setPicked] = useState("");
   const [draft, setDraft] = useState<Content & { id?: number }>();
   const [shown, setShown] = useState<number>();
   const [describing, setDescribing] = useState(false);
@@ -133,6 +139,14 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
         b.people - a.people ||
         a.title.localeCompare(b.title),
     );
+  const skills = found.filter((item) => item.kind === "skill");
+  const topics =
+    part === "Skills" && catalog.items.filter((item) => item.kind === "skill").length > FEW
+      ? [...new Set(skills.map(topicOf))].sort(
+          (a, b) => Number(a === OTHER) - Number(b === OTHER) || a.localeCompare(b),
+        )
+      : [];
+  const topic = topics.length > 1 && topics.includes(picked) ? picked : "";
   const act = (work: Promise<unknown>) => work.then(() => reload().then(() => true), failed);
   const choose = (item: Item) =>
     trusted(item) && act(api(`catalog/${item.id}/mine`, item.mine ? "DELETE" : "PUT"));
@@ -201,13 +215,31 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
           <Note>Nothing to review.</Note>
         )
       ) : null}
+      {topics.length > 1 ? (
+        <div role="group" aria-label="Topics" className="flex flex-wrap gap-1.5">
+          {topics.map((one) => (
+            <Button
+              key={one}
+              size="xs"
+              variant={one === topic ? "default" : "outline"}
+              className="rounded-full"
+              aria-pressed={one === topic}
+              onClick={() => setPicked(one === topic ? "" : one)}
+            >
+              {one}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       {kinds.map(({ kind, part: name, some }) => (
         <Shelf
           key={kind}
           title={name}
           some={some}
-          items={found.filter((item) => item.kind === kind)}
-          of={`${part} ${words} ${whose} ${only}`}
+          items={found.filter(
+            (item) => item.kind === kind && (topic === "" || topicOf(item) === topic),
+          )}
+          of={`${part} ${words} ${whose} ${only} ${topic}`}
           searching={words !== "" || whose !== "" || only}
           onAll={part === "All" ? () => go(name) : undefined}
           onMake={() => make(kind)}

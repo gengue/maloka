@@ -64,6 +64,7 @@ type CatalogItem struct {
 	Private         bool   `json:"private"`
 	Icon            string `json:"icon"`
 	Verified        bool   `json:"verified"`
+	Topic           string `json:"topic"`
 }
 
 type CatalogRevision struct {

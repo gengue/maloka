@@ -867,11 +867,11 @@ func (q *Queries) BringTeamFileBack(ctx context.Context, id int64) error {
 
 const catalogFor = `-- name: CatalogFor :many
 with every as (
-  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $2))
+  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, i.topic, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $2))
     or i.id in (select p.item_id from item_people p where p.user_id = $2 or p.group_id in (select m.group_id from group_members m where m.user_id = $2)))::bool as theirs
   from catalog_items i
 ), seen as (
-  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, theirs from every where theirs or $3::bool and not private
+  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, topic, theirs from every where theirs or $3::bool and not private
 ), chosen as (
   select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = $2)
     or s.id in (select c.item_id from automation_copies c where c.user_id = $2)
@@ -879,7 +879,7 @@ with every as (
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
-select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
+select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, i.topic, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
   coalesce(r.description, '')::text as description, (case when $1::bool then '' else coalesce(r.body, '') end)::text as body, (case when $1::bool then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
   (case when $1::bool then '{}' else coalesce(r.attached, '{}') end)::jsonb as attached,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
@@ -907,6 +907,7 @@ type CatalogForRow struct {
 	Private     bool            `json:"private"`
 	Verified    bool            `json:"verified"`
 	Icon        string          `json:"icon"`
+	Topic       string          `json:"topic"`
 	Settings    json.RawMessage `json:"settings"`
 	Revision    int64           `json:"revision"`
 	Title       string          `json:"title"`
@@ -945,6 +946,7 @@ func (q *Queries) CatalogFor(ctx context.Context, arg CatalogForParams) ([]Catal
 			&i.Private,
 			&i.Verified,
 			&i.Icon,
+			&i.Topic,
 			&i.Settings,
 			&i.Revision,
 			&i.Title,
@@ -1927,7 +1929,7 @@ func (q *Queries) CreateGroup(ctx context.Context, name string) (Group, error) {
 }
 
 const createItem = `-- name: CreateItem :one
-insert into catalog_items (group_id, kind, slug, everyone, private) values ($1, $2, $3, $4, $5) returning id, group_id, kind, slug, current_revision, everyone, private, icon, verified
+insert into catalog_items (group_id, kind, slug, everyone, private) values ($1, $2, $3, $4, $5) returning id, group_id, kind, slug, current_revision, everyone, private, icon, verified, topic
 `
 
 type CreateItemParams struct {
@@ -1957,6 +1959,7 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Catalog
 		&i.Private,
 		&i.Icon,
 		&i.Verified,
+		&i.Topic,
 	)
 	return i, err
 }
@@ -3107,7 +3110,7 @@ func (q *Queries) Install(ctx context.Context, arg InstallParams) error {
 }
 
 const item = `-- name: Item :one
-select id, group_id, kind, slug, current_revision, everyone, private, icon, verified from catalog_items where id = $1
+select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, topic from catalog_items where id = $1
 `
 
 func (q *Queries) Item(ctx context.Context, id int64) (CatalogItem, error) {
@@ -3123,12 +3126,13 @@ func (q *Queries) Item(ctx context.Context, id int64) (CatalogItem, error) {
 		&i.Private,
 		&i.Icon,
 		&i.Verified,
+		&i.Topic,
 	)
 	return i, err
 }
 
 const itemByPlace = `-- name: ItemByPlace :one
-select id, group_id, kind, slug, current_revision, everyone, private, icon, verified from catalog_items
+select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, topic from catalog_items
 where kind = $1 and ((kind <> 'context' and slug = $2) or (kind = 'context' and coalesce(group_id, 0) = $3::bigint))
 for update
 `
@@ -3152,6 +3156,7 @@ func (q *Queries) ItemByPlace(ctx context.Context, arg ItemByPlaceParams) (Catal
 		&i.Private,
 		&i.Icon,
 		&i.Verified,
+		&i.Topic,
 	)
 	return i, err
 }
@@ -3766,7 +3771,7 @@ func (q *Queries) LockGroupItems(ctx context.Context, groupID *int64) error {
 }
 
 const lockItem = `-- name: LockItem :one
-select id, group_id, kind, slug, current_revision, everyone, private, icon, verified from catalog_items where id = $1 for update
+select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, topic from catalog_items where id = $1 for update
 `
 
 // Nobody changes it, or who has it, until this transaction ends.
@@ -3783,6 +3788,7 @@ func (q *Queries) LockItem(ctx context.Context, id int64) (CatalogItem, error) {
 		&i.Private,
 		&i.Icon,
 		&i.Verified,
+		&i.Topic,
 	)
 	return i, err
 }
@@ -5310,7 +5316,7 @@ func (q *Queries) PublishPage(ctx context.Context, arg PublishPageParams) (Publi
 }
 
 const publishedSkill = `-- name: PublishedSkill :one
-select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified from catalog_items i where i.kind = 'skill' and i.slug = $1 and i.current_revision is not null and not i.private
+select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, i.topic from catalog_items i where i.kind = 'skill' and i.slug = $1 and i.current_revision is not null and not i.private
 `
 
 func (q *Queries) PublishedSkill(ctx context.Context, slug string) (CatalogItem, error) {
@@ -5326,6 +5332,7 @@ func (q *Queries) PublishedSkill(ctx context.Context, slug string) (CatalogItem,
 		&i.Private,
 		&i.Icon,
 		&i.Verified,
+		&i.Topic,
 	)
 	return i, err
 }
@@ -6011,16 +6018,17 @@ func (q *Queries) SetHookSecret(ctx context.Context, arg SetHookSecretParams) er
 }
 
 const setIcon = `-- name: SetIcon :exec
-update catalog_items set icon = $2 where id = $1 and icon = ''
+update catalog_items set icon = $2, topic = $3 where id = $1
 `
 
 type SetIconParams struct {
-	ID   int64  `json:"id"`
-	Icon string `json:"icon"`
+	ID    int64  `json:"id"`
+	Icon  string `json:"icon"`
+	Topic string `json:"topic"`
 }
 
 func (q *Queries) SetIcon(ctx context.Context, arg SetIconParams) error {
-	_, err := q.db.Exec(ctx, setIcon, arg.ID, arg.Icon)
+	_, err := q.db.Exec(ctx, setIcon, arg.ID, arg.Icon, arg.Topic)
 	return err
 }
 
@@ -7726,7 +7734,7 @@ func (q *Queries) WaitingConversations(ctx context.Context) ([]WaitingConversati
 
 const withoutIcon = `-- name: WithoutIcon :many
 select i.id, r.title, r.description, r.author_id from catalog_items i join catalog_revisions r on r.id = i.current_revision
-where i.icon = '' and i.kind in ('skill', 'routine') and coalesce(r.settings->>'icon', '') = '' order by i.id limit 200
+where (i.topic = '' or i.icon = '' and coalesce(r.settings->>'icon', '') = '') and i.kind in ('skill', 'routine') order by i.id
 `
 
 type WithoutIconRow struct {
@@ -7736,7 +7744,7 @@ type WithoutIconRow struct {
 	AuthorID    int64  `json:"authorId"`
 }
 
-// The skills and automations in use whose author chose no icon, and nobody else did.
+// The skills and automations in use for which no icon or no topic was chosen yet.
 func (q *Queries) WithoutIcon(ctx context.Context) ([]WithoutIconRow, error) {
 	rows, err := q.db.Query(ctx, withoutIcon)
 	if err != nil {
