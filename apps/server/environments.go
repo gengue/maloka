@@ -78,7 +78,7 @@ type environment struct {
 	open  int                // requests and connections in progress
 	leave context.CancelFunc // stops its move to another server
 	last  time.Time
-	// Only of an app: when it last failed to start, and when it last came on.
+	// Only of an app: when it last failed to start, and when it came on, or zero once it was turned off or seen to be down.
 	failed  time.Time
 	started time.Time
 	// Only of an app: when the sweep last saw that it had failed or crashed, and how often in a row.

@@ -170,7 +170,7 @@ func (p *Programs) use(ctx context.Context, id, account int64, version int32, op
 			return problem{http.StatusUnprocessableEntity, strings.TrimSpace("The app did not start. " + wrong.Error() + "\n" + said)}
 		}
 		env := p.of(id)
-		env.ready, env.failed, env.tries = true, time.Time{}, 0
+		env.ready, env.started, env.failed, env.tries = true, time.Now(), time.Time{}, 0
 		env.inUse()()
 		// Only the version in use needs its files outside of the database.
 		old, _ := os.ReadDir(p.folder(id, "code"))

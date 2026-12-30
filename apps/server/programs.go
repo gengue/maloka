@@ -150,7 +150,8 @@ func (p *Programs) hold(ctx context.Context, id, account int64, do func(ctx cont
 
 // stop turns a program off. What it keeps stays in its volume.
 func (p *Programs) stop(ctx context.Context, id int64) error {
-	p.of(id).ready = false
+	env := p.of(id)
+	env.ready, env.started = false, time.Time{}
 	err := p.envs.own.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/stop?t=5", nil, nil)
 	if docker.Missing(err) {
 		return nil
@@ -461,15 +462,15 @@ func (p *Programs) sweep(ctx context.Context) error {
 		if !env.lock.TryLock() { // it is starting, or changing
 			continue
 		}
-		if env.ready && env.started.After(asked) { // it came on after Docker said what was
+		if env.started.After(asked) { // it came on after Docker said what was
 			env.lock.Unlock()
 			continue
 		}
-		// Whoever turns one off says that it is not ready, so this one ended by itself.
-		if env.ready || env.failed.After(env.down) {
+		// Whoever turns one off clears when it came on, so this one ended by itself. A visit may have noticed first.
+		if !env.started.IsZero() || env.failed.After(env.down) {
 			env.down, env.tries = time.Now(), min(env.tries+1, len(programWaits)-1)
 		}
-		env.ready = false
+		env.ready, env.started = false, time.Time{}
 		due := time.Since(env.down) > programWaits[env.tries]
 		env.lock.Unlock()
 		if always && due {
@@ -491,7 +492,7 @@ func (p *Programs) look(ctx context.Context, row db.ProgramRow, always bool) err
 		return nil
 	}
 	defer env.lock.Unlock()
-	if time.Since(env.down) > programWaits[env.tries]+programSettled {
+	if time.Since(env.started) > programSettled {
 		env.tries = 0
 	}
 	if row.Program.Off || row.Gone {

@@ -764,10 +764,16 @@ func TestAnAppThatCrashesWaits(t *testing.T) {
 		}
 	}
 	for i, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute, 5 * time.Minute} {
-		env.ready, env.failed = true, time.Time{} // it started, and its container is off
+		if i%2 == 0 { // it had started, and its container is off. The other times it did not start.
+			env.ready, env.started, env.failed = true, time.Now().Add(-time.Hour), time.Time{}
+		}
+		if i == 2 { // a visit notices before the sweep
+			a.programs.lost(1)
+		}
 		if started(300 * time.Millisecond) {
 			t.Fatal("started again at once, after crash", i+1)
 		}
+		env.failed = env.failed.Add(-wait) // as long ago as the rest
 		if env.down = env.down.Add(time.Second - wait); started(300 * time.Millisecond) {
 			t.Error("did not wait, after crash", i+1)
 		}
@@ -779,19 +785,19 @@ func TestAnAppThatCrashesWaits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for ago, want := range map[time.Duration]int{14 * time.Minute: 4, 16 * time.Minute: 0} { // the last wait was 5 minutes
-		env.down, env.tries = time.Now().Add(-ago), 4
+	for ago, want := range map[time.Duration]int{9 * time.Minute: 4, 11 * time.Minute: 0} { // however long it was off before
+		env.started, env.down, env.tries = time.Now().Add(-ago), time.Now().Add(-time.Hour), 4
 		if a.programs.look(ctx, row, true); env.tries != want {
 			t.Error("on for a while, it counts", env.tries, "crashes and not", want)
 		}
 	}
 	// A new version does not wait for what the one before did.
 	if err := a.programs.use(ctx, 1, ana.ID, 1, nil); err == nil || len(starts) != 1 {
-		t.Error("a new version waits:", len(starts), err)
+		t.Fatal("a new version waits:", len(starts), err)
 	}
 	<-starts
 	// Someone turned it off: that is not a crash.
-	env.ready, env.failed, env.down, env.tries = true, time.Time{}, time.Time{}, 0
+	env.ready, env.started, env.failed, env.down, env.tries = true, time.Now().Add(-time.Hour), time.Time{}, time.Time{}, 0
 	if a.programs.stop(ctx, 1); !started(5 * time.Second) {
 		t.Error("it waits after it was turned off")
 	}
