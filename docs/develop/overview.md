@@ -1,6 +1,6 @@
 # How Maloka works
 
-Maloka is a server that gives each person in a company a [T3 Code](https://github.com/pingdotgg/t3code) of their own, and decides what goes in and out
+Maloka is a server that gives each person in a company their own [T3 Code](https://github.com/pingdotgg/t3code), and decides what goes in and out
 of it. It is not a model or an agent. T3 Code runs the agents, which are OpenCode, Codex and Claude Code, and Maloka adds what a company needs around them.
 
 ![People and programs reach Maloka, a roof over one container for each person, team space and app. Maloka is also their way to the model provider, connected tools and the internet, and keeps its data in Postgres](../images/overview.svg)
@@ -16,7 +16,7 @@ of it. It is not a model or an agent. T3 Code runs the agents, which are OpenCod
 | Model | Writes the answers | The company's [provider](../admin/tools.md#model-provider), or a person's own subscription |
 | Agent | Decides what to do, and uses tools | OpenCode, Codex or Claude Code |
 | T3 Code | Runs the agents and keeps the chats. Also projects, Git, terminal, diffs and scheduled tasks | T3 Code's own release, unmodified |
-| Web | The simple and the advanced view | T3 Code's web, with our patch and pages |
+| Web | The simple and advanced views | T3 Code's web, with our patch and pages |
 | Maloka | Sign-in, roles, teams, limits, keys, connections, Marketplace, shared memory, apps and backups | This repository |
 
 Maloka is an independent project, not an official T3 Code product.
@@ -30,7 +30,7 @@ An example: Ana asks for a summary, in a chat with OpenCode and one of the compa
 1. Ana writes in the browser. Maloka checks the session to know who is writing.
 2. It turns Ana's container on if it was off, and passes the message to the T3 Code in it.
 3. T3 Code gives it to OpenCode.
-4. OpenCode calls the model through Maloka, with the pass of the container.
+4. OpenCode calls the model through Maloka, with the container's pass.
 5. Maloka checks the model and the spending limits, and calls the provider with the company's key. The answer comes back the same way, and Maloka records its cost.
 
 Other things that go out:
@@ -44,7 +44,7 @@ Other things that go out:
 ## On other computers
 
 The pictures show work on the server. The [desktop app](../guide/devices.md) also runs T3 Code on the person's computer. There, the company's models, MCP servers
-and APIs still go through Maloka, but commands and own subscriptions use that computer's network, and there is no container. Servers that a person
+and APIs still go through Maloka, but commands and personal subscriptions use that computer's network, and there is no container. Servers that a person
 adds over SSH use their own agents and settings.
 
 ## What it is made of
