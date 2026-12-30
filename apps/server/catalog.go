@@ -232,6 +232,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		GroupID                              *int64
 		Kind, Slug, Title, Description, Body string
 		Files                                map[string]string
+		Attached                             map[string]keptFile
 		Needs                                []string
 		Schedule, Settings                   json.RawMessage
 		Everyone                             bool
@@ -246,7 +247,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	in.Title, in.Description = strings.Join(strings.Fields(in.Title), " "), strings.Join(strings.Fields(in.Description), " ")
 	in.Body = strings.TrimSpace(in.Body)
 	if in.Kind == "context" {
-		in.Slug, in.Title, in.Description, in.Files, in.Needs, in.Everyone = "context", "", "", nil, nil, true
+		in.Slug, in.Title, in.Description, in.Files, in.Attached, in.Needs, in.Everyone = "context", "", "", nil, nil, nil, true
 	}
 	if in.Private && in.Kind != "context" {
 		in.GroupID, in.Everyone, in.Publish, in.Slug = nil, false, true, privateSlug(in.Slug)
@@ -255,6 +256,9 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	}
 	if in.Kind != "routine" {
 		in.Schedule = nil
+	}
+	if in.Attached == nil {
+		in.Attached = map[string]keptFile{}
 	}
 	account := user
 	if in.Task != "" {
@@ -268,29 +272,40 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 			}
 		}
 	}
-	size := len(in.Body)
+	size, names := len(in.Body), map[string]bool{}
 	for name, content := range in.Files {
-		if !fs.ValidPath(name) || name == "." || strings.EqualFold(name, "SKILL.md") || strings.ContainsAny(name, "\\\x00\n\r") || strings.ContainsRune(content, 0) {
+		if strings.ContainsRune(content, 0) {
+			return problem{http.StatusBadRequest, "A file name is not valid."}
+		}
+		names[name] = true
+		size += len(content)
+	}
+	for name := range in.Attached {
+		if names[name] {
+			return problem{http.StatusBadRequest, "A file name is not valid."}
+		}
+		names[name] = true
+	}
+	for name := range names {
+		if !fs.ValidPath(name) || name == "." || strings.EqualFold(name, "SKILL.md") || strings.ContainsAny(name, "\\\x00\n\r") {
 			return problem{http.StatusBadRequest, "A file name is not valid."}
 		}
 		// They are written together: none can be a folder of another, and a disk takes only so long a name.
 		wrong := len(name) > 1000 || slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return len(part) > 255 })
 		for folder := path.Dir(name); folder != "." && !wrong; folder = path.Dir(folder) {
-			_, wrong = in.Files[folder]
-			wrong = wrong || strings.EqualFold(folder, "SKILL.md")
+			wrong = names[folder] || strings.EqualFold(folder, "SKILL.md")
 		}
 		if wrong {
 			return problem{http.StatusBadRequest, "A file name is not valid."}
 		}
-		size += len(content)
 	}
 	switch {
-	case !slices.Contains([]string{"context", "skill", "routine", "bot"}, in.Kind), in.Kind != "skill" && in.Kind != "bot" && len(in.Files) > 0, in.Kind == "skill" && len(in.Needs) > 0:
+	case !slices.Contains([]string{"context", "skill", "routine", "bot"}, in.Kind), in.Kind != "skill" && in.Kind != "bot" && len(names) > 0, in.Kind == "skill" && len(in.Needs) > 0:
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	case !slugFormat.MatchString(in.Slug) || len(in.Slug) > 60 || in.Kind == "skill" && (strings.HasPrefix(in.Slug, botPrefix) || strings.HasPrefix(in.Slug, toolPrefix)):
 		return problem{http.StatusBadRequest, "Use lowercase letters, numbers and hyphens in the name."}
 	case in.Kind != "context" && (in.Description == "" || in.Body == ""), utf8.RuneCountInString(in.Title) > 100, utf8.RuneCountInString(in.Description) > 1024,
-		size > 1<<20, len(in.Files) > 200, len(in.Needs) > 20, len(in.Schedule) > 2000, len(in.Settings) > 60_000, !iconOK(in.Kind, in.Settings), len(in.Settings) > 0 && in.Settings[0] != '{':
+		size > 1<<20, len(names) > 200, len(in.Needs) > 20, len(in.Schedule) > 2000, len(in.Settings) > 60_000, !iconOK(in.Kind, in.Settings), len(in.Settings) > 0 && in.Settings[0] != '{':
 		return problem{http.StatusBadRequest, "Something is missing or too long."}
 	case in.Kind == "routine" && !scheduleOK(in.Schedule):
 		return problem{http.StatusBadRequest, "The routine needs a schedule."}
@@ -361,8 +376,12 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		if in.Base != 0 && item.CurrentRevision != nil && *item.CurrentRevision != in.Base {
 			return problem{http.StatusConflict, "Someone changed it meanwhile. Close it and open it again."}
 		}
+		if err := useAttached(ctx, q, in.Attached); err != nil {
+			return err
+		}
 		revision, err := q.Propose(ctx, db.ProposeParams{ItemID: item.ID, Title: in.Title, Description: in.Description, Body: in.Body,
-			Files: encode(orEmpty(in.Files)), Needs: append([]string{}, in.Needs...), Schedule: orNull(in.Schedule), AuthorID: user.ID, Settings: []byte(cmp.Or(string(in.Settings), "{}"))})
+			Files: encode(orEmpty(in.Files)), Needs: append([]string{}, in.Needs...), Schedule: orNull(in.Schedule), AuthorID: user.ID, Settings: []byte(cmp.Or(string(in.Settings), "{}")),
+			Attached: encode(in.Attached)})
 		if err != nil {
 			return err
 		}

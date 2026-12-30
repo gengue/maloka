@@ -166,6 +166,7 @@ export type Schedule =
   | { type: "interval"; everyMs: number }
   | { type: "fixed_time"; timeOfDay: string; weekdays?: number[] };
 export type Kind = "context" | "skill" | "routine" | "bot";
+export type Attached = { hash: string; size: number };
 export type Content = {
   groupId: number | null;
   kind: Kind;
@@ -174,6 +175,8 @@ export type Content = {
   description: string;
   body: string;
   files: Record<string, string>;
+  /** Those that are not a text to read, by path. Their content comes when one is opened. */
+  attached: Record<string, Attached>;
   needs: string[];
   schedule: Schedule | null;
   /** Its look, if its author chose one. The rest only a bot has. */
@@ -227,7 +230,10 @@ export type Catalog = {
 /** An automation here that was made from one in the catalog, or shared there. */
 export type Copied = { task: string; item: number; shared: boolean; newer: boolean };
 export type Revision = { id: number; body: string; createdAt: string; author: string };
-export type Found = Pick<Content, "slug" | "title" | "description" | "body" | "files"> & {
+export type Found = Pick<
+  Content,
+  "slug" | "title" | "description" | "body" | "files" | "attached"
+> & {
   skipped: number;
   /** Its SKILL.md is not valid, and the description says so. */
   unreadable?: boolean;

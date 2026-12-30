@@ -221,6 +221,7 @@ with every as (
 )
 select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
   coalesce(r.description, '')::text as description, (case when sqlc.arg(brief)::bool then '' else coalesce(r.body, '') end)::text as body, (case when sqlc.arg(brief)::bool then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
+  (case when sqlc.arg(brief)::bool then '{}' else coalesce(r.attached, '{}') end)::jsonb as attached,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
@@ -262,15 +263,32 @@ select i.* from catalog_items i where i.kind = 'skill' and i.slug = $1 and i.cur
 select i.slug from catalog_items i join catalog_revisions r on r.id = i.current_revision where sqlc.arg(slug)::text = any(r.needs) order by i.slug;
 
 -- name: Propose :one
-insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *;
+insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings, attached)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *;
+
+-- name: AddAttachment :exec
+insert into attachments (hash, content, size) values ($1, sqlc.arg(content)::bytea, length(sqlc.arg(content)::bytea)) on conflict (hash) do update set used_at = now();
+
+-- name: UseAttachments :many
+-- Those that are there, which stay until this transaction ends.
+update attachments set used_at = now() where hash = any(sqlc.arg(hashes)::text[]) returning hash, size;
+
+-- name: Attachment :one
+select content from attachments where hash = $1;
+
+-- name: ForgetAttachments :exec
+delete from attachments a where a.used_at < now() - interval '1 day'
+  and a.hash not in (select e.value->>'hash' from catalog_revisions r, jsonb_each(r.attached) e where r.attached <> '{}');
+
+-- name: AttachmentHashes :many
+select hash from attachments order by hash collate "C";
 
 -- name: ProposeCurrent :exec
 -- Asks for a private item to be the company's, as it is now. What was asked before gives way: whoever decides must have seen what they publish.
 -- Without an author, only if it was asked before.
 with old as (delete from catalog_revisions d where d.item_id = sqlc.arg(item) and d.state = 'proposed' returning d.author_id)
-insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, settings, author_id)
-select c.item_id, c.title, c.description, c.body, c.files, c.needs, c.schedule, c.settings, w.author
+insert into catalog_revisions (item_id, title, description, body, files, attached, needs, schedule, settings, author_id)
+select c.item_id, c.title, c.description, c.body, c.files, c.attached, c.needs, c.schedule, c.settings, w.author
 from catalog_items i join catalog_revisions c on c.id = i.current_revision, (select coalesce(sqlc.narg(author)::bigint, (select max(o.author_id) from old o)) as author) w
 where i.id = sqlc.arg(item) and w.author is not null;
 
@@ -293,7 +311,7 @@ from catalog_revisions r join users u on u.id = r.author_id where r.item_id = $1
 
 -- name: Proposals :many
 -- Those waiting, and those sent back that nobody has answered yet.
-select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.attached, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id;

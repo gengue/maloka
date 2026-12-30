@@ -340,7 +340,7 @@ func botBrief(bot db.CatalogForRow) string {
 	if err := json.Unmarshal(bot.Files, &files); err != nil {
 		log.Printf("bot %d: %v", bot.ID, err)
 	}
-	name, more := cmp.Or(bot.Title, bot.Slug), false
+	name, more := cmp.Or(bot.Title, bot.Slug), len(bot.Attached) > len("{}")
 	text := "You are " + name + ". Do every job in this chat yourself, exactly as described here, and never ask other bots.\n\n" + bot.Body
 	for _, file := range slices.Sorted(maps.Keys(files)) {
 		if ext := path.Ext(file); ext == ".md" || ext == ".txt" || ext == ".csv" {
@@ -350,7 +350,7 @@ func botBrief(bot db.CatalogForRow) string {
 		}
 	}
 	if more {
-		text += "\n\nIts other files, such as scripts, are in /catalog/skills/" + botPrefix + bot.Slug + "."
+		text += "\n\nIts other files, such as scripts and templates, are in /catalog/skills/" + botPrefix + bot.Slug + "."
 	}
 	if len(bot.Needs) > 0 {
 		text += "\n\nSkills to use: " + strings.Join(bot.Needs, ", ") + "."

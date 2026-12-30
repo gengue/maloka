@@ -44,6 +44,7 @@ type Environments struct {
 	carrying    chan struct{} // as many as may move at the same time
 	folder      sync.Mutex    // held while writing the company folder
 	tools       sync.Mutex    // held while using the copies of uploaded programs
+	attached    sync.Mutex    // the same with the attachments of skills
 	authorities []byte        // that an environment trusts: the usual ones and our way out
 	news        func(ctx context.Context, id int64, address, token string, tasks []t3.Task, waits []t3.Waiting) error
 }
@@ -673,7 +674,7 @@ func (e *Environments) sweep(ctx context.Context) {
 	if err := errors.Join(e.q.DeleteExpiredSessions(ctx), e.q.DeleteOldComputers(ctx)); err != nil {
 		log.Println("watch:", err)
 	}
-	if err := errors.Join(e.q.ForgetNotes(ctx), e.q.ForgetTeamFiles(ctx), e.tidyTeamFiles(ctx)); err != nil {
+	if err := errors.Join(e.q.ForgetNotes(ctx), e.q.ForgetTeamFiles(ctx), e.tidyTeamFiles(ctx), e.q.ForgetAttachments(ctx), e.tidyAttached(ctx)); err != nil {
 		log.Println("watch:", err)
 	}
 }

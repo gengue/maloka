@@ -165,6 +165,8 @@ func (a *App) routes() http.Handler {
 
 	m.HandleFunc("GET /company/catalog", a.account("viewer", a.listCatalog))
 	m.HandleFunc("POST /company/catalog", a.signedIn(a.propose))
+	m.HandleFunc("POST /company/attached", a.signedIn(a.attach))
+	m.HandleFunc("GET /company/attached/{hash}", a.signedIn(a.openAttached))
 	m.HandleFunc("POST /company/catalog/found", a.signedIn(a.findSkills))
 	m.HandleFunc("POST /company/catalog/draft", a.signedIn(a.draftBot))
 	m.HandleFunc("POST /company/catalog/draft/skill", a.account("editor", a.draftSkill))

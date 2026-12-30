@@ -38,7 +38,7 @@ You can follow its work under **Asked by Assistant**.
 1. In **Marketplace**, select **Create**, then **New bot** or **New skill**.
 2. For a bot, say what it should do and Maloka writes a first version. **Fill it in myself** skips this.
 3. Check the name, the description and the instructions. In the description, say what it does and when to use it: colleagues read it, and the assistant decides from it.
-4. If it needs examples or reference texts, add them as files. Only text files work, up to 1 MB in all.
+4. If it needs examples, reference texts, logos or templates, add them as files, up to 20 MB in all.
 5. For a bot, choose the skills it needs, and write the questions that its new chats suggest, one on each line.
 6. Under **Who can see it?**, choose **Only me**, **Everyone** or one of your teams.
 7. A skill gets an icon by itself: the logo of the service it works with, or a drawing. A bot has a face. To choose another, select it, next to the name.

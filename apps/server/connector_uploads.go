@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"debug/elf"
 	"encoding/hex"
@@ -540,6 +541,11 @@ func sortUpload(files map[string][]byte) (up upload, err error) {
 		return up, errors.New("Add a SKILL.md with a name, a description and how to use the program.")
 	}
 	up.skill, up.builds = &skills[0], map[string][]byte{}
+	for name, content := range up.skill.others { // a program's have to be texts, of any length
+		if utf8.Valid(content) && bytes.IndexByte(content, 0) < 0 {
+			up.skill.Files[name] = string(content)
+		}
+	}
 	total := len(up.skill.Body)
 	for name, content := range up.skill.Files {
 		total += len(name) + len(content)
@@ -700,11 +706,11 @@ func link(only, at string, load func() ([]byte, error)) error {
 		return err
 	}
 	// Whoever is using it goes on with the file they started with.
-	next := filepath.Join(filepath.Dir(at), ".next-"+filepath.Base(at))
-	os.Remove(next)
+	next := filepath.Join(filepath.Dir(at), ".next-"+rand.Text())
 	if err := os.Link(only, next); err != nil {
 		return err
 	}
+	defer os.Remove(next)
 	return os.Rename(next, at)
 }
 

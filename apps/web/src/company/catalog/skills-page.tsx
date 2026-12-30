@@ -282,8 +282,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
             const slug = slugOf(found.slug);
             const old = catalog.items.find((item) => item.kind === "skill" && item.slug === slug);
             const { skipped, ...content } = found;
-            if (skipped > 0)
-              done(`${skipped} files were left out because they are not text or are too large.`);
+            if (skipped > 0) done(`${skipped} files were left out because they are too large.`);
             setDraft({ ...BLANK, ...old, ...content, slug, title: old?.title || found.title });
           }}
         />

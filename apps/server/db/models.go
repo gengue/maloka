@@ -21,6 +21,13 @@ type ApiKey struct {
 	UsedAt    *time.Time `json:"usedAt"`
 }
 
+type Attachment struct {
+	Hash    string    `json:"hash"`
+	Content []byte    `json:"content"`
+	Size    int64     `json:"size"`
+	UsedAt  time.Time `json:"usedAt"`
+}
+
 type Audit struct {
 	ID      int64     `json:"id"`
 	At      time.Time `json:"at"`
@@ -73,6 +80,7 @@ type CatalogRevision struct {
 	Schedule    json.RawMessage `json:"schedule"`
 	Note        string          `json:"note"`
 	Settings    json.RawMessage `json:"settings"`
+	Attached    json.RawMessage `json:"attached"`
 }
 
 type Channel struct {
