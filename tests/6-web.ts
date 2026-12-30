@@ -461,8 +461,8 @@ await admin.goto(APP);
 await box(admin).waitFor({ timeout: 60_000 });
 await send(admin, "who lights the lamp");
 check("nor is one lost that was written while the page still opens", await admin.getByText(/ECHO .*: who lights the lamp/).waitFor({ timeout: 60_000 }).then(() => true));
-// The browser notes that it was off. Anything else in between still counts.
-troubles.push(...troubles.splice(troublesBefore).filter((t) => !/502 \(Bad Gateway\)|WebSocket.*(response code: 502|closed before)/.test(t)));
+// The browser notes that it was off, also when T3 Code sends something while the connection is still closing. Anything else in between still counts.
+troubles.push(...troubles.splice(troublesBefore).filter((t) => !/502 \(Bad Gateway\)|WebSocket.*(response code: 502|closed before|already in CLOSING)/.test(t)));
 
 await admin.getByRole("link", { name: /who keeps watch/ }).first().hover();
 await admin.getByRole("button", { name: /^Menu: .*who keeps watch/ }).click();
