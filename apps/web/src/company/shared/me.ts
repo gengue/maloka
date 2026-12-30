@@ -28,6 +28,9 @@ export async function start(): Promise<void> {
     return new Promise(() => {});
   }
   tellSpace();
+  // Asked for together with who this is, to save a round trip. What goes wrong is dealt with below.
+  const folder = prepareFolder();
+  folder.catch(() => {});
   try {
     me = await api<Me>("me");
   } catch (error) {
@@ -58,7 +61,7 @@ export async function start(): Promise<void> {
   addEventListener("storage", ({ key, newValue }) => {
     if (key === "company:person" && newValue !== me.email) location.reload();
   });
-  await prepareFolder().catch((error) => {
+  await folder.catch((error) => {
     if (!me.admin) throw error;
     console.error("assistant", error);
     withoutAssistant = true;
