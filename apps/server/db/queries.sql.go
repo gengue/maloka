@@ -1405,9 +1405,15 @@ func (q *Queries) ComputerOf(ctx context.Context, sessionHash []byte) (LiveCompu
 }
 
 const computerUsed = `-- name: ComputerUsed :one
-update computers set used_at = now() where id = (select l.id from live_computers l where l.pass_hash = $1) returning user_id
+with c as (
+  select l.id, l.user_id from live_computers l where l.pass_hash = $1
+), used as (
+  update computers t set used_at = now() from c where t.id = c.id and (t.used_at is null or t.used_at < now() - interval '1 minute')
+)
+select c.user_id from c
 `
 
+// Written once a minute at most, like a key.
 func (q *Queries) ComputerUsed(ctx context.Context, passHash []byte) (int64, error) {
 	row := q.db.QueryRow(ctx, computerUsed, passHash)
 	var user_id int64
@@ -3205,8 +3211,12 @@ func (q *Queries) KeepsFiles(ctx context.Context, arg KeepsFilesParams) (bool, e
 }
 
 const keyUsed = `-- name: KeyUsed :one
-update api_keys k set used_at = now() where k.token_hash = $1 and may_use(k.author_id, k.account_id)
-returning k.account_id, k.author_id
+with k as (
+  select a.id, a.account_id, a.author_id from api_keys a where a.token_hash = $1 and may_use(a.author_id, a.account_id)
+), used as (
+  update api_keys t set used_at = now() from k where t.id = k.id and (t.used_at is null or t.used_at < now() - interval '1 minute')
+)
+select k.account_id, k.author_id from k
 `
 
 type KeyUsedRow struct {
@@ -3215,6 +3225,8 @@ type KeyUsedRow struct {
 }
 
 // Whoever made the key has to be still allowed there.
+// That it was used is written once a minute at most: otherwise all calls with one key wait for each other.
+// A call that comes while the key is being removed may still pass. Once that is done, none does.
 func (q *Queries) KeyUsed(ctx context.Context, tokenHash []byte) (KeyUsedRow, error) {
 	row := q.db.QueryRow(ctx, keyUsed, tokenHash)
 	var i KeyUsedRow
