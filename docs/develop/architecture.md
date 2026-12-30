@@ -84,7 +84,7 @@ An environment runs whatever its agent decides, so nothing in it is trusted. Wha
 | Where | What | In a [backup](../operate/backups.md) |
 | --- | --- | --- |
 | Postgres | People, sessions, teams, limits, usage and the activity log | Yes |
-| | Skills, bots and instructions with their versions, the company's files, uploaded programs | Yes |
+| | Skills, bots and instructions with their versions and files, the company's files, uploaded programs | Yes |
 | | Keys of connections, encrypted with a key derived from `APP_SECRET`. Of API keys, only a hash | Yes |
 | | Notes of teams and the company, shared copies of files and chats, files of teams, versions of apps | Yes |
 | Volume `<PREFIX>-home-<id>` | A person's or space's `/home/node`: T3 Code's data with the conversations, the files in `work`, the personal memory in `work/.memory.md`, sign-ins to own subscriptions | Yes, without `.cache`, `.npm/_cacache` and `.codex/.tmp/plugins` |

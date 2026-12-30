@@ -37,6 +37,20 @@ func (q *Queries) AccountByApps(ctx context.Context, apps string) (User, error) 
 	return i, err
 }
 
+const addAttachment = `-- name: AddAttachment :exec
+insert into attachments (hash, content, size) values ($1, $2::bytea, length($2::bytea)) on conflict (hash) do update set used_at = now()
+`
+
+type AddAttachmentParams struct {
+	Hash    string `json:"hash"`
+	Content []byte `json:"content"`
+}
+
+func (q *Queries) AddAttachment(ctx context.Context, arg AddAttachmentParams) error {
+	_, err := q.db.Exec(ctx, addAttachment, arg.Hash, arg.Content)
+	return err
+}
+
 const addAudit = `-- name: AddAudit :exec
 insert into audit (actor_id, action, target) values ($1, $2, $3)
 `
@@ -700,6 +714,41 @@ func (q *Queries) AppsOf(ctx context.Context, userID int64) (string, error) {
 	return apps, err
 }
 
+const attachment = `-- name: Attachment :one
+select content from attachments where hash = $1
+`
+
+func (q *Queries) Attachment(ctx context.Context, hash string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, attachment, hash)
+	var content []byte
+	err := row.Scan(&content)
+	return content, err
+}
+
+const attachmentHashes = `-- name: AttachmentHashes :many
+select hash from attachments order by hash collate "C"
+`
+
+func (q *Queries) AttachmentHashes(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, attachmentHashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var hash string
+		if err := rows.Scan(&hash); err != nil {
+			return nil, err
+		}
+		items = append(items, hash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const audit = `-- name: Audit :many
 select a.id, a.at, coalesce(u.email, '')::text as actor, a.action, a.target
 from audit a left join users u on u.id = a.actor_id
@@ -814,6 +863,7 @@ with every as (
 )
 select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
   coalesce(r.description, '')::text as description, (case when $1::bool then '' else coalesce(r.body, '') end)::text as body, (case when $1::bool then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
+  (case when $1::bool then '{}' else coalesce(r.attached, '{}') end)::jsonb as attached,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
@@ -845,6 +895,7 @@ type CatalogForRow struct {
 	Description string          `json:"description"`
 	Body        string          `json:"body"`
 	Files       json.RawMessage `json:"files"`
+	Attached    json.RawMessage `json:"attached"`
 	Needs       []string        `json:"needs"`
 	Schedule    json.RawMessage `json:"schedule"`
 	Author      string          `json:"author"`
@@ -882,6 +933,7 @@ func (q *Queries) CatalogFor(ctx context.Context, arg CatalogForParams) ([]Catal
 			&i.Description,
 			&i.Body,
 			&i.Files,
+			&i.Attached,
 			&i.Needs,
 			&i.Schedule,
 			&i.Author,
@@ -2608,6 +2660,16 @@ func (q *Queries) FinishFeedback(ctx context.Context, id int64) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const forgetAttachments = `-- name: ForgetAttachments :exec
+delete from attachments a where a.used_at < now() - interval '1 day'
+  and a.hash not in (select e.value->>'hash' from catalog_revisions r, jsonb_each(r.attached) e where r.attached <> '{}')
+`
+
+func (q *Queries) ForgetAttachments(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, forgetAttachments)
+	return err
 }
 
 const forgetAutomations = `-- name: ForgetAutomations :exec
@@ -4956,7 +5018,7 @@ func (q *Queries) ProgramsOf(ctx context.Context, accountID int64) ([]Program, e
 }
 
 const proposals = `-- name: Proposals :many
-select r.id, r.item_id, r.title, r.description, r.body, r.files, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.attached, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id
@@ -4969,6 +5031,7 @@ type ProposalsRow struct {
 	Description string          `json:"description"`
 	Body        string          `json:"body"`
 	Files       json.RawMessage `json:"files"`
+	Attached    json.RawMessage `json:"attached"`
 	Needs       []string        `json:"needs"`
 	Schedule    json.RawMessage `json:"schedule"`
 	Settings    json.RawMessage `json:"settings"`
@@ -5001,6 +5064,7 @@ func (q *Queries) Proposals(ctx context.Context) ([]ProposalsRow, error) {
 			&i.Description,
 			&i.Body,
 			&i.Files,
+			&i.Attached,
 			&i.Needs,
 			&i.Schedule,
 			&i.Settings,
@@ -5044,8 +5108,8 @@ func (q *Queries) ProposalsWaiting(ctx context.Context, arg ProposalsWaitingPara
 }
 
 const propose = `-- name: Propose :one
-insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id, item_id, description, body, author_id, state, created_at, title, files, needs, schedule, note, settings
+insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings, attached)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id, item_id, description, body, author_id, state, created_at, title, files, needs, schedule, note, settings, attached
 `
 
 type ProposeParams struct {
@@ -5058,6 +5122,7 @@ type ProposeParams struct {
 	Schedule    json.RawMessage `json:"schedule"`
 	AuthorID    int64           `json:"authorId"`
 	Settings    json.RawMessage `json:"settings"`
+	Attached    json.RawMessage `json:"attached"`
 }
 
 func (q *Queries) Propose(ctx context.Context, arg ProposeParams) (CatalogRevision, error) {
@@ -5071,6 +5136,7 @@ func (q *Queries) Propose(ctx context.Context, arg ProposeParams) (CatalogRevisi
 		arg.Schedule,
 		arg.AuthorID,
 		arg.Settings,
+		arg.Attached,
 	)
 	var i CatalogRevision
 	err := row.Scan(
@@ -5087,14 +5153,15 @@ func (q *Queries) Propose(ctx context.Context, arg ProposeParams) (CatalogRevisi
 		&i.Schedule,
 		&i.Note,
 		&i.Settings,
+		&i.Attached,
 	)
 	return i, err
 }
 
 const proposeCurrent = `-- name: ProposeCurrent :exec
 with old as (delete from catalog_revisions d where d.item_id = $2 and d.state = 'proposed' returning d.author_id)
-insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, settings, author_id)
-select c.item_id, c.title, c.description, c.body, c.files, c.needs, c.schedule, c.settings, w.author
+insert into catalog_revisions (item_id, title, description, body, files, attached, needs, schedule, settings, author_id)
+select c.item_id, c.title, c.description, c.body, c.files, c.attached, c.needs, c.schedule, c.settings, w.author
 from catalog_items i join catalog_revisions c on c.id = i.current_revision, (select coalesce($1::bigint, (select max(o.author_id) from old o)) as author) w
 where i.id = $2 and w.author is not null
 `
@@ -5424,7 +5491,7 @@ func (q *Queries) RenameGroup(ctx context.Context, arg RenameGroupParams) error 
 }
 
 const revision = `-- name: Revision :one
-select id, item_id, description, body, author_id, state, created_at, title, files, needs, schedule, note, settings from catalog_revisions where id = $1
+select id, item_id, description, body, author_id, state, created_at, title, files, needs, schedule, note, settings, attached from catalog_revisions where id = $1
 `
 
 func (q *Queries) Revision(ctx context.Context, id int64) (CatalogRevision, error) {
@@ -5444,6 +5511,7 @@ func (q *Queries) Revision(ctx context.Context, id int64) (CatalogRevision, erro
 		&i.Schedule,
 		&i.Note,
 		&i.Settings,
+		&i.Attached,
 	)
 	return i, err
 }
@@ -7450,6 +7518,36 @@ func (q *Queries) UsageOf(ctx context.Context, arg UsageOfParams) ([]UsageOfRow,
 	for rows.Next() {
 		var i UsageOfRow
 		if err := rows.Scan(&i.Day, &i.Usd); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const useAttachments = `-- name: UseAttachments :many
+update attachments set used_at = now() where hash = any($1::text[]) returning hash, size
+`
+
+type UseAttachmentsRow struct {
+	Hash string `json:"hash"`
+	Size int64  `json:"size"`
+}
+
+// Those that are there, which stay until this transaction ends.
+func (q *Queries) UseAttachments(ctx context.Context, hashes []string) ([]UseAttachmentsRow, error) {
+	rows, err := q.db.Query(ctx, useAttachments, hashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UseAttachmentsRow{}
+	for rows.Next() {
+		var i UseAttachmentsRow
+		if err := rows.Scan(&i.Hash, &i.Size); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

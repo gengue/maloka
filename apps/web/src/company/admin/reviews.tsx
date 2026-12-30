@@ -4,6 +4,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { api, type Kind, type Proposal } from "../shared/api";
+import { AttachedFiles } from "../catalog/attached-files";
 import { describe } from "../shared/format";
 import { ItemLook } from "../shared/look";
 import { me } from "../shared/me";
@@ -65,6 +66,7 @@ export function Reviews({
                 ),
               ].join("\n")}
             </pre>
+            <AttachedFiles attached={proposal.attached} />
           </details>
           {proposal.state === "rejected" ? (
             <>

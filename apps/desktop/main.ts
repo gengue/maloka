@@ -25,9 +25,9 @@ const t3 = path.join(process.resourcesPath, "t3", process.platform === "win32" ?
 /** What this computer keeps for a company. Another company's web does not see its chats. */
 const own = (...names: string[]) => path.join(app.getPath("userData"), "computer", new URL(company!).host.replace(/[^\w.-]/g, "_"), ...names);
 
-/** What the company's page sends: the person's own pass for the models, the files of the catalog, T3 Code's settings, and whether
- *  this computer may be used from the person's others. */
-type Setup = { pass: string; files: Record<string, string>; settings: Record<string, unknown>; remote?: boolean };
+/** What the company's page sends: the person's own pass for the models, the files of the catalog (and the
+ *  hashes of those that are not texts), T3 Code's settings, and whether this computer may be used from the person's others. */
+type Setup = { pass: string; files: Record<string, string>; attached?: Record<string, string>; settings: Record<string, unknown>; remote?: boolean };
 /** `ready` becomes what the page needs to reach it, and an access of the app's own. */
 let server: { child: ChildProcess; pass: string; said: string; ready: ReturnType<typeof opened> } | undefined;
 
@@ -52,7 +52,7 @@ async function stop() {
 }
 
 /** Writes what the company says and starts T3 Code with it. Asked again, it only renews the files. */
-async function start({ pass, files, settings }: Setup) {
+async function start({ pass, files, attached = {}, settings }: Setup) {
   const catalog = own("catalog");
   fs.rmSync(path.join(catalog, "skills"), { recursive: true, force: true });
   fs.mkdirSync(work, { recursive: true });
@@ -63,6 +63,7 @@ async function start({ pass, files, settings }: Setup) {
     // Rewritten in place: a running OpenCode watches the file.
     fs.writeFileSync(to, text.replaceAll("{catalog}", plain(catalog)).replaceAll("{work}", plain(work)));
   }
+  await place(attached, catalog);
   fs.closeSync(fs.openSync(path.join(work, ".memory.md"), "a"));
   const said = JSON.stringify(settings);
   const on = server?.pass === pass && runs(server.child) ? server : undefined;
@@ -102,6 +103,31 @@ async function start({ pass, files, settings }: Setup) {
   server = { child, pass, said, ready };
   ready.catch(() => child.kill());
   return server;
+}
+
+/** Puts the logos, fonts and templates of skills in the catalog. Each is asked for once. Without one, the rest still works. */
+async function place(attached: Record<string, string>, catalog: string) {
+  const kept = own("attached");
+  fs.mkdirSync(kept, { recursive: true });
+  for (const [name, hash] of Object.entries(attached)) {
+    const to = path.resolve(catalog, name);
+    if (!to.startsWith(catalog + path.sep) || !/^[0-9a-f]{64}$/.test(hash)) throw new Error(`Not a name for a file: ${name}`);
+    const from = path.join(kept, hash);
+    try {
+      if (!fs.existsSync(from)) {
+        const answer = await web.fetch(`${company}/company/attached/${hash}`, { signal: AbortSignal.timeout(60_000) });
+        if (!answer.ok) throw new Error(`${answer.status}`);
+        fs.writeFileSync(`${from}.part`, Buffer.from(await answer.arrayBuffer()));
+        fs.renameSync(`${from}.part`, from);
+      }
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(from, to);
+    } catch (error) {
+      console.error(name, error);
+    }
+  }
+  const used = new Set(Object.values(attached));
+  for (const file of fs.readdirSync(kept)) if (!used.has(file)) fs.rmSync(path.join(kept, file));
 }
 
 /** A path with no backslashes, which mean something else in JSON. Windows takes both. */

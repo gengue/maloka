@@ -184,6 +184,9 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 		if d.IsDir() {
 			return nil
 		}
+		if strings.HasPrefix(name, "skills/") && linked(path) {
+			return nil // an attachment
+		}
 		content, err := os.ReadFile(path)
 		files[name] = here.Replace(catalogPath.ReplaceAllString(string(content), "${1}{catalog}/"))
 		return err
@@ -191,6 +194,11 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	if err != nil {
 		return err
 	}
+	var attached map[string]string // the app asks for each one that it does not have yet
+	if err := json.Unmarshal([]byte(files[attachedList]), &attached); err != nil {
+		return err
+	}
+	delete(files, attachedList)
 	if err := withoutScreen(files); err != nil {
 		return err
 	}
@@ -208,7 +216,7 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	}
 	// These are the person's own files: until they say otherwise, it asks.
 	settings["defaultRuntimeMode"] = json.RawMessage(`"approval-required"`)
-	return reply(w, map[string]any{"pass": a.computerPass(session.Value, one.KeyHash), "files": files, "settings": settings, "remote": one.Remote})
+	return reply(w, map[string]any{"pass": a.computerPass(session.Value, one.KeyHash), "files": files, "attached": attached, "settings": settings, "remote": one.Remote})
 }
 
 var systems = map[string]string{".dmg": "Mac", ".pkg": "Mac", ".exe": "Windows", ".msi": "Windows", ".deb": "Linux", ".rpm": "Linux", ".AppImage": "Linux"}

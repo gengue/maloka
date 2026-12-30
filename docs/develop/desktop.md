@@ -15,6 +15,9 @@ version and `ssh.ts`, and runs it in the app's main process. It uses the `ssh` p
 
 The first time, the app asks for the company's address. It accepts only a Maloka, and only with https unless it is on the same computer.
 
+The page hands the app the catalog as texts. For the other files of a skill (`catalog_attached.go`) it gets their hashes, and asks the server once for each. Version 0.5.1 and
+older do not know them and work without those files.
+
 ## Use it from other devices
 
 `line.ts` makes this work without opening a port on the computer:

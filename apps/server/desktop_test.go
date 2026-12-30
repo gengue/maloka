@@ -116,6 +116,9 @@ func TestComputer(t *testing.T) {
 	if !strings.Contains(got.Files["opencode.json"], `"{catalog}/RULES.md"`) {
 		t.Error(got.Files["opencode.json"])
 	}
+	if _, there := got.Files[attachedList]; there {
+		t.Error("the app gets a list that is not for it")
+	}
 	want("a browser is not a computer", call(routes, "GET", "/company/computer", bruno, "", "", nil), 403)
 	a.Installers = t.TempDir()
 	os.WriteFile(filepath.Join(a.Installers, "App.dmg"), []byte("app"), 0o600)

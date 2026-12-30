@@ -1,6 +1,6 @@
 // The company's part: choosing an interface, what every chat knows, the shared folder, and skills, bots and routines that people add. Needs tests/compose.yaml.
 import { crc32, deflateRawSync } from "node:zlib";
-import { APP, check, docker, environment, inside as insideOf, login, t3For, type Person } from "./client.ts";
+import { APP, check, docker, environment, inside as insideOf, login, t3For, type Person, until } from "./client.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
@@ -132,21 +132,25 @@ for (const c of (await ana.api("admin/connectors")).body) await ana.api(`admin/c
 check("removing a connector takes it away", !ask("bruno", "tides").includes("noon"));
 
 // From elsewhere.
-const zipped = zip({ "repo/skills/knots/SKILL.md": "---\nname: knots\ndescription: Ties knots\n---\n\nTie it.", "repo/skills/knots/list.txt": "bowline", "../../evil/SKILL.md": "---\nname: evil\n---\nx" });
+const zipped = zip({ "repo/skills/knots/SKILL.md": "---\nname: knots\ndescription: Ties knots\n---\n\nTie it.", "repo/skills/knots/list.txt": "bowline", "repo/skills/knots/img/knot.png": Buffer.from([137, 80, 0, 255]), "../../evil/SKILL.md": "---\nname: evil\n---\nx" });
 const found = await fetch(`${APP}/company/catalog/found`, { method: "POST", headers: { cookie: ana.cookie, "content-type": "application/octet-stream" }, body: zipped });
 const skills = await found.json();
 check("a zip shows the skills it has", found.status === 200 && skills.find((s) => s.slug === "knots")?.files["list.txt"] === "bowline", skills);
+const { skipped, ...knots } = skills.find((s) => s.slug === "knots");
+check("with a picture, that is not sent along", skipped === 0 && knots.attached["img/knot.png"].size === 4 && !("img/knot.png" in knots.files), knots);
+check("it can be shared", (await ana.api("catalog", "POST", { ...knots, kind: "skill", everyone: true, publish: true })).status === 204);
+check("and each assistant has the picture", await until(() => inside("ana", "od -An -tu1 /catalog/skills/knots/img/knot.png").trim().split(/\s+/).join() === "137,80,0,255"));
 check("only GitHub addresses are fetched", (await ana.api("catalog/found?from=" + encodeURIComponent("http://postgres:5432/a/b"), "POST")).status === 400);
 
 a.client.close(); b.client.close();
 setTimeout(() => process.exit(), 200);
 
 /** The smallest zip that holds these files. */
-function zip(files: Record<string, string>) {
+function zip(files: Record<string, string | Buffer>) {
   const parts: any[] = [], index: any[] = [];
   let at = 0;
   for (const [name, text] of Object.entries(files)) {
-    const data = Buffer.from(text), packed = deflateRawSync(data), title = Buffer.from(name);
+    const data = Buffer.from(text as string), packed = deflateRawSync(data), title = Buffer.from(name);
     const common = Buffer.alloc(26);
     common.writeUInt16LE(20, 0); common.writeUInt16LE(8, 4); common.writeUInt32LE(crc32(data), 10);
     common.writeUInt32LE(packed.length, 14); common.writeUInt32LE(data.length, 18); common.writeUInt16LE(title.length, 22);

@@ -19,7 +19,7 @@ func TestSkillsIn(t *testing.T) {
 		t.Fatalf("%+v", found)
 	}
 	s := found[0]
-	if s.Slug != "my-skill" || s.Description != "Two lines" || s.Body != "# Hi\n---\nmore" || len(s.Files) != 1 || s.Files["scripts/run.py"] == "" || s.Skipped != 1 {
+	if s.Slug != "my-skill" || s.Description != "Two lines" || s.Body != "# Hi\n---\nmore" || len(s.Files) != 1 || s.Files["scripts/run.py"] == "" || len(s.others["logo.png"]) != 2 || s.Skipped != 0 {
 		t.Fatalf("%+v", s)
 	}
 }
@@ -27,13 +27,13 @@ func TestSkillsIn(t *testing.T) {
 func TestSkippedForItsSize(t *testing.T) {
 	var raw bytes.Buffer
 	z := zip.NewWriter(&raw)
-	for name, content := range map[string][]byte{"SKILL.md": []byte("---\nname: x\n---\nHi"), "large.txt": bytes.Repeat([]byte("x"), 1<<20+1), "small.txt": []byte("x")} {
+	for name, content := range map[string][]byte{"SKILL.md": []byte("---\nname: x\n---\nHi"), "large.txt": bytes.Repeat([]byte("x"), maxFile+1), "long.txt": bytes.Repeat([]byte("x"), maxText+1), "small.txt": []byte("x")} {
 		w, _ := z.Create(name)
 		w.Write(content)
 	}
 	z.Close()
 	files, err := unzip(raw.Bytes())
-	if found, _ := skillsIn(files); err != nil || len(found) != 1 || found[0].Skipped != 1 || len(found[0].Files) != 1 {
+	if found, _ := skillsIn(files); err != nil || len(found) != 1 || found[0].Skipped != 1 || len(found[0].Files) != 1 || len(found[0].others) != 1 {
 		t.Errorf("%v %.300v", err, found)
 	}
 }

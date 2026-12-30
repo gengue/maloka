@@ -40,14 +40,21 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	if err != nil {
 		return err
 	}
-	files := map[string][]byte{}
-	attach := func(folder string, own []byte) error {
+	files, attached := map[string][]byte{}, map[string]string{} // by path: what is in it, or the hash of an attachment
+	attach := func(folder string, own, ownAttached []byte) error {
 		var more map[string]string
 		if err := json.Unmarshal(own, &more); err != nil {
 			return err
 		}
 		for name, content := range more {
 			files[folder+"/"+name] = []byte(content)
+		}
+		var large map[string]keptFile
+		if err := json.Unmarshal(ownAttached, &large); err != nil {
+			return err
+		}
+		for name, one := range large {
+			attached[folder+"/"+name] = one.Hash
 		}
 		return nil
 	}
@@ -58,12 +65,12 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 		case i.Kind == "context":
 			texts = append(texts, i.Body)
 		case i.Kind == "skill" && i.Mine:
-			if err := attach("skills/"+i.Slug, i.Files); err != nil {
+			if err := attach("skills/"+i.Slug, i.Files, i.Attached); err != nil {
 				return err
 			}
 			files["skills/"+i.Slug+"/SKILL.md"] = document(map[string]any{"name": i.Slug, "description": i.Description}, i.Body)
 		case i.Kind == "bot" && i.Mine:
-			if err := attach("skills/"+botPrefix+i.Slug, i.Files); err != nil {
+			if err := attach("skills/"+botPrefix+i.Slug, i.Files, i.Attached); err != nil {
 				return err
 			}
 			body := i.Body
@@ -111,6 +118,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	if rules := repoRules(repos); rules != "" {
 		texts = append(texts, rules)
 	}
+	files[attachedList] = encode(attached)
 	files["repo"], files["repos"] = []byte(repoScript), repoList(user, repos)
 	shared := map[string]int64{}
 	if len(teams) > 0 {
@@ -195,6 +203,9 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	for name := range shared {
 		keep[name] = nil
 	}
+	for name := range attached {
+		keep[name] = nil
+	}
 	for _, dir := range []string{"skills", "bin", "programs", "teams"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			return err
@@ -213,10 +224,15 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 			return err
 		}
 	}
+	for name, hash := range attached {
+		if err := e.placeAttached(ctx, hash, filepath.Join(root, name)); err != nil && !errors.Is(err, pgx.ErrNoRows) { // the same
+			return err
+		}
+	}
 	for name, content := range files {
 		path := filepath.Join(root, name)
 		old, err := os.ReadFile(path)
-		if err == nil && string(old) == string(content) {
+		if err == nil && string(old) == string(content) && !linked(path) {
 			continue
 		}
 		if err == nil && (name == "opencode.json" || name == "environment") && !env.stale.Swap(true) {
@@ -226,8 +242,9 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 			return err
 		}
 		write := func() error { return os.WriteFile(path, content, 0o644) }
-		// May be starting right now. And OpenCode, if it reads half of its settings, offers what it finds by itself.
-		if strings.HasPrefix(name, "bin/") || name == "opencode.json" {
+		// May be starting right now. And OpenCode, if it reads half of its settings, offers what it finds by itself. What was an
+		// attachment has other names, and would change under all of them.
+		if strings.HasPrefix(name, "bin/") || name == "opencode.json" || err == nil && linked(path) {
 			write = func() error { return writeWhole(path, content) }
 		}
 		if err := write(); err != nil {
@@ -315,6 +332,7 @@ func (a *App) spread(ctx context.Context, only ...int64) error {
 	for _, id := range only {
 		a.envs.of(id).behind.Store(true) // until it is written
 	}
+	a.envs.changes.Add(1)
 	on, err := a.envs.Running(ctx)
 	if err != nil {
 		return err

@@ -23,6 +23,7 @@ console.log("OpenCode runs:", opencode.trim());
 const from = Date.now();
 const ok = (...what: string[]) => console.log(`${((Date.now() - from) / 1000).toFixed(1).padStart(5)}s `, ...what);
 
+const logo = "a".repeat(64);
 type Started = { httpBaseUrl: string; error?: string };
 const { promise: ready, resolve: started } = Promise.withResolvers<Started>();
 const company = http.createServer(async (request, answer) => {
@@ -39,9 +40,13 @@ const company = http.createServer(async (request, answer) => {
     answer.end(request.headers.cookie ?? "none");
     return;
   }
+  if (request.url === `/company/attached/${logo}`) {
+    answer.end(Buffer.from([0, 255]));
+    return;
+  }
   answer.setHeader("content-type", "text/html");
   answer.end(`<script>/* /desktop/session */
-    const start = (pass) => maloka.start({ pass, files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: {}, remote: false });
+    const start = (pass) => maloka.start({ pass, attached: { "skills/x/logo.png": "${logo}" }, files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: {}, remote: false });
     // Twice, as when someone signs in again while the app is open.
     maloka.keep("its-key").then(() => (maloka.remote(true), start("before"))).then(() => start("check")).catch((error) => ({ error: String(error) }))
       .then((it) => fetch("/started", { method: "POST", body: JSON.stringify(it) }))</script>`);
@@ -102,6 +107,7 @@ try {
   const [config] = fs.globSync(path.join(home, "app/computer/*/catalog/opencode.json").replaceAll("\\", "/"));
   const [, memory] = JSON.parse(fs.readFileSync(config!, "utf8")).instructions;
   assert.ok(fs.existsSync(memory), memory);
+  assert.deepEqual([...fs.readFileSync(path.join(path.dirname(config!), "skills/x/logo.png"))], [0, 255]);
   ok("T3 Code answers beside the window");
   assert.match(await inPage("maloka.ssh.discoverSshHosts().then(JSON.stringify, String)"), /"alias":"devbox"/);
   ok("it knows the devices of ssh's settings");

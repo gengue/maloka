@@ -30,6 +30,7 @@ export const BLANK: Content = {
   description: "",
   body: "",
   files: {},
+  attached: {},
   needs: [],
   schedule: null,
   settings: {},
@@ -116,6 +117,7 @@ export function ItemEditor({
       description: value.description,
       body: value.body,
       files: value.files,
+      attached: value.attached,
       // What was chosen for another audience is no longer on the page.
       needs: isNew
         ? value.needs.filter((need) => offered.some((item) => item.slug === need))
@@ -297,7 +299,13 @@ export function ItemEditor({
                 />
               </Labeled>
               {value.kind === "skill" || value.kind === "bot" ? (
-                <SkillFiles files={value.files} onChange={(files) => set({ files })} />
+                <SkillFiles
+                  files={value.files}
+                  attached={value.attached}
+                  busy={busy}
+                  onBusy={setBusy}
+                  onChange={(change) => setValue((now) => ({ ...now, ...change(now) }))}
+                />
               ) : null}
             </Part>
             <Part name="Skills" shown={offered.length > 0 && shows("Skills")}>

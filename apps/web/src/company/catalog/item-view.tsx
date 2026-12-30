@@ -19,6 +19,7 @@ import { api, type Item, type Revision } from "../shared/api";
 import { Avatar } from "../shared/avatar";
 import { Look, Verified } from "../shared/look";
 import { me } from "../shared/me";
+import { AttachedFiles } from "./attached-files";
 import { ItemPeople, runs } from "./item-people";
 import { failed, List, Row, Section } from "../shared/parts";
 import { day, describe, when } from "../shared/format";
@@ -136,6 +137,7 @@ export function ItemView({
               <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{content}</pre>
             </details>
           ))}
+          <AttachedFiles attached={item.attached} />
           {versions?.map((version) => (
             <details key={version.id} className="rounded-xl border px-4 py-2 text-sm">
               <summary className="cursor-pointer">

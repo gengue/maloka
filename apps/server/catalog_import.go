@@ -24,13 +24,15 @@ import (
 
 // Skill is one found in a zip or a repository, ready to be proposed.
 type Skill struct {
-	Slug        string            `json:"slug"`
-	Title       string            `json:"title"`
-	Description string            `json:"description"`
-	Body        string            `json:"body"`
-	Files       map[string]string `json:"files"`
-	Skipped     int               `json:"skipped"` // files that are not text, or too large
-	Unreadable  bool              `json:"unreadable,omitempty"`
+	Slug        string              `json:"slug"`
+	Title       string              `json:"title"`
+	Description string              `json:"description"`
+	Body        string              `json:"body"`
+	Files       map[string]string   `json:"files"`
+	Attached    map[string]keptFile `json:"attached"`
+	Skipped     int                 `json:"skipped"` // files that are too large
+	Unreadable  bool                `json:"unreadable,omitempty"`
+	others      map[string][]byte   // what is not text, or too long to be shown as one
 }
 
 const unreadable = "SKILL.md could not be read. It has to start with a name and a description, in quotes if there is a colon in it."
@@ -39,7 +41,8 @@ const maxArchive = 50 << 20
 
 var githubFormat = regexp.MustCompile(`^/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/tree/([\w.-]+)(?:/(.+))?)?/?$`)
 
-// findSkills reads a zip sent as the body, or the repository in ?from=. It saves nothing.
+// findSkills reads a zip sent as the body, or the repository in ?from=. Of what it finds it only saves the
+// attachments, which go again if nobody uses them.
 func (a *App) findSkills(w http.ResponseWriter, r *http.Request, user db.User) error {
 	var files map[string][]byte
 	var err error
@@ -55,8 +58,13 @@ func (a *App) findSkills(w http.ResponseWriter, r *http.Request, user db.User) e
 		return problem{http.StatusBadRequest, "It could not be read."}
 	}
 	found, unread := skillsIn(files)
+	for i := range found {
+		if err := a.attachOthers(r.Context(), &found[i]); err != nil {
+			return err
+		}
+	}
 	for _, name := range unread {
-		found = append(found, Skill{Title: name, Description: unreadable, Files: map[string]string{}, Unreadable: true})
+		found = append(found, Skill{Title: name, Description: unreadable, Files: map[string]string{}, Attached: map[string]keptFile{}, Unreadable: true})
 	}
 	return reply(w, found)
 }
@@ -124,8 +132,8 @@ func (a *App) fromGitLab(r *http.Request, user db.User, u *url.URL) (map[string]
 	return unpack(&client, req, where[2])
 }
 
-// tooLarge is in the place of a file that no skill can have, and is no text, so that it counts as skipped.
-var tooLarge = []byte{0}
+// tooLarge is in the place of a file that no skill can have.
+var tooLarge []byte
 
 // unpack fetches an archive and keeps what is in one of its folders, or everything.
 func unpack(client *http.Client, req *http.Request, folder string) (map[string][]byte, error) {
@@ -160,7 +168,7 @@ func unpack(client *http.Client, req *http.Request, folder string) (map[string][
 		if h.Typeflag != tar.TypeReg {
 			continue
 		}
-		if h.Size > 1<<20 {
+		if h.Size > maxFile {
 			files[name] = tooLarge
 			continue
 		}
@@ -184,7 +192,7 @@ func unzip(raw []byte) (map[string][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		content, err := io.ReadAll(io.LimitReader(in, 1<<20+1))
+		content, err := io.ReadAll(io.LimitReader(in, maxFile+1))
 		in.Close()
 		if err != nil {
 			return nil, err
@@ -192,7 +200,7 @@ func unzip(raw []byte) (map[string][]byte, error) {
 		if total += len(content); total > 4*maxArchive {
 			return nil, errors.New("too large")
 		}
-		if len(content) > 1<<20 {
+		if len(content) > maxFile {
 			content = tooLarge
 		}
 		files[path.Clean(f.Name)] = content
@@ -215,7 +223,7 @@ func skillsIn(files map[string][]byte) (found []Skill, unread []string) {
 			continue
 		}
 		dir := path.Dir(name)
-		s := Skill{Slug: slug(cmp.Or(about.Name, path.Base(dir))), Title: about.Name, Description: about.Description, Body: strings.TrimSpace(body), Files: map[string]string{}}
+		s := Skill{Slug: slug(cmp.Or(about.Name, path.Base(dir))), Title: about.Name, Description: about.Description, Body: strings.TrimSpace(body), Files: map[string]string{}, others: map[string][]byte{}}
 		for other, content := range files {
 			inside, ok := strings.CutPrefix(other, dir+"/")
 			if dir == "." {
@@ -223,8 +231,10 @@ func skillsIn(files map[string][]byte) (found []Skill, unread []string) {
 			}
 			switch {
 			case !ok || other == name || strings.HasPrefix(path.Base(other), "."):
-			case !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0:
+			case content == nil:
 				s.Skipped++
+			case len(content) > maxText || !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0:
+				s.others[inside] = content
 			default:
 				s.Files[inside] = string(content)
 			}
