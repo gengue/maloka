@@ -44,6 +44,18 @@ const preloaded = await page.evaluate(async () => {
 });
 check("the browser is told at once to download the main program", preloaded.scripts.every(({ status }) => status === 200) && preloaded.scripts.some(({ link }) => link.startsWith("/assets/main-")), preloaded.scripts);
 check("and the logo of the loading screen before it", preloaded.logoFirst);
+// The page asks for both at once, so the folder is asked for while the other has no answer yet.
+{
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route("**/company/me", async (route) => { await held; await route.continue(); });
+  const folder = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/projects", { timeout: 5000 }).then(() => true, () => false);
+  await page.goto(APP, { waitUntil: "commit" });
+  check("the folder is asked for without waiting for who is signed in", await folder);
+  answer();
+  await box(page).waitFor();
+  await page.unroute("**/company/me");
+}
 await page.getByRole("button", { name: /^Account:/ }).click();
 await page.getByRole("menuitem", { name: "Settings", exact: true }).waitFor();
 check("a member sees no administration", await page.getByRole("menuitem", { name: "Admin" }).count() === 0);

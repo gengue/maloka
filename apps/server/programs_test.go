@@ -726,6 +726,83 @@ func TestAnAppThatHangsDoesNotDelayTheOthers(t *testing.T) {
 	defer a.programs.of(1).lock.Unlock()
 }
 
+// An app that is broken is tried again later each time, and not on every look.
+func TestAnAppThatCrashesWaits(t *testing.T) {
+	a, e, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	for _, one := range []string{
+		"insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ('s', $1, $1, 'app', 'votes', 'Votes', '', 'private', '{}', 1, 1)",
+		`insert into programs (id, share_id, manifest, allowed) select 1, 's', m, m from (select '{"start": "x", "alwaysOn": true}'::jsonb m) m where $1 > 0`,
+	} {
+		if _, err := a.pool.Exec(ctx, one, ana.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.q.AddPageFile(ctx, db.AddPageFileParams{ShareID: "s", Version: 1, Path: "app.tar.gz", Content: packedApp("x")}); err != nil {
+		t.Fatal(err)
+	}
+	starts := make(chan bool, 10)
+	a.envs.own.docker.HTTP.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "-app-1/start") {
+			starts <- true
+		}
+		return e.RoundTrip(r)
+	})
+	env := a.programs.of(1)
+	started := func(within time.Duration) bool {
+		t.Helper()
+		if err := a.programs.sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-starts:
+			env.lock.Lock() // until it gave up
+			defer env.lock.Unlock()
+			return true
+		case <-time.After(within):
+			return false
+		}
+	}
+	for i, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute, 5 * time.Minute} {
+		if i%2 == 0 { // it had started, and its container is off. The other times it did not start.
+			env.ready, env.started, env.failed = true, time.Now().Add(-time.Hour), time.Time{}
+		}
+		if i == 2 { // a visit notices before the sweep
+			a.programs.lost(1)
+		}
+		if started(300 * time.Millisecond) {
+			t.Fatal("started again at once, after crash", i+1)
+		}
+		env.failed = env.failed.Add(-wait) // as long ago as the rest
+		if env.down = env.down.Add(time.Second - wait); started(300 * time.Millisecond) {
+			t.Error("did not wait, after crash", i+1)
+		}
+		if env.down = env.down.Add(-time.Second); !started(5 * time.Second) {
+			t.Fatal("not started after its wait, after crash", i+1)
+		}
+	}
+	row, err := a.q.Program(ctx, db.ProgramParams{ID: &env.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ago, want := range map[time.Duration]int{9 * time.Minute: 4, 11 * time.Minute: 0} { // however long it was off before
+		env.started, env.down, env.tries = time.Now().Add(-ago), time.Now().Add(-time.Hour), 4
+		if a.programs.look(ctx, row, true); env.tries != want {
+			t.Error("on for a while, it counts", env.tries, "crashes and not", want)
+		}
+	}
+	// A new version does not wait for what the one before did.
+	if err := a.programs.use(ctx, 1, ana.ID, 1, nil); err == nil || len(starts) != 1 {
+		t.Fatal("a new version waits:", len(starts), err)
+	}
+	<-starts
+	// Someone turned it off: that is not a crash.
+	env.ready, env.started, env.failed, env.down, env.tries = true, time.Now().Add(-time.Hour), time.Time{}, time.Time{}, 0
+	if a.programs.stop(ctx, 1); !started(5 * time.Second) {
+		t.Error("it waits after it was turned off")
+	}
+}
+
 // What Docker said before an app came on does not turn it off, and one that went down starts again.
 func TestAnAppThatJustStartedIsLeftAlone(t *testing.T) {
 	a, e, person := withEngine(t)
@@ -761,10 +838,14 @@ func TestAnAppThatJustStartedIsLeftAlone(t *testing.T) {
 	if err := a.programs.sweep(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.programs.Start(ctx, 1); err != nil || len(starts) != 0 {
-		t.Fatal("one that had just started did so again:", len(starts), err)
+	if _, err := a.programs.Start(ctx, 1); err != nil || len(starts) != 0 || first.tries != 0 {
+		t.Fatal("one that had just started did so again, or counts as crashed:", len(starts), first.tries, err)
 	}
-	// Still not in the list the next time, so it went down.
+	// Still not in the list the next time, so it went down. It starts again after its first wait.
+	if err := a.programs.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first.down = first.down.Add(-time.Minute)
 	if err := a.programs.sweep(ctx); err != nil {
 		t.Fatal(err)
 	}
