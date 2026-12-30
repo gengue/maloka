@@ -76,9 +76,26 @@ await shot("memory", ana, "/admin#memory", async (page) => {
   await page.reload();
   await says("Harbor desk")(page);
 }, { x: 320, y: 0, width: 960, height: 900 });
+await shot("team-files", bruno, `/library#files/${await teamFiles()}`, async (page) => {
+  // Two repositories, without a GitLab.
+  const list = [["handbook", true, 2], ["timetable", false, 2]].map(([name, decisions, minutes], id) => ({ id, name, decisions, url: `https://git.example.test/${name}`, at: new Date(Date.now() - Number(minutes) * 60_000), problem: "", connect: false }));
+  await page.route("**/company/teams/*/repos", (route) => route.fulfill({ json: list }));
+  await page.reload();
+  await says("handbook")(page);
+}, { x: 320, y: 0, width: 960, height: 640 });
 await shot("teams", bruno, `/?space=${space}`, async (page) => { await page.setViewportSize({ width: 960, height: 800 }); await page.getByRole("link", { name: /60 kids/ }).first().click(); await says("The email is ready")(page); await page.getByRole("button", { name: /^Team:/ }).click(); await says("Team settings")(page); }, { x: 0, y: 0, width: 960, height: 520 });
 await browser.close();
 process.exit();
+
+async function teamFiles() {
+  const [id, team] = sql("select id, name from groups where id in (select group_id from group_members m join users u on u.id = m.user_id where u.email = 'bruno@example.test') limit 1").split("|");
+  sql(`insert into group_members (group_id, user_id) select ${id}, id from users where email = 'carla@example.test' on conflict do nothing`);
+  for (const [who, path] of [[carla, "Offers/Spring groups.docx"], [bruno, "Price list 2027.xlsx"], [carla, "How we answer schools.md"], [bruno, "Safety on board.pdf"]] as const) {
+    const { status } = await who.api(`teams/${id}/files/${encodeURIComponent(path).replaceAll("%2F", "/")}`, "PUT", { path });
+    if (status >= 300) throw new Error(`No file for ${team}: ${status}`);
+  }
+  return id;
+}
 
 async function together() {
   const daily = { type: "fixed_time", timeOfDay: "08:00", weekdays: [1, 2, 3, 4, 5] }, monday = { ...daily, timeOfDay: "09:00", weekdays: [1] };

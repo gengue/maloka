@@ -66,6 +66,10 @@ What differs:
   itself, with `internal/t3`.
 - **The library** (`library.go`) lists the work folder and compares when each file changed with when each chat was working, which T3 Code says. It also takes a
   picture of each version of a page or app, in the environment of its account, with the browser that the image has for T3 Code (`look.mjs`).
+- **Files of a team** (`team_files.go`) are written once in the shared volume, and the catalog of each member has links to them, only to read. Assistants save through port 8090
+  with `team.sh`, which says which version it read, so nothing is replaced unseen.
+- **Repositories of a team** (`team_repos.go`) are cloned in each member's volume, with the sign-in of that person. `repo.sh` brings what is new, gives each chat a copy of its own
+  (a git worktree) and publishes it on top of what others did meanwhile.
 - **The desktop app** reaches the models and connections at `/computer/` on port 8080, with a pass that ends when the computer is signed out (`desktop.go`).
 - **A person's other computers** call the server, which carries what their browser asks to T3 Code there (`computers.go`). See [desktop app](desktop.md#use-it-from-other-devices).
 
@@ -94,7 +98,7 @@ An environment runs whatever its agent decides, so nothing in it is trusted. Wha
 | Postgres | People, sessions, teams, limits, usage and the activity log | Yes |
 | | Skills, bots and instructions with their versions, the company's files, uploaded programs | Yes |
 | | Keys of connections, encrypted with a key derived from `APP_SECRET`. Of API keys, only a hash | Yes |
-| | Notes of teams and the company, shared copies of files and chats, versions of apps | Yes |
+| | Notes of teams and the company, shared copies of files and chats, files of teams, versions of apps | Yes |
 | Volume `<PREFIX>-home-<id>` | A person's or space's `/home/node`: T3 Code's data with the conversations, the files in `work`, the personal memory in `work/.memory.md`, sign-ins to own subscriptions | Yes, without `.cache`, `.npm/_cacache` and `.codex/.tmp/plugins` |
 | Volume `<PREFIX>-data-<id>` | The data of an app | Yes |
 | Volume `<PREFIX>-shared` | What the control plane writes for environments: the catalog of each one, the company's folder, the code of apps | Yes |

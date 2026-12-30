@@ -24,6 +24,8 @@ Tell the assistant "Remember for the team that invoices go out on Fridays". Assi
 
 You can also write one under **Add a note**. A note has up to 600 characters and shows its author and date.
 
+If a team keeps its decisions [in a repository](teams.md#repositories-of-a-team), its tab says which one. New notes go there, and those from before stay here.
+
 Assistants refuse text that looks like a password or a key, but they do not recognize every one. Do not put secrets in notes.
 
 Some company notes come from group chats that an administrator chose. They show the name of the group and the day of the message, and link to it. See [Knowledge](../admin/knowledge.md).

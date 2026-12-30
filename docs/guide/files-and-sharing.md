@@ -5,7 +5,7 @@
 ![The Pages of the Library, each with its picture and who made it](../images/library.webp)
 
 - **Apps** and **Pages** show a picture of each. An app's picture is taken without its data, so it never shows what people entered.
-- **Files** has the folder your assistant works in, with its folders. Hidden files and `node_modules` are left out.
+- **Files** has the folder your assistant works in, with its folders. Hidden files and `node_modules` are left out. If you are in a team, you can switch to [its files](teams.md#files-of-a-team).
 - **Shared** has what you shared and what others shared with you.
 - Under each name is who made it: a bot, a chat or a person. **Open chat** in its menu takes you there. When two chats worked at the same time and it cannot be known which one it was, nothing is shown.
 

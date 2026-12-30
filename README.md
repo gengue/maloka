@@ -25,6 +25,7 @@ OpenCode, Codex and Claude Code inside. It is not an official T3 Code product.
 - **[Pages and apps](docs/guide/files-and-sharing.md#pages).** Ask for a report or a small [app](docs/guide/apps.md), and share it with a link.
   The Library has all of them, with who made each.
 - **[Memory](docs/guide/memory.md).** Assistants remember what matters to you, your team and the company, and you can correct it.
+- **[Team files](docs/guide/teams.md#files-of-a-team).** What a team adds, every assistant in it can use. A team can add GitLab or GitHub repositories too, which stay up to date.
 - **[Team spaces](docs/guide/teams.md).** One assistant, with its chats and files, for several people.
 - **[Your own computers](docs/guide/devices.md).** With the desktop app the assistant works with the files there. Ask from your phone, and it works
   on the computer you left on.
