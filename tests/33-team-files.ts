@@ -44,7 +44,7 @@ const upload = async (page, ...files: string[]) => {
   await (await asked).setFiles(files.map((one) => join(mine, one)));
 };
 await upload(his, "prices.md");
-const row = (page, name: string) => page.getByRole("listitem").filter({ hasText: name });
+const row = (page, name: string) => page.locator("li:not([data-sidebar])").filter({ hasText: name }); // not the chats
 await row(his, "prices.md").waitFor();
 check("who uploads one sees it", true);
 const at = `/catalog/teams/Tide`;

@@ -70,7 +70,7 @@ type environment struct {
 
 	screens atomic.Int32 // people looking at its screen
 
-	behind atomic.Bool // the catalog could not be written, and the next look at all of them tries again
+	behind atomic.Bool // the catalog is not what it should be, and the next look at all of them writes it
 
 	repos   sync.Map     // how each repository of the person's teams is there: a repoState by its address
 	synced  atomic.Int64 // when they were last brought up to date

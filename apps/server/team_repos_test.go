@@ -198,6 +198,12 @@ echo "View merge request: https://git.example.test/tides/tables/-/merge_requests
 		t.Error("lost what a colleague added:", out)
 	}
 
+	git(there, "branch", "-D", branch) // as after merging it
+	os.WriteFile(filepath.Join(copy, "plan.md"), []byte("four"), 0o644)
+	if out, ok := run(ana, "propose", copy, "One more"); !ok || git(there, "show", branch+":plan.md") != "four" {
+		t.Error("no new request after the first was merged:", out)
+	}
+
 	// The main branch becomes another one.
 	os.Remove(filepath.Join(there, "hooks/pre-receive"))
 	git(there, "branch", "trunk", "main")

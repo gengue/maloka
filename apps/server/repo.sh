@@ -29,8 +29,9 @@ one() { # URL FOLDER
   if [ -z "$(find .git/maloka-looked -mmin -60 2> /dev/null)" ]; then # its main branch can be another one by now
     main=$(timeout 60 git ls-remote --symref origin HEAD | sed -n "s|^ref: refs/heads/\(.*\)${tab}HEAD\$|\1|p")
     if [ -n "$main" ] && [ "origin/$main" != "$(base)" ]; then
+      [ -z "$(git log -1 --format=%h "$(base)..")" ] || fail "Its main branch is now $main, and $2 has changes that nobody published."
       git remote set-branches origin "$main"; timeout 300 git fetch -q origin
-      git switch -q -C "$main" "origin/$main"; git symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$main"
+      git switch -q "$main"; git symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$main"
     fi
     touch .git/maloka-looked
   fi
@@ -123,6 +124,8 @@ send() { # [OPTIONS OF PUSH], sends the branch of a request, with what others ad
       git update-ref "refs/maloka/$branch" HEAD; printf '%s' "$said"; return
     fi
     case $said in *'stale info'*) ;; *) break;; esac
+    gone=0; timeout 60 git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null || gone=$?
+    if [ $gone = 2 ]; then git update-ref -d "refs/maloka/$branch"; continue; fi # merged, and what follows is a new request
     timeout 300 git fetch -q origin "$branch" || break
     git update-ref "refs/maloka/$branch" FETCH_HEAD
     git rebase -q FETCH_HEAD > /dev/null 2>&1 || clash
