@@ -6878,7 +6878,7 @@ func (q *Queries) TeamRepos(ctx context.Context, groupID int64) ([]TeamRepo, err
 }
 
 const teamReposFor = `-- name: TeamReposFor :many
-select r.id, r.group_id, r.url, r.decisions, g.name as team, m.editor as lead from team_repos r join groups g on g.id = r.group_id join group_members m on m.group_id = g.id
+select r.id, r.group_id, r.url, r.decisions, g.name as team from team_repos r join groups g on g.id = r.group_id join group_members m on m.group_id = g.id
 where m.user_id = $1 order by r.id
 `
 
@@ -6888,7 +6888,6 @@ type TeamReposForRow struct {
 	Url       string `json:"url"`
 	Decisions bool   `json:"decisions"`
 	Team      string `json:"team"`
-	Lead      bool   `json:"lead"`
 }
 
 func (q *Queries) TeamReposFor(ctx context.Context, userID int64) ([]TeamReposForRow, error) {
@@ -6906,7 +6905,6 @@ func (q *Queries) TeamReposFor(ctx context.Context, userID int64) ([]TeamReposFo
 			&i.Url,
 			&i.Decisions,
 			&i.Team,
-			&i.Lead,
 		); err != nil {
 			return nil, err
 		}

@@ -16,17 +16,24 @@ base() { git symbolic-ref -q --short refs/remotes/origin/HEAD || fail "The repos
 
 one() { # URL FOLDER
   if [ ! -d "$2/.git" ]; then
-    mkdir -p "$(dirname "$2")"; rm -rf "$2.next"
+    next=$home/.copies/.clone; mkdir -p "$(dirname "$2")"; rm -rf "$next"
     case $1 in https:*) from=$1.git;; *) from=$1;; esac # GitLab would send us there, without the sign-in
     # What each file was before comes only when somebody asks for it.
-    timeout 1800 git clone -q --filter=blob:none --single-branch --no-tags "$from" "$2.next" 2>&1 | grep -v '^warning:' >&2 || true
-    [ -d "$2.next/.git" ] || exit 1
-    (cd "$2.next"; base > /dev/null) || exit 1 # cloned again the next time
-    git -C "$2.next" config gc.autoDetach false; git -C "$2.next" config maintenance.autoDetach false # or they would keep our turn
-    mv "$2.next" "$2"
+    said=$(timeout 1800 git clone -q --filter=blob:none --single-branch --no-tags "$from" "$next" 2>&1) || { printf '%s\n' "$said" | grep -v '^warning:' >&2; exit 1; }
+    (cd "$next"; base > /dev/null) || exit 1 # cloned again the next time
+    git -C "$next" config gc.autoDetach false; git -C "$next" config maintenance.autoDetach false # or they would keep our turn
+    mv "$next" "$2"
   fi
   cd "$2"; turn .git/maloka-turn
   find .git -name '*.lock' -mmin +15 -delete # of a git that was cut short
+  if [ -z "$(find .git/maloka-looked -mmin -60 2> /dev/null)" ]; then # its main branch can be another one by now
+    main=$(timeout 60 git ls-remote --symref origin HEAD | sed -n "s|^ref: refs/heads/\(.*\)${tab}HEAD\$|\1|p")
+    if [ -n "$main" ] && [ "origin/$main" != "$(base)" ]; then
+      git remote set-branches origin "$main"; timeout 300 git fetch -q origin
+      git switch -q -C "$main" "origin/$main"; git symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$main"
+    fi
+    touch .git/maloka-looked
+  fi
   timeout 300 git fetch -q origin
   to=$(base)
   git merge -q --ff-only "$to" > /dev/null 2>&1 || fail "Somebody changed files in $2 itself, so it is not up to date. Publish them with: sh /catalog/repo save $2 \"what changed\""
@@ -54,11 +61,12 @@ sync() {
   mkdir -p "$home/.copies"; turn "$home/.turn"
   touch "$home/.known"
   while read -r folder; do
-    sed 1d "$list" | cut -f2 | grep -qxF -- "$folder" || (forget "$folder")
+    sed 1d "$list" | cut -f2 | grep -qxF -- "$folder" || (forget "$folder") || true
   done < "$home/.known"
   # With those that had to stay, for the next time.
   { sed 1d "$list" | cut -f2; while read -r folder; do [ ! -d "$home/$folder" ] || echo "$folder"; done < "$home/.known"; } | sort -u > "$home/.known.next"
   mv "$home/.known.next" "$home/.known"
+  while read -r folder; do sed 1d "$list" | cut -f2 | grep -qxF -- "$folder" || printf 'kept\t%s\n' "$folder"; done < "$home/.known"
   sed 1d "$list" | while IFS=$tab read -r url folder; do
     if said=$(sh "$0" .one "$url" "$home/$folder" 2>&1 < /dev/null 9>&-); then how=ok; else how=$(printf '%s' "$said" | tr '\n\t' '  ' | tail -c 400); fi
     printf '%s\t%s\n' "$url" "$how"
@@ -91,9 +99,13 @@ save() { # MESSAGE
   to=$(base); commit "$1"; renew
   for try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     [ -n "$(git log -1 --format=%h "$to..HEAD")" ] || { echo "Nothing changed in $copy."; return; }
-    if said=$(timeout 300 git push -q origin "HEAD:${to#origin/}" 2>&1); then
+    sent=$(git rev-parse HEAD)
+    if said=$(timeout 300 git push -q origin "$sent:refs/heads/${to#origin/}" 2>&1); then
       echo "Published: $1"
-      [ "$copy" = "$main" ] || { cd "$main"; git worktree remove --force "$copy"; git merge -q --ff-only "$to" > /dev/null 2>&1 || true; }
+      [ "$copy" != "$main" ] || return 0
+      cd "$main"
+      if [ "$(git -C "$copy" rev-parse HEAD)" != "$sent" ] || ! git worktree remove "$copy" 2> /dev/null; then echo "Something else changed in $copy meanwhile. It is still there."; fi
+      git merge -q --ff-only "$to" > /dev/null 2>&1 || true
       return
     fi
     case $said in
@@ -105,20 +117,33 @@ save() { # MESSAGE
   fail "Not published, and it is still in $copy: too many people are publishing at once. Try again."
 }
 
+send() { # [OPTIONS OF PUSH], sends the branch of a request, with what others added to it
+  for try in 1 2 3; do
+    if said=$(timeout 300 git push --force-with-lease="$branch:$(git rev-parse -q --verify "refs/maloka/$branch" || true)" "$@" origin "HEAD:refs/heads/$branch" 2>&1); then
+      git update-ref "refs/maloka/$branch" HEAD; printf '%s' "$said"; return
+    fi
+    case $said in *'stale info'*) ;; *) break;; esac
+    timeout 300 git fetch -q origin "$branch" || break
+    git update-ref "refs/maloka/$branch" FETCH_HEAD
+    git rebase -q FETCH_HEAD > /dev/null 2>&1 || clash
+  done
+  printf '%s' "$said"; return 1
+}
+
 propose() { # MESSAGE
   to=$(base); commit "$1"; renew
   [ -n "$(git log -1 --format=%h "$to..HEAD")" ] || { echo "Nothing changed in $copy."; return; }
   branch=$(git branch --show-current)
-  case $branch in assistant/*) ;; *) branch=assistant/$(date +%Y%m%d-%H%M%S)-$$; git switch -q -c "$branch";; esac
+  case $branch in assistant/*) ;; *) branch=assistant/$(date +%Y%m%d)-$(od -An -N5 -tx1 /dev/urandom | tr -d ' '); git switch -q -c "$branch";; esac
   title=$(printf '%s' "$1" | head -1) url=$(git remote get-url origin) url=${url%.git}
   case $url in
     https://github.com/*)
-      said=$(timeout 300 git push -q --force origin "HEAD:$branch" 2>&1) || fail "Not published, and it is still in $copy: $said"
+      said=$(send) || fail "Not published, and it is still in $copy: $said"
       said=$(python3 -c 'import json, sys; print(json.dumps(dict(zip(("title", "head", "base", "body"), sys.argv[1:]))))' "$title" "$branch" "${to#origin/}" "$1" |
         curl -sS -H "Authorization: Bearer ${GH_TOKEN:-}" -H 'Accept: application/vnd.github+json' -d @- "https://api.github.com/repos/${url#https://github.com/}/pulls");;
-    *) said=$(timeout 300 git push --force -o merge_request.create -o "merge_request.target=${to#origin/}" -o "merge_request.title=$title" origin "HEAD:$branch" 2>&1) || fail "Not published, and it is still in $copy: $said";;
+    *) said=$(send -o merge_request.create -o "merge_request.target=${to#origin/}" -o "merge_request.title=$title") || fail "Not published, and it is still in $copy: $said";;
   esac
-  if [ "$copy" = "$main" ]; then git switch -q "${to#origin/}"; git reset -q --hard "$to"; fi # what was there is in the branch
+  if [ "$copy" = "$main" ]; then git switch -q "${to#origin/}"; git reset -q --keep "$to"; fi # what was there is in the branch
   echo "Proposed: $1"
   printf '%s' "$said" | grep -oE 'https://[^" ]+/(merge_requests|pull)/[0-9]+' | head -1 || echo "It is in the branch $branch, but no request was opened: $said"
 }

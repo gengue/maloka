@@ -85,7 +85,13 @@ function State({ repo: { at, problem, connect } }: { repo: TeamRepo }) {
   if (problem) {
     return (
       <Hint text={problem}>
-        <span className="shrink-0 text-warning-foreground text-xs">Not up to date</span>
+        <button
+          type="button"
+          aria-label={`Not up to date: ${problem}`}
+          className="shrink-0 text-warning-foreground text-xs"
+        >
+          Not up to date
+        </button>
       </Hint>
     );
   }

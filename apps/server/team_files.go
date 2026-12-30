@@ -298,7 +298,7 @@ func foldersOf(teams []db.UserGroupsRow) map[int64]string {
 			}
 			return r
 		}, t.Name), ".")
-		if name == "" || taken[name] {
+		for name == "" || taken[name] {
 			name += " " + itoa(t.ID)
 		}
 		out[t.ID], taken[name] = name, true
@@ -328,8 +328,10 @@ func (e *Environments) tidyTeamFiles(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	slices.Sort(live)
 	for _, one := range there {
-		if id, _ := strconv.ParseInt(one.Name(), 10, 64); !slices.Contains(live, id) {
+		id, _ := strconv.ParseInt(one.Name(), 10, 64)
+		if _, ok := slices.BinarySearch(live, id); !ok {
 			err = errors.Join(err, os.Remove(filepath.Join(e.SharedDir, "team-files", one.Name())))
 		}
 	}

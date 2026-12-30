@@ -184,6 +184,30 @@ echo "View merge request: https://git.example.test/tides/tables/-/merge_requests
 		t.Error("not one branch:", heads)
 	}
 
+	// A colleague adds to the request, and what the assistant sends later keeps it.
+	there := filepath.Join(dir, "there/tables")
+	branch := strings.TrimSpace(git(there, "for-each-ref", "--format=%(refname:short)", "refs/heads/assistant"))
+	colleague := filepath.Join(dir, "colleague")
+	git(dir, "clone", "-q", "-b", branch, there, colleague)
+	os.WriteFile(filepath.Join(colleague, "theirs.md"), []byte("x"), 0o644)
+	git(colleague, "add", ".")
+	git(colleague, "-c", "user.name=C", "-c", "user.email=c@example.test", "commit", "-qm", "Theirs")
+	git(colleague, "push", "-q")
+	os.WriteFile(filepath.Join(copy, "plan.md"), []byte("three"), 0o644)
+	if out, ok := run(ana, "propose", copy, "Better still"); !ok || git(there, "show", branch+":theirs.md") != "x" || git(there, "show", branch+":plan.md") != "three" {
+		t.Error("lost what a colleague added:", out)
+	}
+
+	// The main branch becomes another one.
+	os.Remove(filepath.Join(there, "hooks/pre-receive"))
+	git(there, "branch", "trunk", "main")
+	git(there, "symbolic-ref", "HEAD", "refs/heads/trunk")
+	os.Remove(filepath.Join(at(bruno), ".git/maloka-looked"))
+	run(bruno, "sync")
+	if out, ok := saves(bruno, opens(bruno), "trunk.md", "x"); !ok || git(there, "show", "trunk:trunk.md") != "x" || has(bruno, "trunk.md") != "x" {
+		t.Error("it stays with the old main branch:", out)
+	}
+
 	// The team gives them up: the folder goes, unless something in it was not published.
 	ana = joins("ana", charts)
 	run(ana, "sync")
@@ -304,6 +328,9 @@ func TestRepoRules(t *testing.T) {
 	}
 	if got := string(repoList(db.User{Name: "Ana\tB\nC", Email: "ana@example.test"}, []db.TeamReposForRow{one, one})); got != "Ana B C\tana@example.test\nhttps://git.example.test:8443/tides/tables\tgit.example.test-8443/tides/tables\n" {
 		t.Errorf("%q", got)
+	}
+	if got := foldersOf([]db.UserGroupsRow{{ID: 1, Name: "a-b"}, {ID: 2, Name: "a-b 3"}, {ID: 3, Name: "a/b"}}); got[2] == got[3] {
+		t.Error("two teams in one folder:", got)
 	}
 	if got := places([]db.UserGroupsRow{{Name: "Tide", Decisions: one.Url}, {Name: "Moon"}}); strings.Join(got, ",") != "Moon,"+wholeCompany {
 		t.Error(got)

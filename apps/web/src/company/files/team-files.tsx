@@ -85,10 +85,17 @@ export function TeamFiles({
     await reload();
   };
   const remove = async (path: string) => {
-    const gone = (files ?? []).filter(
-      (one) => one.path === path || one.path.startsWith(`${path}/`),
-    );
-    for (const one of gone) await api(`${at(one.path)}?version=${one.id}`, "DELETE");
+    const gone: number[] = [];
+    try {
+      for (const one of files ?? []) {
+        if (one.path !== path && !one.path.startsWith(`${path}/`)) continue;
+        await api(`${at(one.path)}?version=${one.id}`, "DELETE");
+        gone.push(one.id);
+      }
+    } catch (error) {
+      failed(error);
+    }
+    if (gone.length === 0) return;
     const toast = toastManager.add({
       type: "success",
       title: "Deleted for the team",
@@ -96,7 +103,7 @@ export function TeamFiles({
         children: "Undo",
         onClick: () => {
           toastManager.close(toast);
-          settle(restore(gone.map(({ id }) => id)));
+          settle(restore(gone));
         },
       },
     });
