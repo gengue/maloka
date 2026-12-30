@@ -299,9 +299,22 @@ html[data-mode="simple"] {
     );
     --contrast-secondary-label: var(--contrast-muted-foreground);
     --contrast-border: color-mix(in oklab, var(--message-action-foreground) 30%, transparent);
-    /* Skills, bots, files and models that are named. T3 Code sets the second one on some of them, from the first. */
-    --context-chip-message: var(--message-action-foreground);
-    --context-chip-message-ink: var(--message-action-foreground);
+    /* Skills, bots, files and models that are named keep the color they have in the box to write, on the page's background: that is
+       what T3 Code chose the color for. */
+    --context-chip-message: initial;
+    --context-chip-message-ink: initial;
+    & .text-\(--context-chip-ink\) {
+      padding: 0.05em 0.4em;
+      border-radius: 0.5em;
+      background: var(--background);
+    }
+    &
+      .text-\(--context-chip-ink\):is(
+        [class*="chip-accent:currentColor"],
+        [class*="chip-doc-pdf"]
+      ) {
+      --context-chip-ink: var(--foreground);
+    }
 
     /* Code, what is quoted from an answer and pictures lie on a surface of their own, and the actions float beside the message:
        all with the colors of the page. */

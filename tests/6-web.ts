@@ -198,7 +198,7 @@ const helper = async () => (await who.api("catalog")).body.items.find((item) => 
 await page.getByRole("button", { name: /^Tide helper/ }).first().waitFor();
 check("and is theirs alone, with the skills that exist", (await helper()).private && (await helper()).needs.join() === "tide-table");
 await who.api(`catalog/${(await helper()).id}`, "DELETE");
-// One's own message has the color of the button, where T3 Code's colors for what is named, titles and links cannot be read.
+// One's own message has the color of the button, where T3 Code's colors for titles and links cannot be read. What is named keeps its color, on the page's background.
 await page.goto(APP);
 await box(page).click();
 await page.keyboard.type("$tide");
@@ -207,8 +207,18 @@ await page.keyboard.press("Enter");
 await send(page, "for https://example.test");
 const mine = page.locator("[data-user-message-bubble]").last();
 await mine.getByRole("button", { name: /^Skill tide.table/i }).waitFor();
-const inks = await mine.evaluate((bubble) => [".user-message-markdown", "[aria-label^='Skill']", "a"].map((part) => getComputedStyle(bubble.querySelector(part)!).color));
-check("a skill and a link in one's own message have the color of its text", new Set(inks).size === 1, inks);
+const looks = await mine.evaluate((bubble) => {
+  const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  const light = (color: string) => {
+    paint.fillStyle = color; paint.fillRect(0, 0, 1, 1);
+    const [r, g, b] = [...paint.getImageData(0, 0, 1, 1).data].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const style = (part: string) => getComputedStyle(bubble.querySelector(part)!);
+  const skill = style("[aria-label^='Skill']"), [dim, bright] = [light(skill.color), light(skill.backgroundColor)].sort((a, b) => a - b) as [number, number];
+  return { text: style(".user-message-markdown").color, link: style("a").color, skill: skill.color, contrast: (bright + 0.05) / (dim + 0.05) };
+});
+check("a link in one's own message has the color of its text, and a skill one of its own that can be read", looks.link === looks.text && looks.skill !== looks.text && looks.contrast >= 4.5, looks);
 await page.goto(`${APP}/skills#bots`);
 await button(page, "Chat: Harbor").click();
 await box(page).getByText("Harbor").waitFor();
