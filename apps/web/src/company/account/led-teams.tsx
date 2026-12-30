@@ -1,3 +1,6 @@
+import { Link } from "@tanstack/react-router";
+import { FolderIcon } from "lucide-react";
+
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { ContextEditor, textFor } from "../admin/context-tab";
@@ -15,7 +18,20 @@ export function LedTeams() {
     .map((group) => {
       const item = textFor(catalog, group.id);
       return (
-        <Section key={group.id} title={group.name}>
+        <Section
+          key={group.id}
+          title={group.name}
+          actions={
+            <Button
+              size="sm"
+              variant="ghost"
+              render={<Link to="/library" hash={`files/${group.id}`} />}
+            >
+              <FolderIcon />
+              Files
+            </Button>
+          }
+        >
           <Members id={group.id} />
           <p className="mt-2 font-medium text-sm">What every assistant in the team knows</p>
           <ContextEditor

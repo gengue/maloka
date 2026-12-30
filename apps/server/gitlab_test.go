@@ -68,6 +68,13 @@ func fakeGitLab(t *testing.T) (site string) {
 		}
 		say(w, http.StatusOK, fmt.Sprintf(`{"id":1,"username":%q}`, who(r)))
 	})
+	m.HandleFunc("GET /api/v4/projects", func(w http.ResponseWriter, r *http.Request) {
+		if who(r) == "" {
+			say(w, http.StatusUnauthorized, "{}")
+			return
+		}
+		say(w, http.StatusOK, `[{"path_with_namespace":"tides/tables","web_url":"https://git.localhost/tides/tables"}]`)
+	})
 	m.HandleFunc("GET /api/v4/projects/{project}/repository/archive.tar.gz", func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("project") == "tides/moved" {
 			http.Redirect(w, r, "/api/v4/projects/tides%2Ftables/repository/archive.tar.gz?sha=main", http.StatusFound)
@@ -240,22 +247,36 @@ func checkGitLab(t *testing.T, a *App, ana, bruno *tester) {
 	if status, _ := find(bruno, site+"/tides/moved/-/tree/main/skills"); status != 400 {
 		t.Error("followed it elsewhere:", status)
 	}
+	for p, want := range map[*tester]string{bruno: `{"connected":true,"found":[{"url":"https://git.localhost/tides/tables","name":"tides/tables"}]}`, ana: `{"connected":false,"found":[]}`} {
+		if _, out := p.do(t, "GET", "/company/repos?find=Table", nil); strings.TrimSpace(string(out)) != want {
+			t.Error(p.name, "finds", string(out))
+		}
+	}
 	if status, _ := find(ana, site+"/tides/tables/-/tree/main/skills"); status != 400 {
 		t.Error("read a GitLab that she did not connect:", status)
 	}
 }
 
-func TestGitLabEnv(t *testing.T) {
+func TestGitEnv(t *testing.T) {
 	one := func(address string) db.ConnectorsForRow {
 		return db.ConnectorsForRow{Kind: "cli", Ready: true, Env: gitLabToken, Url: address}
 	}
-	out := gitLabEnv([]db.ConnectorsForRow{one("https://git.example.test/lab/"), one("https://gitlab.com")})
+	out := gitEnv([]db.ConnectorsForRow{one("https://git.example.test/lab/"), one("https://gitlab.com")})
 	for _, want := range []string{"GITLAB_HOST=git.example.test", "GITLAB_SITES=git.example.test/lab gitlab.com", "GIT_CONFIG_KEY_0=http.https://git.example.test/lab/.extraHeader", "GIT_CONFIG_KEY_3=http.https://gitlab.com/.extraHeader", "GIT_CONFIG_COUNT=6"} {
 		if !slices.Contains(out, want) {
 			t.Error("missing", want, "in", out)
 		}
 	}
-	if out := gitLabEnv([]db.ConnectorsForRow{{Kind: "cli", Ready: true, Env: "GH_TOKEN", Url: "https://api.github.com"}}); out != nil {
-		t.Error(out)
+	gh := db.ConnectorsForRow{Kind: "cli", Ready: true, Env: gitHubToken, Url: "https://api.github.com"}
+	out = gitEnv([]db.ConnectorsForRow{gh, one("https://gitlab.com")})
+	for _, want := range []string{"GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader", "GIT_CONFIG_VALUE_1=git@github.com:", "GIT_CONFIG_KEY_3=http.https://gitlab.com/.extraHeader", "GIT_CONFIG_COUNT=6"} {
+		if !slices.Contains(out, want) {
+			t.Error("missing", want, "in", out)
+		}
+	}
+	for address, want := range map[string]bool{"https://github.com/tides/tables.git/info/refs": true, "https://api.github.com/user": true, "https://gist.github.com/x": false, "https://github.com.example.test/x": false} {
+		if at, _ := url.Parse(address); getsKey(gh, &url.URL{Scheme: "https", Host: at.Host + ":443", Path: at.Path}) != want {
+			t.Error("the key for", address, "is not", want)
+		}
 	}
 }

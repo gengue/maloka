@@ -17,6 +17,8 @@ export type Entry = {
   shared?: Shared | undefined;
   file?: WorkFile;
   folder?: string;
+  /** The version before this one, of a team's file. */
+  before?: number;
 };
 
 export const nameIn = (path: string) => path.split("/").at(-1) ?? path;

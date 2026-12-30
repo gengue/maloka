@@ -672,9 +672,13 @@ func inShell(text string) string { return "'" + strings.ReplaceAll(text, "'", `'
 func (e *Environments) place(ctx context.Context, t db.ToolsHereRow, at string) error {
 	e.tools.Lock()
 	defer e.tools.Unlock()
-	only := filepath.Join(e.SharedDir, "tools", t.Hash)
+	return link(filepath.Join(e.SharedDir, "tools", t.Hash), at, func() ([]byte, error) { return e.q.ToolBuild(ctx, t.Hash) })
+}
+
+// link gives the only copy of something one more name. The first time, load brings what is in it.
+func link(only, at string, load func() ([]byte, error)) error {
 	if _, err := os.Stat(only); errors.Is(err, os.ErrNotExist) {
-		content, err := e.q.ToolBuild(ctx, t.Hash)
+		content, err := load()
 		if err != nil {
 			return err
 		}
@@ -695,8 +699,8 @@ func (e *Environments) place(ctx context.Context, t db.ToolsHereRow, at string) 
 	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
 		return err
 	}
-	// One that is running goes on with the file it started with.
-	next := at + ".next"
+	// Whoever is using it goes on with the file they started with.
+	next := filepath.Join(filepath.Dir(at), ".next-"+filepath.Base(at))
 	os.Remove(next)
 	if err := os.Link(only, next); err != nil {
 		return err

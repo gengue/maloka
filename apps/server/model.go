@@ -129,6 +129,10 @@ func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answering(w, r, func() error { return p.aboutProgram(w, r, user, name) })
 		return
 	}
+	if name, ok := strings.CutPrefix(r.URL.Path, "/team-files/"); ok && (r.Method == "GET" || r.Method == "PUT") {
+		answering(w, r, func() error { return p.teamFileTool(w, r, user, name) })
+		return
+	}
 	if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/apis/"); ok {
 		slug, rest, _ := strings.Cut(path, "/")
 		p.connector(w, r, user, app, "api", slug, rest)

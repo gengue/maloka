@@ -83,7 +83,8 @@ func (e *Egress) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var list []db.ConnectorsForRow
-	if !app { // the keys of programs are the owner's
+	// The keys of programs are the owner's, and a browser does not trust us in the place of a site.
+	if !app && !strings.HasPrefix(r.UserAgent(), "Mozilla/") {
 		list = e.cliFor(r.Context(), user, r.Host)
 	}
 	if len(list) > 0 {

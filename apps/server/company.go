@@ -93,10 +93,14 @@ func (a *App) openCompanyFile(w http.ResponseWriter, r *http.Request, _ db.User)
 	if err != nil {
 		return err
 	}
+	return download(w, name, content)
+}
+
+func download(w http.ResponseWriter, name string, content []byte) error {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(name)}))
-	_, err = w.Write(content)
+	_, err := w.Write(content)
 	return err
 }
 

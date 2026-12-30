@@ -73,37 +73,59 @@ func cliEnv(list []db.ConnectorsForRow) []string {
 	for _, name := range trustNames {
 		out = append(out, name+"=/catalog/ca.pem")
 	}
-	return append(out, gitLabEnv(list)...)
+	return append(out, gitEnv(list)...)
 }
 
-const gitLabToken = "GITLAB_TOKEN"
+const gitLabToken, gitHubToken, gitHub = "GITLAB_TOKEN", "GH_TOKEN", "https://github.com"
 
-// gitLabEnv points glab, which T3 Code uses for merge requests, and git at the GitLab that a person connected.
-func gitLabEnv(list []db.ConnectorsForRow) (out []string) {
+// isGitHub says whether a connector is gh's. Git has another address there than programs.
+func isGitHub(c db.ConnectorsForRow) bool {
+	return c.Kind == "cli" && c.Command == "" && c.Env == gitHubToken && isAt(c.Url, "api.github.com:443")
+}
+
+// hostsOf are the addresses besides its own that get a connector's key.
+func hostsOf(c db.ConnectorsForRow) []string {
+	if isGitHub(c) {
+		return append([]string{gitHub}, c.Hosts...)
+	}
+	return c.Hosts
+}
+
+// gitEnv points glab, which T3 Code uses for merge requests, and git at the GitLab and the GitHub that a person connected.
+func gitEnv(list []db.ConnectorsForRow) (out []string) {
 	var git [][2]string
 	var sites []string // start.sh writes them in glab's settings
+	signedIn := func(site, host, who string, c db.ConnectorsForRow) {
+		git = append(git, [2]string{"http." + site + ".extraHeader", "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(who+":"+wordOf(c)))},
+			// There is no SSH in an environment.
+			[2]string{"url." + site + ".insteadOf", "git@" + host + ":"}, [2]string{"url." + site + ".insteadOf", "ssh://git@" + host + "/"})
+	}
 	for _, c := range list {
+		if c.Ready && isGitHub(c) {
+			signedIn(gitHub+"/", "github.com", "x-access-token", c)
+			continue
+		}
 		at, err := url.Parse(c.Url)
 		if err != nil || c.Kind != "cli" || !c.Ready || c.Command != "" || c.Env != gitLabToken {
 			continue
 		}
 		under := strings.Trim(at.Path, "/")
-		if out == nil {
+		if sites == nil {
 			// "OAuth" sends the key in Authorization, where GitLab takes both a sign-in's and a personal one.
 			out = []string{"GITLAB_HOST=" + at.Host, "GLAB_IS_OAUTH2=true", "GLAB_GIT_PROTOCOL=https", "GLAB_CHECK_UPDATE=false", "GLAB_SEND_TELEMETRY=false"}
 		}
 		sites = append(sites, strings.TrimSuffix(at.Host+"/"+under, "/"))
-		site := "https://" + sites[len(sites)-1] + "/"
-		git = append(git, [2]string{"http." + site + ".extraHeader", "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("oauth2:"+wordOf(c)))},
-			// There is no SSH in an environment.
-			[2]string{"url." + site + ".insteadOf", "git@" + at.Hostname() + ":"}, [2]string{"url." + site + ".insteadOf", "ssh://git@" + at.Hostname() + "/"})
+		signedIn("https://"+sites[len(sites)-1]+"/", at.Hostname(), "oauth2", c)
 	}
 	for i, one := range git {
 		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, one[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, one[1]))
 	}
+	if len(sites) > 0 {
+		out = append(out, "GITLAB_SITES="+strings.Join(sites, " "))
+	}
 	if len(git) > 0 {
 		// Some have another name for SSH, which is not known here. With this answer T3 Code clones over https by itself.
-		out = append(out, "GITLAB_SITES="+strings.Join(sites, " "), fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(git)), `GIT_SSH_COMMAND=echo "Permission denied (publickey). Use https." >&2; exit 255 #`)
+		out = append(out, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(git)), `GIT_SSH_COMMAND=echo "Permission denied (publickey). Use https." >&2; exit 255 #`)
 	}
 	return out
 }
@@ -115,7 +137,7 @@ func (e *Egress) cliFor(ctx context.Context, user db.User, host string) []db.Con
 		log.Println("egress:", err)
 	}
 	return slices.DeleteFunc(list, func(c db.ConnectorsForRow) bool {
-		return c.Kind != "cli" || !c.Ready || !slices.ContainsFunc(append([]string{c.Url}, c.Hosts...), func(at string) bool { return isAt(at, host) })
+		return c.Kind != "cli" || !c.Ready || !slices.ContainsFunc(append([]string{c.Url}, hostsOf(c)...), func(at string) bool { return isAt(at, host) })
 	})
 }
 
@@ -129,7 +151,7 @@ func getsKey(c db.ConnectorsForRow, to *url.URL) bool {
 	if isAt(c.Url, to.Host) {
 		return true
 	}
-	return slices.ContainsFunc(c.Hosts, func(host string) bool {
+	return slices.ContainsFunc(hostsOf(c), func(host string) bool {
 		at, err := url.Parse(host)
 		if err != nil || !isAt(host, to.Host) {
 			return false
