@@ -192,7 +192,8 @@ update groups set name = $2 where id = $1;
 update groups set models = $2 where id = $1;
 
 -- name: UserGroups :many
-select g.*, m.editor from groups g join group_members m on m.group_id = g.id where m.user_id = $1 order by g.name;
+select g.*, m.editor, coalesce((select r.url from team_repos r where r.group_id = g.id and r.decisions), '')::text as decisions
+from groups g join group_members m on m.group_id = g.id where m.user_id = $1 order by g.name;
 
 -- name: LeaveGroups :exec
 delete from group_members where user_id = $1;
@@ -1295,3 +1296,68 @@ select task_id from automation_copies where user_id = $1;
 
 -- name: ForgetAutomations :exec
 delete from automation_copies where user_id = $1 and task_id = any(sqlc.arg(tasks)::text[]);
+
+-- name: LockTeamFiles :exec
+-- Until the transaction ends, so that two who save at once do not go over the space together.
+select pg_advisory_xact_lock(34, sqlc.arg(group_id)::bigint::int);
+
+-- name: TeamFiles :many
+select f.id, f.path, f.size, f.created_at, f.by_assistant, coalesce(nullif(u.name, ''), u.email)::text as author,
+  coalesce((select b.id from team_files b where b.replaced_by = f.id order by b.id desc limit 1), 0)::bigint as before
+from team_files f join users u on u.id = f.author_id where f.group_id = $1 and f.ended_at is null order by f.path;
+
+-- name: TeamFilesFor :many
+-- Those of all teams that a person is in.
+select f.id, f.group_id, f.path from team_files f join group_members m on m.group_id = f.group_id
+where m.user_id = $1 and f.ended_at is null order by f.id;
+
+-- name: TeamFile :one
+select id, content from team_files where group_id = $1 and path = $2 and ended_at is null;
+
+-- name: TeamFileContent :one
+select content from team_files where id = $1;
+
+-- name: EndedTeamFile :one
+select id, path, size, replaced_by from team_files where id = $1 and group_id = $2 and ended_at is not null;
+
+-- name: AddTeamFile :one
+insert into team_files (group_id, path, content, size, author_id, by_assistant) values ($1, $2, $3, $4, $5, $6) returning id;
+
+-- name: EndTeamFile :execrows
+update team_files set ended_at = now(), replaced_by = null where id = $1 and group_id = $2 and ended_at is null;
+
+-- name: TeamFileGaveWay :exec
+update team_files set replaced_by = sqlc.arg(by)::bigint where id = $1;
+
+-- name: BringTeamFileBack :exec
+update team_files set ended_at = null, replaced_by = null where id = $1;
+
+-- name: ForgetTeamFiles :exec
+-- Earlier versions of a file but the last, and what ended long ago.
+delete from team_files f where f.ended_at is not null and (f.ended_at < now() - interval '30 days'
+  or exists (select 1 from team_files later where later.group_id = f.group_id and later.path = f.path and later.ended_at is not null and (later.ended_at, later.id) > (f.ended_at, f.id)));
+
+-- name: LiveTeamFiles :many
+select id from team_files where ended_at is null;
+
+-- name: TeamIDs :many
+select user_id from group_members where group_id = $1;
+
+-- name: TeamRepos :many
+select * from team_repos where group_id = $1 order by url;
+
+-- name: TeamReposFor :many
+select r.*, g.name as team from team_repos r join groups g on g.id = r.group_id join group_members m on m.group_id = g.id
+where m.user_id = $1 order by r.id;
+
+-- name: AddTeamRepo :execrows
+insert into team_repos (group_id, url) values ($1, $2) on conflict do nothing;
+
+-- name: RemoveTeamRepo :one
+delete from team_repos where id = $1 and group_id = $2 returning url;
+
+-- name: NoTeamDecisions :exec
+update team_repos set decisions = false where group_id = $1 and decisions;
+
+-- name: TeamDecisions :one
+update team_repos set decisions = true where id = $1 and group_id = $2 returning url;

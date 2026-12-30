@@ -437,11 +437,15 @@ export const monthly = (data: People, kind: string, refId: number) =>
   data.limits.find((one) => one.kind === kind && one.refId === refId && one.period === "month")
     ?.usd ?? null;
 
-/** What the company's server says at this address, and a way to ask again. It also asks when `state` changes. */
-export function useApi<T>(path: string, state = ""): [T | undefined, () => Promise<void>] {
+/** What the company's server says at this address, if there is one, and a way to ask again. It also asks when `state` changes. */
+export function useApi<T>(
+  path: string | undefined,
+  state = "",
+): [T | undefined, () => Promise<void>] {
   const [data, setData] = useState<T>();
   const asked = useRef(0);
-  const load = () => {
+  const load = async () => {
+    if (path === undefined) return;
     const turn = ++asked.current;
     // Only the last answer counts: an earlier one can come after it.
     return api<T>(path).then((next) => {
@@ -512,6 +516,24 @@ export function done(title: string): void {
 }
 
 /** Asks for files without showing the browser's own control. */
+export function pickFiles(
+  onPick: (files: File[]) => void,
+  {
+    accept,
+    folder,
+    multiple = true,
+  }: { accept?: string | undefined; folder?: boolean | undefined; multiple?: boolean } = {},
+): void {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.multiple = multiple;
+  if (accept) input.accept = accept;
+  input.webkitdirectory = folder === true;
+  input.onchange = () => onPick([...(input.files ?? [])]);
+  input.click();
+}
+
+/** The button for it. */
 export function PickFiles({
   label,
   accept,
@@ -533,15 +555,7 @@ export function PickFiles({
       size="sm"
       variant="outline"
       disabled={disabled}
-      onClick={() => {
-        const input = document.createElement("input");
-        input.type = "file";
-        input.multiple = multiple;
-        if (accept) input.accept = accept;
-        input.webkitdirectory = folder === true;
-        input.onchange = () => onPick([...(input.files ?? [])]);
-        input.click();
-      }}
+      onClick={() => pickFiles(onPick, { accept, folder, multiple })}
     >
       {label}
     </Button>

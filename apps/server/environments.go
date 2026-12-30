@@ -70,6 +70,12 @@ type environment struct {
 
 	screens atomic.Int32 // people looking at its screen
 
+	behind atomic.Bool // the catalog is not what it should be, and the next look at all of them writes it
+
+	repos   sync.Map     // how each repository of the person's teams is there: a repoState by its address
+	synced  atomic.Int64 // when they were last brought up to date
+	syncing sync.Mutex   // held while that goes on
+
 	files   atomic.Int64 // bytes that they take, when last counted
 	counted atomic.Int64 // when that was
 	allowed atomic.Int64 // bytes that they may take
@@ -218,6 +224,7 @@ func (e *Environments) Start(ctx context.Context, id int64, reads bool) (address
 		return "", "", errors.New("the environment gave no token for those who only read")
 	}
 	env.ready = true
+	go e.syncRepos(context.WithoutCancel(ctx), id)
 	log.Printf("environment %d on in %d ms", id, time.Since(started).Milliseconds())
 	return address, pick(), nil
 }
@@ -640,6 +647,14 @@ func (e *Environments) sweep(ctx context.Context) {
 	var looks sync.WaitGroup
 	for id := range on {
 		looks.Go(func() { e.look(ctx, id, e.Idle) })
+		if e.of(id).behind.Load() {
+			looks.Go(func() {
+				if err := e.WriteCatalog(ctx, id); err != nil {
+					log.Printf("environment %d: %v", id, err)
+				}
+			})
+		}
+		go e.keepRepos(ctx, id)
 	}
 	looks.Wait()
 	for _, s := range e.connected() {
@@ -658,7 +673,7 @@ func (e *Environments) sweep(ctx context.Context) {
 	if err := errors.Join(e.q.DeleteExpiredSessions(ctx), e.q.DeleteOldComputers(ctx)); err != nil {
 		log.Println("watch:", err)
 	}
-	if err := e.q.ForgetNotes(ctx); err != nil {
+	if err := errors.Join(e.q.ForgetNotes(ctx), e.q.ForgetTeamFiles(ctx), e.tidyTeamFiles(ctx)); err != nil {
 		log.Println("watch:", err)
 	}
 }

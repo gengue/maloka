@@ -6,6 +6,7 @@ import {
   MessageCircleIcon,
   Share2Icon,
   Trash2Icon,
+  Undo2Icon,
   UsersIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -32,7 +33,10 @@ export type Acts = {
   change: (entry: Entry) => void;
   read: (path: string) => Promise<Blob>;
   download: (path: string) => void;
-  share: (path: string) => void;
+  /** Not for what everyone in a team has already. */
+  share?: (path: string) => void;
+  /** Goes back to the version before. */
+  undo?: (entry: Entry) => void;
   remove: (path: string) => void;
 };
 type Shown = { entry: Entry; acts: Acts; needs: Shares["needs"]; teams: Team[] };
@@ -274,8 +278,14 @@ function More({ entry, acts }: { entry: Entry; acts: Acts }) {
             Copy link
           </MenuItem>
         ) : null}
-        {mayChange && (file || shared) ? (
-          <MenuItem onClick={() => (file ? acts.share(file.path) : acts.change(entry))}>
+        {mayChange && entry.before && acts.undo ? (
+          <MenuItem onClick={() => acts.undo?.(entry)}>
+            <Undo2Icon />
+            Previous version
+          </MenuItem>
+        ) : null}
+        {mayChange && ((file && acts.share) || shared) ? (
+          <MenuItem onClick={() => (file ? acts.share?.(file.path) : acts.change(entry))}>
             <Share2Icon />
             {shared?.kind === "app" ? "Share and settings" : "Share"}
           </MenuItem>

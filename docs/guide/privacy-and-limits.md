@@ -17,7 +17,7 @@ They do not see what you write in a chat, unless they are a member of the team s
 ## What administrators can do
 
 - Give any app to someone else or to themselves. The new owner can open the app, and can have it changed to show everything entered in it.
-- Add themselves to a team. They then see the team's notes and what is shared with the team.
+- Add themselves to a team. They then see the team's files and notes, and what is shared with the team.
 - Let assistants learn from group chats in Google Chat or Slack that everyone in the company can join.
 - Stop your assistant, change your limits and remove your access.
 

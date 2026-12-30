@@ -5,7 +5,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
-import { api, type SharedNote } from "../shared/api";
+import { api, type SharedNote, type TeamRepo } from "../shared/api";
 import { day } from "../shared/format";
 import { failed, List, Note, Row, Search, useApi, useSome } from "../shared/parts";
 
@@ -17,6 +17,9 @@ export function Notes({ groupId, state }: { groupId: number | null; state?: stri
   const [asked, setAsked] = useState("");
   const [adding, setAdding] = useState("");
   const [busy, setBusy] = useState(false);
+  const [repos] = useApi<TeamRepo[]>(groupId === null ? undefined : `teams/${groupId}/repos`);
+  // Then there are no new ones: assistants write in that repository instead.
+  const kept = repos?.find(({ decisions }) => decisions);
   const here = (all ?? []).filter((note) => note.groupId === groupId);
   const words = asked.toLowerCase().split(/\s+/).filter(Boolean);
   const found = here.filter((note) => {
@@ -55,6 +58,15 @@ export function Notes({ groupId, state }: { groupId: number | null; state?: stri
         {groupId === null
           ? "Every assistant knows this."
           : "Every assistant in the team knows this."}
+        {kept ? (
+          <>
+            {" New notes go to "}
+            <a className="underline" href={kept.url} target="_blank" rel="noreferrer">
+              {kept.name}
+            </a>
+            .
+          </>
+        ) : null}
       </p>
       {here.length > 5 || asked !== "" ? (
         <Search label="Search" value={asked} onChange={setAsked} />
@@ -78,6 +90,7 @@ export function Notes({ groupId, state }: { groupId: number | null; state?: stri
       )}
       {more}
       <form
+        hidden={kept !== undefined || (groupId !== null && !repos)}
         className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();

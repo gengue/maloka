@@ -383,6 +383,30 @@ export type SharedNote = {
   before: string;
   canChange: boolean;
 };
+/** A version of a file that a team shares. */
+export type TeamFile = {
+  id: number;
+  path: string;
+  size: number;
+  createdAt: string;
+  author: string;
+  byAssistant: boolean;
+  /** The version before this one, or 0. */
+  before: number;
+};
+export type TeamRepo = {
+  id: number;
+  url: string;
+  name: string;
+  /** The team keeps here what it decides. */
+  decisions: boolean;
+  /** When one's own copy was last up to date, and why it is not. */
+  at: string | null;
+  problem: string;
+  /** One has not signed in there. */
+  connect: boolean;
+};
+export type FoundRepos = { connected: boolean; found: { url: string; name: string }[] };
 export type CompanyFile = { path: string; size: number; updatedAt: string };
 
 const SPACE = "company:space";

@@ -45,6 +45,7 @@ type App struct {
 	hookTurns   sync.Map                                                                              // by account, a place for each hook's work at a time
 	feedbackNow chan struct{}                                                                         // to look at once for what an app has to get
 	updates     sync.Mutex                                                                            // held while a program is changed for another version
+	spending    chan struct{}                                                                         // one place, for the call to a model that is being written down against the limits
 	asks        func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
 	google      func(context.Context) (*oidc.Provider, error)                                         // who signs what Google Chat sends
 }
@@ -92,6 +93,10 @@ func connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	}
 	// Renewing a sign-in holds a connection while the other service answers. pgx's own limit is 4 on a small machine.
 	config.MaxConns = max(config.MaxConns, 20)
+	// Calls to models wait for the one that is connecting. pgx's own limit is two minutes.
+	if config.ConnConfig.ConnectTimeout == 0 {
+		config.ConnConfig.ConnectTimeout = 10 * time.Second
+	}
 	return pgxpool.NewWithConfig(ctx, config)
 }
 
@@ -124,7 +129,8 @@ func main() {
 	if err := migrate(ctx, pool); err != nil {
 		log.Fatal(err)
 	}
-	app := &App{Config: config, pool: pool, q: db.New(pool), modelCalls: tunnel.NewQueue(), wayOut: tunnel.NewQueue(), feedbackNow: make(chan struct{}, 1)}
+	app := &App{Config: config, pool: pool, q: db.New(pool), modelCalls: tunnel.NewQueue(), wayOut: tunnel.NewQueue(), feedbackNow: make(chan struct{}, 1),
+		spending: make(chan struct{}, 1)}
 	if err := app.q.NameOwners(ctx, config.Owners); err != nil { // those already signed in do not sign in again
 		log.Fatal(err)
 	}

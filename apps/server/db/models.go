@@ -397,6 +397,26 @@ type SpendLimit struct {
 	Usd    pgtype.Numeric `json:"usd"`
 }
 
+type TeamFile struct {
+	ID          int64      `json:"id"`
+	GroupID     int64      `json:"groupId"`
+	Path        string     `json:"path"`
+	Content     []byte     `json:"content"`
+	Size        int64      `json:"size"`
+	AuthorID    int64      `json:"authorId"`
+	ByAssistant bool       `json:"byAssistant"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	EndedAt     *time.Time `json:"endedAt"`
+	ReplacedBy  *int64     `json:"replacedBy"`
+}
+
+type TeamRepo struct {
+	ID        int64  `json:"id"`
+	GroupID   int64  `json:"groupId"`
+	Url       string `json:"url"`
+	Decisions bool   `json:"decisions"`
+}
+
 type Tool struct {
 	ConnectorID int64           `json:"connectorId"`
 	Command     string          `json:"command"`

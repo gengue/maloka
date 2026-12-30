@@ -543,6 +543,50 @@ func (q *Queries) AddReading(ctx context.Context, arg AddReadingParams) error {
 	return err
 }
 
+const addTeamFile = `-- name: AddTeamFile :one
+insert into team_files (group_id, path, content, size, author_id, by_assistant) values ($1, $2, $3, $4, $5, $6) returning id
+`
+
+type AddTeamFileParams struct {
+	GroupID     int64  `json:"groupId"`
+	Path        string `json:"path"`
+	Content     []byte `json:"content"`
+	Size        int64  `json:"size"`
+	AuthorID    int64  `json:"authorId"`
+	ByAssistant bool   `json:"byAssistant"`
+}
+
+func (q *Queries) AddTeamFile(ctx context.Context, arg AddTeamFileParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addTeamFile,
+		arg.GroupID,
+		arg.Path,
+		arg.Content,
+		arg.Size,
+		arg.AuthorID,
+		arg.ByAssistant,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const addTeamRepo = `-- name: AddTeamRepo :execrows
+insert into team_repos (group_id, url) values ($1, $2) on conflict do nothing
+`
+
+type AddTeamRepoParams struct {
+	GroupID int64  `json:"groupId"`
+	Url     string `json:"url"`
+}
+
+func (q *Queries) AddTeamRepo(ctx context.Context, arg AddTeamRepoParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addTeamRepo, arg.GroupID, arg.Url)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const addToolBuild = `-- name: AddToolBuild :exec
 insert into tool_builds (connector_id, arch, hash, content) values ($1, $2, $3, $4)
 `
@@ -743,6 +787,15 @@ func (q *Queries) AutomationCopies(ctx context.Context, userID int64) ([]Automat
 		return nil, err
 	}
 	return items, nil
+}
+
+const bringTeamFileBack = `-- name: BringTeamFileBack :exec
+update team_files set ended_at = null, replaced_by = null where id = $1
+`
+
+func (q *Queries) BringTeamFileBack(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, bringTeamFileBack, id)
+	return err
 }
 
 const catalogFor = `-- name: CatalogFor :many
@@ -2164,6 +2217,51 @@ func (q *Queries) EndPastNotes(ctx context.Context, today pgtype.Date) error {
 	return err
 }
 
+const endTeamFile = `-- name: EndTeamFile :execrows
+update team_files set ended_at = now(), replaced_by = null where id = $1 and group_id = $2 and ended_at is null
+`
+
+type EndTeamFileParams struct {
+	ID      int64 `json:"id"`
+	GroupID int64 `json:"groupId"`
+}
+
+func (q *Queries) EndTeamFile(ctx context.Context, arg EndTeamFileParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endTeamFile, arg.ID, arg.GroupID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const endedTeamFile = `-- name: EndedTeamFile :one
+select id, path, size, replaced_by from team_files where id = $1 and group_id = $2 and ended_at is not null
+`
+
+type EndedTeamFileParams struct {
+	ID      int64 `json:"id"`
+	GroupID int64 `json:"groupId"`
+}
+
+type EndedTeamFileRow struct {
+	ID         int64  `json:"id"`
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	ReplacedBy *int64 `json:"replacedBy"`
+}
+
+func (q *Queries) EndedTeamFile(ctx context.Context, arg EndedTeamFileParams) (EndedTeamFileRow, error) {
+	row := q.db.QueryRow(ctx, endedTeamFile, arg.ID, arg.GroupID)
+	var i EndedTeamFileRow
+	err := row.Scan(
+		&i.ID,
+		&i.Path,
+		&i.Size,
+		&i.ReplacedBy,
+	)
+	return i, err
+}
+
 const enterGroup = `-- name: EnterGroup :exec
 insert into group_members (group_id, user_id) values ($1, $2) on conflict do nothing
 `
@@ -2550,6 +2648,17 @@ update moves set moved_at = 'epoch' where user_id = $1 and moved_at is not null 
 
 func (q *Queries) ForgetOldFiles(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, forgetOldFiles, userID)
+	return err
+}
+
+const forgetTeamFiles = `-- name: ForgetTeamFiles :exec
+delete from team_files f where f.ended_at is not null and (f.ended_at < now() - interval '30 days'
+  or exists (select 1 from team_files later where later.group_id = f.group_id and later.path = f.path and later.ended_at is not null and (later.ended_at, later.id) > (f.ended_at, f.id)))
+`
+
+// Earlier versions of a file but the last, and what ended long ago.
+func (q *Queries) ForgetTeamFiles(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, forgetTeamFiles)
 	return err
 }
 
@@ -3461,6 +3570,30 @@ func (q *Queries) ListenedNow(ctx context.Context, id int64) (bool, error) {
 	return active, err
 }
 
+const liveTeamFiles = `-- name: LiveTeamFiles :many
+select id from team_files where ended_at is null
+`
+
+func (q *Queries) LiveTeamFiles(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, liveTeamFiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAlwaysOn = `-- name: LockAlwaysOn :exec
 select pg_advisory_xact_lock(4)
 `
@@ -3577,6 +3710,16 @@ select pg_advisory_xact_lock(3)
 // Until the end of the transaction, so that calls at once see each other's cost.
 func (q *Queries) LockSpending(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockSpending)
+	return err
+}
+
+const lockTeamFiles = `-- name: LockTeamFiles :exec
+select pg_advisory_xact_lock(34, $1::bigint::int)
+`
+
+// Until the transaction ends, so that two who save at once do not go over the space together.
+func (q *Queries) LockTeamFiles(ctx context.Context, groupID int64) error {
+	_, err := q.db.Exec(ctx, lockTeamFiles, groupID)
 	return err
 }
 
@@ -4029,6 +4172,15 @@ type NoPlaceAlwaysOnParams struct {
 
 func (q *Queries) NoPlaceAlwaysOn(ctx context.Context, arg NoPlaceAlwaysOnParams) error {
 	_, err := q.db.Exec(ctx, noPlaceAlwaysOn, arg.ID, arg.Allowed)
+	return err
+}
+
+const noTeamDecisions = `-- name: NoTeamDecisions :exec
+update team_repos set decisions = false where group_id = $1 and decisions
+`
+
+func (q *Queries) NoTeamDecisions(ctx context.Context, groupID int64) error {
+	_, err := q.db.Exec(ctx, noTeamDecisions, groupID)
 	return err
 }
 
@@ -5183,6 +5335,22 @@ type RemoveNoticeParams struct {
 func (q *Queries) RemoveNotice(ctx context.Context, arg RemoveNoticeParams) error {
 	_, err := q.db.Exec(ctx, removeNotice, arg.AccountID, arg.UserID)
 	return err
+}
+
+const removeTeamRepo = `-- name: RemoveTeamRepo :one
+delete from team_repos where id = $1 and group_id = $2 returning url
+`
+
+type RemoveTeamRepoParams struct {
+	ID      int64 `json:"id"`
+	GroupID int64 `json:"groupId"`
+}
+
+func (q *Queries) RemoveTeamRepo(ctx context.Context, arg RemoveTeamRepoParams) (string, error) {
+	row := q.db.QueryRow(ctx, removeTeamRepo, arg.ID, arg.GroupID)
+	var url string
+	err := row.Scan(&url)
+	return url, err
 }
 
 const removedNotes = `-- name: RemovedNotes :many
@@ -6499,6 +6667,168 @@ func (q *Queries) StopListening(ctx context.Context, place string) (int64, error
 	return result.RowsAffected(), nil
 }
 
+const teamDecisions = `-- name: TeamDecisions :one
+update team_repos set decisions = true where id = $1 and group_id = $2 returning url
+`
+
+type TeamDecisionsParams struct {
+	ID      int64 `json:"id"`
+	GroupID int64 `json:"groupId"`
+}
+
+func (q *Queries) TeamDecisions(ctx context.Context, arg TeamDecisionsParams) (string, error) {
+	row := q.db.QueryRow(ctx, teamDecisions, arg.ID, arg.GroupID)
+	var url string
+	err := row.Scan(&url)
+	return url, err
+}
+
+const teamFile = `-- name: TeamFile :one
+select id, content from team_files where group_id = $1 and path = $2 and ended_at is null
+`
+
+type TeamFileParams struct {
+	GroupID int64  `json:"groupId"`
+	Path    string `json:"path"`
+}
+
+type TeamFileRow struct {
+	ID      int64  `json:"id"`
+	Content []byte `json:"content"`
+}
+
+func (q *Queries) TeamFile(ctx context.Context, arg TeamFileParams) (TeamFileRow, error) {
+	row := q.db.QueryRow(ctx, teamFile, arg.GroupID, arg.Path)
+	var i TeamFileRow
+	err := row.Scan(&i.ID, &i.Content)
+	return i, err
+}
+
+const teamFileContent = `-- name: TeamFileContent :one
+select content from team_files where id = $1
+`
+
+func (q *Queries) TeamFileContent(ctx context.Context, id int64) ([]byte, error) {
+	row := q.db.QueryRow(ctx, teamFileContent, id)
+	var content []byte
+	err := row.Scan(&content)
+	return content, err
+}
+
+const teamFileGaveWay = `-- name: TeamFileGaveWay :exec
+update team_files set replaced_by = $2::bigint where id = $1
+`
+
+type TeamFileGaveWayParams struct {
+	ID int64 `json:"id"`
+	By int64 `json:"by"`
+}
+
+func (q *Queries) TeamFileGaveWay(ctx context.Context, arg TeamFileGaveWayParams) error {
+	_, err := q.db.Exec(ctx, teamFileGaveWay, arg.ID, arg.By)
+	return err
+}
+
+const teamFiles = `-- name: TeamFiles :many
+select f.id, f.path, f.size, f.created_at, f.by_assistant, coalesce(nullif(u.name, ''), u.email)::text as author,
+  coalesce((select b.id from team_files b where b.replaced_by = f.id order by b.id desc limit 1), 0)::bigint as before
+from team_files f join users u on u.id = f.author_id where f.group_id = $1 and f.ended_at is null order by f.path
+`
+
+type TeamFilesRow struct {
+	ID          int64     `json:"id"`
+	Path        string    `json:"path"`
+	Size        int64     `json:"size"`
+	CreatedAt   time.Time `json:"createdAt"`
+	ByAssistant bool      `json:"byAssistant"`
+	Author      string    `json:"author"`
+	Before      int64     `json:"before"`
+}
+
+func (q *Queries) TeamFiles(ctx context.Context, groupID int64) ([]TeamFilesRow, error) {
+	rows, err := q.db.Query(ctx, teamFiles, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamFilesRow{}
+	for rows.Next() {
+		var i TeamFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Path,
+			&i.Size,
+			&i.CreatedAt,
+			&i.ByAssistant,
+			&i.Author,
+			&i.Before,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const teamFilesFor = `-- name: TeamFilesFor :many
+select f.id, f.group_id, f.path from team_files f join group_members m on m.group_id = f.group_id
+where m.user_id = $1 and f.ended_at is null order by f.id
+`
+
+type TeamFilesForRow struct {
+	ID      int64  `json:"id"`
+	GroupID int64  `json:"groupId"`
+	Path    string `json:"path"`
+}
+
+// Those of all teams that a person is in.
+func (q *Queries) TeamFilesFor(ctx context.Context, userID int64) ([]TeamFilesForRow, error) {
+	rows, err := q.db.Query(ctx, teamFilesFor, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamFilesForRow{}
+	for rows.Next() {
+		var i TeamFilesForRow
+		if err := rows.Scan(&i.ID, &i.GroupID, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const teamIDs = `-- name: TeamIDs :many
+select user_id from group_members where group_id = $1
+`
+
+func (q *Queries) TeamIDs(ctx context.Context, groupID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, teamIDs, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const teamMembers = `-- name: TeamMembers :many
 select u.email, u.name, m.editor as lead from group_members m join users u on u.id = m.user_id
 where m.group_id = $1 and u.disabled_at is null order by m.editor desc, u.name, u.email
@@ -6520,6 +6850,74 @@ func (q *Queries) TeamMembers(ctx context.Context, groupID int64) ([]TeamMembers
 	for rows.Next() {
 		var i TeamMembersRow
 		if err := rows.Scan(&i.Email, &i.Name, &i.Lead); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const teamRepos = `-- name: TeamRepos :many
+select id, group_id, url, decisions from team_repos where group_id = $1 order by url
+`
+
+func (q *Queries) TeamRepos(ctx context.Context, groupID int64) ([]TeamRepo, error) {
+	rows, err := q.db.Query(ctx, teamRepos, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamRepo{}
+	for rows.Next() {
+		var i TeamRepo
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.Url,
+			&i.Decisions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const teamReposFor = `-- name: TeamReposFor :many
+select r.id, r.group_id, r.url, r.decisions, g.name as team from team_repos r join groups g on g.id = r.group_id join group_members m on m.group_id = g.id
+where m.user_id = $1 order by r.id
+`
+
+type TeamReposForRow struct {
+	ID        int64  `json:"id"`
+	GroupID   int64  `json:"groupId"`
+	Url       string `json:"url"`
+	Decisions bool   `json:"decisions"`
+	Team      string `json:"team"`
+}
+
+func (q *Queries) TeamReposFor(ctx context.Context, userID int64) ([]TeamReposForRow, error) {
+	rows, err := q.db.Query(ctx, teamReposFor, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamReposForRow{}
+	for rows.Next() {
+		var i TeamReposForRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.Url,
+			&i.Decisions,
+			&i.Team,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -7084,15 +7482,17 @@ func (q *Queries) User(ctx context.Context, id int64) (User, error) {
 }
 
 const userGroups = `-- name: UserGroups :many
-select g.id, g.name, g.models, g.power, m.editor from groups g join group_members m on m.group_id = g.id where m.user_id = $1 order by g.name
+select g.id, g.name, g.models, g.power, m.editor, coalesce((select r.url from team_repos r where r.group_id = g.id and r.decisions), '')::text as decisions
+from groups g join group_members m on m.group_id = g.id where m.user_id = $1 order by g.name
 `
 
 type UserGroupsRow struct {
-	ID     int64    `json:"id"`
-	Name   string   `json:"name"`
-	Models []string `json:"models"`
-	Power  bool     `json:"power"`
-	Editor bool     `json:"editor"`
+	ID        int64    `json:"id"`
+	Name      string   `json:"name"`
+	Models    []string `json:"models"`
+	Power     bool     `json:"power"`
+	Editor    bool     `json:"editor"`
+	Decisions string   `json:"decisions"`
 }
 
 func (q *Queries) UserGroups(ctx context.Context, userID int64) ([]UserGroupsRow, error) {
@@ -7110,6 +7510,7 @@ func (q *Queries) UserGroups(ctx context.Context, userID int64) ([]UserGroupsRow
 			&i.Models,
 			&i.Power,
 			&i.Editor,
+			&i.Decisions,
 		); err != nil {
 			return nil, err
 		}

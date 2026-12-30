@@ -129,6 +129,10 @@ func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answering(w, r, func() error { return p.aboutProgram(w, r, user, name) })
 		return
 	}
+	if name, ok := strings.CutPrefix(r.URL.Path, "/team-files/"); ok && (r.Method == "GET" || r.Method == "PUT") {
+		answering(w, r, func() error { return p.teamFileTool(w, r, user, name) })
+		return
+	}
 	if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/apis/"); ok {
 		slug, rest, _ := strings.Cut(path, "/")
 		p.connector(w, r, user, app, "api", slug, rest)
@@ -530,6 +534,13 @@ func outsideFiles(request []byte) int {
 func (a *App) hold(ctx context.Context, user int64, m model, request []byte, program *int64) (id int64, err error) {
 	input, _ := m.prices()
 	least := max(0, input*float64(outsideFiles(request)/4)) // about four letters a token
+	// Calls wait here and not each with a connection. The lock in the database is for other copies of the server.
+	select {
+	case a.spending <- struct{}{}:
+		defer func() { <-a.spending }()
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
 		if err := q.LockSpending(ctx); err != nil {
