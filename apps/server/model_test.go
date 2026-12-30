@@ -45,22 +45,23 @@ func TestCostWithoutTheProvidersWord(t *testing.T) {
 	defer provider.Close()
 	a := &App{}
 	a.OpenRouterURL = provider.URL
+	router := a.providerOf(openRouter, "", "")
 	said := 0.0
-	if got, _ := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1, Cost: &said}); got != 0 {
+	if got, _ := a.costOf(t.Context(), router, "a/one", usage{Input: 2, Output: 1, Cost: &said}); got != 0 {
 		t.Error("what the provider says comes first, got", got)
 	}
-	if _, known := a.costOf(t.Context(), "a/stranger", usage{Input: 2}); known {
+	if _, known := a.costOf(t.Context(), router, "a/stranger", usage{Input: 2}); known {
 		t.Error("the cost of a model that is not on the list is not known")
 	}
 	for range 2 { // the second time the provider did not give another list
-		if got, _ := a.costOf(t.Context(), "a/one", usage{Input: 2, Output: 1}); got != 3 {
+		if got, _ := a.costOf(t.Context(), router, "a/one", usage{Input: 2, Output: 1}); got != 3 {
 			t.Error("got", got)
 		}
-		if got, _ := a.costOf(t.Context(), "a/sorter", usage{Total: 150, Units: 2}); got != 0.5 {
+		if got, _ := a.costOf(t.Context(), router, "a/sorter", usage{Total: 150, Units: 2}); got != 0.5 {
 			t.Error("by search units, got", got)
 		}
 		answers = false
-		a.catalogue.renew(t.Context(), provider.URL)
+		a.renew(t.Context(), router)
 	}
 }
 
@@ -71,16 +72,19 @@ func TestOldModelsWhileTheProviderIsSlow(t *testing.T) {
 		io.WriteString(w, `{"data":[{"id":"`+<-answer+`"}]}`)
 	}))
 	defer provider.Close()
-	c := &catalogue{models: []model{{ID: "old"}}}
+	a := &App{}
+	a.OpenRouterURL = provider.URL
+	router := a.providerOf(openRouter, "", "")
+	a.catalogue.of, a.catalogue.models = router, []model{{ID: "old"}}
 	for range 3 {
-		if got, err := c.list(t.Context(), provider.URL); err != nil || got[0].ID != "old" {
+		if got, err := a.offeredBy(t.Context(), router); err != nil || got[0].ID != "old" {
 			t.Fatal("got", got, err)
 		}
 	}
 	<-asked
 	answer <- "new"
 	for tries := 0; ; tries++ {
-		if got, _ := c.list(t.Context(), provider.URL); got[0].ID == "new" {
+		if got, _ := a.offeredBy(t.Context(), router); got[0].ID == "new" {
 			break
 		} else if tries > 200 {
 			t.Fatal("the new list never came")

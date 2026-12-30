@@ -159,8 +159,20 @@ A spending limit is not an HTTP error here: the assistant fails, and `status` is
 
 ## Models
 
-These routes call a model without the assistant. Requests and answers are those of OpenRouter, and each route below links to its fields.
-Maloka reads `model`, removes `models` and `preset`, and passes on the rest.
+These routes call a model of the company's [provider](../admin/tools.md#model-provider) without the assistant. They have the form that OpenAI made common, so its libraries work with
+`$MALOKA/v1` as the address. The fields that a request can have are the provider's:
+
+| Provider | Routes | Fields |
+| --- | --- | --- |
+| OpenRouter | All | Linked in each route below |
+| OpenAI | Chat and embeddings | [OpenAI](https://platform.openai.com/docs/api-reference/chat) |
+| Gemini | Chat and embeddings | [Compatibility with OpenAI](https://ai.google.dev/gemini-api/docs/openai) |
+| Anthropic | Chat | [Compatibility with OpenAI](https://platform.claude.com/docs/en/api/openai-sdk) |
+| Another address | Chat | Its own |
+| Nobody | None | |
+
+Maloka reads `model` and passes on the rest, except fields that name other models. With OpenAI, Anthropic and Gemini only the usual fields
+go on: not those that change the price or use something stored there. Files stored there and tools that run there are refused, and so is sound in a chat with Gemini.
 
 - The account's models are those in **Admin**, **Models**, less those that its teams may not use. Models for pictures, embeddings and
   reranking are there only if an administrator added them.
@@ -177,7 +189,7 @@ curl "$MALOKA/v1/models" -H "Authorization: Bearer $KEY"
 {"data": [{"id": "deepseek/deepseek-v4.1-flash", "name": "...", "context_length": 128000, "pricing": {"prompt": "...", "completion": "..."}}]}
 ```
 
-Each model has [OpenRouter's fields](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties). Use its `id` as
+This is OpenRouter's answer, with [its fields](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties). With the others, a model has `id`, `object` and `name`. Use its `id` as
 `model` in the other routes. The models in the examples below may not be in your list.
 
 ### POST /v1/chat/completions
@@ -242,13 +254,14 @@ curl "$MALOKA/v1/rerank" -H "Authorization: Bearer $KEY" \
 
 | HTTP | When |
 | --- | --- |
-| 400 | The body is not a JSON object with a `model` |
+| 400 | The body is not a JSON object with a `model`, or asks for a tool or a file of the provider |
 | 401 | The key is missing or not valid |
 | 402 | A spending limit is reached |
 | 403 | The account may not use this model |
 | 413 | The request is over 32 MiB |
 | 500 | Something failed. Try again |
-| 502 | The provider does not answer |
+| 404 | The provider does not have this route |
+| 502 | The provider does not answer, or the price of the model is not known |
 
 Errors of the provider pass through with its own status and body.
 

@@ -9,13 +9,17 @@ import {
   XIcon,
 } from "lucide-react";
 import { useState } from "react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import { Link } from "@tanstack/react-router";
 
 import { Button } from "../../components/ui/button";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import type { DraftId } from "../../composerDraftStore";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { Inbox } from "./inbox";
 import { useMyBots } from "./main-chat";
+import { CONNECT_AI, useOwnModel } from "./own-model";
 import { me } from "../shared/me";
 import { failed, Hint, Tile, useNow } from "../shared/parts";
 import { ChoosePlace } from "./place";
@@ -27,6 +31,7 @@ type Draft = { draftId: DraftId | null; activeProjectRef: ScopedProjectRef | nul
 
 /** Above the box of a new chat: who is there to help, and what the company announces. */
 export function SimpleHeadline(draft: Draft) {
+  const environmentId = usePrimaryEnvironmentId();
   const hour = new Date(useNow()).getHours();
   const greeting =
     hour < 5 || hour >= 19 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon";
@@ -40,8 +45,15 @@ export function SimpleHeadline(draft: Draft) {
       </h1>
       <p className="text-balance text-center text-muted-foreground">What can I help you with?</p>
       <ChoosePlace {...draft} />
+      {me.ai || environmentId === null ? null : <ConnectAi environmentId={environmentId} />}
     </div>
   );
+}
+
+/** The company pays for no model, and this person has no account yet. */
+function ConnectAi({ environmentId }: { environmentId: EnvironmentId }) {
+  if (useOwnModel(environmentId) !== null) return null;
+  return <Button render={<Link {...CONNECT_AI} />}>Connect your AI account</Button>;
 }
 
 /** The assistant between one's bots. A click on a bot starts a chat with it. */

@@ -44,7 +44,7 @@ func (a *App) draftBot(w http.ResponseWriter, r *http.Request, user db.User) err
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
-	items, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID})
+	items, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID, Brief: true})
 	if err != nil {
 		return err
 	}
@@ -56,8 +56,7 @@ func (a *App) draftBot(w http.ResponseWriter, r *http.Request, user db.User) err
 	}
 	var out botDraft
 	if err := a.askJSON(ctx, user, draftRules, map[string]any{"wanted": in.Text, "skills": skills}, &out); err != nil {
-		log.Printf("a bot's draft for user %d: %v", user.ID, err)
-		return problem{http.StatusBadGateway, "It could not be written now. Try again, or fill it in yourself."}
+		return notWritten("a bot's draft", user, err, "It could not be written now. Try again, or fill it in yourself.")
 	}
 	out.Needs = append([]string{}, slices.DeleteFunc(out.Needs, func(slug string) bool { _, there := skills[slug]; return !there })...) // the web needs a list
 	out.Starters = out.Starters[:min(len(out.Starters), 3)]
@@ -81,8 +80,7 @@ func (a *App) draftSkill(w http.ResponseWriter, r *http.Request, user db.User) e
 		Body        string `json:"body"`
 	}
 	if err := a.askJSON(ctx, user, skillRules, map[string]any{"chat": in.Chat}, &out); err != nil {
-		log.Printf("a skill's draft for user %d: %v", user.ID, err)
-		return problem{http.StatusBadGateway, "It could not be written now. Try again."}
+		return notWritten("a skill's draft", user, err, "It could not be written now. Try again.")
 	}
 	return reply(w, out)
 }
@@ -112,8 +110,7 @@ func (a *App) improveBot(w http.ResponseWriter, r *http.Request, user db.User) e
 		body, err = edited(in.Body, out.Edits)
 	}
 	if err != nil {
-		log.Printf("a bot's improvement for user %d: %v", user.ID, err)
-		return problem{http.StatusBadGateway, "It could not be written now. Try again."}
+		return notWritten("a bot's improvement", user, err, "It could not be written now. Try again.")
 	}
 	return reply(w, map[string]any{"body": body, "edits": append([]edit{}, out.Edits...)})
 }
@@ -142,4 +139,12 @@ func edited(text string, edits []edit) (string, error) {
 		done = at(e) + len(e.Old)
 	}
 	return strings.TrimSpace(out.String() + text[done:] + added), nil
+}
+
+func notWritten(what string, user db.User, err error, say string) error {
+	if errors.Is(err, errNoAI) {
+		return errNoAI
+	}
+	log.Printf("%s for user %d: %v", what, user.ID, err)
+	return problem{http.StatusBadGateway, say}
 }

@@ -2510,6 +2510,56 @@ index e0849180..bb6c59c4 100644
          // `noopener` makes open() return null even on success, so open a blank tab to detect a
          // blocked pop-up, then navigate it through a `noreferrer` link to keep our origin private.
          const opened = window.open("", "_blank");
+diff --git a/apps/web/src/modelSelection.ts b/apps/web/src/modelSelection.ts
+index 02c44ba9..c7e47130 100644
+--- a/apps/web/src/modelSelection.ts
++++ b/apps/web/src/modelSelection.ts
+@@ -23,6 +23,7 @@ import {
+   readCustomModelEntries,
+   resolveSelectableModel,
+ } from "@t3tools/shared/model";
++import { noLongerPaid } from "./company/chat/plain";
+ import { getComposerProviderState } from "./components/chat/composerProviderState";
+ import { resolveModelPreferences } from "@t3tools/shared/serverSettings";
+ import * as Arr from "effect/Array";
+@@ -88,7 +89,8 @@ function appendUnavailableDynamicModelSelection(
+   selectedModel: string | null | undefined,
+   hiddenModels: ReadonlyArray<string>,
+ ): AppModelOption[] {
+-  if (!hasRuntimeModelCatalog(provider)) return options;
++  if (!hasRuntimeModelCatalog(provider) || noLongerPaid(provider, selectedModel, rawModels))
++    return options;
+   const slug = normalizeCustomModelSlug(selectedModel);
+   if (!slug) return options;
+   if (isRuntimeModelDefaultAlias(provider, slug)) return options;
+@@ -300,7 +302,12 @@ export function resolveAppModelSelectionForInstance(
+   if (resolvedSelection) {
+     return resolvedSelection;
+   }
+-  if (resolutionOptions?.preserveUnavailableSelection && hasRuntimeModelCatalog(entry.driverKind)) {
++  const taken = noLongerPaid(entry.instanceId, selectedModel, entry.models);
++  if (
++    !taken &&
++    resolutionOptions?.preserveUnavailableSelection &&
++    hasRuntimeModelCatalog(entry.driverKind)
++  ) {
+     const unavailableSelection = normalizeCustomModelSlug(selectedModel);
+     const hiddenModels = readInstanceModelPreferences(settings, entry.instanceId).hiddenModels;
+     if (
+@@ -312,6 +319,13 @@ export function resolveAppModelSelectionForInstance(
+       return unavailableSelection;
+     }
+   }
++  const { fallbackModelSelection: company } = settings;
++  if (
++    taken &&
++    company?.instanceId === instanceId &&
++    options.some(({ slug }) => slug === company.model)
++  )
++    return company.model;
+   return options.find((option) => option.isDefault)?.slug ?? options[0]?.slug ?? null;
+ }
+ 
 diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
 index 81e5477c..f176aaff 100644
 --- a/apps/web/src/rightPanelStore.ts

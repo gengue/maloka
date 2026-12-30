@@ -114,7 +114,7 @@ function About() {
 function Developers() {
   return (
     <>
-      {me.space ? null : <Keys />}
+      {me.space || !me.ai ? null : <Keys />}
       <List>
         <Row>
           <div className="flex-1">

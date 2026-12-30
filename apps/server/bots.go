@@ -56,15 +56,20 @@ func (a *App) openMain(w http.ResponseWriter, r *http.Request, user db.User) err
 			return err
 		}
 	}
-	models, err := a.modelsFor(ctx, user.ID)
+	models, err := a.envs.modelsFor(ctx, user.ID)
 	if err != nil {
 		return err
 	}
-	if len(models) == 0 {
-		return problem{http.StatusConflict, "There is no model you may use."}
+	var in struct{ Model map[string]any } // what the page starts chats with, for who only has an account of their own
+	if len(models) > 0 {
+		in.Model = t3.Selection(models[0])
+	} else if err := read(r, &in); err != nil {
+		return err
+	} else if in.Model == nil {
+		return errNoAI
 	}
 	main = mainPrefix + uuid()
-	if err := t3.Create(ctx, address, token, main, "Assistant", models[0]); err != nil {
+	if err := t3.Create(ctx, address, token, main, "Assistant", in.Model); err != nil {
 		return err
 	}
 	if err := a.q.SetMain(ctx, db.SetMainParams{UserID: user.ID, Main: main}); err != nil {
@@ -100,19 +105,19 @@ func listed(bots []db.CatalogForRow) (out string) {
 }
 
 func (a *App) botsTool(w http.ResponseWriter, r *http.Request, account db.User) error {
-	bots := func() ([]db.CatalogForRow, error) {
-		items, err := a.q.CatalogFor(r.Context(), db.CatalogForParams{UserID: account.ID})
+	bots := func(brief bool) ([]db.CatalogForRow, error) {
+		items, err := a.q.CatalogFor(r.Context(), db.CatalogForParams{UserID: account.ID, Brief: brief})
 		return botsOf(items), err
 	}
 	return speakMCP(w, r, botsServer, func() ([]any, error) {
-		have, err := bots()
+		have, err := bots(true)
 		return []any{askBots(have)}, err
 	}, func(_ string, arguments json.RawMessage) (string, error) {
 		var in struct{ Jobs []botJob }
 		if err := json.Unmarshal(arguments, &in); err != nil {
 			return "", problem{http.StatusBadRequest, "The arguments are not valid."}
 		}
-		have, err := bots()
+		have, err := bots(false) // a job starts with all of the bot's texts
 		if err != nil {
 			return "", err
 		}

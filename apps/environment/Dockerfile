@@ -8,7 +8,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
   libglib2.0-0 libnspr4 libnss3 libatk1.0-0 libatk-bridge2.0-0 libdbus-1-3 libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
   libxrandr2 libgbm1 libxcb1 libxkbcommon0 libasound2 libatspi2.0-0 libcups2 libpango-1.0-0 libcairo2 fonts-liberation fonts-noto-color-emoji \
   && rm -r /var/lib/apt/lists/*
-RUN npm install -g @opencode/cli@${OPENCODE_VERSION} @openai/codex@${CODEX_VERSION} @anthropic-ai/claude-code@${CLAUDE_VERSION} && npm cache clean --force
+# OpenCode installs a build for each kind of processor and libc, and links the right one to its bin/. The rest is never used.
+RUN npm install -g @opencode/cli@${OPENCODE_VERSION} @openai/codex@${CODEX_VERSION} @anthropic-ai/claude-code@${CLAUDE_VERSION} && npm cache clean --force \
+  && rm -r /usr/local/lib/node_modules/@opencode/cli/node_modules/@opencode
 ARG T3_VERSION
 RUN set -eu; \
   arch=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/'); f="t3-${T3_VERSION}-linux-${arch}.tar.gz"; \

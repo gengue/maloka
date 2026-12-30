@@ -122,7 +122,7 @@ func (p *Programs) Start(ctx context.Context, id int64) (string, error) {
 		env.failed = time.Now()
 		return "", err
 	}
-	env.ready = true
+	env.ready, env.started = true, time.Now()
 	env.inUse()()
 	return p.address(id), nil
 }
@@ -150,6 +150,27 @@ func (p *Programs) stop(ctx context.Context, id int64) error {
 	err := p.envs.own.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/stop?t=5", nil, nil)
 	if docker.Missing(err) {
 		return nil
+	}
+	return err
+}
+
+// providerChanged turns off the apps that use AI, which only learn at the start which model there is. The next visit starts them.
+func (p *Programs) providerChanged(ctx context.Context) error {
+	on, err := p.envs.running(ctx, p.envs.own, "app")
+	if err != nil {
+		return err
+	}
+	rows, err := p.q.Programs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if id := r.Program.ID; on[id] && mayHave(r.Program).AI {
+			env := p.of(id)
+			env.lock.Lock()
+			err = errors.Join(err, p.stop(ctx, id))
+			env.lock.Unlock()
+		}
 	}
 	return err
 }
@@ -270,7 +291,7 @@ func (p *Programs) create(ctx context.Context, row db.ProgramRow, version int32,
 	if err != nil {
 		return err
 	}
-	tag := strings.Join([]string{programLayout, p.Images[0], p.Runtime, strconv.Itoa(int(version)), m.Start, models[0], p.programPass(row)}, "|")
+	tag := strings.Join([]string{programLayout, p.Images[0], p.Runtime, strconv.Itoa(int(version)), m.Start, first(models), p.programPass(row)}, "|")
 	var found struct {
 		State  struct{ Running bool }
 		Config struct{ Labels map[string]string }
@@ -315,7 +336,7 @@ func (p *Programs) create(ctx context.Context, row db.ProgramRow, version int32,
 		"Image": p.Images[0], "Hostname": "app", "User": strconv.Itoa(envUser), "WorkingDir": "/app", "HostConfig": host,
 		"Entrypoint": []string{}, "Cmd": []string{"sh", "-c", "mkdir -p " + programData + ` && exec sh -c "$0"`, m.Start},
 		"Env": []string{"PORT=" + strconv.Itoa(programPort), "DATA_DIR=" + programData, "HOME=" + programHome, "TZ=" + p.TimeZone, "NODE_ENV=production",
-			"PLATFORM_URL=http://platform:8090", "PLATFORM_KEY=" + pass, "AI_MODEL=" + models[0],
+			"PLATFORM_URL=http://platform:8090", "PLATFORM_KEY=" + pass, "AI_MODEL=" + first(models),
 			"HTTP_PROXY=" + proxy, "HTTPS_PROXY=" + proxy, "http_proxy=" + proxy, "https_proxy=" + proxy,
 			"NO_PROXY=platform,localhost,127.0.0.1", "no_proxy=platform,localhost,127.0.0.1", "NODE_USE_ENV_PROXY=1"},
 		"Labels": map[string]string{p.Prefix: "app", p.Prefix + ".tag": tag},
@@ -409,6 +430,7 @@ func (p *Programs) Watch(ctx context.Context) {
 }
 
 func (p *Programs) sweep(ctx context.Context) error {
+	asked := time.Now()
 	on, err := p.envs.running(ctx, p.envs.own, "app")
 	if err != nil {
 		return err
@@ -432,6 +454,10 @@ func (p *Programs) sweep(ctx context.Context) error {
 		}
 		env := p.of(id)
 		if !env.lock.TryLock() { // it is starting, or changing
+			continue
+		}
+		if env.ready && env.started.After(asked) { // it came on after Docker said what was
+			env.lock.Unlock()
 			continue
 		}
 		env.ready = false

@@ -52,8 +52,9 @@ Files without a folder are in `apps/server`.
    cookie out and adds the token of that environment.
 4. `environments.go` turns the environment on if it is off. `capacity.go` makes room for it, `catalog_files.go` writes its skills, bots, instructions and
    settings, and `apps/environment/start.sh` hands over T3 Code's token.
-5. T3 Code gives the message to the harness of the chat. OpenCode calls the model at `http://platform:8090/api/v1`, with a pass in place of a key.
-6. `model.go` finds whose pass it is, checks the model, the spending limits and the space that the account's files take, and calls the provider with the real key.
+5. T3 Code gives the message to the harness of the chat. OpenCode calls the model at `http://platform:8090/api/v1`, with a pass in place of a key, in the language of the company's provider.
+6. `model.go` finds whose pass it is, checks the model, the spending limits and the space that the account's files take, and calls the provider with the real key. `provider.go`
+   knows who that is, and `native.go` what may be asked in the languages of OpenAI, Anthropic and Gemini.
 7. The answer streams back the same way. `model.go` writes down its cost, and T3 Code keeps the conversation in the environment's volume.
 
 What differs:
@@ -121,5 +122,8 @@ answered, so a backup can contain one that was waiting.
 - **The space of files is counted every 10 minutes.** Docker gives volumes no limit.
 - **Ids of messages from outside are derived from what sent them**, so a message that is sent again is not done twice.
 - **Questions of MCP servers (elicitation) are refused at once with OpenCode.** T3 Code does not show them, and the agent would wait for hours.
-- **A search in shared memory joins two orders**, by words (BM25) and by meaning (`qwen/qwen3-embedding-8b`). Without an answer from the provider it goes by words.
+- **A search in shared memory joins two orders**, by words (BM25) and by meaning, with a model of the provider (`meaningModels`). Without one, or without its answer, it goes by words.
+- **Assistants speak to OpenAI, Anthropic and Gemini in their own languages,** not in the form that all share. There, some lose the cache of what was said before, which costs several
+  times more, or cannot think while they use tools. Only the fields in `passedOn` go on, because everyone's calls have the same key: what one person left at the provider, such as a file or
+  a thread, would be within reach of all. Tools that run there are refused: they have prices of their own that Maloka does not count.
 - **OpenCode's own free models are off.** They are not among those the company allows, and may learn from what they read.

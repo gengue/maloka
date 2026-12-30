@@ -78,9 +78,10 @@ type environment struct {
 	open  int                // requests and connections in progress
 	leave context.CancelFunc // stops its move to another server
 	last  time.Time
-	// Only of an app: when it last failed to start.
-	failed time.Time
-	here   map[int64]map[*context.CancelFunc]bool // in a team space, how to close what each member has open
+	// Only of an app: when it last failed to start, and when it last came on.
+	failed  time.Time
+	started time.Time
+	here    map[int64]map[*context.CancelFunc]bool // in a team space, how to close what each member has open
 }
 
 func newEnvironments(c Config, q *db.Queries) *Environments {
@@ -263,7 +264,7 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 		return err
 	}
 	// Without programs that need a key, the tag stays as it was and nobody's environment is made again.
-	tag := strings.Join(append([]string{layoutTag, image, e.Runtime, strconv.Itoa(int(record.Generation)), models[0], size.limits()}, extra...), "|")
+	tag := strings.Join(append([]string{layoutTag, image, e.Runtime, strconv.Itoa(int(record.Generation)), first(models), size.limits()}, extra...), "|")
 	var found struct {
 		State  struct{ Running bool }
 		Config struct{ Labels map[string]string }
@@ -542,10 +543,21 @@ func (e *Environments) Again(ctx context.Context) error {
 	on, err := e.Running(ctx)
 	for id := range on {
 		if !e.of(id).stale.Swap(true) {
-			go e.look(context.WithoutCancel(ctx), id, e.Idle)
+			go e.lookAgain(context.WithoutCancel(ctx), id)
 		}
 	}
 	return err
+}
+
+// lookAgain has it start again now. If it cannot tell now, because it is just starting, it tries for a while: until then its agents
+// go by what they read before. After that, or if its agent works, the look of each minute does it.
+func (e *Environments) lookAgain(ctx context.Context, id int64) {
+	for range 6 {
+		if e.look(ctx, id, e.Idle) {
+			return
+		}
+		time.Sleep(5 * time.Second)
+	}
 }
 
 // Running lists who has an environment on.
@@ -658,37 +670,37 @@ func (env *environment) idleFor() time.Duration {
 }
 
 // look notes whether an environment has routines. If nothing is in progress, it turns it off when nobody has used it for
-// some time or when it has to start again.
-func (e *Environments) look(ctx context.Context, id int64, unused time.Duration) {
+// some time or when it has to start again. It says whether it could tell.
+func (e *Environments) look(ctx context.Context, id int64, unused time.Duration) (told bool) {
 	busy, routines, err := e.busy(ctx, id)
 	if err != nil {
 		// Better to leave it on than to cut work short.
 		log.Printf("environment %d: could not tell if it is busy: %v", id, err)
-		return
+		return false
 	}
 	if err := e.q.SetKeepOn(ctx, db.SetKeepOnParams{UserID: id, KeepOn: routines}); err != nil || busy {
-		return
+		return true
 	}
 	env := e.of(id)
 	if size, err := e.sizeOf(ctx, id); err == nil {
 		env.allowed.Store(int64(size.Files) << 30)
 	}
 	if env.screens.Load() > 0 {
-		return // what is open on the screen would be lost in front of them
+		return true // what is open on the screen would be lost in front of them
 	}
 	if !env.lock.TryLock() { // it is starting, or being copied: another time
-		return
+		return false
 	}
 	defer env.lock.Unlock()
 	again := env.stale.Load() && (routines || env.idleFor() == 0)
 	// Agents read their connectors only when they start. Whoever is there comes back by themself in a moment.
 	if !env.stale.Load() && (routines || env.idleFor() < unused) {
-		return
+		return true
 	}
 	env.ready = false
 	if err := e.stop(ctx, id); err != nil {
 		log.Printf("environment %d: %v", id, err)
-		return
+		return true
 	}
 	log.Printf("environment %d off", id)
 	if again {
@@ -698,6 +710,7 @@ func (e *Environments) look(ctx context.Context, id int64, unused time.Duration)
 			}
 		}()
 	}
+	return true
 }
 
 func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool, err error) {
@@ -709,7 +722,7 @@ func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool,
 	if err != nil {
 		return false, false, err
 	}
-	busy, tasks, waits, err := t3.Busy(ctx, address, token)
+	busy, tasks, waits, chats, err := t3.Busy(ctx, address, token)
 	if err != nil {
 		return false, false, err
 	}
@@ -725,8 +738,32 @@ func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool,
 			return false, false, err
 		}
 	}
+	if err := e.keepModels(ctx, id, address, token, tasks, chats); err != nil {
+		log.Printf("environment %d: models of its automations: %v", id, err)
+	}
 	if err := e.news(ctx, id, address, token, tasks, waits); err != nil {
 		log.Printf("environment %d: notices: %v", id, err)
 	}
 	return busy, slices.ContainsFunc(tasks, func(t t3.Task) bool { return t.Enabled }), nil
+}
+
+// keepModels gives the automations that the company pays for its first model when it does not have theirs any more. Nobody looks
+// at them while they run, so nobody would choose another one.
+func (e *Environments) keepModels(ctx context.Context, id int64, address, token string, tasks []t3.Task, chats map[string]t3.Model) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	models, err := e.modelsFor(ctx, id)
+	if err != nil || len(models) == 0 {
+		return err
+	}
+	gone := func(m t3.Model) bool {
+		return m.InstanceID == "opencode" && paidByCompany(m.Model) && !slices.Contains(models, m.Model)
+	}
+	for _, task := range tasks {
+		if gone(task.Model) || gone(chats[task.ThreadID]) {
+			err = errors.Join(err, t3.Change(ctx, address, token, task, models[0], gone))
+		}
+	}
+	return err
 }

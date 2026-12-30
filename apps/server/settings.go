@@ -70,16 +70,20 @@ func setting[T any](ctx context.Context, q *db.Queries, key string) (value T, er
 
 // AllModels are those the company allows, the default first.
 func (e *Environments) AllModels(ctx context.Context) ([]string, error) {
-	models, err := setting[[]string](ctx, e.q, "models")
-	if err == nil && len(models) == 0 {
-		models = e.Models
+	p, err := e.modelProvider(ctx, e.q)
+	if err != nil {
+		return nil, err
 	}
-	return models, err
+	return e.modelsOf(ctx, p.Kind)
 }
 
 // MoreModels are for other programs and for what assistants make, such as pictures. Nobody chats with them.
 func (e *Environments) MoreModels(ctx context.Context) ([]string, error) {
-	return setting[[]string](ctx, e.q, "more-models")
+	p, err := e.modelProvider(ctx, e.q)
+	if err != nil {
+		return nil, err
+	}
+	return e.moreModelsOf(ctx, p.Kind)
 }
 
 // moreKinds are what those models answer with. Only kinds with an address in modelCalls.
@@ -94,6 +98,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		Announcement *string
 		Company      *Company
 		Models       *[]string
+		Prices       map[string]customModel // of those that the company's own address adds
 		MoreModels   *[]string
 		Start        *Start
 		OwnComputers *bool              // people use their computers from their others
@@ -166,46 +171,50 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			return err
 		}
 	}
-	if in.Models != nil {
-		known, err := a.catalogue.list(ctx, a.OpenRouterURL)
+	if in.Models != nil || in.MoreModels != nil {
+		p, err := a.modelProvider(ctx, a.q)
+		if err != nil {
+			return err
+		}
+		if p.Kind == nobody {
+			return problem{http.StatusConflict, "Choose a provider first."}
+		}
+		known, err := a.offeredBy(ctx, p)
 		if err != nil {
 			log.Println("models:", err)
 			return problem{http.StatusBadGateway, "The model provider does not answer."}
 		}
-		if len(*in.Models) == 0 || len(*in.Models) > 50 {
-			return problem{http.StatusBadRequest, "Choose at least one model."}
-		}
-		for _, id := range *in.Models {
-			if !slices.ContainsFunc(known, func(m model) bool { return m.ID == id && m.gives("text") }) {
-				return problem{http.StatusBadRequest, "There is no model " + id + "."}
+		if in.Models != nil {
+			if err := checkModels(known, *in.Models); err != nil {
+				return err
+			}
+			if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+				q := a.q.WithTx(tx)
+				if p.Kind == custom {
+					if err := savePrices(ctx, q, known, *in.Models, in.Prices); err != nil {
+						return err
+					}
+				}
+				return save(q, modelsKey(p.Kind), *in.Models)
+			}); err != nil {
+				return err
+			}
+			if err := a.modelsChanged(ctx); err != nil {
+				return err
 			}
 		}
-		if err := save(a.q, "models", *in.Models); err != nil {
-			return err
-		}
-		if err := a.spread(ctx); err != nil {
-			return err
-		}
-		if err := a.envs.Again(ctx); err != nil {
-			return err
-		}
-	}
-	if in.MoreModels != nil {
-		known, err := a.catalogue.list(ctx, a.OpenRouterURL)
-		if err != nil {
-			log.Println("models:", err)
-			return problem{http.StatusBadGateway, "The model provider does not answer."}
-		}
-		if len(*in.MoreModels) > 50 {
-			return problem{http.StatusBadRequest, "Up to 50 models."}
-		}
-		for _, id := range *in.MoreModels {
-			if !slices.ContainsFunc(known, func(m model) bool { return m.ID == id && m.gives(moreKinds...) }) {
-				return problem{http.StatusBadRequest, "There is no model " + id + "."}
+		if in.MoreModels != nil {
+			if len(*in.MoreModels) > 50 {
+				return problem{http.StatusBadRequest, "Up to 50 models."}
 			}
-		}
-		if err := save(a.q, "more-models", *in.MoreModels); err != nil {
-			return err
+			for _, id := range *in.MoreModels {
+				if !hasModel(known, id, moreKinds...) {
+					return problem{http.StatusBadRequest, "There is no model " + id + "."}
+				}
+			}
+			if err := save(a.q, "more-"+modelsKey(p.Kind), *in.MoreModels); err != nil {
+				return err
+			}
 		}
 	}
 	if in.Start != nil {
@@ -273,54 +282,65 @@ func (a *App) settings(w http.ResponseWriter, r *http.Request, _ db.User) error 
 
 // offeredModels is what the provider has, for administrators to choose from.
 func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) error {
-	known, err := a.catalogue.list(r.Context(), a.OpenRouterURL)
+	ctx := r.Context()
+	p, err := a.modelProvider(ctx, a.q)
+	if err != nil {
+		return err
+	}
+	silent := false // the page opens all the same, or nobody could choose another provider
+	known, err := a.offeredBy(ctx, p)
 	if err != nil {
 		log.Println("models:", err)
-		return problem{http.StatusBadGateway, "The model provider does not answer."}
+		silent = true
 	}
-	chosen, err := a.envs.AllModels(r.Context())
+	chosen, err := a.envs.modelsOf(ctx, p.Kind)
 	if err != nil {
 		return err
 	}
-	more, err := a.envs.MoreModels(r.Context())
+	more, err := a.envs.moreModelsOf(ctx, p.Kind)
 	if err != nil {
 		return err
 	}
-	names, err := setting[map[string]string](r.Context(), a.q, "model-names")
+	names, err := setting[map[string]string](ctx, a.q, "model-names")
 	if err != nil {
 		return err
 	}
 	if names == nil {
 		names = map[string]string{}
 	}
-	start, err := setting[Start](r.Context(), a.q, "start")
+	prices, err := setting[map[string]customModel](ctx, a.q, "prices")
 	if err != nil {
 		return err
 	}
-	type offer struct {
-		ID     string  `json:"id"`
-		Name   string  `json:"name"`
-		Input  float64 `json:"input"` // USD for a million tokens
-		Output float64 `json:"output"`
+	start, err := setting[Start](ctx, a.q, "start")
+	if err != nil {
+		return err
 	}
 	type otherOffer struct {
 		ID    string   `json:"id"`
 		Name  string   `json:"name"`
 		Gives []string `json:"gives"`
 	}
-	out, others := []offer{}, []otherOffer{}
+	others := []otherOffer{}
 	for _, m := range known {
 		if m.gives(moreKinds...) || slices.Contains(more, m.ID) {
 			others = append(others, otherOffer{m.ID, m.Name, m.About.Outputs})
 		}
-		// An agent needs a model that can use tools.
-		if !slices.Contains(m.Parameters, "tools") && !slices.Contains(chosen, m.ID) {
-			continue
-		}
-		input, output := m.prices()
-		out = append(out, offer{m.ID, m.Name, input * 1e6, output * 1e6})
 	}
-	slices.SortFunc(out, func(x, y offer) int { return strings.Compare(x.Name, y.Name) })
 	slices.SortFunc(others, func(x, y otherOffer) int { return strings.Compare(x.Name, y.Name) })
-	return reply(w, map[string]any{"offered": out, "chosen": chosen, "others": others, "more": append([]string{}, more...), "names": names, "start": start})
+	address := ""
+	if p.Kind == custom {
+		address = p.URL
+	}
+	return reply(w, map[string]any{"offered": offersFor(p.Kind, known, chosen, prices), "chosen": append([]string{}, chosen...), "others": others, "more": append([]string{}, more...),
+		"names": names, "start": start, "silent": silent, "prefix": p.prefix(),
+		"provider": map[string]any{"kind": p.Kind, "url": address, "key": p.key != "", "openRouterKey": a.OpenRouterKey != ""}})
+}
+
+// first is the default one, or nothing.
+func first(models []string) string {
+	if len(models) == 0 {
+		return ""
+	}
+	return models[0]
 }

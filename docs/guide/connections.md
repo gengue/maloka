@@ -26,7 +26,7 @@ Connections made in a [team space](teams.md) belong to the space. Everyone who c
 
 ## Your own Claude or ChatGPT subscription
 
-In **Settings**, **AI accounts**, you can sign in with your own subscription and then choose its models in a chat.
+In **Settings**, **AI accounts**, you can sign in with your own subscription and then choose its models in a chat. If your company has no models of its own, you need this to chat: the first screen has **Connect your AI account**.
 
 - **Claude**: the sign-in ends with a code. Copy it and paste it in Maloka.
 - **ChatGPT**: the last page may not load. Copy its address and paste it in Maloka.
