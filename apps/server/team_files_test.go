@@ -3,19 +3,24 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"platform/db"
 	"platform/internal/docker"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // asker does what a browser does, as someone who signed in.
@@ -189,6 +194,93 @@ func TestTeamFiles(t *testing.T) {
 		t.Error("someone who left still has them:", err)
 	}
 	do(bruno, 404, "GET", at+"notes/j%C3%BAlio%20&%20co.md", "")
+}
+
+// oldTeamFiles adds versions as if they had ended some days ago. Less than none is one in use.
+func oldTeamFiles(t *testing.T, a *App, author int64) func(team int64, path string, days int) int64 {
+	now := time.Now()
+	return func(team int64, path string, days int) (id int64) {
+		t.Helper()
+		var ended *time.Time
+		if days >= 0 {
+			at := now.Add(-time.Duration(days) * 24 * time.Hour)
+			ended = &at
+		}
+		if err := a.pool.QueryRow(context.Background(), "insert into team_files (group_id, path, content, size, author_id, ended_at) values ($1, $2, '', 0, $3, $4) returning id",
+			team, path, author, ended).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+}
+
+func TestForgetTeamFiles(t *testing.T) {
+	a, _, person := withEngine(t)
+	ctx, add := context.Background(), oldTeamFiles(t, a, person("ana").ID)
+	one, err := a.q.CreateGroup(ctx, "Forget one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := a.q.CreateGroup(ctx, "Forget two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add(one.ID, "plan", 2)
+	add(one.ID, "plan", 1) // ended at the same moment as the next one, which was added later
+	want := []int64{add(one.ID, "plan", 1), add(one.ID, "plan", -1), add(two.ID, "plan", 3), add(one.ID, "recent", 29)}
+	add(one.ID, "long ago", 31)
+	if err := a.q.ForgetTeamFiles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := a.pool.Query(ctx, "select id from team_files order by id")
+	if got, err := pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil || !slices.Equal(got, want) {
+		t.Error(err, "left:", got, "instead of:", want)
+	}
+}
+
+// Someone brings a file back while a cleanup that already chose it waits for them: it stays, also if it is deleted again.
+func TestForgetTeamFilesWaitsForWhoRestores(t *testing.T) {
+	a, _, person := withEngine(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	add := oldTeamFiles(t, a, person("ana").ID)
+	for _, again := range []bool{false, true} {
+		team, err := a.q.CreateGroup(ctx, fmt.Sprint("Forget and restore ", again))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := add(team.ID, "plan", 31)
+		tx, err := a.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(context.Background())
+		if err := a.q.WithTx(tx).BringTeamFileBack(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if again {
+			if _, err := tx.Exec(ctx, "update team_files set ended_at = now() where id = $1", id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		forgot := make(chan error, 1)
+		go func() { forgot <- a.q.ForgetTeamFiles(ctx) }()
+		for waits := false; !waits; time.Sleep(10 * time.Millisecond) {
+			if err := a.pool.QueryRow(ctx, "select exists (select 1 from pg_stat_activity where $1::int = any(pg_blocking_pids(pid)))", tx.Conn().PgConn().PID()).Scan(&waits); err != nil {
+				t.Fatal("the cleanup never waited:", err)
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-forgot; err != nil {
+			t.Fatal(err)
+		}
+		var there bool
+		if err := a.pool.QueryRow(ctx, "select exists (select 1 from team_files where id = $1)", id).Scan(&there); err != nil || !there {
+			t.Error("a file that was brought back is gone, deleted again:", again, err)
+		}
+	}
 }
 
 func TestTeamFolders(t *testing.T) {
