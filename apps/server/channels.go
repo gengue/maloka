@@ -273,7 +273,7 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 			return err
 		}
 		// What its assistant gets, which is less than what an administrator may open.
-		seen, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: account.ID})
+		seen, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: account.ID, Brief: true})
 		if err != nil {
 			return err
 		}
@@ -365,7 +365,7 @@ var services = map[string]string{"google": "Google Chat", "clickup": "ClickUp", 
 
 // ask puts a question to an account's assistant, with the models the account may use.
 func (a *App) ask(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) {
-	models, err := a.modelsFor(ctx, account.ID)
+	models, err := a.envs.modelsFor(ctx, account.ID)
 	if err != nil {
 		return "", err
 	}

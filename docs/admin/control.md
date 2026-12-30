@@ -17,7 +17,7 @@ Set the most that can be spent in a month under **Monthly limits**:
 All limits that apply to someone count, and the first one reached stops their assistant until the next month. Empty means no limit, and 0 means nothing can be spent. Raising a limit works at once.
 To see who is about to stop, show **Close to their limit** in **Admin**, **People**: it lists those at 80% or more.
 
-Requests already in progress finish, so spending can go slightly over a limit. People's [own subscriptions](../guide/privacy-and-limits.md#spending-limit) are not counted here.
+Requests already in progress finish, so spending can go slightly over a limit. People's [own subscriptions](../guide/privacy-and-limits.md#spending-limit) are not counted here. Prices come from the [provider](tools.md#model-provider): only OpenRouter says what each call cost, and for the others Maloka works it out.
 
 ## Apps
 

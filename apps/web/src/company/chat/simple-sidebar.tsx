@@ -4,6 +4,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { resolveOlderSettledScopes } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -59,6 +60,7 @@ import {
   WORKING,
 } from "./main-chat";
 import { usePlace } from "./place";
+import { CONNECT_AI, useOwnModel } from "./own-model";
 import { UpdateButton } from "./update-button";
 import { me } from "../shared/me";
 import { chatTitle } from "../files/sharing";
@@ -80,6 +82,7 @@ export function SimpleSidebar() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const pathname = useLocation({ select: (location) => location.pathname });
   const inSettings = useInSettings();
+  const environmentId = usePrimaryEnvironmentId();
   const newChat = useNewChat();
   useSettling();
   const all = useChats().toSorted((a, b) => lastUse(b) - lastUse(a));
@@ -159,7 +162,9 @@ export function SimpleSidebar() {
           <>
             <SidebarGroup className="shrink-0">
               <SidebarMenu>
-                <Main pathname={pathname} />
+                {environmentId === null ? null : (
+                  <Main pathname={pathname} environmentId={environmentId} />
+                )}
                 {bots.map((one) => (
                   <Bot key={one.bot.id} {...one} pathname={pathname} />
                 ))}
@@ -545,17 +550,20 @@ function Rename({ thread, onEnd }: { thread: EnvironmentThreadShell; onEnd: () =
 }
 
 /** The chat that gives work to bots. */
-function Main({ pathname }: { pathname: string }) {
+function Main({ pathname, environmentId }: { pathname: string; environmentId: EnvironmentId }) {
   const navigate = useNavigate();
-  const environmentId = usePrimaryEnvironmentId();
+  const own = useOwnModel(environmentId);
   const threads = useVisibleThreadShells().filter((thread) => thread.archivedAt === null);
   const opening = useRef(false);
   const main = threads.find((thread) => isMain(thread.id));
   const open = async () => {
-    if (environmentId === null || opening.current) return;
+    if (opening.current) return;
+    if (!main && !me.ai && own === null) return void navigate(CONNECT_AI);
     opening.current = true;
     try {
-      const id = main?.id ?? (await api<{ id: string }>("main", "POST")).id;
+      const id =
+        main?.id ??
+        (await api<{ id: string }>("main", "POST", me.ai ? undefined : { model: own })).id;
       await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId: id } });
     } catch (error) {
       failed(error);

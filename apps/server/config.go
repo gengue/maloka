@@ -20,10 +20,12 @@ type Config struct {
 	Runtime                              string   // "runsc" for gVisor, empty for Docker's default
 	Prefix                               string   // names of everything created in Docker
 	SharedVolume, SharedDir              string
-	Models                               []string // allowed models; the first is the default
+	Models                               []string // allowed models with OpenRouter, until an administrator changes them; the first is the default
 	Secret, OpenRouterKey, OpenRouterURL string
 	GoogleURL, GoogleChatURL, ClickUpURL string        // other addresses only for tests
 	SlackURL, GmailURL                   string        // the same
+	OpenAIURL, AnthropicURL, GeminiURL   string        // and these
+	ModelsDevURL                         string        // where the prices of their models are
 	Idle                                 time.Duration // after which an environment is turned off even with memory to spare
 	FreeMemory                           int           // % of the server's memory to keep free, turning off what nobody uses
 	Normal                               Size          // until an administrator changes it
@@ -67,9 +69,11 @@ func loadConfig() Config {
 		Owners: list(strings.ToLower(os.Getenv("OWNER_EMAILS"))),
 		Images: list(get("ENVIRONMENT_IMAGES", "")), Runtime: os.Getenv("ENVIRONMENT_RUNTIME"),
 		Prefix: get("PREFIX", "workspace"), SharedVolume: get("SHARED_VOLUME", ""), SharedDir: get("SHARED_DIR", "/shared"),
-		Models: list(get("MODELS", "")), Secret: get("APP_SECRET", ""), OpenRouterKey: get("OPENROUTER_API_KEY", ""),
+		Models: list(os.Getenv("MODELS")), Secret: get("APP_SECRET", ""), OpenRouterKey: os.Getenv("OPENROUTER_API_KEY"),
 		OpenRouterURL: get("OPENROUTER_URL", "https://openrouter.ai"),
-		GoogleURL:     get("GOOGLE_URL", "https://accounts.google.com"), GoogleChatURL: get("GOOGLE_CHAT_URL", "https://chat.googleapis.com"),
+		OpenAIURL:     get("OPENAI_URL", "https://api.openai.com"), AnthropicURL: get("ANTHROPIC_URL", "https://api.anthropic.com"),
+		GeminiURL: get("GEMINI_URL", "https://generativelanguage.googleapis.com"), ModelsDevURL: get("MODELS_DEV_URL", "https://models.dev"),
+		GoogleURL: get("GOOGLE_URL", "https://accounts.google.com"), GoogleChatURL: get("GOOGLE_CHAT_URL", "https://chat.googleapis.com"),
 		GmailURL:   get("GMAIL_URL", "https://gmail.googleapis.com"),
 		ClickUpURL: get("CLICKUP_URL", "https://api.clickup.com"), SlackURL: get("SLACK_URL", "https://slack.com"),
 		Idle:    time.Duration(number("IDLE_MINUTES", "600", 1, 10_000)) * time.Minute,

@@ -125,13 +125,13 @@ func TestSpending(t *testing.T) {
 	sql("truncate usage")
 	sql("insert into spend_limits (kind, ref_id, period, usd) values ('user', $1, 'day', 0.2)", user.ID)
 	var into json.RawMessage
-	if err := a.askProvider(ctx, user, "embeddings", "m/one", map[string]any{}, &into); err != nil {
+	if err := a.askProvider(ctx, a.providerOf(openRouter, "", ""), user, "embeddings", "m/one", map[string]any{}, &into); err != nil {
 		t.Fatal(err)
 	}
 	for range 40 {
 		wait.Go(func() {
 			var into json.RawMessage
-			a.askProvider(ctx, user, "embeddings", "m/one", map[string]any{}, &into)
+			a.askProvider(ctx, a.providerOf(openRouter, "", ""), user, "embeddings", "m/one", map[string]any{}, &into)
 		})
 	}
 	wait.Wait()
@@ -144,8 +144,12 @@ func TestDatabaseWithoutJIT(t *testing.T) {
 	if sim == "" {
 		t.Skip("needs INTEG_DB and INTEG_SIM")
 	}
+	pool := newApp(t.Context(), t.TempDir()).pool
+	if most := pool.Config().MaxConns; most < 20 {
+		t.Errorf("the pool stops at %d connections", most)
+	}
 	var jit string
-	if err := newApp(t.Context(), t.TempDir()).pool.QueryRow(t.Context(), "show jit").Scan(&jit); err != nil || jit != "off" {
+	if err := pool.QueryRow(t.Context(), "show jit").Scan(&jit); err != nil || jit != "off" {
 		t.Errorf("jit is %q: %v", jit, err)
 	}
 }

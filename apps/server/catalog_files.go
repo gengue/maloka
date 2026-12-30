@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"platform/db"
 
@@ -73,7 +74,11 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 				"description": "Only when the person names it. " + i.Description}, "For the rest of this conversation you are "+cmp.Or(i.Title, i.Slug)+".\n\n"+body)
 		}
 	}
-	models, err := e.AllModels(ctx)
+	provider, err := e.modelProvider(ctx, e.q)
+	if err != nil {
+		return err
+	}
+	models, err := e.modelsOf(ctx, provider.Kind)
 	if err != nil {
 		return err
 	}
@@ -98,19 +103,15 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 		return err
 	}
 	texts = append(texts, memoryRules(teams), pageRules)
-	// Whoever cannot use the company's default starts with the first of theirs.
-	theirs := allowedTo(teams, models)
-	if len(theirs) > 0 {
-		models = theirs
-	}
-	given, err := setting[map[string]string](ctx, e.q, "model-names")
+	models = allowedTo(teams, models) // the first is what they start with
+	names, err := setting[map[string]string](ctx, e.q, "model-names")
 	if err != nil {
 		return err
 	}
-	names := map[string]any{} // OpenCode adds any model it finds here, so only those the person can use
-	for _, id := range theirs {
-		if given[id] != "" {
-			names[id] = map[string]string{"name": given[id]}
+	var sizes map[string]customModel
+	if provider.Kind == custom {
+		if sizes, err = setting[map[string]customModel](ctx, e.q, "prices"); err != nil {
+			return err
 		}
 	}
 	_, screen, err := e.imageOf(ctx, user)
@@ -146,19 +147,26 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 	}
 	files["claude-mcp.json"] = encode(map[string]any{"mcpServers": claude})
 	files["codex.toml"] = []byte("developer_instructions = " + string(encode(rules)) + codexRules + codex)
-	files["opencode.json"] = encode(map[string]any{
+	settings := map[string]any{
 		"$schema": "https://opencode.ai/config.json", "autoupdate": false,
 		"disabled_providers": []string{"opencode"}, // its free models are not among those the company allows, and may learn from what they read
-		"model":              "openrouter/" + models[0], "instructions": []string{"/catalog/RULES.md", memoryFile},
-		"mcp":       map[string]any{"servers": opencode},
-		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]string{"baseURL": ourAddress + "/api/v1"}, "models": names}},
-	})
+		"instructions":       []string{"/catalog/RULES.md", memoryFile},
+		"mcp":                map[string]any{"servers": opencode},
+	}
+	if provider.Kind != openRouter { // the variable with the pass has its name, so OpenCode would offer all it has
+		settings["disabled_providers"] = []string{"opencode", "openrouter"}
+	}
+	if len(models) > 0 {
+		settings["model"] = provider.prefix() + models[0]
+		settings["providers"] = provider.opencode(models, names, sizes)
+	}
+	files["opencode.json"] = encode(settings)
 	files["environment"] = []byte(strings.Join(cliEnv(connectors), "\n")) // what it was started with, or will be
 	start, err := setting[Start](ctx, e.q, "start")
 	if err != nil {
 		return err
 	}
-	files["t3/policy.json"] = encode(e.policy(models[0], start))
+	files["t3/policy.json"] = encode(e.policy(first(provider.named(models)), start))
 
 	root := e.shared(id, "catalog")
 	keep := maps.Clone(files)
@@ -185,13 +193,14 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
 			continue
 		}
 		if err == nil && (name == "opencode.json" || name == "environment") && !env.stale.Swap(true) {
-			go e.look(context.WithoutCancel(ctx), id, e.Idle)
+			go e.lookAgain(context.WithoutCancel(ctx), id)
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
 		write := func() error { return os.WriteFile(path, content, 0o644) }
-		if strings.HasPrefix(name, "bin/") { // may be starting right now
+		// May be starting right now. And OpenCode, if it reads half of its settings, offers what it finds by itself.
+		if strings.HasPrefix(name, "bin/") || name == "opencode.json" {
 			write = func() error { return writeWhole(path, content) }
 		}
 		if err := write(); err != nil {
@@ -247,24 +256,25 @@ type Start struct {
 	Model   string `json:"model"`
 }
 
-// policy is T3 Code's own administrator policy.
+// policy is T3 Code's own administrator policy. Without a model of the company's, T3 Code goes by the accounts that the person has.
 func (e *Environments) policy(model string, start Start) map[string]any {
-	company := map[string]any{"instanceId": "opencode", "model": "openrouter/" + model}
-	first := company
-	if start.Harness != "" {
-		first = map[string]any{"instanceId": start.Harness, "model": start.Model}
-	}
 	setting := func(value any, locked bool) map[string]any { return map[string]any{"value": value, "locked": locked} }
+	settings := map[string]any{
+		"providerInstances.opencode": setting(map[string]any{"driver": "opencode", "enabled": model != "", "config": map[string]any{}}, true),
+	}
+	if model != "" {
+		company := map[string]any{"instanceId": "opencode", "model": model}
+		settings["defaultModelSelection"] = setting(company, false)
+		settings["fallbackModelSelection"] = setting(company, false) // for whoever has no account there, or has used it up
+		settings["textGenerationModelSelection.instanceId"] = setting("opencode", false)
+		settings["textGenerationModelSelection.model"] = setting(model, false)
+		settings["textGenerationModelSelection.options"] = setting([]any{}, false)
+	}
+	if start.Harness != "" {
+		settings["defaultModelSelection"] = setting(map[string]any{"instanceId": start.Harness, "model": start.Model}, false)
+	}
 	return map[string]any{
-		"schemaVersion": 1, "organization": e.Product,
-		"settings": map[string]any{
-			"providerInstances.opencode":              setting(map[string]any{"driver": "opencode", "enabled": true, "config": map[string]any{}}, true),
-			"defaultModelSelection":                   setting(first, false),
-			"fallbackModelSelection":                  setting(company, false), // for whoever has no account there, or has used it up
-			"textGenerationModelSelection.instanceId": setting("opencode", false),
-			"textGenerationModelSelection.model":      setting("openrouter/"+model, false),
-			"textGenerationModelSelection.options":    setting([]any{}, false),
-		},
+		"schemaVersion": 1, "organization": e.Product, "settings": settings,
 		"limits": map[string]any{
 			"connect": false, "telemetry": false, "webhookTasks": false, "previewTunnel": false, "linkedEnvironments": false,
 			"updates": map[string]string{"mode": "off"},
@@ -272,16 +282,30 @@ func (e *Environments) policy(model string, start Start) map[string]any {
 	}
 }
 
-// spread rewrites everyone's catalog, also when one fails. Environments that are off get theirs when they start.
-func (a *App) spread(ctx context.Context) error {
+// spread rewrites the catalogs of these people, also when one fails. Without ids, everyone's.
+// Environments that are off get theirs when they start.
+func (a *App) spread(ctx context.Context, only ...int64) error {
 	on, err := a.envs.Running(ctx)
 	if err != nil {
 		return err
 	}
+	turn := make(chan struct{}, 4) // few, because the database may have only 20 connections and others need them too
+	var wait sync.WaitGroup
+	var mu sync.Mutex // held while adding to err
 	for id := range on {
-		if failed := a.envs.WriteCatalog(ctx, id); failed != nil {
-			err = errors.Join(err, fmt.Errorf("environment %d: %w", id, failed))
+		if len(only) > 0 && !slices.Contains(only, id) {
+			continue
 		}
+		wait.Go(func() {
+			turn <- struct{}{}
+			defer func() { <-turn }()
+			if failed := a.envs.WriteCatalog(ctx, id); failed != nil {
+				mu.Lock()
+				defer mu.Unlock()
+				err = errors.Join(err, fmt.Errorf("environment %d: %w", id, failed))
+			}
+		})
 	}
+	wait.Wait()
 	return err
 }

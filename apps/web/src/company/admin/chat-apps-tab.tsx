@@ -7,6 +7,7 @@ import { Switch } from "../../components/ui/switch";
 import { api, type Catalog, type Channel } from "../shared/api";
 import { Look } from "../shared/look";
 import { me } from "../shared/me";
+import { NoModel } from "./provider";
 import {
   Choice,
   copy,
@@ -35,10 +36,11 @@ export function ChatAppsTab() {
   return (
     <>
       <div className="flex">
-        <Button size="sm" onClick={() => setAdding(true)}>
+        <Button size="sm" disabled={!me.ai} onClick={() => setAdding(true)}>
           Connect
         </Button>
       </div>
+      {me.ai ? null : <NoModel />}
       {channels.length === 0 ? (
         <Empty icon={MessagesSquareIcon} title="Nothing here yet">
           Connect one, and people can ask without opening this page.

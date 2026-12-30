@@ -741,13 +741,10 @@ func TestAnAppThatCrashesWaits(t *testing.T) {
 	if err := a.q.AddPageFile(ctx, db.AddPageFileParams{ShareID: "s", Version: 1, Path: "app.tar.gz", Content: packedApp("x")}); err != nil {
 		t.Fatal(err)
 	}
-	starts, running := make(chan bool, 10), false
+	starts := make(chan bool, 10)
 	a.envs.own.docker.HTTP.Transport = transport(func(r *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(r.URL.Path, "-app-1/start") {
 			starts <- true
-		}
-		if running && strings.HasSuffix(r.URL.Path, "-app-1/json") {
-			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"State": {"Running": true}}`))}, nil
 		}
 		return e.RoundTrip(r)
 	})
@@ -766,11 +763,6 @@ func TestAnAppThatCrashesWaits(t *testing.T) {
 			return false
 		}
 	}
-	// It started after the list was made, which does not have it.
-	if env.ready, running = true, true; started(300*time.Millisecond) || env.tries != 0 || !env.ready {
-		t.Error("one that is on counts as crashed:", env.tries, env.ready)
-	}
-	running = false
 	for i, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute, 5 * time.Minute} {
 		env.ready, env.failed = true, time.Time{} // it started, and its container is off
 		if started(300 * time.Millisecond) {
@@ -803,6 +795,61 @@ func TestAnAppThatCrashesWaits(t *testing.T) {
 	if a.programs.stop(ctx, 1); !started(5 * time.Second) {
 		t.Error("it waits after it was turned off")
 	}
+}
+
+// What Docker said before an app came on does not turn it off, and one that went down starts again.
+func TestAnAppThatJustStartedIsLeftAlone(t *testing.T) {
+	a, e, person := withEngine(t)
+	ctx, ana := context.Background(), person("ana")
+	for _, one := range []string{
+		"insert into shares (id, account_id, author_id, kind, source, title, content, access, people, version, last) values ('s', $1, $1, 'app', 'votes', 'Votes', '', 'private', '{}', 1, 1)",
+		`insert into programs (id, share_id, manifest, allowed) select 1, 's', m, m from (select '{"start": "x", "alwaysOn": true}'::jsonb m) m where $1 > 0`,
+	} {
+		if _, err := a.pool.Exec(ctx, one, ana.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.pool.Exec(ctx, "insert into share_files (share_id, version, path, content) values ('s', 1, 'app.tar.gz', $1)", packedApp("x")); err != nil {
+		t.Fatal(err)
+	}
+	starts := make(chan bool, 10)
+	var listed sync.Once
+	first := a.programs.of(1)
+	on := func() {
+		first.lock.Lock()
+		defer first.lock.Unlock()
+		first.ready, first.started = true, time.Now()
+	}
+	a.envs.own.docker.HTTP.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/containers/json") { // the engine says that nothing is on
+			listed.Do(on)
+		}
+		if strings.HasSuffix(r.URL.Path, "-app-1/start") {
+			starts <- true
+		}
+		return e.RoundTrip(r)
+	})
+	if err := a.programs.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.programs.Start(ctx, 1); err != nil || len(starts) != 0 || first.tries != 0 {
+		t.Fatal("one that had just started did so again, or counts as crashed:", len(starts), first.tries, err)
+	}
+	// Still not in the list the next time, so it went down. It starts again after its first wait.
+	if err := a.programs.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first.down = first.down.Add(-time.Minute)
+	if err := a.programs.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-starts:
+	case <-time.After(5 * time.Second):
+		t.Error("one that went down does not start again")
+	}
+	first.lock.Lock() // until it gave up
+	defer first.lock.Unlock()
 }
 
 // An environment on another server is only reached through that server's tunnel, which t3.Transport knows.
