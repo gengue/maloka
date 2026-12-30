@@ -149,22 +149,19 @@ function useImage(file: Entry["file"], read: Acts["read"]) {
     if (path === undefined || !place.current) return;
     let made: string | undefined;
     let over = false;
-    const watch = new IntersectionObserver(
-      (seen) => {
-        if (!seen.some((one) => one.isIntersecting)) return;
-        watch.disconnect();
-        // oxlint-disable-next-line react/exhaustive-effect-dependencies -- this function is new each time, and the image is read again only if it changed
-        read(path).then(
-          (blob) => {
-            if (over) return;
-            made = URL.createObjectURL(blob);
-            setSrc(made);
-          },
-          () => undefined, // the icon stays
-        );
-      },
-      { rootMargin: "200px" },
-    );
+    const watch = new IntersectionObserver((seen) => {
+      if (!seen.some((one) => one.isIntersecting)) return;
+      watch.disconnect();
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- this function is new each time, and the image is read again only if it changed
+      read(path).then(
+        (blob) => {
+          if (over) return;
+          made = URL.createObjectURL(blob);
+          setSrc(made);
+        },
+        () => undefined, // the icon stays
+      );
+    });
     watch.observe(place.current);
     return () => {
       over = true;
