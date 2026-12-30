@@ -16,7 +16,7 @@ own settings, your company's sign-in and HTTPS in front.
 - Use a server for Maloka alone. [Security](security.md) says why. If you tried the demo on it, remove the demo and its `.env` first.
 - Docker 28 or later, and Docker Compose 2.24.4 or later. x86-64 or arm64.
 - Memory: Maloka counts about 600 MB for each assistant that is on, and lets each use more while it works: 4 GB for a Normal one. When memory runs short it turns off the ones nobody uses.
-- Disk: 3.8 GB for the image of an assistant, and up to 20 GB for the files of each Normal assistant and 50 GB for those of a Power one ([sizes](../admin/people.md#sizes)).
+- Disk: 3.1 GB for the image of an assistant, and up to 20 GB for the files of each Normal assistant and 50 GB for those of a Power one ([sizes](../admin/people.md#sizes)).
 - The network `10.213.0.0/16` has to be free. If your network uses it, choose another `SUBNET` now.
 - `PREFIX` and `SUBNET` cannot change once people have signed in: their files and networks carry them.
 

@@ -1,4 +1,4 @@
-# One person's environment: the unmodified T3 Code release and the three harnesses. Nothing here is a fork.
+# One person's environment: the unmodified T3 Code release without its web files, and the three harnesses. Nothing here is a fork.
 FROM node:24-slim
 ARG OPENCODE_VERSION=2.6.7
 ARG CODEX_VERSION=0.180.0
@@ -12,11 +12,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 RUN npm install -g @opencode/cli@${OPENCODE_VERSION} @openai/codex@${CODEX_VERSION} @anthropic-ai/claude-code@${CLAUDE_VERSION} && npm cache clean --force \
   && rm -r /usr/local/lib/node_modules/@opencode/cli/node_modules/@opencode
 ARG T3_VERSION
+# Browsers get our web from the control plane, never T3 Code's own. Its index.html and .vite/manifest.json stay: it looks for them when it starts.
 RUN set -eu; \
   arch=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/'); f="t3-${T3_VERSION}-linux-${arch}.tar.gz"; \
   base="https://github.com/pingdotgg/t3code/releases/download/v${T3_VERSION}"; \
   cd /tmp; curl -fsSLO "$base/$f"; curl -fsSL "$base/SHA256SUMS" | grep -E "[ *]$f\$" | sha256sum -c -; \
-  mkdir -p /opt/t3; tar -xzf "$f" -C /opt/t3 --strip-components=1; rm "$f"; ln -s /opt/t3/t3 /usr/local/bin/t3
+  mkdir -p /opt/t3; tar -xzf "$f" -C /opt/t3 --strip-components=1 --exclude='*/client/assets'; rm "$f"; ln -s /opt/t3/t3 /usr/local/bin/t3
 # Pages mostly ask for these names, and without this they get the letters of a typewriter.
 COPY fonts.conf /etc/fonts/local.conf
 # The browser that T3 Code downloads for each person when it is first needed, once for everyone. Its own code says which one, and its hash.

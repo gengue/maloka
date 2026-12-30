@@ -42,6 +42,7 @@ check("the real key is not inside", !inside("ana", "env; cat /proc/1/environ").i
 check("the pass of one person is not accepted if changed", code("ana", "http://platform:8090/api/v1/models", "-H \"Authorization: Bearer $(echo $OPENROUTER_API_KEY | sed 's/^[0-9]*/" + id.bruno + "/')\"") === "401");
 check("the catalog cannot be changed from inside", inside("ana", "echo x >> /catalog/RULES.md").startsWith("exit"));
 check("a model outside the list is refused", code("ana", "http://platform:8090/api/v1/chat/completions", `-X POST -H "Authorization: Bearer $OPENROUTER_API_KEY" -d '{"model":"openai/gpt-x","messages":[]}'`) === "403");
+check("T3 Code's own web is left out, but not what it looks for when it starts", inside("ana", "test -s /opt/t3/client/index.html && test -s /opt/t3/client/.vite/manifest.json && test ! -e /opt/t3/client/assets && echo so") === "so", inside("ana", "ls -A /opt/t3/client"));
 
 // Catalog.
 const put = (who: Person, body) => who.api("catalog", "POST", body);
