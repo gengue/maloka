@@ -164,7 +164,16 @@ export type Offer = { id: string; name: string; input: number | null; output: nu
 export type OtherOffer = { id: string; name: string; gives: string[] };
 export type Schedule =
   | { type: "interval"; everyMs: number }
-  | { type: "fixed_time"; timeOfDay: string; weekdays?: number[] };
+  | {
+      type: "fixed_time";
+      timeOfDay: string;
+      /** Other times of the same day. */
+      more?: string[];
+      weekdays?: number[];
+      /** Once a month instead, on this day. 0 is the last one. */
+      monthDay?: number;
+    };
+export type FixedTime = Extract<Schedule, { type: "fixed_time" }>;
 export type Kind = "context" | "skill" | "routine" | "bot";
 export type Attached = { hash: string; size: number };
 export type Content = {
