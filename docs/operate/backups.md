@@ -35,7 +35,8 @@ connections in them are lost.
 - One copy is kept of each of the last 7 days, 4 weeks and 6 months.
 - When an owner deletes someone's data, the copies of their files go 30 to 37 days later. Anything else that is deleted stays in the monthly copies for up to
   six months. Both take longer if copies fail or are turned off, because old ones only go after a new one works.
-- Caches (`~/.cache`, and `~/.npm/_cacache` with what npm downloaded) and the earlier versions of apps' data are not copied.
+- Caches (`~/.cache`, and `~/.npm/_cacache` with what npm downloaded), the plugins that Codex downloads by itself (`~/.codex/.tmp/plugins`) and the earlier
+  versions of apps' data are not copied.
 
 ## With several servers
 
