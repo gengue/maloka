@@ -1,11 +1,10 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, ShapesIcon } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 
 import { Button } from "../../components/ui/button";
-import { Dialog, DialogPopup, DialogTitle } from "../../components/ui/dialog";
 import { Spinner } from "../../components/ui/spinner";
 import { assetEnvironment } from "../../state/assets";
 import { usePrimaryEnvironmentId } from "../../state/environments";
@@ -38,14 +37,11 @@ import {
   withoutSources,
 } from "./entries";
 import { type Acts, EntryCard, EntryRow } from "./entry-parts";
+import { FilePreview } from "./file-preview";
 import { projectFileResource, typed } from "./files";
 import { ChangeShare, SharedList } from "./shared-list";
 import { share } from "./sharing";
-
-const Preview = lazy(async () => {
-  const { AttachmentFilePreview } = await import("../../components/files/AttachmentFilePreview");
-  return { default: AttachmentFilePreview };
-});
+import { TeamFiles } from "./team-files";
 
 const PARTS = ["All", "Apps", "Pages", "Files", "Shared"] as const;
 type Part = (typeof PARTS)[number];
@@ -53,9 +49,11 @@ type Part = (typeof PARTS)[number];
 /** Everything an account has made or added: apps, pages, files, and what others shared with it. */
 export function LibraryPage() {
   const navigate = useNavigate();
-  const part = useLocation({
-    select: ({ hash }): Part => PARTS.find((one) => one.toLowerCase() === hash) ?? "All",
-  });
+  const hash = useLocation({ select: (here) => here.hash });
+  // The files of a team are at #files/<number>.
+  const [name, number] = hash.split("/");
+  const part: Part = PARTS.find((one) => one.toLowerCase() === name) ?? "All";
+  const team = part === "Files" ? me.groups.find(({ id }) => String(id) === number) : undefined;
   const go = (next: Part) =>
     void navigate({ to: "/library", hash: next === "All" ? "" : next.toLowerCase() });
   const [folder, setFolder] = useState("");
@@ -126,6 +124,30 @@ export function LibraryPage() {
   const waiting =
     shares === undefined || (library === undefined && part !== "Apps" && part !== "Pages");
 
+  const parts = (
+    <Tabs
+      value={part}
+      options={PARTS}
+      onChange={(next) => {
+        setFolder("");
+        go(next);
+      }}
+    />
+  );
+  const whose =
+    part === "Files" && me.groups.length > 0 ? (
+      <Tabs
+        value={String(team?.id ?? "me")}
+        options={["me", ...me.groups.map(({ id }) => String(id))]}
+        labels={{ me: "Me", ...Object.fromEntries(me.groups.map((one) => [one.id, one.name])) }}
+        onChange={(next) => {
+          setFolder("");
+          void navigate({ to: "/library", hash: next === "me" ? "files" : `files/${next}` });
+        }}
+      />
+    ) : null;
+  if (team) return <TeamFiles key={team.id} team={team} parts={parts} whose={whose} />;
+
   return (
     <Page
       title={part === "Files" && folder && !asked ? nameIn(folder) : "Library"}
@@ -146,20 +168,14 @@ export function LibraryPage() {
       }
     >
       <div className="flex flex-wrap items-center gap-3">
-        <Tabs
-          value={part}
-          options={PARTS}
-          onChange={(next) => {
-            setFolder("");
-            go(next);
-          }}
-        />
+        {parts}
         {part === "Shared" ? null : (
           <div className="flex min-w-48 flex-1">
             <Search label="Search" value={search} onChange={setSearch} />
           </div>
         )}
       </div>
+      {whose}
       {part === "Files" && folder && !asked ? (
         <Button
           size="sm"
@@ -211,26 +227,7 @@ export function LibraryPage() {
           }}
         />
       ) : null}
-      {shown ? (
-        <Dialog open onOpenChange={(open) => (open ? undefined : setShown(undefined))}>
-          <DialogPopup
-            className="h-[min(85dvh,52rem)] max-w-4xl overflow-hidden"
-            showCloseButton={false}
-          >
-            <DialogTitle className="sr-only">{shown.name}</DialogTitle>
-            <Suspense>
-              <Preview
-                name={shown.name}
-                mimeType={shown.file.type}
-                sizeBytes={shown.file.size}
-                file={shown.file}
-                origin="File"
-                onClose={() => setShown(undefined)}
-              />
-            </Suspense>
-          </DialogPopup>
-        </Dialog>
-      ) : null}
+      {shown ? <FilePreview {...shown} onClose={() => setShown(undefined)} /> : null}
     </Page>
   );
 }

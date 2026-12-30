@@ -40,11 +40,14 @@ const (
 
 // ---- What assistants are told ----
 
-// places are those that an account can save for, with the company last.
+// places are those that an account can save for, with the company last. A team that keeps what it decides in a repository has no
+// new notes: the same would be in two places, and one of them out of date.
 func places(teams []db.UserGroupsRow) []string {
 	names := []string{}
 	for _, t := range teams {
-		names = append(names, t.Name)
+		if t.Decisions == "" {
+			names = append(names, t.Name)
+		}
 	}
 	return append(names, wholeCompany)
 }
@@ -336,7 +339,9 @@ func cleanNote(text string) (string, error) {
 func (a *App) remember(ctx context.Context, account db.User, teams []db.UserGroupsRow, text, who string) (string, error) {
 	var group *int64
 	at := slices.IndexFunc(teams, func(t db.UserGroupsRow) bool { return t.Name == who }) // a team may be called like the company's choice, and then it is the team
-	if at >= 0 {
+	if at >= 0 && teams[at].Decisions != "" {
+		return "", problem{http.StatusConflict, who + " keeps this in its repository. Save it there, in " + repoFolder + "/" + repoPlace(teams[at].Decisions) + "."}
+	} else if at >= 0 {
 		group = &teams[at].ID
 	} else if who != wholeCompany {
 		return "", problem{http.StatusBadRequest, "Say who needs it: " + strings.Join(places(teams), ", ") + "."}
@@ -729,6 +734,10 @@ func (a *App) writeNote(w http.ResponseWriter, r *http.Request, user db.User) er
 			return err
 		}
 		in.GroupID, old = note.GroupID, []int64{note.ID}
+	} else if teams, err := a.q.UserGroups(ctx, user.ID); err != nil {
+		return err
+	} else if slices.ContainsFunc(teams, func(t db.UserGroupsRow) bool { return samePlace(&t.ID, in.GroupID) && t.Decisions != "" }) {
+		return problem{http.StatusConflict, "This team keeps what it decides in its repository."}
 	}
 	id, err := a.saveNote(ctx, user, in.GroupID, text, old, false)
 	if err != nil {

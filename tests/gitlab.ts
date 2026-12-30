@@ -1,4 +1,5 @@
-// Stand-in for a company's own GitLab, at https://git.example.test. It has one project, tides/tables, with the real git behind it.
+// Stand-in for a company's own GitLab, at https://git.example.test. It has the project tides/tables, with the real git behind it,
+// and the plain repository tides/charts.
 // It takes only the keys it gives when someone signs in.
 import https from "node:https";
 import { execFileSync, spawn } from "node:child_process";
@@ -20,6 +21,8 @@ writeFileSync("/tmp/first/skills/tide/SKILL.md", "---\nname: Tide\ndescription: 
 git("-C", "/tmp/first", "add", ".");
 git("-C", "/tmp/first", "-c", "user.name=Carla", "-c", "user.email=carla@example.test", "commit", "-qm", "First tables");
 git("-C", "/tmp/first", "push", "-q", "origin", "HEAD:main");
+git("clone", "-q", "--bare", at, "/tmp/repos/tides/charts.git");
+git("-C", "/tmp/repos/tides/charts.git", "config", "http.receivepack", "true");
 
 const keys = new Map(), requests: any[] = [];
 const project = {
@@ -35,7 +38,7 @@ https.createServer({ key: readFileSync("/tmp/keys/key.pem"), cert: readFileSync(
   const basic = kind === "Basic" ? Buffer.from(sent, "base64").toString() : "";
   const who = keys.get(basic ? basic.slice(basic.indexOf(":") + 1) : sent); // not PRIVATE-TOKEN: GitLab takes no sign-in there
 
-  if (path.startsWith("/tides/tables.git/")) {
+  if (/^\/tides\/(tables|charts)\.git\//.test(path)) {
     if (!who) return res.writeHead(401, { "www-authenticate": 'Basic realm="GitLab"' }).end();
     const cgi = spawn("git", ["http-backend"], { env: { ...process.env, GIT_PROJECT_ROOT: "/tmp/repos", GIT_HTTP_EXPORT_ALL: "1", REMOTE_USER: who, PATH_INFO: path, QUERY_STRING: url.search.slice(1), REQUEST_METHOD: req.method!,
       CONTENT_TYPE: req.headers["content-type"] ?? "", CONTENT_LENGTH: req.headers["content-length"] ?? "", HTTP_CONTENT_ENCODING: req.headers["content-encoding"] ?? "", GIT_PROTOCOL: req.headers["git-protocol"]?.toString() ?? "" } });
@@ -67,6 +70,7 @@ https.createServer({ key: readFileSync("/tmp/keys/key.pem"), cert: readFileSync(
   if (way === "GET user") return send(user);
   if (way === "GET version" || way === "GET metadata") return send({ version: "18.7.0", revision: "1" });
   if (way === "GET project") return send(project);
+  if (way === "GET projects") return send([project, { ...project, id: 8, name: "charts", path: "charts", path_with_namespace: "tides/charts", web_url: `${site}/tides/charts` }].filter((one) => one.path_with_namespace.includes(url.searchParams.get("search") ?? "")));
   if (way === "GET project/repository/archive.tar.gz") {
     return res.writeHead(200, { "content-type": "application/octet-stream" }).end(execFileSync("git", ["-C", at, "archive", "--format=tar.gz", "--prefix=tables-main/", url.searchParams.get("sha") ?? "main"]));
   }
