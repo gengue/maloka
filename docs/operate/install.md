@@ -66,6 +66,7 @@ Folders that Maloka has to read, such as `CONNECTIONS_DIR`, are also mounted her
 Maloka listens on `127.0.0.1:48180` and does not serve HTTPS. With [Caddy](https://caddyserver.com) installed on the same server:
 
     maloka.example.com {
+        encode zstd gzip
         reverse_proxy 127.0.0.1:48180
     }
 
@@ -75,6 +76,8 @@ Maloka listens on `127.0.0.1:48180` and does not serve HTTPS. With [Caddy](https
     }
 
 The second block uses a wildcard certificate that you provide. Caddy gets one by itself only with the module of your DNS provider.
+
+The `encode` line compresses what Maloka sends. If your installation is older, add that line, only to the first block.
 
 Another proxy has to:
 
