@@ -312,6 +312,9 @@ func (e *Environments) policy(model string, start Start) map[string]any {
 // spread rewrites the catalogs of these people, also when one fails. Without ids, everyone's.
 // Environments that are off get theirs when they start.
 func (a *App) spread(ctx context.Context, only ...int64) error {
+	for _, id := range only {
+		a.envs.of(id).behind.Store(true) // until it is written
+	}
 	on, err := a.envs.Running(ctx)
 	if err != nil {
 		return err
