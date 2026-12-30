@@ -36,6 +36,7 @@ import (
 	"platform/internal/docker"
 	"platform/internal/t3"
 
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 )
 
@@ -525,6 +526,7 @@ func TestChecks(t *testing.T) {
 	t.Run("25 a GitLab of the company's own", func(t *testing.T) { checkGitLab(t, a, ana, bruno) })
 	t.Run("26 a team that is deleted leaves its work", func(t *testing.T) { checkTeamLeaves(t, a, ana, bruno, person("carla", "member")) })
 	t.Run("26a who changes teams has their files at once", func(t *testing.T) { checkSpread(t, a, ana, bruno, person("carla", "member")) })
+	t.Run("26b many catalogs are written a few at a time", func(t *testing.T) { checkSpreadTogether(t, a) })
 	t.Run("27 something private is proposed to everyone", func(t *testing.T) {
 		checkProposePrivate(t, a, ana, bruno, person("carla", "member"), person("dora", "content"))
 	})
@@ -780,6 +782,52 @@ func checkSpread(t *testing.T, a *App, ana, bruno, carla *tester) {
 	ana.must(t, 204, "PATCH", fmt.Sprintf("/company/admin/people/%d", carla.id), map[string]any{"groups": []any{}, "disabled": false})
 	if !strings.Contains(files()["space/RULES.md"], "carla@example.test") {
 		t.Error("the space does not name who was let in again")
+	}
+}
+
+// Everyone's catalog is written up to four at a time, and those that fail are all told without keeping the others from theirs.
+func checkSpreadTogether(t *testing.T, a *App) {
+	ctx := context.Background()
+	before := a.envs.own.docker
+	defer func() { a.envs.own.docker = before }()
+	rows, _ := a.pool.Query(ctx, "insert into users (email, name) select 'together' || n || '@example.test', 'Together' from generate_series(1, 8) n returning id")
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.pool.Exec(ctx, "delete from users where id = any($1)", ids)
+	if _, err := a.pool.Exec(ctx, "insert into environments (user_id, screen) select unnest($1::bigint[]), true", ids); err != nil {
+		t.Fatal(err)
+	}
+	broken := []int64{900001, 900002, 900003} // nobody has these
+	list := []map[string]any{}
+	for _, id := range slices.Concat(ids, broken) {
+		list = append(list, map[string]any{"Names": []string{"/" + a.envs.name(id)}})
+	}
+	var now, most atomic.Int32
+	a.envs.own.docker = &docker.Client{HTTP: &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "/images/") { // each of them asks once for the image with a screen, in the middle of its write
+			n := now.Add(1)
+			defer now.Add(-1)
+			for old := most.Load(); n > old && !most.CompareAndSwap(old, n); old = most.Load() {
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(encode(list)))}, nil
+	})}}
+	err = a.spread(ctx)
+	for _, id := range broken {
+		if err == nil || strings.Count(err.Error(), fmt.Sprintf("environment %d: ", id)) != 1 {
+			t.Errorf("environment %d is not in the error once: %v", id, err)
+		}
+	}
+	for _, id := range ids {
+		if _, err := os.Stat(a.envs.shared(id, "catalog") + "/t3/policy.json"); err != nil {
+			t.Error("not written when it returned:", err)
+		}
+	}
+	if n := most.Load(); n < 2 || n > 4 {
+		t.Error("written at once:", n)
 	}
 }
 
