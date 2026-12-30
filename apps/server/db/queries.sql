@@ -1321,9 +1321,12 @@ update team_files set replaced_by = sqlc.arg(by)::bigint where id = $1;
 update team_files set ended_at = null, replaced_by = null where id = $1;
 
 -- name: ForgetTeamFiles :exec
--- Earlier versions of a file but the last, and what ended long ago.
-delete from team_files f where f.ended_at is not null and (f.ended_at < now() - interval '30 days'
-  or exists (select 1 from team_files later where later.group_id = f.group_id and later.path = f.path and later.ended_at is not null and (later.ended_at, later.id) > (f.ended_at, f.id)));
+-- Earlier versions of a file but the last, and what ended long ago. The first condition is looked at again after waiting for
+-- someone who brings one back, so it must stay outside.
+delete from team_files where ended_at is not null and id in (
+  select f.id from (select id, ended_at, row_number() over (partition by group_id, path order by ended_at desc, id desc) as nth
+    from team_files where ended_at is not null) f
+  where f.nth > 1 or f.ended_at < now() - interval '30 days');
 
 -- name: LiveTeamFiles :many
 select id from team_files where ended_at is null;
