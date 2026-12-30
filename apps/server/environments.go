@@ -45,6 +45,7 @@ type Environments struct {
 	folder      sync.Mutex    // held while writing the company folder
 	tools       sync.Mutex    // held while using the copies of uploaded programs
 	attached    sync.Mutex    // the same with the attachments of skills
+	changes     atomic.Int64  // how often everyone's catalogs had to change
 	authorities []byte        // that an environment trusts: the usual ones and our way out
 	news        func(ctx context.Context, id int64, address, token string, tasks []t3.Task, waits []t3.Waiting) error
 }
@@ -214,6 +215,7 @@ func (e *Environments) Start(ctx context.Context, id int64, reads bool) (address
 		return "", "", err
 	}
 	defer arrived()
+	changes := e.changes.Load()
 	if err := e.start(ctx, id); err != nil {
 		return "", "", err
 	}
@@ -225,6 +227,12 @@ func (e *Environments) Start(ctx context.Context, id int64, reads bool) (address
 		return "", "", errors.New("the environment gave no token for those who only read")
 	}
 	env.ready = true
+	// Whoever changed something meanwhile did not find it among those that are on.
+	if e.changes.Load() != changes {
+		if err := e.WriteCatalog(ctx, id); err != nil {
+			log.Printf("environment %d: %v", id, err) // the next look at all of them writes it
+		}
+	}
 	go e.syncRepos(context.WithoutCancel(ctx), id)
 	log.Printf("environment %d on in %d ms", id, time.Since(started).Milliseconds())
 	return address, pick(), nil

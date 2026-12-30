@@ -332,6 +332,7 @@ func (a *App) spread(ctx context.Context, only ...int64) error {
 	for _, id := range only {
 		a.envs.of(id).behind.Store(true) // until it is written
 	}
+	a.envs.changes.Add(1)
 	on, err := a.envs.Running(ctx)
 	if err != nil {
 		return err
