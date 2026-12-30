@@ -207,6 +207,8 @@ export type Item = Content & {
   given: boolean;
   /** What to show for a skill or an automation: its author's choice, or an automatic one. */
   icon: string;
+  /** What it is for, such as "Data". Empty until a model has chosen. */
+  topic: string;
   /** Someone who looks after what the company shares has seen this version. */
   verified: boolean;
   /** Who wrote this version, and when. */

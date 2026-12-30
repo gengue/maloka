@@ -219,7 +219,7 @@ with every as (
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
-select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
+select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, i.topic, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
   coalesce(r.description, '')::text as description, (case when sqlc.arg(brief)::bool then '' else coalesce(r.body, '') end)::text as body, (case when sqlc.arg(brief)::bool then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
   (case when sqlc.arg(brief)::bool then '{}' else coalesce(r.attached, '{}') end)::jsonb as attached,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
@@ -888,12 +888,12 @@ on conflict (item_id, user_id, group_id) do update set role = 'edit' where item_
 select not exists (select from catalog_revisions r where r.item_id = $1 and (r.state = 'published' or r.author_id <> $2));
 
 -- name: SetIcon :exec
-update catalog_items set icon = $2 where id = $1 and icon = '';
+update catalog_items set icon = $2, topic = $3 where id = $1;
 
 -- name: WithoutIcon :many
--- The skills and automations in use whose author chose no icon, and nobody else did.
+-- The skills and automations in use for which no icon or no topic was chosen yet.
 select i.id, r.title, r.description, r.author_id from catalog_items i join catalog_revisions r on r.id = i.current_revision
-where i.icon = '' and i.kind in ('skill', 'routine') and coalesce(r.settings->>'icon', '') = '' order by i.id limit 200;
+where (i.topic = '' or i.icon = '' and coalesce(r.settings->>'icon', '') = '') and i.kind in ('skill', 'routine') order by i.id;
 
 -- name: LoseItem :exec
 -- Whoever may no longer see it no longer has it.

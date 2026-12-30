@@ -1,7 +1,7 @@
 // The marketplace in a real browser (Chrome has to be installed): icons, what is verified, who publishes, and what everyone has.
 // With OUT, screenshots go there.
 import { chromium, type Page } from "playwright-core";
-import { APP, check, login, pageFor, shot, sql } from "./client.ts";
+import { APP, check, login, pageFor, shot, sql, until } from "./client.ts";
 
 const out = process.env.OUT;
 const browser = await chromium.launch({ channel: "chrome" });
@@ -132,6 +132,27 @@ await shot(carla.page, "8-for-everyone");
 await ana.page.getByRole("button", { name: "No longer for everyone: Pull request notes" }).click();
 await ana.page.getByRole("button", { name: "No longer for everyone: Pull request notes" }).waitFor({ state: "detached" });
 check("and no longer", !(await item(carla, "Pull request notes")).mine);
+
+// Many skills can be browsed by topic. A model would have chosen them.
+await ana.page.goto(`${APP}/skills#skills`);
+await ana.page.getByRole("button", { name: "Invoice check", exact: true }).waitFor();
+const topics = ana.page.getByRole("group", { name: "Topics" });
+check("a few skills need no topics", (await topics.count()) === 0);
+sql(`with i as (insert into catalog_items (kind, slug, topic) select 'skill', 'tide-' || n, (array['Data', 'Customers', ''])[n % 3 + 1] from generate_series(1, 27) n returning id, slug),
+  r as (insert into catalog_revisions (item_id, title, description, body, author_id, state) select id, 'Tide ' || slug, 'About tides', 'x', (select min(id) from users), 'published' from i returning id, item_id)
+  select count(*) from r`);
+sql("update catalog_items i set current_revision = r.id from catalog_revisions r where r.item_id = i.id and i.slug like 'tide-%'");
+await ana.page.reload();
+await topics.waitFor();
+check("many have them, and what has none is in the last one", (await topics.getByRole("button").allTextContents()).join() === "Customers,Data,Other");
+await shot(ana.page, "12-topics");
+await topics.getByRole("button", { name: "Data" }).click();
+const tides = ana.page.getByRole("button", { name: /^Tide tide-\d+$/ });
+await until(async () => (await tides.count()) === 9);
+check("one shows only its own", (await tides.count()) === 9 && (await ana.page.getByRole("button", { name: "Invoice check", exact: true }).count()) === 0);
+await shot(ana.page, "13-topic");
+await topics.getByRole("button", { name: "Data" }).click();
+check("and again, all", await ana.page.getByRole("button", { name: "Invoice check", exact: true }).waitFor().then(() => true));
 
 // Connections show whose they are.
 await ana.who.api("admin/connectors", "POST", { kind: "mcp", title: "GitLab", url: "https://gitlab.example.test/api/mcp", access: "open" });
