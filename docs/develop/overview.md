@@ -6,7 +6,7 @@ of it. It is not a model or an agent. T3 Code runs the agents, which are OpenCod
 ![People and programs reach Maloka, a roof over one container for each person, team space and app. Maloka is also their way to the model provider, connected tools and the internet, and keeps its data in Postgres](../images/overview.svg)
 
 - **One container for each person.** It has T3 Code, the agents, and the person's files and chats. Each team space has one too, and so has each app that an assistant made.
-- **One way in and out.** Containers cannot reach each other. Maloka checks who comes in, and everything that goes out passes through it.
+- **One way in and out.** Containers cannot reach each other. Maloka checks who comes in, and everything that a container sends out passes through it.
 - **The company's keys stay outside.** A container has a pass that only works in Maloka, which puts the real key in its place.
 
 ## Who does what
@@ -23,16 +23,29 @@ Maloka is an independent project, not an official T3 Code product.
 
 ## What happens with a message
 
-![The browser reaches T3 Code through port 8080 of Maloka. The agent asks for models and connected tools at port 8090, and commands reach the internet through port 8091](../images/message.svg)
+This one is in a chat with OpenCode and a model of the company.
 
-1. Ana writes in the browser. Maloka knows her by her session.
-2. It turns her container on if it was off, and passes the message to her T3 Code.
-3. T3 Code gives it to the agent of that chat.
-4. The agent asks Maloka for the model, with its pass.
+![The browser reaches T3 Code through port 8080 of Maloka. OpenCode asks for models and for MCP servers and APIs at port 8090, and commands go out through port 8091](../images/message.svg)
+
+1. Ana writes in the browser. Maloka knows who it is by the session.
+2. It turns Ana's container on if it was off, and passes the message to the T3 Code in it.
+3. T3 Code gives it to OpenCode.
+4. OpenCode asks Maloka for the model, with its pass.
 5. Maloka checks the model and the spending limits, and calls the provider with the company's key. The answer comes back the same way, and its cost is written down.
 
-Connected tools work like the model. Other traffic, such as `npm install`, goes out through Maloka too, only to public addresses. A person's own Claude or ChatGPT
-subscription also takes that way: its sign-in is in their container, and its cost is not in the company's limits.
+What else goes out:
+
+- **MCP servers and APIs** that the company or the person connected go through Maloka like the model, from any agent. Maloka adds their key.
+- **Commands,** such as `npm install`, reach only public addresses. For a [command-line program](../admin/programs.md) of the company, Maloka also adds its key on the way,
+  and it can reach the company's network.
+- **Codex and Claude Code** use the person's own subscription. Its sign-in is in the container, its calls go out like those of a command, and the company's
+  spending limits do not count them.
+
+## On other computers
+
+The pictures show work on the server. The [desktop app](../guide/devices.md) also runs T3 Code on the person's computer. There, the company's models, MCP servers
+and APIs still go through Maloka, but commands and own subscriptions use that computer's network, and there is no container. Servers that a person
+adds over SSH use their own agents and settings.
 
 ## What it is made of
 
@@ -44,7 +57,7 @@ subscription also takes that way: its sign-in is in their container, and its cos
 | Containers | Docker, with [gVisor](https://gvisor.dev) if you want more isolation |
 | Desktop app | Electron, with a T3 Code server for work on the person's own computer |
 
-It runs on one server. [More servers](../operate/servers.md) can take part of the containers.
+One server is enough. [Others](../operate/servers.md) can run the containers of some people and team spaces.
 
 ## Know more
 
