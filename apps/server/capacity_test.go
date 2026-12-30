@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -210,6 +211,15 @@ func TestTheGoogleKeyGoesInAFile(t *testing.T) {
 	for _, one := range resticVariables([]string{"RESTIC_REPOSITORY=gs:bucket:/x", "RESTIC_PASSWORD=p", "GOOGLE_BACKUP_KEY=k", "GOOGLE_URL=u"}) {
 		if strings.HasPrefix(one, "GOOGLE_") {
 			t.Error("it would be seen in the variables of the container:", one)
+		}
+	}
+}
+
+func TestCopiesLeaveOutCaches(t *testing.T) {
+	for file, want := range map[string]bool{".cache": true, ".npm/_cacache": true, ".npm/_npx": false, "work": false} {
+		out := slices.ContainsFunc(notCopied, func(one string) bool { ok, _ := path.Match(one, volumeKinds[0].path(7)+"/"+file); return ok })
+		if out != want {
+			t.Errorf("%s is left out of the copies: %t", file, out)
 		}
 	}
 }
