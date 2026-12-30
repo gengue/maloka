@@ -87,23 +87,33 @@ async function loadBots() {
   }
 }
 
+/** What was chosen while the server does not have all of it yet, which its answers would undo. */
+const chosen = new Map<number, boolean>();
+let pinning = Promise.resolve();
+let unsent = 0;
+
 /** The pinned ones come first wherever bots are. */
 const setBots = (bots: BriefItem[]) =>
   useBots.setState(
-    bots.toSorted((a, b) => Number(b.pinned) - Number(a.pinned)),
+    bots
+      .map((bot) => ({ ...bot, pinned: chosen.get(bot.id) ?? bot.pinned }))
+      .toSorted((a, b) => Number(b.pinned) - Number(a.pinned)),
     true,
   );
 
-let pinning = Promise.resolve();
-
 /** Shown at once, and sent one after another. The answer brings the bots again, also if the server said no. */
 export function pinBot({ id, pinned }: Pick<BriefItem, "id" | "pinned">) {
-  setBots(useBots.getState().map((one) => (one.id === id ? { ...one, pinned: !pinned } : one)));
+  chosen.set(id, !pinned);
+  setBots(useBots.getState());
+  unsent++;
   pinning = pinning
     .then(() => api(`catalog/${id}/pin`, pinned ? "DELETE" : "PUT"))
     .catch((error: unknown) => {
       failed(error);
-      return loadBots();
+      void loadBots();
+    })
+    .then(() => {
+      if (--unsent === 0) chosen.clear();
     });
 }
 

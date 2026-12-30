@@ -426,7 +426,8 @@ function Card({
   onUse: () => void;
 }) {
   const bot = item.kind === "bot";
-  const own = useMyBots().find(({ id }) => bot && id === item.id);
+  const bots = useMyBots();
+  const own = bot ? bots.find(({ id }) => id === item.id) : undefined;
   const title = item.title || item.slug;
   return (
     <li

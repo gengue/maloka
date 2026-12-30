@@ -193,7 +193,8 @@ const Title = ({ children }: { children: string }) => (
 function usePublished(chat: ScopedThreadRef, some: boolean) {
   const linked = useThreadStructureValue(chat, linkedIn);
   const [shares] = useApi<Shares>(some && linked.length > 0 ? "shares" : undefined, linked.join());
-  return (shares?.mine ?? []).filter(
+  // Those of the chat before can still be here.
+  return (some ? (shares?.mine ?? []) : []).filter(
     ({ id, kind }) => (kind === "page" || kind === "app") && linked.includes(id),
   );
 }

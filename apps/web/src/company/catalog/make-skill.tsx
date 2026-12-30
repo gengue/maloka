@@ -73,10 +73,14 @@ export const improveBot = (chat: Chat, id: number | undefined) =>
     return undefined;
   });
 
-/** Opens a bot to be changed, from wherever it is. */
+let lastEdit = 0;
+
+/** Opens a bot to be changed, from wherever it is. The last one that was asked for stays. */
 export async function editBot(id: number) {
+  const edit = ++lastEdit;
   try {
     const catalog = await api<Catalog>("catalog");
+    if (edit !== lastEdit) return;
     useWork.setState({ work: { title: "", ready: { draft: botIn(catalog, id), catalog } } });
   } catch (error) {
     failed(error);

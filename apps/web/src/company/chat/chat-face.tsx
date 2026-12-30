@@ -50,21 +50,19 @@ export function useFace(chat: string, title: string) {
   const bots = useMyBots();
   const slug = useChatBots((known) => known[chat]) ?? botIn(title);
   if (isMain(chat)) return { icon: ASSISTANT, name: "", title: "Assistant" };
-  const subthread = chat.startsWith(SUBTHREAD);
   // Chats of bots are called like them.
-  const named = subthread && bots.find((one) => one.title === title);
-  if (named) return { icon: named.settings.icon, name: named.slug, title };
+  const named = chat.startsWith(SUBTHREAD) && bots.find((one) => one.title === title);
+  const bot = named || bots.find((one) => one.slug === slug);
+  if (bot) return { icon: bot.settings.icon, name: bot.slug, title: bot.title, bot };
   if (!slug) return { icon: undefined, name: "", title: undefined };
-  const bot = bots.find((one) => one.slug === slug);
-  return { icon: bot?.settings.icon, name: slug, title: bot?.title ?? nameFor(`bot-${slug}`) };
+  return { icon: undefined, name: slug, title: nameFor(`bot-${slug}`) };
 }
 
 /** Before the title of the open chat. That of a bot one has says more about it. */
 export function HeaderFace({ chat, title }: { chat: string; title: string }) {
-  const { title: name, ...face } = useFace(chat, title);
-  const bot = useMyBots().find((one) => one.slug === face.name);
-  if (!name) return null;
-  const avatar = <Avatar {...face} className="size-7" />;
+  const { title: known, icon, name, bot } = useFace(chat, title);
+  if (!known) return null;
+  const avatar = <Avatar icon={icon} name={name} className="size-7" />;
   return (
     <span className="mr-1.5 flex shrink-0">
       {bot ? <BotPopover bot={bot}>{avatar}</BotPopover> : avatar}

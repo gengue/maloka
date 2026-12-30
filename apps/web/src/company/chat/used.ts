@@ -35,7 +35,7 @@ export function usedIn(rows: readonly Row[]): Used {
       for (const [, name] of command.matchAll(/(?:^|[;|&\n(]|\blc ["'])\s*([\w.-]+)/g)) {
         commands.add(name!);
       }
-      published ||= command.includes("/catalog/publish ");
+      published ||= /\/catalog\/publish (?!--)/.test(command); // it also reads what is there: --logs
       read(command);
     } else if (item.type === "dynamic_tool") {
       const input = (item.input ?? {}) as Record<string, unknown>;

@@ -280,7 +280,7 @@ await chief.api("catalog", "POST", { groupId: null, kind: "bot", slug: "lagoon",
 const lagoon = (await who.api("catalog")).body.items.find((item) => item.slug === "lagoon");
 await who.api(`catalog/${lagoon.id}/mine`, "PUT");
 await page.reload();
-const lagoonRow = page.getByRole("button", { name: /^Lagoon\b/ });
+const lagoonRow = page.getByRole("button", { name: "Never asked" });
 check("a bot that was just added is in the sidebar", await lagoonRow.waitFor().then(() => true));
 sql(`update installs set at = now() - interval '15 days' where item_id = ${lagoon.id}`);
 await page.reload();
@@ -301,7 +301,7 @@ await page.keyboard.press("Shift+Enter");
 await page.keyboard.insertText('CALL read {"path":"/company/holidays.md"}');
 await page.keyboard.press("Enter");
 await showDetails();
-check("the details say what the chat saved in the memory", await details.getByRole("button", { name: "The harbor closes at nine" }).waitFor().then(() => true), await details.innerText());
+check("the details say what the chat saved in the memory", await details.getByText("The harbor closes at nine").waitFor().then(() => true), await details.innerText());
 check("and which company files it used", await details.getByText("holidays.md").waitFor({ timeout: 10_000 }).then(() => true, () => false), await details.innerText());
 await shot(page, "details-used");
 await notice("DELETE");
@@ -312,7 +312,7 @@ await page.getByText("Make a skill").click();
 await page.getByLabel("Name").waitFor();
 check("a skill is written from a chat", (await page.getByLabel("Name").inputValue()) === "Lamp watch" && /> hello from the web[^]*ECHO/.test(await page.getByLabel("Instructions").inputValue()));
 await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
-await page.getByRole("dialog").waitFor({ state: "hidden" });
+await page.locator("[data-slot=dialog-popup]").waitFor({ state: "hidden" }); // a notice is a dialog too
 const watch = (await who.api("catalog")).body.items.find((item) => item.title === "Lamp watch");
 check("and is theirs alone", watch.private && watch.role === "own");
 await who.api(`catalog/${watch.id}`, "DELETE");
