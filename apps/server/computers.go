@@ -614,10 +614,8 @@ func (a *App) toComputer(w http.ResponseWriter, r *http.Request, own string) {
 		w.WriteHeader(http.StatusBadGateway)
 		return
 	}
-	// Otherwise Go stops reading the request once the answer begins, and an answer that begins early is cut.
-	http.NewResponseController(w).EnableFullDuplex()
 	secure := strings.HasPrefix(a.AppsURL, "https:")
-	(&httputil.ReverseProxy{
+	forward(&httputil.ReverseProxy{
 		FlushInterval: -1,
 		Transport:     link.transport,
 		Rewrite: func(p *httputil.ProxyRequest) {
@@ -636,5 +634,5 @@ func (a *App) toComputer(w http.ResponseWriter, r *http.Request, own string) {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
-	}).ServeHTTP(w, r.WithContext(ctx))
+	}, w, r.WithContext(ctx))
 }

@@ -82,7 +82,7 @@ func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.U
 			return p.tokenOf(ctx, c, holder(c.Access, user.ID), refused)
 		}
 	}
-	(&httputil.ReverseProxy{
+	forward(&httputil.ReverseProxy{
 		FlushInterval: -1,
 		Transport:     way,
 		Rewrite: func(out *httputil.ProxyRequest) {
@@ -108,7 +108,7 @@ func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.U
 			}
 			refuse(w, http.StatusBadGateway, c.Title+" does not answer")
 		},
-	}).ServeHTTP(w, r)
+	}, w, r)
 }
 
 // withoutForms takes back what OpenCode says about showing a server's questions to the person. T3 Code does not show them

@@ -192,7 +192,7 @@ func (e *Egress) open(ctx context.Context, in net.Conn, user db.User, host strin
 			refuse(w, http.StatusBadGateway, list[0].Title+" does not answer")
 		}}
 	one := &single{conn: tls.Server(in, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}}), done: make(chan struct{})}
-	server := &http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { forward(proxy, w, r) }), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute,
 		BaseContext: func(net.Listener) context.Context {
 			return context.WithValue(context.Background(), fromServer{}, ctx.Value(fromServer{}))
 		}, ConnState: func(_ net.Conn, s http.ConnState) {
