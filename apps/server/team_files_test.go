@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -237,39 +238,48 @@ func TestForgetTeamFiles(t *testing.T) {
 	}
 }
 
-// Someone brings a file back while a cleanup that already chose it waits for them: it stays.
+// Someone brings a file back while a cleanup that already chose it waits for them: it stays, also if it is deleted again.
 func TestForgetTeamFilesWaitsForWhoRestores(t *testing.T) {
 	a, _, person := withEngine(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	team, err := a.q.CreateGroup(ctx, "Forget and restore")
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := oldTeamFiles(t, a, person("ana").ID)(team.ID, "plan", 31)
-	tx, err := a.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(context.Background())
-	if err := a.q.WithTx(tx).BringTeamFileBack(ctx, id); err != nil {
-		t.Fatal(err)
-	}
-	forgot := make(chan error, 1)
-	go func() { forgot <- a.q.ForgetTeamFiles(ctx) }()
-	for waits := false; !waits; time.Sleep(10 * time.Millisecond) {
-		if err := a.pool.QueryRow(ctx, "select exists (select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like '%name: ForgetTeamFiles %' and pid <> pg_backend_pid())").Scan(&waits); err != nil {
-			t.Fatal("the cleanup never waited:", err)
+	add := oldTeamFiles(t, a, person("ana").ID)
+	for _, again := range []bool{false, true} {
+		team, err := a.q.CreateGroup(ctx, fmt.Sprint("Forget and restore ", again))
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-forgot; err != nil {
-		t.Fatal(err)
-	}
-	if live, err := a.q.LiveTeamFiles(ctx); err != nil || !slices.Equal(live, []int64{id}) {
-		t.Error("a file that was brought back is gone:", live, err)
+		id := add(team.ID, "plan", 31)
+		tx, err := a.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(context.Background())
+		if err := a.q.WithTx(tx).BringTeamFileBack(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if again {
+			if _, err := tx.Exec(ctx, "update team_files set ended_at = now() where id = $1", id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		forgot := make(chan error, 1)
+		go func() { forgot <- a.q.ForgetTeamFiles(ctx) }()
+		for waits := false; !waits; time.Sleep(10 * time.Millisecond) {
+			if err := a.pool.QueryRow(ctx, "select exists (select 1 from pg_stat_activity where $1::int = any(pg_blocking_pids(pid)))", tx.Conn().PgConn().PID()).Scan(&waits); err != nil {
+				t.Fatal("the cleanup never waited:", err)
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-forgot; err != nil {
+			t.Fatal(err)
+		}
+		var there bool
+		if err := a.pool.QueryRow(ctx, "select exists (select 1 from team_files where id = $1)", id).Scan(&there); err != nil || !there {
+			t.Error("a file that was brought back is gone, deleted again:", again, err)
+		}
 	}
 }
 

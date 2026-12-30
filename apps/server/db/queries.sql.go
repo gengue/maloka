@@ -2646,14 +2646,14 @@ func (q *Queries) ForgetOldFiles(ctx context.Context, userID int64) error {
 }
 
 const forgetTeamFiles = `-- name: ForgetTeamFiles :exec
-delete from team_files where ended_at is not null and id in (
-  select f.id from (select id, ended_at, row_number() over (partition by group_id, path order by ended_at desc, id desc) as nth
+delete from team_files t using (
+  select id, ended_at, row_number() over (partition by group_id, path order by ended_at desc, id desc) as nth
     from team_files where ended_at is not null) f
-  where f.nth > 1 or f.ended_at < now() - interval '30 days')
+where t.id = f.id and t.ended_at = f.ended_at and (f.nth > 1 or f.ended_at < now() - interval '30 days')
 `
 
-// Earlier versions of a file but the last, and what ended long ago. The first condition is looked at again after waiting for
-// someone who brings one back, so it must stay outside.
+// Earlier versions of a file but the last, and what ended long ago. That it ended when we saw it is looked at again after
+// waiting for someone who has the row: one brought back meanwhile stays, also if it was deleted again.
 func (q *Queries) ForgetTeamFiles(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, forgetTeamFiles)
 	return err
