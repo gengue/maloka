@@ -2,9 +2,12 @@ package main
 
 import (
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,5 +96,25 @@ func TestOldModelsWhileTheProviderIsSlow(t *testing.T) {
 	}
 	if len(asked) != 0 {
 		t.Error("it asked more than once")
+	}
+}
+
+func TestOutsideFiles(t *testing.T) {
+	inline := regexp.MustCompile(`data:[a-z]+/[^"]*`)
+	check := func(request string) {
+		t.Helper()
+		if got, want := outsideFiles([]byte(request)), len(inline.ReplaceAllString(request, "")); got != want {
+			t.Fatalf("%q has %d letters outside of its files, not %d", request, got, want)
+		}
+	}
+	check(`{"url":"data:image/png;base64,AAAA"},{"text":"hello"}`)
+	check(`data:abcdata:x/ "after"`) // the first is no file, and the second starts inside of it
+	parts := []string{"data:", "data", ":", "image", "x", "/", `"`, "A", "\n", "é", "\xff"}
+	for range 100_000 {
+		var request strings.Builder
+		for range rand.IntN(12) {
+			request.WriteString(parts[rand.IntN(len(parts))])
+		}
+		check(request.String())
 	}
 }
