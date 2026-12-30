@@ -3931,7 +3931,7 @@ func (q *Queries) MailRead(ctx context.Context, arg MailReadParams) error {
 }
 
 const mailboxes = `-- name: Mailboxes :many
-select id, kind, title, space_id, item_id, members_only, address, secret, created_at from channels where kind = 'email'
+select c.id, c.kind, c.title, c.space_id, c.item_id, c.members_only, c.address, c.secret, c.created_at from channels c left join users u on u.id = c.space_id where c.kind = 'email' and u.disabled_at is null
 `
 
 func (q *Queries) Mailboxes(ctx context.Context) ([]Channel, error) {

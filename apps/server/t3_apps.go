@@ -119,6 +119,9 @@ func (a *App) apps(w http.ResponseWriter, r *http.Request, user db.User) error {
 	}
 	mail := []map[string]string{}
 	for _, c := range boxes {
+		if c.SpaceID != nil {
+			continue // another assistant answers there
+		}
 		if s, err := a.service(c); err != nil {
 			log.Printf("channel %d: %v", c.ID, err)
 		} else {

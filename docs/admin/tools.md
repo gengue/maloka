@@ -118,11 +118,11 @@ People can write to the assistant from Google Chat, ClickUp or email. How they d
 
 Only people who have signed in once, or whom an administrator [added](people.md#add-people), get an answer. Others in your company are asked to sign in first, and people from outside are ignored.
 
-Before you connect Google Chat or ClickUp:
+A team space answers in Google Chat and ClickUp, and can answer a mailbox. Before you connect one to it:
 
 - Create a [team space](../guide/teams.md), or become an owner of one. Everyone in the room can ask its assistant, and so can reach what the space knows.
   **Only members of the team space can ask** limits that.
-- The server needs a public https address. Only the addresses under `/channels/` have to be reachable from outside.
+- For Google Chat and ClickUp, the server needs a public https address. Only the addresses under `/channels/` have to be reachable from outside.
 
 In each form you can also choose a **Bot** that answers.
 
@@ -142,13 +142,15 @@ Use another project than the one of the Google Workspace connection if that has 
 2. Create a personal API token with that user.
 3. In **Admin**, **Chat apps**, choose **Connect** and the app **ClickUp**. Paste the token and choose the team space. If the user is in several workspaces, write the name of one.
 
-The product creates the webhook in ClickUp. People mention that user in a comment, and the answer comes as another comment.
+The product creates the webhook in ClickUp. People mention that user in a comment or assign it a task, and the answer comes as a comment. With a **Bot** chosen, the user works as that bot: give both the same name.
+Tasks that a ClickUp automation assigns are left alone, because no person asked.
 
 ### Email
 
-1. Create a mailbox that only the assistant uses. Every unread message in its inbox is read and marked as read.
+1. Create a mailbox that only the assistant uses, such as one for each bot. Every unread message in its inbox is read and marked as read.
 2. With Google, turn on 2-step verification for that account and create an app password.
-3. In **Admin**, **Chat apps**, choose **Connect** and the app **Email**. Write the address and the password.
+3. In **Admin**, **Chat apps**, choose **Connect** and the app **Email**. Write the address and the password. Under **Who answers?**, choose a team space, or leave **Each person's own assistant**.
+   The answers of a team space are from the **Name** you write here.
 4. With another provider, choose **Another provider** and write its IMAP and SMTP servers. Then open an email that the mailbox received, find the header
    `Authentication-Results`, and copy its first word, such as `mx.example.com`.
 

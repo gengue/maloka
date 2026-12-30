@@ -43,8 +43,9 @@ This works once an administrator has set it up, and you have signed in to Maloka
 | --- | --- | --- |
 | Google Chat, in a room | Mention the assistant | The assistant of a team space |
 | Google Chat, direct message | Write to it | Your own assistant |
-| ClickUp | Mention it in a comment on a task | The assistant of a team space |
+| ClickUp | Mention it in a comment on a task, or assign it the task | The assistant of a team space |
 | Email | Write from your company address to the address in **Settings**, **Devices** | Your own assistant |
+| Email, to a team's address | Write from your company address | The assistant of a team space |
 
 If a team space answers, all its members can read the conversation in Maloka. An administrator chooses the space, and can allow only its members to ask.
 

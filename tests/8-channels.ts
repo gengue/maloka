@@ -105,6 +105,14 @@ const text = await written(sql("select thread_id from channel_chats where conver
 check("the assistant knows the task and its comments", text.includes("Paint the lighthouse") && text.includes("The ladder is broken"), text.slice(0, 500));
 await tell(comment("bruno@example.test", "in the thread", { parent: "88" }));
 check("a mention inside a thread is answered inside it", Boolean(await said((s) => s.service === "clickup" && s.thread && s.place === "88")));
+const assign = (email: string, to: number, field = "assignee_add") => ({ event: "taskAssigneeUpdated", task_id: "t2", webhook_id: "w1", history_items: [{ id: String(n++), field, user: { id: 55, username: "x", email }, after: { id: to, username: "y" } }] });
+const heard = sql("select count(*) from channel_messages");
+await tell(assign("bruno@example.test", 55)); await tell(assign("bruno@example.test", 7001, "assignee_rem"));
+check("a task given to someone else, or taken away, is left alone", sql("select count(*) from channel_messages") === heard);
+await tell(assign("bruno@example.test", 7001));
+check("a task assigned to it is done, and answered there", (await said((s) => s.service === "clickup" && s.place === "t2"))?.comment[0].user?.id === 55);
+const given = sql("select thread_id from channel_chats where conversation = 'task:t2'");
+check("in a chat with the task's name", (await chats(bruno, space)).some((t) => t.id === given && t.title === "Sweep the pier") && (await written(given)).includes("now assigned to you"));
 const quiet = comment("bruno@example.test", "no mention"); quiet.history_items[0].comment.comment.shift();
 const itself = comment("bruno@example.test", "itself"); itself.history_items[0].user.id = 7001;
 const before = sql("select count(*) from channel_messages"); await tell(quiet); await tell(itself);

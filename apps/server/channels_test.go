@@ -140,6 +140,9 @@ func checkChannels(t *testing.T, a *App, ana, bruno *tester) {
 	if mention(incoming{Text: "two"}); !strings.Contains(asked, "the budget is 500") || strings.Contains(asked, "ladder") || strings.Contains(asked, "lighthouse") {
 		t.Error("what was written while it answered:", asked)
 	}
+	if mention(incoming{Text: "now yours", Assigned: true}); !strings.Contains(asked, "Paint the lighthouse") {
+		t.Error("a task that is assigned after a question about it is not read again:", asked)
+	}
 	gone = true
 	if mention(incoming{Text: "three"}); !strings.Contains(asked, "Paint the lighthouse") || !strings.Contains(asked, "ladder") {
 		t.Error("a new chat for one that is gone:", asked)

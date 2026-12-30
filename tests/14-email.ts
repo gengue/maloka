@@ -4,7 +4,8 @@ import { check, docker, environment, login, sql, wait, type Person } from "./cli
 
 const ana = await login("ana@example.test");
 const MAILS = `http://localhost:${process.env.MAIL_API_PORT ?? 48187}/api`;
-const inbox = async (email: string) => (await fetch(`${MAILS}/user/${email}/messages`)).json();
+/** Nothing for who has not received any yet: then the server does not know them. */
+const inbox = async (email: string) => { const r = await fetch(`${MAILS}/user/${email}/messages`); return r.ok ? r.json() : []; };
 const readable = (mime) => mime.replace(/base64\r\n\r\n([\s\S]*?)\r\n\r\n?--/g, (_, body) => `\n${Buffer.from(body, "base64")}\n--`);
 await fetch(`${MAILS}/mail/purge`, { method: "POST" });
 
@@ -31,6 +32,8 @@ check("the mailbox connects", (await add(ana)).status === 204);
 const shown = (await ana.api("admin/channels")).body.find((c) => c.kind === "email");
 check("its password is not shown nor stored in the clear", shown && !JSON.stringify(shown).includes("secret") && !sql("select encode(secret, 'escape') from channels").includes("secret"), shown);
 
+check("the same one does not connect twice", (await add(ana)).status === 409);
+
 const first = await send("bruno@example.test", "What is in the table?", { file: ["año.csv", "a,b\n1,2\n"] });
 const answer = await wait(async () => (await inbox("bruno@example.test"))[0], 90);
 const text = readable(answer?.mimeMessage ?? "");
@@ -56,4 +59,18 @@ check("a forged one, a stranger and an automatic one get no answer", after.lengt
 
 await ana.api(`admin/channels/${shown.id}`, "DELETE");
 check("and it can be disconnected", !(await ana.api("admin/channels")).body.some((c) => c.kind === "email"));
+
+// One of a team space.
+for (const s of (await ana.api("me")).body.spaces) if (s.name === "Mail desk") await ana.api(`spaces/${s.id}`, "DELETE");
+const spaceId = (await ana.api("spaces", "POST", { name: "Mail desk" })).body.id;
+await login("bruno@example.test");
+check("a team space gets a mailbox", (await ana.api("admin/channels", "POST", { kind: "email", title: "Harbor desk", spaceId, membersOnly: true, mail })).status === 204 && (await ana.api("admin/channels")).body.find((c) => c.kind === "email")?.space === "Mail desk");
+check("it is not offered as the way to one's own assistant", !(await ana.api("apps")).body.mail.length);
+await send("bruno@example.test", "knock knock", { subject: "Not a member" });
+await send("ana@example.test", "When does the ferry leave?", { subject: "Ferry" });
+const desk = await wait(async () => (await inbox("ana@example.test")).find((m) => m.subject === "Re: Ferry"), 90);
+check("its assistant answers, with the name of the mailbox", /From: "?Harbor desk/.test(desk?.mimeMessage ?? "") && sql("select account_id from channel_chats c join channels h on h.id = c.channel_id where h.kind = 'email'") === String(spaceId), desk);
+check("only to members, if it was set so", Boolean(await wait(async () => (await inbox("bruno@example.test")).some((m) => readable(m.mimeMessage).includes("Only members of Mail desk")), 90)));
+await ana.api(`spaces/${spaceId}`, "DELETE");
+check("and leaves with the space", !(await ana.api("admin/channels")).body.some((c) => c.kind === "email"));
 process.exit();
