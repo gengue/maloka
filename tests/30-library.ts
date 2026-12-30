@@ -69,6 +69,18 @@ await main.getByRole("button", { name: "Back" }).click();
 check("an empty folder is there too", await main.getByText("nothing-yet").waitFor().then(() => true));
 await main.getByRole("searchbox").fill("X.JSON");
 check("the search looks inside folders", await main.getByText("x.json").waitFor().then(() => true));
+// Images are read when their row comes into view, not all at once.
+inside(id, "mkdir /home/node/work/many-images && cd /home/node/work/many-images && for i in $(seq 50); do echo R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7 | base64 -d > $i.gif; done");
+await web.reload();
+let read = 0;
+web.on("request", (one) => { if (one.url().includes("/api/assets/")) read++; });
+await main.getByRole("button", { name: /^many-images/ }).click();
+const rows = main.locator("li", { hasText: ".gif" });
+await rows.first().locator("img").waitFor(); await web.waitForTimeout(2000);
+check("a folder with many images reads the ones in view", (await rows.count()) === 50 && read > 0 && read < 25, { rows: await rows.count(), read });
+await rows.last().scrollIntoViewIfNeeded();
+check("and the others on the way down", await rows.last().locator("img").waitFor().then(() => true));
+inside(id, "rm -r /home/node/work/many-images");
 await web.setViewportSize({ width: 390, height: 800 });
 await web.goto(`${APP}/library`); await main.getByText("tides.csv").waitFor();
 check("it fits a phone", await web.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

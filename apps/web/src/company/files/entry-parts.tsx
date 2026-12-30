@@ -9,7 +9,7 @@ import {
   Undo2Icon,
   UsersIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 
@@ -116,50 +116,61 @@ const SMALL_IMAGE = 1024 * 1024;
 function Look({ entry, acts, small = false }: { entry: Entry; acts: Acts; small?: boolean }) {
   const { shared, file, icon, hue, kind } = entry;
   const image = file && kind === "Image" && file.size <= SMALL_IMAGE ? file : undefined;
-  const local = useImage(image, acts.read);
+  const [place, local] = useImage(image, acts.read);
   const src = !file && shared?.pictured ? `/shared/${shared.id}/look?v=${shared.version}` : local;
   const box = small ? "h-10 w-16 rounded-lg" : "aspect-8/5 w-full";
-  return src ? (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      className={cn(box, "shrink-0 object-cover object-top", small ? "border" : "border-b")}
-    />
-  ) : (
-    <Tile
-      icon={icon}
-      hue={hue}
-      className={cn(box, small ? "[&_svg]:size-5" : "rounded-none [&_svg]:size-10")}
-    />
+  return (
+    <span ref={place} className="block shrink-0">
+      {src ? (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          className={cn(box, "shrink-0 object-cover object-top", small ? "border" : "border-b")}
+        />
+      ) : (
+        <Tile
+          icon={icon}
+          hue={hue}
+          className={cn(box, small ? "[&_svg]:size-5" : "rounded-none [&_svg]:size-10")}
+        />
+      )}
+    </span>
   );
 }
 
-/** An image of the work folder, which has no address of its own. */
+/** An image of the work folder, which has no address of its own. It is read once its place comes into view. */
 function useImage(file: Entry["file"], read: Acts["read"]) {
+  const place = useRef<HTMLSpanElement>(null); // stays when the image takes the place of the icon
   const [src, setSrc] = useState<string>();
   const path = file?.path;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an image has to be read before it can be shown
   useEffect(() => {
-    if (path === undefined) return;
+    if (path === undefined || !place.current) return;
     let made: string | undefined;
     let over = false;
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- this function is new each time, and the image is read again only if it changed
-    read(path).then(
-      (blob) => {
-        if (over) return;
-        made = URL.createObjectURL(blob);
-        setSrc(made);
-      },
-      () => undefined, // the icon stays
-    );
+    const watch = new IntersectionObserver((seen) => {
+      if (!seen.some((one) => one.isIntersecting)) return;
+      watch.disconnect();
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- this function is new each time, and the image is read again only if it changed
+      read(path).then(
+        (blob) => {
+          if (over) return;
+          made = URL.createObjectURL(blob);
+          setSrc(made);
+        },
+        () => undefined, // the icon stays
+      );
+    });
+    watch.observe(place.current);
     return () => {
       over = true;
+      watch.disconnect();
       if (made) URL.revokeObjectURL(made);
       setSrc(undefined);
     };
   }, [path, file?.modified]);
-  return path === undefined ? undefined : src;
+  return [place, path === undefined ? undefined : src] as const;
 }
 
 const Details = ({ entry, dated = false }: { entry: Entry; dated?: boolean }) => (
