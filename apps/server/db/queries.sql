@@ -1335,7 +1335,7 @@ select user_id from group_members where group_id = $1;
 select * from team_repos where group_id = $1 order by url;
 
 -- name: TeamReposFor :many
-select r.*, g.name as team, m.editor as lead from team_repos r join groups g on g.id = r.group_id join group_members m on m.group_id = g.id
+select r.*, g.name as team from team_repos r join groups g on g.id = r.group_id join group_members m on m.group_id = g.id
 where m.user_id = $1 order by r.id;
 
 -- name: AddTeamRepo :execrows

@@ -389,14 +389,14 @@ func (e *Environments) syncRepos(ctx context.Context, id int64) {
 		return
 	}
 	first := env.synced.Swap(time.Now().Unix()) == 0
+	var gone []any // what is still there and the teams no longer have
 	env.repos.Range(func(address, _ any) bool {
 		if !slices.ContainsFunc(repos, func(r db.TeamReposForRow) bool { return r.Url == address }) {
-			env.repos.Delete(address)
-			first = true // to take it away there too
+			gone = append(gone, address)
 		}
 		return true
 	})
-	if len(repos) == 0 && !first {
+	if len(repos)+len(gone) == 0 && !first {
 		return
 	}
 	fresh := slices.ContainsFunc(repos, func(r db.TeamReposForRow) bool { _, known := env.repos.Load(r.Url); return !known })
@@ -408,7 +408,12 @@ func (e *Environments) syncRepos(ctx context.Context, id int64) {
 	said, err := e.on(id).docker.Run(ctx, e.name(id), "/home/node", "sh", "/catalog/repo", "sync")
 	if err != nil {
 		log.Printf("environment %d: repositories: %v", id, err)
+	} else {
+		for _, address := range gone {
+			env.repos.Delete(address)
+		}
 	}
+	// One that stays because of unpublished work says "kept" in place of its address, so that it is looked at again.
 	for line := range strings.Lines(string(said)) {
 		address, how, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		state := repoState{problem: how}

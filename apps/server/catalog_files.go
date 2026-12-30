@@ -23,10 +23,11 @@ import (
 
 // WriteCatalog puts what a person may use where their environment reads it.
 // Files are rewritten in place: a running OpenCode notices that, but not a link that changes.
-func (e *Environments) WriteCatalog(ctx context.Context, id int64) error {
+func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	env := e.of(id)
 	env.catalog.Lock() // before reading, so that what is written last is what was true last
 	defer env.catalog.Unlock()
+	defer func() { env.behind.Store(err != nil) }()
 	user, err := e.q.User(ctx, id)
 	if err != nil {
 		return err

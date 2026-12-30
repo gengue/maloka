@@ -5,7 +5,7 @@ at=${TEAM_FILES_URL:-http://platform:8090/team-files}
 usage() { echo 'Usage: team open "Team" PATH | team save FILE "Team" [FOLDER]' >&2; exit 2; }
 ask() { curl -sS --fail-with-body --noproxy '*' -H "Authorization: Bearer $OPENROUTER_API_KEY" "$@"; }
 # As part of an address, with its slashes.
-coded() { node -p 'process.argv[1].split("/").filter(Boolean).map(encodeURIComponent).join("/")' "$1"; }
+coded() { node -p 'process.argv[1].split("/").filter(Boolean).map(encodeURIComponent).join("/")' -- "$1"; }
 case ${1:-} in
   open)
     [ $# = 3 ] || usage

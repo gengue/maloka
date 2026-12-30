@@ -70,6 +70,8 @@ type environment struct {
 
 	screens atomic.Int32 // people looking at its screen
 
+	behind atomic.Bool // the catalog could not be written, and the next look at all of them tries again
+
 	repos   sync.Map     // how each repository of the person's teams is there: a repoState by its address
 	synced  atomic.Int64 // when they were last brought up to date
 	syncing sync.Mutex   // held while that goes on
@@ -645,6 +647,13 @@ func (e *Environments) sweep(ctx context.Context) {
 	var looks sync.WaitGroup
 	for id := range on {
 		looks.Go(func() { e.look(ctx, id, e.Idle) })
+		if e.of(id).behind.Load() {
+			looks.Go(func() {
+				if err := e.WriteCatalog(ctx, id); err != nil {
+					log.Printf("environment %d: %v", id, err)
+				}
+			})
+		}
 		go e.keepRepos(ctx, id)
 	}
 	looks.Wait()
