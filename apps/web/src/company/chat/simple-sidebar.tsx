@@ -49,6 +49,7 @@ import { api } from "../shared/api";
 import { myAdmin } from "../admin/admin";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useBotOf, useFace } from "./chat-face";
+import { BotCard, ChatCard, Hover } from "./hover-card";
 import { DOCK } from "../shared/pages";
 import {
   askedByMain,
@@ -431,46 +432,53 @@ function Bot({
   if (renaming && thread) return <Rename thread={thread} onEnd={() => setRenaming(false)} />;
   return (
     <SidebarMenuItem className="group/bot relative">
-      <SidebarMenuButton
-        data-goes
-        isActive={thread !== undefined && pathname.endsWith(`/${thread.id}`)}
-        className="h-auto gap-3 py-1.5"
-        title={bot.description}
-        onClick={open}
+      <Hover
+        card={
+          thread ? (
+            <ChatCard thread={thread} at={lastUse(thread)} bot={bot} />
+          ) : (
+            <BotCard bot={bot} />
+          )
+        }
       >
-        <Avatar
-          icon={bot.settings.icon}
-          name={bot.slug}
-          className="size-9"
-          busy={busy || (status?.pulse ?? false)}
-        />
-        <span className="min-w-0 flex-1 text-left">
-          <span className="flex items-baseline gap-2">
-            <span
-              className={`min-w-0 flex-1 truncate text-sidebar-foreground ${status ? "font-semibold" : "font-medium"}`}
-            >
-              {name}
-            </span>
-            {thread && !status ? (
-              <span className="shrink-0 font-normal text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/bot:opacity-0 group-hover/bot:opacity-0 pointer-coarse:mr-13">
-                <Ago at={lastUse(thread)} />
+        <SidebarMenuButton
+          data-goes
+          isActive={thread !== undefined && pathname.endsWith(`/${thread.id}`)}
+          className="h-auto gap-3 py-1.5"
+          onClick={open}
+        >
+          <Avatar
+            icon={bot.settings.icon}
+            name={bot.slug}
+            className="size-9"
+            busy={busy || (status?.pulse ?? false)}
+          />
+          <span className="min-w-0 flex-1 text-left">
+            <span className="flex items-baseline gap-2">
+              <span
+                className={`min-w-0 flex-1 truncate text-sidebar-foreground ${status ? "font-semibold" : "font-medium"}`}
+              >
+                {name}
               </span>
-            ) : null}
+              {thread && !status ? (
+                <span className="shrink-0 font-normal text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/bot:opacity-0 group-hover/bot:opacity-0 pointer-coarse:mr-13">
+                  <Ago at={lastUse(thread)} />
+                </span>
+              ) : null}
+            </span>
+            <span className="block truncate font-normal text-sidebar-muted-foreground text-xs">
+              {thread ? chatTitle(thread.title) : bot.description}
+            </span>
           </span>
-          <span className="block truncate font-normal text-sidebar-muted-foreground text-xs">
-            {thread ? chatTitle(thread.title) : bot.description}
-          </span>
-        </span>
-        {status ? (
-          <Hint text={m(status.label)}>
+          {status ? (
             <span
               role="img"
               aria-label={m(status.label)}
               className={`size-2 shrink-0 rounded-full ${status.dotClass}`}
             />
-          </Hint>
-        ) : null}
-      </SidebarMenuButton>
+          ) : null}
+        </SidebarMenuButton>
+      </Hover>
       {thread ? (
         <>
           <Hint text={`New chat with ${name}`}>
@@ -572,20 +580,27 @@ function Main({ pathname, environmentId }: { pathname: string; environmentId: En
   };
   if (!main && me.space?.role === "viewer") return null;
   const status = main ? resolveThreadStatusPill({ thread: main }) : null;
+  const row = (
+    <SidebarMenuButton
+      data-goes
+      isActive={pathname.includes("/main-")}
+      className="h-auto gap-3 py-1.5"
+      onClick={() => void open()}
+    >
+      <Avatar icon={ASSISTANT} name="" className="size-9" busy={status?.pulse ?? false} />
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block truncate font-medium text-sidebar-foreground">Assistant</span>
+      </span>
+      {status ? <span className={`size-1.5 rounded-full ${status.dotClass}`} /> : null}
+    </SidebarMenuButton>
+  );
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton
-        data-goes
-        isActive={pathname.includes("/main-")}
-        className="h-auto gap-3 py-1.5"
-        onClick={() => void open()}
-      >
-        <Avatar icon={ASSISTANT} name="" className="size-9" busy={status?.pulse ?? false} />
-        <span className="min-w-0 flex-1 text-left">
-          <span className="block truncate font-medium text-sidebar-foreground">Assistant</span>
-        </span>
-        {status ? <span className={`size-1.5 rounded-full ${status.dotClass}`} /> : null}
-      </SidebarMenuButton>
+      {main ? (
+        <Hover card={<ChatCard thread={main} title="Assistant" at={lastUse(main)} />}>{row}</Hover>
+      ) : (
+        row
+      )}
     </SidebarMenuItem>
   );
 }
@@ -608,44 +623,43 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
   if (renaming) return <Rename thread={thread} onEnd={() => setRenaming(false)} />;
   return (
     <SidebarMenuItem className="group/chat relative">
-      <SidebarMenuButton
-        data-goes
-        className="h-9 gap-2"
-        isActive={pathname.endsWith(`/${thread.id}`)}
-        title={thread.title}
-        {...early}
-        onContextMenu={open}
-        render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(ref)} />}
-      >
-        {face.title ? (
-          <Avatar
-            icon={face.icon}
-            name={face.name}
-            className="size-6"
-            busy={status?.pulse ?? false}
-          />
-        ) : null}
-        <span
-          className={`min-w-0 flex-1 truncate text-sidebar-foreground ${status ? "font-semibold" : "font-normal"}`}
-          dir="auto"
+      <Hover card={<ChatCard thread={thread} at={lastUse(thread)} />}>
+        <SidebarMenuButton
+          data-goes
+          className="h-9 gap-2"
+          isActive={pathname.endsWith(`/${thread.id}`)}
+          {...early}
+          onContextMenu={open}
+          render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(ref)} />}
         >
-          {chatTitle(thread.title)}
-        </span>
-        {cloud ? null : <Place aria-label={`Works in: ${place}`} className="size-3.5" />}
-        <span className="flex min-w-6 shrink-0 items-center justify-end text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/chat:opacity-0 group-hover/chat:opacity-0 pointer-coarse:mr-6">
-          {status ? (
-            <Hint text={m(status.label)}>
+          {face.title ? (
+            <Avatar
+              icon={face.icon}
+              name={face.name}
+              className="size-6"
+              busy={status?.pulse ?? false}
+            />
+          ) : null}
+          <span
+            className={`min-w-0 flex-1 truncate text-sidebar-foreground ${status ? "font-semibold" : "font-normal"}`}
+            dir="auto"
+          >
+            {chatTitle(thread.title)}
+          </span>
+          {cloud ? null : <Place aria-label={`Works in: ${place}`} className="size-3.5" />}
+          <span className="flex min-w-6 shrink-0 items-center justify-end text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/chat:opacity-0 group-hover/chat:opacity-0 pointer-coarse:mr-6">
+            {status ? (
               <span
                 role="img"
                 aria-label={m(status.label)}
                 className={`size-2 rounded-full ${status.dotClass} ${status.pulse ? "motion-safe:animate-status-pulse" : ""}`}
               />
-            </Hint>
-          ) : (
-            <Ago at={lastUse(thread)} />
-          )}
-        </span>
-      </SidebarMenuButton>
+            ) : (
+              <Ago at={lastUse(thread)} />
+            )}
+          </span>
+        </SidebarMenuButton>
+      </Hover>
       {isDone(thread) || status?.pulse || me.space?.role === "viewer" ? null : (
         <Hint text="Done">
           <button

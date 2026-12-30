@@ -231,6 +231,8 @@ const room = await last.evaluate((card) => { const area = card.parentElement!.pa
 check("nine suggestions fit without being cut", room.over <= 0 && room.below > -1, room);
 await page.setViewportSize({ width: 1280, height: 720 });
 await chief.api("admin/settings", "PUT", { prompts: [] });
+const harborDoes = "Knows the tides and the ships";
+await chief.api("catalog", "POST", { groupId: null, kind: "bot", slug: "harbor", title: "Harbor", description: harborDoes, body: "You answer about the harbor.", needs: ["tide-table"], publish: true });
 await page.goto(`${APP}/skills#bots`);
 await button(page, "Chat: Harbor").click();
 await box(page).getByText("Harbor").waitFor();
@@ -242,6 +244,15 @@ await page.getByRole("button", { name: /^Harbor\b/ }).click();
 check("and goes on from the list of bots", await page.waitForURL(talk).then(() => true));
 await page.getByRole("button", { name: "New chat with Harbor" }).click({ force: true });
 check("where a new one can start too", await page.waitForURL((url) => url.href !== talk).then(() => true) && await box(page).getByText("Harbor").waitFor().then(() => true));
+// Pointing at a bot or a chat tells about it, without opening it.
+const card = page.locator("[data-slot=tooltip-popup]");
+await page.getByRole("button", { name: "Ask Harbor" }).hover();
+check("a bot above a new chat says what it does", await card.filter({ hasText: "Harbor" }).filter({ hasText: harborDoes }).waitFor().then(() => true));
+await page.getByRole("link", { name: /Lighthouse/ }).first().hover();
+check("a chat in the list shows its last answer, how it is and its model", await card.filter({ hasText: /Lighthouse/ }).filter({ hasText: "ECHO" }).filter({ hasText: "Finished" }).waitFor().then(() => true), await card.allInnerTexts());
+await page.getByRole("button", { name: /^Harbor\b/ }).hover();
+check("and a bot its last chat", await card.filter({ hasText: harborDoes }).filter({ hasText: "ECHO" }).waitFor().then(() => true), await card.allInnerTexts());
+await page.mouse.move(700, 5);
 // What went well becomes a skill of one's own, from the chat's menu.
 await button(page, "Menu: Lighthouse").click({ force: true });
 await page.getByText("Make a skill").click();

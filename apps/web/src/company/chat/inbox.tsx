@@ -22,7 +22,7 @@ import { isMain, useChats } from "./main-chat";
 
 const RECENT = 2 * 24 * 60 * 60 * 1000;
 
-const ASKS = {
+export const ASKS = {
   approval: "Needs your OK",
   input: "Question",
   action: "Waiting for you",

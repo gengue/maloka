@@ -16,5 +16,6 @@ for suite; do
   ok=$(grep -c '^ok' "$out/$suite.txt" || true); fail=$(grep -c '^FAIL' "$out/$suite.txt" || true)
   [ "$ended$fail" = 00 ] || wrong=1
   echo "$suite: $ok ok, $fail failed, ended with $ended, $(($(date +%s) - start)) s" | tee -a $out/summary
+  grep '^FAIL' "$out/$suite.txt" || true
 done
 exit $wrong

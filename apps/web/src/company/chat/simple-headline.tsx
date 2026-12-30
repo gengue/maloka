@@ -18,6 +18,7 @@ import { cn } from "../../lib/utils";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import type { DraftId } from "../../composerDraftStore";
 import { ASSISTANT, Avatar } from "../shared/avatar";
+import { BotCard, Hover } from "./hover-card";
 import { Inbox } from "./inbox";
 import { useMyBots } from "./main-chat";
 import { CONNECT_AI, useOwnModel } from "./own-model";
@@ -63,7 +64,7 @@ function Crew() {
   const bots = useMyBots().slice(0, 4);
   const half = Math.ceil(bots.length / 2);
   const face = (bot: (typeof bots)[number]) => (
-    <Hint key={bot.id} text={bot.title}>
+    <Hover key={bot.id} above card={<BotCard bot={bot} />}>
       <button
         type="button"
         aria-label={`Ask ${bot.title}`}
@@ -72,7 +73,7 @@ function Crew() {
       >
         <Avatar icon={bot.settings.icon} name={bot.slug} className="size-11 sm:size-13" />
       </button>
-    </Hint>
+    </Hover>
   );
   return (
     <div className="company-crew flex items-end justify-center gap-1.5">
