@@ -755,7 +755,7 @@ func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool,
 	}
 	// Their agent, or T3 Code's own pages, delete automations without telling us.
 	gone := slices.DeleteFunc(copies, func(copy string) bool {
-		return slices.ContainsFunc(tasks, func(t t3.Task) bool { return t.ID == copy })
+		return slices.ContainsFunc(tasks, func(t t3.Task) bool { return automationOf(t.ID) == automationOf(copy) })
 	})
 	if len(gone) > 0 {
 		if err := e.q.ForgetAutomations(ctx, db.ForgetAutomationsParams{UserID: id, Tasks: gone}); err != nil {
@@ -773,6 +773,11 @@ func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool,
 	}
 	return busy, slices.ContainsFunc(tasks, func(t t3.Task) bool { return t.Enabled }), nil
 }
+
+var laterTime = regexp.MustCompile(`~\d+$`)
+
+// automationOf is what the tasks of an automation with several times have in common. The page names them so.
+func automationOf(task string) string { return laterTime.ReplaceAllString(task, "") }
 
 // keepModels gives the automations that the company pays for its first model when it does not have theirs any more. Nobody looks
 // at them while they run, so nobody would choose another one.

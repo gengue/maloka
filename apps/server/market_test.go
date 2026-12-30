@@ -509,13 +509,17 @@ func TestPickIcon(t *testing.T) {
 
 func TestScheduleOK(t *testing.T) {
 	for raw, want := range map[string]bool{
-		`{"type":"fixed_time","timeOfDay":"09:00","weekdays":[1,5]}`: true,
-		`{"type":"fixed_time","timeOfDay":"09:00"}`:                  true,
-		`{"type":"once","runAt":"2027-01-01T09:00:00.000Z"}`:         true,
-		`{"type":"interval","everyMs":3600000}`:                      true,
-		`{"type":"webhook"}`:                                         true,
+		`{"type":"fixed_time","timeOfDay":"09:00","weekdays":[1,5]}`:              true,
+		`{"type":"fixed_time","timeOfDay":"09:00"}`:                               true,
+		`{"type":"fixed_time","timeOfDay":"09:00","more":["15:30"],"monthDay":0}`: true,
+		`{"type":"once","runAt":"2027-01-01T09:00:00.000Z"}`:                      true,
+		`{"type":"interval","everyMs":3600000}`:                                   true,
+		`{"type":"webhook"}`:                                                      true,
 		// Any of these would break the page of whoever reviews it.
 		`{"type":"fixed_time","timeOfDay":"09:00","weekdays":"x"}`: false,
+		`{"type":"fixed_time","timeOfDay":"09:00","more":["x"]}`:   false,
+		`{"type":"fixed_time","timeOfDay":"09:00","monthDay":31}`:  false,
+		`{"type":"fixed_time","timeOfDay":"09:00","more":null}`:    false,
 		`{"type":"once","runAt":"soon"}`:                           false,
 		`{"type":"other"}`:                                         false,
 		``:                                                         false,

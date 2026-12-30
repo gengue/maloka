@@ -4,7 +4,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { AlarmClockIcon, EllipsisIcon, PlusIcon, UsersIcon } from "lucide-react";
+import { AlarmClockIcon, EllipsisIcon, PlusIcon, UsersIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -24,6 +24,7 @@ import {
   type Catalog,
   type Content,
   type Copied,
+  type FixedTime,
   type Item,
   type Schedule,
 } from "../shared/api";
@@ -32,6 +33,15 @@ import { BLANK, ItemEditor } from "../catalog/item-editor";
 import { ItemPeople } from "../catalog/item-people";
 import { ItemView } from "../catalog/item-view";
 import { Hooks } from "./hooks";
+import {
+  type Automation,
+  automationsOf,
+  freeId,
+  gateOf,
+  idOf,
+  monthDayOf,
+  MOST_TIMES,
+} from "./schedule";
 import { type Mail, type MailFilter, MailFields, MailRow, saveMail, useMail } from "./mail";
 import { NotifyMe } from "../account/notify-me";
 import { Look } from "../shared/look";
@@ -52,14 +62,23 @@ import {
   Tile,
   useApi,
 } from "../shared/parts";
-import { describe, weekday, when } from "../shared/format";
+import { describe, weekday } from "../shared/format";
+
+/** How far saving got. It changes as it goes, so that trying again after a failure goes on from there. */
+type Progress = {
+  /** What T3 Code has of it. */
+  there: ScheduledTask[];
+  /** The ids it gave to new tasks, by their place, as T3 Code may have one although its answer never came. */
+  ids: ScheduledTask["id"][];
+};
 
 type Draft = {
-  task?: ScheduledTask;
+  /** What it changes. */
+  old?: Automation;
   title: string;
   prompt: string;
   needs: string[];
-  schedule: ScheduledTask["schedule"];
+  schedule: Automation["schedule"];
   /** What it is a copy of. */
   from?: Item;
   /** It starts when an email arrives, and not by its schedule. */
@@ -107,17 +126,22 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const [giving, setGiving] = useState<{ task: string; isNew: boolean }>();
   const [shownId, setShown] = useState<number>();
 
-  const tasks = query.data?.tasks ?? [];
-  const mails = mail?.automations ?? [];
   const zone = query.data?.timeZone;
+  const tasks = automationsOf(query.data?.tasks ?? [], zone);
+  const mails = mail?.automations ?? [];
   const shown = catalog?.items.find((item) => item.id === shownId);
   const itemOf = (id: number | undefined) => catalog?.items.find((item) => item.id === id);
-  const copyOf = (task: ScheduledTask) => copied?.find((copy) => copy.task === task.id);
-  const running = new Set(
-    (copied ?? [])
-      .filter((copy) => tasks.some((task) => task.id === copy.task))
-      .map((copy) => copy.item),
-  );
+  // It is kept by the first task. If that one is gone, the next that began with it has it.
+  const copyOf = (one: Automation) =>
+    copied?.find(
+      (copy) =>
+        one.id ===
+        (
+          tasks.find((all) => all.tasks.some((task) => task.id === copy.task)) ??
+          tasks.find((all) => idOf(all.id) === idOf(copy.task))
+        )?.id,
+    );
+  const running = new Set(tasks.map((task) => copyOf(task)?.item));
   const offered = (catalog?.items ?? []).filter(
     (item) =>
       item.kind === "routine" && item.revision > 0 && item.role !== "own" && !running.has(item.id),
@@ -130,7 +154,8 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
     setDraft(undefined);
     if (hash) void navigate({ to: "/automations", hash: "", replace: true });
   };
-  const given = itemOf(copied?.find((copy) => copy.task === giving?.task)?.item);
+  const givenTask = tasks.find((task) => task.id === giving?.task);
+  const given = itemOf(givenTask && copyOf(givenTask)?.item);
   const proposals = (catalog?.proposals ?? []).filter((proposal) => proposal.kind === "routine");
   const check = (result: { _tag: string }) => {
     if (result._tag === "Failure") failed(squashAtomCommandFailure(result as never));
@@ -147,7 +172,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
     }
     return true;
   };
-  const save = async (next: Draft) => {
+  const save = async (next: Draft & Progress) => {
     if (next.mail) {
       if (!(await addNeeded(next.needs))) return;
       const { id, from, subject } = next.mail;
@@ -167,32 +192,68 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
       { settings, providers, managedPolicy },
       project ?? null,
     );
-    if (!project || (!next.task && !model))
+    if (!project || (!next.old && !model))
       throw new Error("The assistant is still starting. Try again.");
     if (!(await addNeeded(next.needs))) return;
-    const old = next.task;
-    const id = old?.id ?? crypto.randomUUID();
-    const input = {
-      id,
-      ...(old ? { requireExisting: true } : {}),
-      title: next.title,
-      prompt: withNeeds(next.prompt, next.needs),
-      enabled: old?.enabled ?? true,
-      schedule: next.schedule,
-      projectId: old?.projectId ?? project.id,
-      threadId: old?.threadId ?? null,
-      threadMode: old?.threadMode ?? "new_thread",
-      workspaceStrategy: old?.workspaceStrategy ?? { type: "root" },
-      modelSelection: old?.modelSelection ?? model,
-      runtimeMode: old?.runtimeMode ?? "full-access",
-      interactionMode: old?.interactionMode ?? "default",
-      creationSource: "web",
-    } as ScheduledTaskUpsertInput;
-    if (check(await upsert({ environmentId, input }))) {
-      close();
-      if (next.from) await note(id, next.from);
-      void reload();
+    const { there, ids, schedule } = next;
+    const known = query.data?.tasks ?? [];
+    there.push(
+      ...known.filter(({ id }) => ids.includes(id) && !there.some((task) => task.id === id)),
+    );
+    const before = [...there];
+    const [like] = before;
+    const base = idOf(like?.id ?? (ids[0] ??= crypto.randomUUID() as ScheduledTask["id"]));
+    const fixed = schedule.type === "fixed_time" ? (schedule as FixedTime) : undefined;
+    const gate = fixed && gateOf(fixed);
+    const ownGate = like && monthDayOf(like) === undefined ? like.gateScript : undefined;
+    if (gate && ownGate)
+      throw new Error("It has a gate script. Change its days on T3 Code's own page.");
+    const parts: ScheduledTask["schedule"][] = fixed
+      ? timesOf(fixed).map((timeOfDay) => ({
+          type: "fixed_time",
+          timeOfDay,
+          ...(fixed.weekdays ? { weekdays: fixed.weekdays } : {}),
+        }))
+      : [schedule];
+    for (const [part, schedule] of parts.entries()) {
+      const old = before[part];
+      const from = old ?? like;
+      const taken = new Set([...[...known, ...there].map((task) => task.id), ...ids]);
+      const input = {
+        id: old?.id ?? (ids[part] ??= freeId(base, taken) as ScheduledTask["id"]),
+        ...(old ? { requireExisting: true } : {}),
+        title: next.title,
+        prompt: withNeeds(next.prompt, next.needs),
+        enabled: old?.enabled ?? (like ? before.some((task) => task.enabled) : true),
+        schedule,
+        projectId: from?.projectId ?? project.id,
+        threadId: from?.threadId ?? null,
+        threadMode: from?.threadMode ?? "new_thread",
+        ...(from ? { sendMode: from.sendMode } : {}),
+        workspaceStrategy: from?.workspaceStrategy ?? { type: "root" },
+        modelSelection: from?.modelSelection ?? model,
+        runtimeMode: from?.runtimeMode ?? "full-access",
+        interactionMode: from?.interactionMode ?? "default",
+        creationSource: "web",
+        gateScript: gate ?? ownGate ?? null,
+      } as ScheduledTaskUpsertInput;
+      if (!check(await upsert({ environmentId, input }))) return;
+      there[part] = { ...from, ...input } as ScheduledTask;
     }
+    // Also one that it tried to save before and may be there. T3 Code does not mind if it is not.
+    const extra = [
+      ...before.slice(parts.length).map((task) => task.id),
+      ...ids.slice(parts.length),
+    ];
+    for (const id of extra) {
+      if (!check(await remove({ environmentId, input: { id } }))) return;
+      const at = there.findIndex((task) => task.id === id);
+      if (at >= 0) there.splice(at, 1);
+    }
+    close();
+    if (next.from)
+      await note((next.old && copyOf(next.old)?.task) ?? there[0]?.id ?? base, next.from);
+    void reload();
   };
   /** Remembers which version of the shared one it says now. */
   const note = (task: string, item: Item) =>
@@ -201,14 +262,14 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
       revision: item.revision,
     }).catch(failed);
 
-  const draftOf = (task: ScheduledTask): Draft => ({
-    task,
-    title: task.title,
-    ...splitNeeds(task.prompt),
+  const draftOf = (task: Automation): Draft => ({
+    old: task,
+    title: task.tasks[0].title,
+    ...splitNeeds(task.tasks[0].prompt),
     schedule: task.schedule,
   });
 
-  const share = (task: ScheduledTask, again?: Item) => {
+  const share = (task: Automation, again?: Item) => {
     const { title, prompt, needs, schedule } = draftOf(task);
     if (!isOurs(schedule)) return;
     setShared({
@@ -219,7 +280,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
       body: prompt,
       needs,
       schedule,
-      task: task.id,
+      task: copyOf(task)?.task ?? task.id,
     });
   };
 
@@ -249,6 +310,11 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
         {tasks.length + mails.length > 0 ? (
           <List>
             {tasks.map((task) => {
+              const { title } = task.tasks[0];
+              const enabled = task.tasks.some((one) => one.enabled);
+              const last = task.tasks.toSorted((one, other) =>
+                (other.lastRunAt ?? "").localeCompare(one.lastRunAt ?? ""),
+              )[0];
               const from = copyOf(task);
               const item = itemOf(from?.item);
               const newer = from?.newer && item;
@@ -257,11 +323,11 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
                   {item ? (
                     <Look icon={item.icon} name={item.slug} fallback={AlarmClockIcon} />
                   ) : (
-                    <Tile icon={AlarmClockIcon} hue={hueOf(task.title)} />
+                    <Tile icon={AlarmClockIcon} hue={hueOf(title)} />
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-1.5 font-medium">
-                      <span className="truncate">{task.title}</span>
+                      <span className="truncate">{title}</span>
                       {item && from?.shared ? (
                         <Hint text="Shared">
                           <UsersIcon
@@ -274,13 +340,9 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
                     </p>
                     <p className="text-muted-foreground text-xs">
                       {describe(task.schedule)}
-                      {!task.enabled
-                        ? ` · Paused`
-                        : task.nextRunAt
-                          ? ` · Next: ${when(task.nextRunAt)}`
-                          : ""}
+                      {!enabled ? ` · Paused` : task.next ? ` · Next: ${task.next}` : ""}
                     </p>
-                    {task.lastRunStatus === "failed" ? (
+                    {last?.lastRunStatus === "failed" ? (
                       <p className="text-destructive text-xs">The last run failed.</p>
                     ) : null}
                   </div>
@@ -288,7 +350,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
                     <Button
                       size="sm"
                       variant="outline"
-                      aria-label={`Update: ${task.title}`}
+                      aria-label={`Update: ${title}`}
                       onClick={() =>
                         setDraft({
                           ...draftOf(task),
@@ -302,16 +364,17 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
                     </Button>
                   ) : null}
                   <Switch
-                    aria-label={task.title}
-                    checked={task.enabled}
-                    onCheckedChange={(enabled) =>
-                      void enable({ environmentId, input: { id: task.id, enabled } }).then(check)
-                    }
+                    aria-label={title}
+                    checked={enabled}
+                    onCheckedChange={(enabled) => {
+                      for (const { id } of task.tasks)
+                        void enable({ environmentId, input: { id, enabled } }).then(check);
+                    }}
                   />
                   <Menu>
                     <MenuTrigger
                       render={
-                        <Button size="icon-sm" variant="ghost" aria-label={`Menu: ${task.title}`} />
+                        <Button size="icon-sm" variant="ghost" aria-label={`Menu: ${title}`} />
                       }
                     >
                       <EllipsisIcon />
@@ -319,7 +382,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
                     <MenuPopup align="end">
                       <MenuItem
                         onClick={() =>
-                          void run({ environmentId, input: { id: task.id } }).then(check)
+                          void run({ environmentId, input: { id: task.tasks[0].id } }).then(check)
                         }
                       >
                         Run now
@@ -342,12 +405,14 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
                       <MenuItem
                         variant="destructive"
                         onClick={() =>
-                          void remove({ environmentId, input: { id: task.id } }).then((result) => {
-                            if (check(result) && from)
-                              void api(`automations/${encodeURIComponent(task.id)}`, "DELETE").then(
-                                reload,
-                                failed,
-                              );
+                          void Promise.all(
+                            task.tasks.map(({ id }) => remove({ environmentId, input: { id } })),
+                          ).then((results) => {
+                            if (results.map(check).every(Boolean) && from)
+                              void api(
+                                `automations/${encodeURIComponent(from.task)}`,
+                                "DELETE",
+                              ).then(reload, failed);
                           })
                         }
                       >
@@ -427,7 +492,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
           onSave={save}
           onKeep={(task, item) => {
             close();
-            void note(task.id, item).then(reload);
+            void note(copyOf(task)?.task ?? task.id, item).then(reload);
           }}
         />
       ) : null}
@@ -564,16 +629,21 @@ function Editor({
   items: Item[];
   zone: string | undefined;
   onClose: () => void;
-  onSave: (draft: Draft) => Promise<void>;
+  onSave: (draft: Draft & Progress) => Promise<void>;
   /** Stays as it is although there is a newer version. */
-  onKeep: (task: ScheduledTask, item: Item) => void;
+  onKeep: (task: Automation, item: Item) => void;
 }) {
+  // Trying again after a failure goes on with the same one.
+  const [progress] = useState((): Progress => ({ there: [...(draft.old?.tasks ?? [])], ids: [] }));
   const [value, setValue] = useState(draft);
   const { schedule } = value;
-  const { task, from } = draft;
-  const now = task && from ? splitNeeds(task.prompt).prompt : undefined;
+  const { old: task, from } = draft;
+  const now = task && from ? splitNeeds(task.tasks[0].prompt).prompt : undefined;
   const set = (part: Partial<Draft>) => setValue({ ...value, ...part });
-  const time = schedule.type === "fixed_time" ? schedule.timeOfDay : "09:00";
+  const fixed = schedule.type === "fixed_time" ? (schedule as FixedTime) : undefined;
+  const times = fixed ? [fixed.timeOfDay, ...(fixed.more ?? [])] : ["09:00"];
+  const setTimes = ([timeOfDay = "09:00", ...more]: string[]) =>
+    fixed && set({ schedule: { ...fixed, timeOfDay, more } });
   const rhythm = rhythmOf(schedule);
   const change = (next: string) =>
     setValue({
@@ -586,22 +656,24 @@ function Editor({
             ? { type: "interval", everyMs: 3_600_000 }
             : {
                 type: "fixed_time",
-                timeOfDay: time,
+                timeOfDay: times[0] ?? "09:00",
+                more: times.slice(1),
                 ...(next === "work" ? { weekdays: [1, 2, 3, 4, 5] } : {}),
                 ...(next === "week" ? { weekdays: [1] } : {}),
+                ...(next === "month" ? { monthDay: 1 } : {}),
               },
     });
   return (
     <FormDialog
       className="max-w-2xl"
-      title={value.task ? value.title : "New automation"}
+      title={task ? value.title : "New automation"}
       submit={task && from ? "Update" : from ? "Add" : "Save"}
       disabled={value.mail !== undefined && !mail?.connected}
       {...(task && from ? { instead: "Keep mine", onInstead: () => onKeep(task, from) } : {})}
-      onSubmit={() => onSave(value)}
+      onSubmit={() => onSave({ ...value, ...progress })}
       onClose={onClose}
     >
-      {!value.task && value.title === "" && value.prompt === "" ? (
+      {!task && value.title === "" && value.prompt === "" ? (
         <Examples mail={mail} onPick={setValue} />
       ) : null}
       <Labeled label="Name">
@@ -640,6 +712,7 @@ function Editor({
                 ["work", "Monday to Friday"],
                 ["day", "Every day"],
                 ["week", "Every week"],
+                ["month", "Every month"],
                 ["hour", "Every hour"],
                 ...(value.mail || (mail?.connector && !task && !from)
                   ? [["mail", "When an email arrives"] as const]
@@ -661,17 +734,60 @@ function Editor({
               />
             </div>
           ) : null}
-          {!value.mail && schedule.type === "fixed_time" ? (
-            <Input
-              required
-              type="time"
-              className="w-32"
-              aria-label="Time"
-              value={schedule.timeOfDay}
-              onChange={(event) =>
-                set({ schedule: { ...schedule, timeOfDay: event.target.value } })
-              }
-            />
+          {!value.mail && fixed?.monthDay !== undefined ? (
+            <div className="min-w-36">
+              <Choice
+                label="Day"
+                value={String(fixed.monthDay)}
+                options={[
+                  ...Array.from(
+                    { length: 28 },
+                    (_, day) => [`${day + 1}`, `Day ${day + 1}`] as const,
+                  ),
+                  ["0", "Last day"] as const,
+                ]}
+                onChange={(day) => set({ schedule: { ...fixed, monthDay: Number(day) } })}
+              />
+            </div>
+          ) : null}
+          {!value.mail && fixed
+            ? times.map((time, at) => (
+                // oxlint-disable-next-line react/no-array-index-key -- its place is all that it has
+                <div key={at} className="flex items-center">
+                  <Input
+                    required
+                    type="time"
+                    className="w-32"
+                    aria-label={at === 0 ? "Time" : `Time ${at + 1}`}
+                    value={time}
+                    onChange={(event) => setTimes(times.with(at, event.target.value))}
+                  />
+                  {at > 0 ? (
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={`Remove: ${time}`}
+                      onClick={() => setTimes(times.toSpliced(at, 1))}
+                    >
+                      <XIcon />
+                    </Button>
+                  ) : null}
+                </div>
+              ))
+            : null}
+          {!value.mail && fixed && times.length < MOST_TIMES ? (
+            <Hint text="Add a time">
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Add a time"
+                onClick={() => setTimes([...times, later(times.at(-1))])}
+              >
+                <PlusIcon />
+              </Button>
+            </Hint>
           ) : null}
         </div>
         {value.mail && mail ? (
@@ -709,14 +825,24 @@ function splitNeeds(text: string): { prompt: string; needs: string[] } {
       };
 }
 
+const timesOf = ({ timeOfDay, more = [] }: FixedTime) =>
+  [...new Set([timeOfDay, ...more].filter(Boolean))].toSorted();
+
+/** Four hours after the last one, if that is still the same day. */
+const later = (time = "09:00") =>
+  `${String(Math.min(Number(time.slice(0, 2)) + 4, 23)).padStart(2, "0")}:${time.slice(3) || "00"}`;
+
 /** T3 Code also knows single dates and webhooks (the company does not allow those). They stay as they are, and are not shared. */
-const isOurs = (schedule: ScheduledTask["schedule"]): schedule is Schedule =>
+const isOurs = (schedule: Automation["schedule"]): schedule is Schedule =>
   schedule.type === "fixed_time" || schedule.type === "interval";
 
 /** Which of the choices it is. "own" is anything else that an assistant, or T3 Code's own page, made. */
-function rhythmOf(schedule: ScheduledTask["schedule"]): "hour" | "day" | "week" | "work" | "own" {
+function rhythmOf(
+  schedule: Automation["schedule"],
+): "hour" | "day" | "week" | "month" | "work" | "own" {
   if (schedule.type === "interval") return schedule.everyMs === 3_600_000 ? "hour" : "own";
   if (schedule.type !== "fixed_time") return "own";
+  if ("monthDay" in schedule) return "month";
   const days = schedule.weekdays ?? [];
   if (days.length === 0 || days.length === 7) return "day";
   if (days.length === 1) return "week";

@@ -1,11 +1,13 @@
 // Automations that people share, in a real browser (Chrome has to be installed): choosing who, adding one from the Marketplace, and
 // what happens when its author changes it. With OUT, screenshots go there.
-import { chromium } from "playwright-core";
-import { APP, call, check, login, pageFor, shot, sql, t3For } from "./client.ts";
+import { chromium, type Page } from "playwright-core";
+import { APP, call, check, inside, login, pageFor, shot, sql, t3For, until } from "./client.ts";
 
 const out = process.env.OUT;
 const browser = await chromium.launch({ channel: "chrome" });
 const wrong: string[] = [];
+/** Not a notice, such as the one of a slow computer. */
+const dialogOf = (page: Page) => page.locator("[data-slot=dialog-popup]");
 const open = async (name: string) => {
   const who = await login(`${name}@example.test`);
   await who.api("me", "PATCH", { mode: "simple" });
@@ -18,13 +20,13 @@ const open = async (name: string) => {
   page.on("dialog", (dialog) => dialog.accept());
   const tasks = async () => (await call(who, "scheduledTasks.subscribe")).values[0].tasks as { id: string; title: string; prompt: string; schedule: object }[];
   for (const task of await tasks()) await call(who, "scheduledTasks.delete", { id: task.id });
-  return { who, page, tasks, dialog: page.getByRole("dialog"), menu: async (title: string, item: string) => {
+  return { who, page, tasks, dialog: dialogOf(page), menu: async (title: string, item: string) => {
     await page.getByRole("button", { name: `Menu: ${title}`, exact: true }).click();
     await page.getByRole("menuitem", { name: item, exact: true }).click();
   } };
 };
 const click = (at: { getByRole: typeof ana.page.getByRole }, name: string) => at.getByRole("button", { name, exact: true }).click();
-const settled = async (page: typeof ana.page) => { await page.getByRole("dialog").waitFor({ state: "detached" }); };
+const settled = async (page: typeof ana.page) => { await dialogOf(page).waitFor({ state: "detached" }); };
 
 sql("delete from catalog_items where kind <> 'context'; delete from settings where key = 'open-market'");
 const [ana, bruno, carla] = [await open("ana"), await open("bruno"), await open("carla")];
@@ -53,9 +55,13 @@ await carla.page.goto(`${APP}/skills#automations`);
 await carla.page.getByRole("button", { name: "Tide report", exact: true }).waitFor();
 await shot(carla.page, "3-marketplace");
 await click(carla.page, "Add: Tide report");
-await carla.dialog.getByLabel("Time").fill("06:45");
+await carla.dialog.getByLabel("Time", { exact: true }).fill("06:45");
 await shot(carla.page, "4-add");
-await click(carla.dialog, "Add");
+// It is her first visit: while her assistant starts, it says to try again.
+await until(async () => {
+  await carla.dialog.getByRole("button", { name: "Add", exact: true }).click({ timeout: 2000 }).catch(() => null);
+  return carla.dialog.waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false);
+}, 30);
 await settled(carla.page);
 const [copy] = await carla.tasks();
 const early = JSON.stringify({ ...EIGHT, timeOfDay: "06:45" });
@@ -102,7 +108,48 @@ await carla.page.getByRole("switch", { name: "Tide report" }).waitFor();
 check("or keeps hers", (await update.count()) === 0 && (await carla.tasks())[0]?.prompt === "Write the tides of today and tomorrow.");
 await carla.menu("Tide report", "Delete");
 const offer = carla.page.getByRole("button", { name: "Add: Tide report", exact: true });
-check("without her copy it is offered again", await offer.waitFor().then(() => true) && !(await seen(carla, "Tide report")).mine);
+check("without her copy it is offered again", await offer.waitFor().then(() => true) && await until(async () => !(await seen(carla, "Tide report")).mine, 10));
+
+// Twice on the last day of each month: for T3 Code, two tasks that look each day whether it is that day.
+await bruno.page.goto(`${APP}/automations`);
+await click(bruno.page, "New");
+await bruno.dialog.getByLabel("Name").fill("Tide bill");
+await bruno.dialog.locator("textarea").first().fill("Write the bill.");
+const choose = async (name: string, option: string) => { await bruno.dialog.getByRole("combobox", { name, exact: true }).click(); await bruno.page.getByRole("option", { name: option, exact: true }).click(); };
+await choose("When", "Every month");
+await choose("Day", "Last day");
+await click(bruno.dialog, "Add a time");
+await bruno.dialog.getByLabel("Time 2").fill("17:30");
+await shot(bruno.page, "7-month");
+await click(bruno.dialog, "Save");
+await settled(bruno.page);
+const bill = async () => (await bruno.tasks()).filter((task) => task.title === "Tide bill") as (Awaited<ReturnType<typeof bruno.tasks>>[number] & { enabled: boolean; gateScript?: string })[];
+const both = await bill();
+check("it is one automation, with two times", (await bruno.page.getByText(/^Every month, last day, 09:00, 17:30 · Next: [A-Z][a-z]{2} (28|29|30|31)$/).count()) === 1 && both.length === 2, both);
+const gate = both[0]?.gateScript ?? "";
+const tried = (day: string) => inside(sql("select id from users where email = 'bruno@example.test'").trim(), `at=${day}; date() { [ "$1" = -d ] && command date -d "$at 12:00 1 day" "$3" || command date -d "$at" "$1"; }; ${gate} && echo yes || echo no`).trim();
+check("it runs on the last day only", [tried("2027-02-28"), tried("2028-02-28"), tried("2027-12-31"), tried("2027-12-30")].join() === "yes,no,yes,no", gate);
+// On T3 Code's own page anyone can change only one of them.
+const [late] = both.filter((task) => task.id.endsWith("~2"));
+const { id, title, prompt, projectId, workspaceStrategy, runtimeMode, interactionMode, modelSelection } = late as unknown as Record<string, unknown>;
+const lateOn = (weekdays?: number[]) => call(bruno.who, "scheduledTasks.upsert", { id, title, prompt, projectId, workspaceStrategy, runtimeMode, interactionMode, modelSelection, enabled: true, schedule: { type: "fixed_time", timeOfDay: "17:30", ...(weekdays && { weekdays }) } });
+await lateOn([1]);
+await bruno.page.getByText(/^Monday, 17:30/).waitFor();
+check("one that no longer fits the other stands alone", await bruno.page.getByText(/^Every month, last day, 09:00 · /).count() === 1);
+await lateOn();
+await bruno.page.getByText(/^Every month, last day, 09:00, 17:30/).waitFor();
+await bruno.page.getByRole("switch", { name: "Tide bill" }).click();
+await bruno.page.getByText(/last day.*Paused/).waitFor();
+check("the switch pauses both", (await bill()).every((task) => !task.enabled));
+await bruno.menu("Tide bill", "Edit");
+await choose("When", "Every day");
+await click(bruno.dialog, "Remove: 17:30");
+await click(bruno.dialog, "Save");
+await settled(bruno.page);
+const [one, ...others] = await bill();
+check("it can go back to once a day", others.length === 0 && one?.id === both[0]?.id.replace("~2", "") && !one?.gateScript && !one?.enabled, [one, others]);
+await bruno.menu("Tide bill", "Delete");
+await bruno.page.getByRole("switch", { name: "Tide bill" }).waitFor({ state: "detached" });
 
 // Changing one's mind while choosing people.
 await add(bruno, "Lamp check", "Check the lamp.");

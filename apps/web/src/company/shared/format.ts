@@ -1,5 +1,7 @@
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 
+import type { FixedTime, Schedule } from "./api";
+
 export const money = (usd: number): string =>
   new Intl.NumberFormat(navigator.language, {
     style: "currency",
@@ -46,7 +48,7 @@ export const address = (path: string) => path.split("/").map(encodeURIComponent)
 export const shortModel = (model: string) => model.split("/").at(-1) ?? model;
 
 /** When an automation runs. */
-export function describe(schedule: ScheduledTask["schedule"]): string {
+export function describe(schedule: Schedule | ScheduledTask["schedule"]): string {
   if (schedule.type === "once") return `Once, ${when(schedule.runAt)}`;
   if (schedule.type === "webhook") return "When another program calls it";
   if (schedule.type === "interval") {
@@ -54,11 +56,15 @@ export function describe(schedule: ScheduledTask["schedule"]): string {
     return hours === 1 ? "Every hour" : `${Math.round(hours * 100) / 100} h`;
   }
   const days = schedule.weekdays ?? [];
+  const { more = [], monthDay } = schedule as FixedTime;
+  const times = [schedule.timeOfDay, ...more].join(", ");
+  if (monthDay !== undefined)
+    return `Every month, ${monthDay === 0 ? "last day" : `day ${monthDay}`}, ${times}`;
   const name =
     days.length === 0 || days.length === 7
       ? "Every day"
       : days.join() === "1,2,3,4,5"
         ? "Monday to Friday"
         : days.map(weekday).join(", ");
-  return `${name}, ${schedule.timeOfDay}`;
+  return `${name}, ${times}`;
 }

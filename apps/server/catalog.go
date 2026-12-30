@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -78,6 +79,8 @@ func scheduleOK(raw json.RawMessage) bool {
 		EveryMs   float64
 		TimeOfDay string
 		Weekdays  []int
+		More      []string // other times of the same day
+		MonthDay  *int     // once a month instead, 0 on the last day
 	}
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return false
@@ -90,8 +93,18 @@ func scheduleOK(raw json.RawMessage) bool {
 	case "interval":
 		return s.EveryMs > 0
 	case "fixed_time":
-		_, err := time.Parse("15:04", s.TimeOfDay)
-		return err == nil && !slices.ContainsFunc(s.Weekdays, func(day int) bool { return day < 0 || day > 6 })
+		for _, at := range append(s.More, s.TimeOfDay) {
+			if _, err := time.Parse("15:04", at); err != nil {
+				return false
+			}
+		}
+		if bytes.Contains(raw, []byte("null")) { // the page would not expect it
+			return false
+		}
+		if s.MonthDay != nil && (*s.MonthDay < 0 || *s.MonthDay > 28 || len(s.Weekdays) > 0) {
+			return false
+		}
+		return len(s.More) < 8 && !slices.ContainsFunc(s.Weekdays, func(day int) bool { return day < 0 || day > 6 })
 	}
 	return false
 }
