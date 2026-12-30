@@ -4,19 +4,7 @@ Maloka is a control plane around [T3 Code](https://github.com/pingdotgg/t3code).
 each account, and stands between those containers and everything else. T3 Code's server runs unmodified; its web is built with our pages and a
 patch.
 
-```mermaid
-flowchart LR
-  B[Browser] -->|8080| P[Control plane]
-  O[Other programs] -->|"8080: /v1, /hooks, /channels"| P
-  P <--> E1["Ana's environment"]
-  P <--> E2["A team space's environment"]
-  P <--> A[Apps that assistants made]
-  P --> D[(Postgres)]
-  P --> K[Docker]
-  P --> M[Model provider]
-  P --> C[Connected tools]
-  P --> I[Internet]
-```
+[How Maloka works](overview.md) explains it with diagrams. This page has the details.
 
 ## Parts
 

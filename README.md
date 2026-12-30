@@ -84,9 +84,7 @@ Open http://localhost:48180 as `ana@example.test`, the owner, or as `bruno@examp
 
 ## How it works
 
-    browser or desktop app ──> server ──> one container for each person (T3 Code + OpenCode, Codex, Claude Code)
-                                 ├──> model provider, connections and the internet
-                                 └──> Postgres
+<img src="docs/images/overview.svg" alt="People and programs reach Maloka, a roof over one container for each person, team space and app. Maloka is also their way to the model provider, connected tools and the internet">
 
 | Folder | What it is |
 | --- | --- |
@@ -97,7 +95,7 @@ Open http://localhost:48180 as `ana@example.test`, the owner, or as `bruno@examp
 | `tests`, `scripts` | The suites that use the whole product, and what one runs while working on it |
 | `brand` | The logo, the icons and the themes |
 
-[Architecture](docs/develop/architecture.md) has the details, and [Development](docs/develop/development.md) how to change it.
+[How Maloka works](docs/develop/overview.md) explains it, [Architecture](docs/develop/architecture.md) has the details, and [Development](docs/develop/development.md) how to change it.
 
 ## Documentation
 

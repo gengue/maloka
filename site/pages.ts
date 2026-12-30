@@ -27,7 +27,7 @@ function link(from: string, target: string, to: string): string {
   const [path, anchor] = target.split("#");
   const file = resolve(dirname(from), path!);
   if (!existsSync(file)) throw new Error(`${relative(root, from)} links to ${target}, which does not exist`);
-  if (file.endsWith(".webp")) return relative(dirname(to), file);
+  if (/\.(webp|svg)$/.test(file)) return relative(dirname(to), file);
   const hash = anchor ? `#${anchor}` : "";
   if (file === join(docs, "README.md")) return `/docs/${hash}`;
   if (pages.has(file)) return `/${relative(root, file).slice(0, -3)}/${hash}`;

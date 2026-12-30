@@ -21,6 +21,11 @@
 - [Programs](admin/programs.md): give assistants your company's command-line programs
 - [Control](admin/control.md): usage, limits, apps, the server and the activity log
 
+## How it works
+
+- [Overview](develop/overview.md): what Maloka is, what comes from T3 Code, and the way of a message, with diagrams
+- [Architecture](develop/architecture.md): the parts, the way of a message and what is stored where
+
 ## Run it
 
 - [Install](operate/install.md): a try on your computer, and a real installation
@@ -34,6 +39,5 @@
 
 - [API](develop/api.md): assistants, files, models and webhooks for other programs
 - [Feedback](develop/feedback.md): send what people write to the administrators to an issue tracker
-- [Architecture](develop/architecture.md): the parts, the way of a message and what is stored where
 - [Desktop app](develop/desktop.md): make its installers, sign them and give out new versions
 - [Development](develop/development.md): change Maloka and test it
