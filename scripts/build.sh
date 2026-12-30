@@ -13,6 +13,7 @@ if [ "${1:-web}" = web ]; then
   # After the build, which writes the list of pages that the types need.
   cp apps/web/lint.ts .t3-source/company.lint.ts
   (cd .t3-source && npx effect-tsgo vp lint -c company.lint.ts apps/web/src/company && npx vp fmt --check apps/web/src/company) > .dev/lint.log 2>&1 || { tail -40 .dev/lint.log; exit 1; }
+  node --no-warnings apps/web/preload.ts .dev/web
 fi
 if [ "${1:-server}" = server ]; then
   (cd apps/server && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o ../../.dev/platform .)
