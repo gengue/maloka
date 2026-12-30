@@ -14,6 +14,7 @@ import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { Link } from "@tanstack/react-router";
 
 import { Button } from "../../components/ui/button";
+import { cn } from "../../lib/utils";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import type { DraftId } from "../../composerDraftStore";
 import { ASSISTANT, Avatar } from "../shared/avatar";
@@ -108,24 +109,39 @@ export function Starters() {
   const prompts: { title: string; text: string; icon?: LucideIcon }[] = me.prompts?.length
     ? me.prompts
     : EXAMPLES;
+  // More than one row of tall cards does not fit on a small screen.
+  const many = prompts.length > 4;
   return (
-    <>
+    // The box is in the middle of the page, and higher on a phone: this is what is left under it.
+    <div className="max-h-[calc(50dvh-1rem)] overflow-y-auto max-sm:max-h-[calc(50dvh-5rem)] [@media(max-height:34rem)]:max-h-32">
       <Inbox />
-      <div className="grid max-h-72 grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2.5 overflow-y-auto p-1 pt-5">
+      <div
+        className={cn(
+          "grid gap-2.5 p-1 pt-5",
+          many ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))]",
+        )}
+      >
         {prompts.map(({ title, text, icon }, n) => (
           <Hint key={title} text={text}>
             <button
               type="button"
-              className="company-lift flex cursor-pointer flex-col items-start gap-3 rounded-2xl border bg-card p-3.5 text-left font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring"
+              className={cn(
+                "company-lift flex cursor-pointer rounded-2xl border bg-card text-left font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring",
+                many
+                  ? "items-center gap-2.5 px-3 py-2 max-sm:*:first:hidden"
+                  : "flex-col items-start gap-3 p-3.5",
+              )}
               onClick={() => void chat(text).catch(failed)}
             >
               <Tile icon={icon ?? SparklesIcon} hue={HUES[n % HUES.length]!} />
-              {title}
+              <span className={many ? "line-clamp-3 min-w-0 flex-1 leading-snug" : undefined}>
+                {title}
+              </span>
             </button>
           </Hint>
         ))}
       </div>
-    </>
+    </div>
   );
 }
 

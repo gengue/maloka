@@ -219,6 +219,18 @@ const looks = await mine.evaluate((bubble) => {
   return { text: style(".user-message-markdown").color, link: style("a").color, skill: skill.color, contrast: (bright + 0.05) / (dim + 0.05) };
 });
 check("a link in one's own message has the color of its text, and a skill one of its own that can be read", looks.link === looks.text && looks.skill !== looks.text && looks.contrast >= 4.5, looks);
+// As many suggestions as a company usually has, in the window of a small laptop.
+const chief = await login("ana@example.test");
+await chief.api("admin/settings", "PUT", { prompts: Array.from({ length: 9 }, (_, n) => ({ title: `Write a short update from my work, number ${n + 1}`, text: "Write it" })) });
+await page.setViewportSize({ width: 1280, height: 640 });
+await page.goto(APP);
+const last = page.getByRole("button", { name: /number 9$/ });
+await last.waitFor();
+await last.scrollIntoViewIfNeeded(); // news of one's chats may be above them
+const room = await last.evaluate((card) => { const area = card.parentElement!.parentElement!; return { over: card.parentElement!.offsetHeight - area.clientHeight, below: Math.min(innerHeight, area.getBoundingClientRect().bottom) - card.getBoundingClientRect().bottom }; });
+check("nine suggestions fit without being cut", room.over <= 0 && room.below > -1, room);
+await page.setViewportSize({ width: 1280, height: 720 });
+await chief.api("admin/settings", "PUT", { prompts: [] });
 await page.goto(`${APP}/skills#bots`);
 await button(page, "Chat: Harbor").click();
 await box(page).getByText("Harbor").waitFor();
