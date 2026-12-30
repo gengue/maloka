@@ -14,18 +14,16 @@ export function FilesTab() {
   const [text, setText] = useState("");
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState<string>();
-  /** The file whose text was changed and not saved. */
-  const [unsaved, setUnsaved] = useState<string>();
+  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!files) return null;
 
-  const dirty = unsaved !== undefined;
   const words = text.trim().toLowerCase();
   const tree = treeOf(files.filter(({ path }) => path.toLowerCase().includes(words)));
 
   const show = (path: string | undefined) => {
     if (path === shown || (dirty && !confirm("Discard your changes?"))) return;
-    setUnsaved(undefined);
+    setDirty(false);
     setShown(path);
   };
   const fold = (path: string) => {
@@ -133,13 +131,12 @@ export function FilesTab() {
           path={shown}
           latest={files.find(({ path }) => path === shown)?.updatedAt}
           dirty={dirty}
-          onDirty={(yes) => setUnsaved((now) => (yes ? shown : now === shown ? undefined : now))}
+          onDirty={setDirty}
           onChange={() => void reloadFiles()}
           onClose={() => show(undefined)}
           onGone={() => {
-            // By now, the person can be in another one.
-            setUnsaved((now) => (now === shown ? undefined : now));
-            setShown((now) => (now === shown ? undefined : now));
+            setDirty(false);
+            setShown(undefined);
             void reloadFiles();
           }}
         />

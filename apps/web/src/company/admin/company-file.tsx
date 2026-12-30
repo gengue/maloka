@@ -1,6 +1,6 @@
 import { useBlocker } from "@tanstack/react-router";
 import { ArrowLeftIcon, DownloadIcon, EllipsisIcon, PencilIcon, Trash2Icon } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
@@ -69,6 +69,15 @@ export function CompanyFileView({
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- when somebody replaced the file, but not under who is editing it
   }, [path, latest, editing]);
+  /** What was under way when the person left this file says nothing about the one they are in now. */
+  const here = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- knows whether this view is still on the page when the server answers
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   useBlocker({
     shouldBlockFn: () => dirty && !confirm("Discard your changes?"),
     enableBeforeUnload: () => dirty,
@@ -90,9 +99,10 @@ export function CompanyFileView({
     try {
       await api(`files/${address(path)}${query}`, "PUT", new Blob([text]));
       const saved = await read(path);
+      onChange();
+      if (!here.current) return;
       if (saved) show(saved);
       else onGone();
-      onChange();
     } catch (error) {
       if (error instanceof Refused && error.status === 409) {
         await read(path).then(setTheirs, failed);
@@ -102,7 +112,10 @@ export function CompanyFileView({
   };
   const remove = () => {
     if (!confirm(`Remove ${path} for everyone?`)) return;
-    void api(`files/${address(path)}`, "DELETE").then(onGone, failed);
+    void api(`files/${address(path)}`, "DELETE").then(
+      () => (here.current ? onGone() : onChange()),
+      failed,
+    );
   };
 
   const cut = path.lastIndexOf("/") + 1;
