@@ -15,25 +15,25 @@ of it. It is not a model or an agent. T3 Code runs the agents, which are OpenCod
 | --- | --- | --- |
 | Model | Writes the answers | The company's [provider](../admin/tools.md#model-provider), or a person's own subscription |
 | Agent | Decides what to do, and uses tools | OpenCode, Codex or Claude Code |
-| T3 Code | Runs the agents and keeps the chats. Projects, Git, terminal, diffs and scheduled tasks | T3 Code's own release, unmodified |
+| T3 Code | Runs the agents and keeps the chats. Also projects, Git, terminal, diffs and scheduled tasks | T3 Code's own release, unmodified |
 | Web | The simple and the advanced view | T3 Code's web, with our patch and pages |
 | Maloka | Sign-in, roles, teams, limits, keys, connections, Marketplace, shared memory, apps and backups | This repository |
 
 Maloka is an independent project, not an official T3 Code product.
 
-## What happens with a message
+## The path of a message
 
-This one is in a chat with OpenCode and a model of the company.
+An example: Ana asks for a summary, in a chat with OpenCode and one of the company's models.
 
 ![The browser reaches T3 Code through port 8080 of Maloka. OpenCode asks for models and for MCP servers and APIs at port 8090, and commands go out through port 8091](../images/message.svg)
 
-1. Ana writes in the browser. Maloka knows who it is by the session.
+1. Ana writes in the browser. Maloka checks the session to know who is writing.
 2. It turns Ana's container on if it was off, and passes the message to the T3 Code in it.
 3. T3 Code gives it to OpenCode.
-4. OpenCode asks Maloka for the model, with its pass.
-5. Maloka checks the model and the spending limits, and calls the provider with the company's key. The answer comes back the same way, and its cost is written down.
+4. OpenCode calls the model through Maloka, with the pass of the container.
+5. Maloka checks the model and the spending limits, and calls the provider with the company's key. The answer comes back the same way, and Maloka records its cost.
 
-What else goes out:
+Other things that go out:
 
 - **MCP servers and APIs** that the company or the person connected go through Maloka like the model, from any agent. Maloka adds their key.
 - **Commands,** such as `npm install`, reach only public addresses. For a [command-line program](../admin/programs.md) of the company, Maloka also adds its key on the way,
@@ -59,7 +59,7 @@ adds over SSH use their own agents and settings.
 
 One server is enough. [Others](../operate/servers.md) can run the containers of some people and team spaces.
 
-## Know more
+## Learn more
 
 - [Architecture](architecture.md): the files, ports, trust boundaries, what is stored where and why it is made this way
 - [Security](../operate/security.md): what is isolated and what is not
