@@ -26,8 +26,9 @@ If the server is connected to your records about people (`PROFILE_URL` in the [s
 
 ## Company files
 
-Add them with **Add files** or **Add a folder**. A file can have up to 20 MB, and all of them together 500 MB. A file with the same name replaces the earlier one. Files whose name starts with
-a dot are left out.
+Add them with **Add**, as files or as a whole folder. They are shown in their folders, and the search looks in all of them. Click a file to read it. If it is text, such as
+Markdown, **Edit** changes it. If a colleague saved the same file meanwhile, you choose which text stays. A file can have up to 20 MB, and all of them together 500 MB. A file with
+the same name replaces the earlier one. Files whose name starts with a dot are left out.
 
 Assistants can read them and not change them. Everyone in the company can open them.
 

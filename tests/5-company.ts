@@ -28,6 +28,11 @@ check("every environment reads it", inside("bruno", "cat /company/guides/style.m
 check("nobody writes it from inside", inside("bruno", "echo x > /company/x").startsWith("exit"));
 check("a member cannot add or remove", (await file(bruno, "x.md", "PUT", "x")).status === 403 && (await file(bruno, "guides/style.md", "DELETE")).status === 403);
 check("a path cannot leave the folder", (await file(ana, "..%2Fx.md", "PUT", "x")).status >= 400 && (await file(ana, ".git/config", "PUT", "x")).status >= 400);
+const had = (await file(bruno, "guides/style.md", "GET")).headers.get("x-version") ?? "";
+const change = (version: string, text: string) => file(ana, `guides/style.md?version=${encodeURIComponent(version)}`, "PUT", text);
+check("who edits a file says which version they had", (await change(had, "Write shorter.")).status === 204 && inside("bruno", "cat /company/guides/style.md") === "Write shorter.");
+check("and does not undo what a colleague did meanwhile", (await change(had, "Write long.")).status === 409 && (await change("yesterday", "x")).status === 400 && inside("bruno", "cat /company/guides/style.md") === "Write shorter.");
+check("nor what they put where the file was removed", (await change("none", "x")).status === 409);
 await file(ana, "guides/style.md", "DELETE");
 check("removing it takes it away", inside("bruno", "ls /company") === "", inside("bruno", "ls /company"));
 

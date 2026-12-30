@@ -89,11 +89,12 @@ func (a *App) openCompanyFile(w http.ResponseWriter, r *http.Request, _ db.User)
 	if err != nil {
 		return err
 	}
-	content, err := a.q.CompanyFile(r.Context(), name)
+	file, err := a.q.CompanyFile(r.Context(), name)
 	if err != nil {
 		return err
 	}
-	return download(w, name, content)
+	w.Header().Set("X-Version", file.UpdatedAt.Format(time.RFC3339Nano))
+	return download(w, name, file.Content)
 }
 
 func download(w http.ResponseWriter, name string, content []byte) error {
@@ -104,6 +105,7 @@ func download(w http.ResponseWriter, name string, content []byte) error {
 	return err
 }
 
+// saveCompanyFile keeps a file. Who edited one says which version they had, so that they do not undo what a colleague did meanwhile.
 func (a *App) saveCompanyFile(w http.ResponseWriter, r *http.Request, user db.User) error {
 	name, err := filePath(r)
 	if err != nil {
@@ -128,6 +130,25 @@ func (a *App) saveCompanyFile(w http.ResponseWriter, r *http.Request, user db.Us
 	}
 	if total > maxFolder {
 		return problem{http.StatusRequestEntityTooLarge, "The folder is full."}
+	}
+	if version := r.URL.Query().Get("version"); version != "" {
+		var n int64
+		if version == "none" { // the file is not there
+			n, err = a.q.AddCompanyFile(r.Context(), db.AddCompanyFileParams{Path: name, Content: content, Size: int64(len(content))})
+		} else {
+			had, wrong := time.Parse(time.RFC3339Nano, version)
+			if wrong != nil {
+				return problem{http.StatusBadRequest, "The version is not valid."}
+			}
+			n, err = a.q.ChangeCompanyFile(r.Context(), db.ChangeCompanyFileParams{Path: name, Content: content, Size: int64(len(content)), UpdatedAt: had})
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return problem{http.StatusConflict, "Someone changed this file meanwhile."}
+		}
+		return a.folderChanged(w, r, user, "change file", name)
 	}
 	if err := a.q.SaveCompanyFile(r.Context(), db.SaveCompanyFileParams{Path: name, Content: content, Size: int64(len(content))}); err != nil {
 		return err
@@ -200,12 +221,12 @@ func (e *Environments) WriteCompany(ctx context.Context) error {
 		os.Remove(folders[i]) // only works on empty ones
 	}
 	for name, f := range want {
-		content, readErr := e.q.CompanyFile(ctx, name)
+		file, readErr := e.q.CompanyFile(ctx, name)
 		if readErr != nil {
 			return errors.Join(err, readErr)
 		}
 		p := filepath.Join(root, name)
-		err = errors.Join(err, os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, content, 0o644), os.Chtimes(p, f.UpdatedAt, f.UpdatedAt.Truncate(time.Microsecond)))
+		err = errors.Join(err, os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, file.Content, 0o644), os.Chtimes(p, f.UpdatedAt, f.UpdatedAt.Truncate(time.Microsecond)))
 	}
 	for _, s := range e.connected() {
 		if err := s.receives(ctx, e.SharedDir, "company"); err != nil { // it gets them later
