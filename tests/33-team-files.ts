@@ -1,10 +1,10 @@
 // What a team shares: files for everyone, and repositories if it works with any. In Chrome, and with the assistants of two people.
 // Needs tests/compose.yaml, after 5-company.ts. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { APP, check, docker, environment, inside, login, pageFor, shot, sql, t3For, until, wait, type Person } from "./client.ts";
+import { APP, check, docker, environment, inside, login, pageFor, shot, sleep, sql, t3For, until, wait, type Person } from "./client.ts";
 
 const site = "https://git.example.test", folder = "/home/node/repos/git.example.test/tides";
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((n) => login(`${n}@example.test`)));
@@ -76,6 +76,36 @@ await his.keyboard.press("Escape");
 await row(his, "reports").getByRole("button").first().click();
 await row(his, "summary.md").waitFor();
 await his.getByRole("button", { name: "Back" }).click();
+// A folder, some files at a time.
+mkdirSync(join(mine, "harbour"));
+for (let i = 1; i <= 12; i++) writeFileSync(join(mine, "harbour", `${i}.md`), `Boat ${i}`);
+const boats = async () => (await bruno.api(`teams/${team}/files`)).body.filter((one) => one.path.startsWith("harbour/")).length;
+let going = 0, most = 0, deletions = 0;
+await his.route(`**/company/teams/${team}/files/**`, async (route) => {
+  const deletes = route.request().method() === "DELETE";
+  if (!deletes && route.request().method() !== "PUT") return route.fallback();
+  most = Math.max(most, ++going);
+  const fails = deletes && ++deletions === 4;
+  await sleep(deletes && !fails ? 0.5 : 0.1); // the one that fails ends before the others
+  const reply = fails ? { status: 500, json: { error: "The harbour is closed" } } : { response: await route.fetch() };
+  going--;
+  await route.fulfill(reply);
+});
+await his.getByRole("button", { name: "Add", exact: true }).first().click();
+const chosen = his.waitForEvent("filechooser");
+await his.getByRole("menuitem", { name: "Folder" }).click();
+await (await chosen).setFiles(join(mine, "harbour"));
+await his.getByText("12 files added").waitFor();
+check("a folder goes four files at a time", most === 4 && await boats() === 12, { most, there: await boats() });
+await row(his, "harbour").getByRole("button", { name: /^More/ }).click();
+await his.getByRole("menuitem", { name: "Delete" }).click();
+await his.getByText("The harbour is closed").waitFor();
+const left = going;
+await his.getByRole("button", { name: "Undo" }).waitFor();
+check("after one fails no more are deleted", left === 0 && deletions === 4 && await boats() === 9, { left, deletions, there: await boats() });
+await his.getByRole("button", { name: "Undo" }).click();
+check("and undoing brings back the ones that were", await until(async () => await boats() === 12, 20), await boats());
+await his.unroute(`**/company/teams/${team}/files/**`);
 check("who is not in the team gets nothing", (await ana.api(`teams/${team}/files`)).status === 404 && (await ana.api(`teams/${team}/files/prices.md`)).status === 404);
 
 // ---- Repositories ----

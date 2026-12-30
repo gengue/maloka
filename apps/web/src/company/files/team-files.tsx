@@ -58,9 +58,7 @@ export function TeamFiles({
     return typed(path, await answer.blob());
   };
   const restore = async (versions: number[]) => {
-    for (const version of versions) {
-      await api(`teams/${team.id}/restore?version=${version}`, "POST");
-    }
+    await few(versions, (version) => api(`teams/${team.id}/restore?version=${version}`, "POST"));
   };
   const settle = (work: Promise<void>) => void work.catch(failed).then(reload);
 
@@ -72,11 +70,11 @@ export function TeamFiles({
     if (taken.length > 0 && !confirm(`Replace ${which}?`)) return;
     setBusy(true);
     try {
-      for (const { file, path } of wanted) {
-        if (/(^|\/)\./.test(path)) continue; // what a system hides in a folder
+      await few(wanted, async ({ file, path }) => {
+        if (/(^|\/)\./.test(path)) return; // what a system hides in a folder
         const version = there.get(path);
         await api(`${at(path)}${version ? `?version=${version}` : ""}`, "PUT", new Blob([file]));
-      }
+      });
       done(wanted.length === 1 ? "File added" : `${wanted.length} files added`);
     } catch (error) {
       failed(error);
@@ -87,11 +85,11 @@ export function TeamFiles({
   const remove = async (path: string) => {
     const gone: number[] = [];
     try {
-      for (const one of files ?? []) {
-        if (one.path !== path && !one.path.startsWith(`${path}/`)) continue;
+      await few(files ?? [], async (one) => {
+        if (one.path !== path && !one.path.startsWith(`${path}/`)) return;
         await api(`${at(one.path)}?version=${one.id}`, "DELETE");
         gone.push(one.id);
-      }
+      });
     } catch (error) {
       failed(error);
     }
@@ -227,3 +225,17 @@ function entriesOf(files: TeamFile[], folder: string, asked: string): Entry[] {
 
 const pathOf = (file: File, folder: string) =>
   `${folder && `${folder}/`}${file.webkitRelativePath || file.name.replace(/^\.+/, "") || "file"}`;
+
+/** Does this for each, at most four at once. After one fails no more begin, and it fails when those in progress ended. */
+async function few<T>(all: T[], act: (one: T) => Promise<void>): Promise<void> {
+  const wrong: unknown[] = [];
+  const left = all.values();
+  const work = async () => {
+    for (const one of left) {
+      await act(one).catch((error) => wrong.push(error));
+      if (wrong.length > 0) return;
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, work));
+  if (wrong.length > 0) throw wrong[0];
+}
