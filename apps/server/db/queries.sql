@@ -54,11 +54,17 @@ update users set profile = $2 where id = $1;
 select path, size, updated_at from company_files order by path;
 
 -- name: CompanyFile :one
-select content from company_files where path = $1;
+select content, updated_at from company_files where path = $1;
 
 -- name: SaveCompanyFile :exec
 insert into company_files (path, content, size) values ($1, $2, $3)
 on conflict (path) do update set content = excluded.content, size = excluded.size, updated_at = now();
+
+-- name: ChangeCompanyFile :execrows
+update company_files set content = $2, size = $3, updated_at = now() where path = $1 and updated_at = $4;
+
+-- name: AddCompanyFile :execrows
+insert into company_files (path, content, size) values ($1, $2, $3) on conflict do nothing;
 
 -- name: DeleteCompanyFile :exec
 delete from company_files where path = $1;

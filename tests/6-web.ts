@@ -9,8 +9,8 @@ async function open(name: string, mode?: string) {
   if (mode) await who.api("me", "PATCH", { mode });
   const page = await pageFor(browser, who);
   page.on("pageerror", (e) => troubles.push(String(e)));
-  // Not ours: Chrome on Linux drops what it is loading when Docker makes a network, and T3 Code sends its measurements while the environment is still off.
-  const known = (text: string) => text.includes("ERR_NETWORK_CHANGED") || /status of 503 .*\/api\/observability\//.test(text);
+  // Not ours: Chrome on Linux drops what it is loading when Docker makes a network, and T3 Code sends its measurements while the environment is still off. The 409 is the colleague's change below.
+  const known = (text: string) => text.includes("ERR_NETWORK_CHANGED") || /status of 409 .*\/company\/files\//.test(text) || /status of 503 .*\/api\/observability\//.test(text);
   page.on("console", (m) => { const text = `${m.text()} ${m.location().url}`; if (m.type() === "error" && !known(text)) troubles.push(text); });
   page.on("dialog", (d) => d.accept());
   return { page, who };
@@ -387,10 +387,39 @@ const admin = (await open("ana", "simple")).page;
 await admin.goto(`${APP}/admin`);
 const part = async (name: string) => { await admin.goto(`${APP}/admin`); await admin.getByRole("main").getByRole("link", { name, exact: true }).click(); };
 check("administration says what each part is for", await admin.getByText("Price lists, guides, policies.").waitFor().then(() => true));
-for (const [name, text] of [["People", "bruno@example.test"], ["Reviews", "Lantern"], ["Instructions", "For everyone"], ["Company files", "Add a folder"], ["Home screen", "Suggested prompts"], ["Connections", "Add connection"], ["Chat apps", "Connect one, and people can ask"], ["Models", "Prices are for"], ["Usage and limits", "Whole company"], ["Activity log", "Signed in"]]) {
+for (const [name, text] of [["People", "bruno@example.test"], ["Reviews", "Lantern"], ["Instructions", "For everyone"], ["Company files", "Nothing here yet"], ["Home screen", "Suggested prompts"], ["Connections", "Add connection"], ["Chat apps", "Connect one, and people can ask"], ["Models", "Prices are for"], ["Usage and limits", "Whole company"], ["Activity log", "Signed in"]]) {
   await part(name);
   check(`administration shows ${name.toLowerCase()}`, await admin.getByText(text).first().waitFor().then(() => true));
 }
+
+// The company's files: a tree, what is in one, and its text.
+const keep = (path: string, text: string) => admin.evaluate(async ([to, body]) => (await fetch(`/company/files/${to}`, { method: "PUT", body })).status, [path, text]);
+for (const path of ["piers/north/tone.md", "piers/north/prices.md", "piers/south/tone.md", "handbook.md"]) await keep(path, `# About ${path}\n\nShort words.`);
+await part("Company files");
+const tree = admin.getByRole("navigation", { name: "Company files" });
+const row = (name: string) => tree.getByRole("button", { name });
+await row("piers").waitFor();
+check("company files are in their folders", (await row("tone.md").count()) === 0 && (await row("handbook.md").count()) === 1);
+await row("piers").click();
+await row("north").click();
+await row("tone.md").click();
+check("a click shows what is in one", await admin.getByRole("heading", { name: "About piers/north/tone.md" }).waitFor().then(() => true));
+await shot(admin, "company-files");
+await button(admin, "Edit").click();
+const words = admin.getByLabel("Text of tone.md");
+await words.fill("# Calm\n\nLike the harbour.");
+await button(admin, "Save").click();
+check("and its text can be changed", await admin.getByRole("heading", { name: "Calm" }).waitFor().then(() => true));
+await button(admin, "Edit").click();
+await words.fill("# Mine");
+await keep("piers/north/tone.md", "# Theirs");
+await button(admin, "Save").click();
+check("a colleague's change meanwhile is not lost, nor the text", await admin.getByRole("alert").filter({ hasText: "Someone changed this file" }).waitFor().then(() => words.inputValue()) === "# Mine");
+await button(admin, "Keep mine").click();
+check("and the person decides which one stays", await admin.getByRole("heading", { name: "Mine" }).waitFor().then(() => true));
+await admin.getByLabel("Search files").fill("south");
+check("a search opens the folders", await row("tone.md").waitFor().then(() => row("tone.md").count()) === 1 && (await row("handbook.md").count()) === 0);
+for (const path of ["piers/north/tone.md", "piers/north/prices.md", "piers/south/tone.md", "handbook.md"]) await admin.evaluate((to) => fetch(`/company/files/${to}`, { method: "DELETE" }), path);
 
 await part("Home screen");
 await admin.getByLabel("Company name").fill("Harbor & Sons");

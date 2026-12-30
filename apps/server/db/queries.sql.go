@@ -119,6 +119,24 @@ func (q *Queries) AddChannelMessage(ctx context.Context, arg AddChannelMessagePa
 	return result.RowsAffected(), nil
 }
 
+const addCompanyFile = `-- name: AddCompanyFile :execrows
+insert into company_files (path, content, size) values ($1, $2, $3) on conflict do nothing
+`
+
+type AddCompanyFileParams struct {
+	Path    string `json:"path"`
+	Content []byte `json:"content"`
+	Size    int64  `json:"size"`
+}
+
+func (q *Queries) AddCompanyFile(ctx context.Context, arg AddCompanyFileParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addCompanyFile, arg.Path, arg.Content, arg.Size)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const addComputer = `-- name: AddComputer :exec
 insert into computers (user_id, session_hash, name, pass_hash, key_hash) values ($1, $2, $3, $4, $5)
 `
@@ -953,6 +971,30 @@ func (q *Queries) CatalogFor(ctx context.Context, arg CatalogForParams) ([]Catal
 	return items, nil
 }
 
+const changeCompanyFile = `-- name: ChangeCompanyFile :execrows
+update company_files set content = $2, size = $3, updated_at = now() where path = $1 and updated_at = $4
+`
+
+type ChangeCompanyFileParams struct {
+	Path      string    `json:"path"`
+	Content   []byte    `json:"content"`
+	Size      int64     `json:"size"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+func (q *Queries) ChangeCompanyFile(ctx context.Context, arg ChangeCompanyFileParams) (int64, error) {
+	result, err := q.db.Exec(ctx, changeCompanyFile,
+		arg.Path,
+		arg.Content,
+		arg.Size,
+		arg.UpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const changeMailHook = `-- name: ChangeMailHook :execrows
 update hooks h set author_id = $5, title = $3, text = $4, mail = $6, trouble = '',
   since = case when h.mail <> $6 then now() else h.since end,
@@ -1335,14 +1377,19 @@ func (q *Queries) Colleagues(ctx context.Context) ([]ColleaguesRow, error) {
 }
 
 const companyFile = `-- name: CompanyFile :one
-select content from company_files where path = $1
+select content, updated_at from company_files where path = $1
 `
 
-func (q *Queries) CompanyFile(ctx context.Context, path string) ([]byte, error) {
+type CompanyFileRow struct {
+	Content   []byte    `json:"content"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+func (q *Queries) CompanyFile(ctx context.Context, path string) (CompanyFileRow, error) {
 	row := q.db.QueryRow(ctx, companyFile, path)
-	var content []byte
-	err := row.Scan(&content)
-	return content, err
+	var i CompanyFileRow
+	err := row.Scan(&i.Content, &i.UpdatedAt)
+	return i, err
 }
 
 const companyFiles = `-- name: CompanyFiles :many
