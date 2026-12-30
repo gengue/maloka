@@ -60,33 +60,33 @@ func TestUsedAt(t *testing.T) {
 		if !one.works() {
 			t.Error(one.table, "does not work again")
 		}
-		// A call that comes while its row is being deleted waits, and is refused.
-		for _, before := range []string{"now()", "null"} {
-			exec("update " + one.table + " set used_at = " + before)
-			tx, err := a.pool.Begin(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer tx.Rollback(ctx)
-			if _, err := tx.Exec(ctx, "delete from "+one.table); err != nil {
-				t.Fatal(err)
-			}
-			answer := make(chan bool, 1)
-			go func() { answer <- one.works() }()
-			waits := false
-			for end := time.Now().Add(5 * time.Second); !waits && len(answer) == 0 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-				if err := a.pool.QueryRow(ctx, "select exists (select from pg_locks where not granted)").Scan(&waits); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := tx.Commit(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if works := <-answer; works || !waits {
-				t.Errorf("%s used at %s, while it is deleted: works %v, waits %v", one.table, before, works, waits)
-			}
-			exec(rows)
+		// It waits for no lock on its row, and is refused as soon as the row is gone.
+		exec("update " + one.table + " set used_at = now()")
+		tx, err := a.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
 		}
+		defer tx.Rollback(ctx)
+		if _, err := tx.Exec(ctx, "delete from "+one.table); err != nil {
+			t.Fatal(err)
+		}
+		answer := make(chan bool, 1)
+		go func() { answer <- one.works() }()
+		select {
+		case works := <-answer:
+			if !works {
+				t.Error(one.table, "does not work before its removal is done")
+			}
+		case <-time.After(5 * time.Second):
+			t.Error(one.table, "waits for another that has its row")
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if one.works() {
+			t.Error(one.table, "works after it was removed")
+		}
+		exec(rows)
 		exec(one.ends)
 		if one.works() {
 			t.Error(one.table, "works after:", one.ends)
