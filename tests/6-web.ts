@@ -31,6 +31,31 @@ await page.getByRole("button", { name: /^Simple/ }).click();
 await box(page).waitFor();
 check("then sees a chat, with nothing of git or projects", await page.getByText("What can I help you with?").isVisible() && !/branch|commit|worktree|What should we build/i.test(await page.locator("body").innerText()), await page.locator("body").innerText());
 check("the product carries its own name", (await page.title()).includes("Maloka") && !(await page.locator("body").innerText()).includes("T3 Code"));
+// From the page as it is sent, because T3 Code adds more of them while it starts.
+const preloaded = await page.evaluate(async () => {
+  const sent = new DOMParser().parseFromString(await (await fetch("/")).text(), "text/html");
+  const links = [...sent.querySelectorAll("link[rel=modulepreload]")].map((link) => link.getAttribute("href")!);
+  const logo = sent.querySelector('link[rel=preload][as=image][href="/favicon.svg"]:not([crossorigin])');
+  const main = sent.querySelector('link[rel=modulepreload][href^="/assets/main-"]'); // the first that preload.ts adds
+  return {
+    logoFirst: !!logo && !!main && !!(logo.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING),
+    scripts: await Promise.all(links.map(async (link) => ({ link, status: (await fetch(link)).status }))),
+  };
+});
+check("the browser is told at once to download the main program", preloaded.scripts.every(({ status }) => status === 200) && preloaded.scripts.some(({ link }) => link.startsWith("/assets/main-")), preloaded.scripts);
+check("and the logo of the loading screen before it", preloaded.logoFirst);
+// The page asks for both at once, so the folder is asked for while the other has no answer yet.
+{
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  await page.route("**/company/me", async (route) => { await held; await route.continue(); });
+  const folder = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/projects", { timeout: 5000 }).then(() => true, () => false);
+  await page.goto(APP, { waitUntil: "commit" });
+  check("the folder is asked for without waiting for who is signed in", await folder);
+  answer();
+  await box(page).waitFor();
+  await page.unroute("**/company/me");
+}
 await page.getByRole("button", { name: /^Account:/ }).click();
 await page.getByRole("menuitem", { name: "Settings", exact: true }).waitFor();
 check("a member sees no administration", await page.getByRole("menuitem", { name: "Admin" }).count() === 0);
@@ -460,6 +485,7 @@ await page.getByRole("link", { name: /Lighthouse/ }).first().waitFor();
 const many = (await Promise.all([boss, who].map((owner) => Promise.all([1, 2, 3, 4].map(async (n) => ({ owner, id: (await owner.api("spaces", "POST", { name: `Quay ${n} of ${owner === boss ? "ana" : "carla"}` })).body.id }))))).then((made) => made.flat()));
 for (const { owner, id } of many) if (owner === boss) await boss.api(`spaces/${id}/members`, "PUT", { email: "carla@example.test", role: "editor" });
 await page.goto(APP);
+await box(page).waitFor(); // it takes the focus when it appears
 await page.getByRole("button", { name: /^Team:/ }).focus();
 await page.keyboard.press("Enter");
 await page.getByPlaceholder("Find a team").waitFor();

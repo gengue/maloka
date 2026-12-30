@@ -122,7 +122,7 @@ func (b *Backups) Watch(ctx context.Context) {
 			log.Println("backup:", err)
 			continue
 		}
-		if !asked && !state.due(time.Now().In(zone), b.BackupHour) {
+		if !asked && !state.dueAgain(time.Now().In(zone), b.BackupHour) {
 			continue
 		}
 		b.working.Store(true)
@@ -131,13 +131,23 @@ func (b *Backups) Watch(ctx context.Context) {
 	}
 }
 
+// night is when the last copy had to begin.
+func night(now time.Time, hour int) time.Time {
+	begins := time.Date(now.Year(), now.Month(), now.Day(), hour, 0, 0, 0, now.Location())
+	if now.Before(begins) {
+		begins = begins.AddDate(0, 0, -1)
+	}
+	return begins
+}
+
 // due says whether tonight's copy is missing. One that failed is tried again every hour.
 func (s backupState) due(now time.Time, hour int) bool {
-	night := time.Date(now.Year(), now.Month(), now.Day(), hour, 0, 0, 0, now.Location())
-	if now.Before(night) {
-		night = night.AddDate(0, 0, -1)
-	}
-	return s.Last.Before(night) && now.Sub(s.Tried) >= time.Hour
+	return s.Last.Before(night(now, hour)) && now.Sub(s.Tried) >= time.Hour
+}
+
+// dueAgain is due with longer and longer waits in one night, because each try pauses every environment.
+func (s backupState) dueAgain(now time.Time, hour int) bool {
+	return s.due(now, hour) && now.Sub(s.Tried) >= s.Tried.Sub(night(now, hour))
 }
 
 func (b *Backups) attempt(ctx context.Context, state backupState) {
@@ -160,7 +170,7 @@ func (b *Backups) attempt(ctx context.Context, state backupState) {
 		return
 	}
 	if before == "" && state.Problem != "" {
-		b.tellAdministrators(ctx, "**The backup failed**\n\nIt is tried again every hour. The reason is in Admin, Server.")
+		b.tellAdministrators(ctx, "**The backup failed**\n\nIt is tried again by itself, less and less often until the next night. The reason is in Admin, Server.")
 	}
 }
 
@@ -834,7 +844,7 @@ func (r *restic) restore(ctx context.Context, id, volume, path string) error {
 
 // notCopied is what the copies leave out. The database has the last two. A restore of an app's data that is not finished ends
 // before the data is copied, and its file would undo what was written since then.
-var notCopied = []string{"/homes/*/.cache", "/shared/*/handoff", "/shared/apps/*/copies", "/shared/apps/*/*.tar.gz", "/shared/tools", "/shared/*/catalog/programs"}
+var notCopied = []string{"/homes/*/.cache", "/homes/*/.npm/_cacache", "/shared/*/handoff", "/shared/apps/*/copies", "/shared/apps/*/*.tar.gz", "/shared/tools", "/shared/*/catalog/programs"}
 
 func (r *restic) copy(ctx context.Context, volume, path string, inUse bool) error {
 	command := []string{"restic", "backup", "--quiet", copiesOf}

@@ -40,9 +40,13 @@ const (
 	programSpace   = 1 << 30   // of what one app keeps
 	programsEach   = 20        // that one account may have
 	programCopies  = 7         // daily ones
-	programRetry   = time.Minute
+	programSettled = 10 * time.Minute
 	addressesInUse = 4096 // of 8192: accounts count from the first, programs back from the last
 )
+
+// programWaits is how long an app that is always on stays off after it failed or crashed, by how often in a row.
+// Once it has been on for programSettled, that is forgotten.
+var programWaits = [...]time.Duration{0, time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute}
 
 //go:embed apps.md
 var programRules string
@@ -122,7 +126,7 @@ func (p *Programs) Start(ctx context.Context, id int64) (string, error) {
 		env.failed = time.Now()
 		return "", err
 	}
-	env.ready = true
+	env.ready, env.started = true, time.Now()
 	env.inUse()()
 	return p.address(id), nil
 }
@@ -146,7 +150,8 @@ func (p *Programs) hold(ctx context.Context, id, account int64, do func(ctx cont
 
 // stop turns a program off. What it keeps stays in its volume.
 func (p *Programs) stop(ctx context.Context, id int64) error {
-	p.of(id).ready = false
+	env := p.of(id)
+	env.ready, env.started = false, time.Time{}
 	err := p.envs.own.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/stop?t=5", nil, nil)
 	if docker.Missing(err) {
 		return nil
@@ -381,7 +386,8 @@ func (p *Programs) remove(ctx context.Context, row db.ProgramRow) error {
 	if err := os.RemoveAll(p.folder(id)); err != nil {
 		return err
 	}
-	p.of(id).failed = time.Time{} // the next one with this number is another
+	env := p.of(id)
+	env.failed, env.tries = time.Time{}, 0 // the next one with this number is another
 	_, err := p.q.Unshare(ctx, db.UnshareParams{ID: row.Program.ShareID, AccountID: row.AccountID})
 	return err
 }
@@ -430,6 +436,7 @@ func (p *Programs) Watch(ctx context.Context) {
 }
 
 func (p *Programs) sweep(ctx context.Context) error {
+	asked := time.Now()
 	on, err := p.envs.running(ctx, p.envs.own, "app")
 	if err != nil {
 		return err
@@ -455,8 +462,16 @@ func (p *Programs) sweep(ctx context.Context) error {
 		if !env.lock.TryLock() { // it is starting, or changing
 			continue
 		}
-		env.ready = false
-		due := time.Since(env.failed) > programRetry
+		if env.started.After(asked) { // it came on after Docker said what was
+			env.lock.Unlock()
+			continue
+		}
+		// Whoever turns one off clears when it came on, so this one ended by itself. A visit may have noticed first.
+		if !env.started.IsZero() || env.failed.After(env.down) {
+			env.down, env.tries = time.Now(), min(env.tries+1, len(programWaits)-1)
+		}
+		env.ready, env.started = false, time.Time{}
+		due := time.Since(env.down) > programWaits[env.tries]
 		env.lock.Unlock()
 		if always && due {
 			go func() { // one that never answers would keep the others from being looked at
@@ -477,6 +492,9 @@ func (p *Programs) look(ctx context.Context, row db.ProgramRow, always bool) err
 		return nil
 	}
 	defer env.lock.Unlock()
+	if time.Since(env.started) > programSettled {
+		env.tries = 0
+	}
 	if row.Program.Off || row.Gone {
 		return p.stop(ctx, id)
 	}
