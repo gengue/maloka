@@ -249,6 +249,14 @@ html[data-mode="simple"]
   }
 }
 
+/* In both views: a link in one's own message has the color of its text, because the blue of links is for the background. */
+html
+  [data-user-message-bubble]
+  a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* The simple view. Every color comes from the theme chosen in the settings: this only lays it out. */
 html[data-mode="simple"] {
   /* The light of the theme behind a new chat. */
@@ -279,17 +287,40 @@ html[data-mode="simple"] {
   & [data-slot="sidebar-wrapper"] {
     background: var(--sidebar);
   }
-  /* One's own messages have the color of the button that sends them. */
+  /* One's own messages have the color of the button that sends them, and all that is written on it the color of its text. */
   & [data-user-message-bubble].bg-message {
     --message-surface: var(--message-action);
     --contrast-message-foreground: var(--message-action-foreground);
+    --contrast-foreground: var(--message-action-foreground);
+    --contrast-muted-foreground: color-mix(
+      in oklab,
+      var(--message-action-foreground) 85%,
+      var(--message-action)
+    );
+    --contrast-secondary-label: var(--contrast-muted-foreground);
+    --contrast-border: color-mix(in oklab, var(--message-action-foreground) 30%, transparent);
+    /* Skills, bots, files and models that are named. T3 Code sets the second one on some of them, from the first. */
+    --context-chip-message: var(--message-action-foreground);
+    --context-chip-message-ink: var(--message-action-foreground);
 
-    & a,
-    & [data-user-message-footer] button {
+    /* Code, what is quoted from an answer and pictures lie on a surface of their own, and the actions float beside the message:
+       all with the colors of the page. */
+    & :is(.chat-markdown-codeblock, pre, .bg-black\/10, .bg-background\/70, .end-full) {
+      --contrast-foreground: var(--foreground);
+      --contrast-muted-foreground: var(--muted-foreground);
+      --contrast-border: var(--border);
+    }
+    & :is(.chat-markdown-codeblock, pre, .bg-black\/10) {
+      background: var(--code-background);
+    }
+    & [data-slot="project-monogram"] svg {
       color: inherit;
     }
-    & a {
-      text-decoration: underline;
+    & [data-provider-package-icon] {
+      fill: currentColor;
+    }
+    & [data-user-message-footer] button {
+      color: inherit;
     }
     & [data-user-message-footer] button:hover {
       background: color-mix(in oklab, currentColor 12%, transparent);

@@ -198,7 +198,18 @@ const helper = async () => (await who.api("catalog")).body.items.find((item) => 
 await page.getByRole("button", { name: /^Tide helper/ }).first().waitFor();
 check("and is theirs alone, with the skills that exist", (await helper()).private && (await helper()).needs.join() === "tide-table");
 await who.api(`catalog/${(await helper()).id}`, "DELETE");
-await page.reload();
+// One's own message has the color of the button, where T3 Code's colors for what is named, titles and links cannot be read.
+await page.goto(APP);
+await box(page).click();
+await page.keyboard.type("$tide");
+await page.getByRole("option", { name: /tide.table/i }).first().waitFor();
+await page.keyboard.press("Enter");
+await send(page, "for https://example.test");
+const mine = page.locator("[data-user-message-bubble]").last();
+await mine.getByRole("button", { name: /^Skill tide.table/i }).waitFor();
+const inks = await mine.evaluate((bubble) => [".user-message-markdown", "[aria-label^='Skill']", "a"].map((part) => getComputedStyle(bubble.querySelector(part)!).color));
+check("a skill and a link in one's own message have the color of its text", new Set(inks).size === 1, inks);
+await page.goto(`${APP}/skills#bots`);
 await button(page, "Chat: Harbor").click();
 await box(page).getByText("Harbor").waitFor();
 await page.keyboard.type("who are you"); await page.keyboard.press("Enter");

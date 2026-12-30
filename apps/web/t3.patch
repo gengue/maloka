@@ -2753,7 +2753,7 @@ index b96f7465..9696cb92 100644
      return null;
    }
 diff --git a/packages/shared/src/themePalettes.ts b/packages/shared/src/themePalettes.ts
-index d57ca1e6..4ef7f03e 100644
+index d57ca1e6..6a6f0c75 100644
 --- a/packages/shared/src/themePalettes.ts
 +++ b/packages/shared/src/themePalettes.ts
 @@ -1,4 +1,12 @@
@@ -2790,7 +2790,7 @@ index d57ca1e6..4ef7f03e 100644
 +    surfaceRaised: "#ffffff",
 +    surfaceOverlay: "#ffffff",
 +    text: "#10291d",
-+    textMuted: "#51665a",
++    textMuted: "#465a4e",
 +    border: "#e2eae6",
 +    input: "#c9d7d0",
 +    accent: "#ee6c3f",
@@ -2798,8 +2798,8 @@ index d57ca1e6..4ef7f03e 100644
 +    focus: "#14523a",
 +    secondary: "#f4f7f5",
 +    muted: "#f4f7f5",
-+    mutedForeground: "#51665a",
-+    placeholder: "#51665a",
++    mutedForeground: "#465a4e",
++    placeholder: "#465a4e",
 +    error: "#d92d3a",
 +    errorForeground: "#a81828",
 +    errorSurface: "#fdeceb",
@@ -2821,7 +2821,7 @@ index d57ca1e6..4ef7f03e 100644
 +    searchMatchActiveForeground: "#10291d",
 +    sidebar: "#dcebc6",
 +    sidebarForeground: "#10291d",
-+    sidebarMutedForeground: "#39503f",
++    sidebarMutedForeground: "#2f4636",
 +    sidebarControlSurface: "#d0e4b5",
 +    sidebarRowHover: "#d0e4b5",
 +    sidebarRowActive: "#bfd99b",
@@ -2936,7 +2936,7 @@ index d57ca1e6..4ef7f03e 100644
 +    searchMatchActiveForeground: "#2b1029",
 +    sidebar: "#f5f3f5",
 +    sidebarForeground: "#2b1029",
-+    sidebarMutedForeground: "#533d52",
++    sidebarMutedForeground: "#493248",
 +    sidebarControlSurface: "#f9ebc4",
 +    sidebarRowHover: "#f9ebc4",
 +    sidebarRowActive: "#ffe07a",
