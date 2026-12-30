@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -148,6 +149,9 @@ func TestDatabaseWithoutJIT(t *testing.T) {
 	if most := pool.Config().MaxConns; most < 20 {
 		t.Errorf("the pool stops at %d connections", most)
 	}
+	if limit := pool.Config().ConnConfig.ConnectTimeout; limit == 0 || limit > 10*time.Second {
+		t.Errorf("connecting may take %s, and calls to models wait for it", limit)
+	}
 	var jit string
 	if err := pool.QueryRow(t.Context(), "show jit").Scan(&jit); err != nil || jit != "off" {
 		t.Errorf("jit is %q: %v", jit, err)
@@ -181,5 +185,100 @@ func TestMonthOfPeople(t *testing.T) {
 	}
 	if want := "now 0.75, before 0, never 0, "; got != want {
 		t.Errorf("this month: %s instead of %s", got, want)
+	}
+}
+
+// Two copies of the server share the limits, and calls that wait for their turn leave the database to everyone else.
+func TestSpendingQueue(t *testing.T) {
+	if sim == "" {
+		t.Skip("needs INTEG_DB and INTEG_SIM")
+	}
+	ctx := t.Context()
+	one, two := newApp(ctx, t.TempDir()), newApp(ctx, t.TempDir()) // the model has no price, so each call holds $0.05
+	defer one.pool.Close()
+	defer two.pool.Close()
+	sql := func(query string, args ...any) {
+		t.Helper()
+		if _, err := two.pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sql("truncate users, usage, spend_limits restart identity cascade")
+	defer two.pool.Exec(context.Background(), "truncate users, usage, spend_limits restart identity cascade")
+	user, err := signIn(ctx, two.q, "spender@example.test", "spender", "member")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql("insert into spend_limits (kind, ref_id, period, usd) values ('user', $1, 'day', 0.2)", user.ID)
+
+	var wait sync.WaitGroup
+	many := func(a *App, calls int) {
+		for range calls {
+			wait.Go(func() {
+				if _, err := a.hold(ctx, user.ID, model{ID: "m/one"}, nil, nil); err != nil && !errors.Is(err, errLimit) {
+					t.Error(err)
+				}
+			})
+		}
+	}
+	for round := range 5 { // without the database's lock, not every round goes over
+		sql("truncate usage")
+		many(one, 10)
+		many(two, 10)
+		wait.Wait()
+		var held int
+		if err := two.pool.QueryRow(ctx, "select count(*) from usage").Scan(&held); err != nil {
+			t.Fatal(err)
+		}
+		if held != 4 {
+			t.Fatalf("round %d: %d calls held with a limit for 4", round, held)
+		}
+	}
+
+	sql("truncate usage, spend_limits")
+	turn, err := two.pool.Begin(ctx) // the other copy has the turn and keeps it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wait.Wait()
+	defer turn.Rollback(context.Background())
+	if err := two.q.WithTx(turn).LockSpending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	soon, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	calls := int(one.pool.Config().MaxConns) + 10
+	many(one, calls)
+	for waiting := false; !waiting; {
+		if err := two.pool.QueryRow(soon, "select exists (select 1 from pg_locks where locktype = 'advisory' and not granted)").Scan(&waiting); err != nil {
+			t.Fatal("no call waits for its turn:", err)
+		}
+	}
+	for range 20 {
+		if err := one.pool.Ping(soon); err != nil {
+			t.Fatal("while calls wait for their turn, nothing else reaches the database:", err)
+		}
+	}
+
+	gone, leave := context.WithCancel(ctx)
+	left := make(chan error, 1)
+	wait.Go(func() {
+		_, err := one.hold(gone, user.ID, model{ID: "m/one"}, nil, nil)
+		left <- err
+	})
+	leave()
+	select {
+	case err := <-left:
+		if !errors.Is(err, context.Canceled) {
+			t.Error("a call that nobody waits for any more:", err)
+		}
+	case <-soon.Done():
+		t.Fatal("a call that nobody waits for any more keeps its place in the queue")
+	}
+	turn.Rollback(ctx)
+	wait.Wait()
+	var held int
+	if err := two.pool.QueryRow(ctx, "select count(*) from usage").Scan(&held); err != nil || held != calls {
+		t.Errorf("%d calls held instead of %d: %v", held, calls, err)
 	}
 }
