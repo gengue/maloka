@@ -16,7 +16,8 @@ import (
 	"time"
 )
 
-// clickUp is a ClickUp account that answers when someone mentions it in a comment. Each task is one conversation.
+// clickUp is a ClickUp account that answers when someone mentions it in a comment or assigns it a task. Each task is one
+// conversation.
 type clickUp struct {
 	app     *App
 	address string
@@ -65,9 +66,9 @@ func (u *clickUp) open(ctx context.Context, token, workspace string) error {
 	return nil
 }
 
-var clickUpEvents = []string{"taskCommentPosted"}
+var clickUpEvents = []string{"taskCommentPosted", "taskAssigneeUpdated"}
 
-// wake has ClickUp call the address again, in case it had stopped.
+// wake has ClickUp call the address again, in case it had stopped or was connected before we asked for all of these.
 func (u *clickUp) wake(ctx context.Context) error {
 	return u.call(ctx, "PUT", "webhook/"+u.key.Webhook, map[string]any{"endpoint": u.address, "events": clickUpEvents, "status": "active"}, nil)
 }
@@ -109,15 +110,28 @@ func (u *clickUp) read(r *http.Request, body []byte) ([]incoming, error) {
 			ID, Field string
 			User      clickUpUser
 			Comment   *clickUpComment
+			After     json.RawMessage // of an assignment, who got it
 		} `json:"history_items"`
 	}
-	if err := json.Unmarshal(body, &event); err != nil || event.Event != "taskCommentPosted" {
+	if err := json.Unmarshal(body, &event); err != nil || !slices.Contains(clickUpEvents, event.Event) {
 		return nil, nil
 	}
 	var out []incoming
 	for _, item := range event.Items {
+		if item.User.ID == u.key.User {
+			continue
+		}
+		in := incoming{Delivery: event.Webhook + ":" + item.ID, Conversation: "task:" + event.Task, Email: item.User.Email, Place: event.Task, Asker: strconv.FormatInt(item.User.ID, 10)}
+		if event.Event == "taskAssigneeUpdated" {
+			var to clickUpUser
+			if item.Field == "assignee_add" && json.Unmarshal(item.After, &to) == nil && to.ID == u.key.User {
+				in.Assigned, in.Text = true, "This task is now assigned to you. Do it, and say what you did."
+				out = append(out, in)
+			}
+			continue
+		}
 		c := item.Comment
-		if c == nil || item.User.ID == u.key.User {
+		if c == nil {
 			continue
 		}
 		mentioned, text := false, ""
@@ -131,7 +145,7 @@ func (u *clickUp) read(r *http.Request, body []byte) ([]incoming, error) {
 		if !mentioned {
 			continue
 		}
-		in := incoming{Delivery: event.Webhook + ":" + item.ID, Conversation: "task:" + event.Task, Email: item.User.Email, Text: text, Place: event.Task, Asker: strconv.FormatInt(item.User.ID, 10)}
+		in.Text = text
 		// An answer in a thread stays in it.
 		if parent := number(c.Parent); parent != "" && parent != event.Task {
 			in.Thread = parent
@@ -144,10 +158,10 @@ func (u *clickUp) read(r *http.Request, body []byte) ([]incoming, error) {
 	return out, nil
 }
 
-// around gives the task the first time, and what others wrote since the last answer.
-func (u *clickUp) around(ctx context.Context, m incoming, since time.Time) (string, error) {
+// around gives the task the first time and when it is assigned, and what others wrote since the last answer.
+func (u *clickUp) around(ctx context.Context, m *incoming, since time.Time) (string, error) {
 	var out strings.Builder
-	if since.IsZero() {
+	if since.IsZero() || m.Assigned {
 		var task struct {
 			Name, URL   string
 			Description string `json:"markdown_description"`
@@ -156,6 +170,7 @@ func (u *clickUp) around(ctx context.Context, m incoming, since time.Time) (stri
 		if err := u.call(ctx, "GET", "task/"+m.Place+"?include_markdown_description=true", nil, &task); err != nil {
 			return "", err
 		}
+		m.Subject = task.Name
 		out.WriteString("\n\nTask: " + task.Name + "\nStatus: " + task.Status.Status + "\n" + task.URL + "\n\n" + task.Description)
 	}
 	var list struct{ Comments []clickUpComment }

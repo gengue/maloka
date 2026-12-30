@@ -29,11 +29,12 @@ import (
 	"github.com/emersion/go-message/mail"
 )
 
-// mailbox is an address where people write to their own assistant. It is read over IMAP and answers over SMTP, which
-// every mail provider has.
+// mailbox is an address where people write to their own assistant, or to that of a team space. It is read over IMAP and
+// answers over SMTP, which every mail provider has.
 type mailbox struct {
-	app *App
-	key mailboxKey
+	app  *App
+	name string // who its answers are from
+	key  mailboxKey
 }
 
 type mailboxKey struct {
@@ -81,7 +82,7 @@ func (b *mailbox) close(context.Context) error { return nil }
 
 func (b *mailbox) read(*http.Request, []byte) ([]incoming, error) { return nil, errNotTheirs } // nobody calls: it is looked at
 
-func (b *mailbox) around(context.Context, incoming, time.Time) (string, error) { return "", nil }
+func (b *mailbox) around(context.Context, *incoming, time.Time) (string, error) { return "", nil }
 
 // server splits what an administrator wrote. "imap://" and "smtp://" are for servers without encryption.
 func server(written, plain, port string) (address string, open bool) {
@@ -234,9 +235,12 @@ func (a *App) lookAt(ctx context.Context, c db.Channel) error {
 		}
 		if why != "" {
 			log.Printf("channel %d: a message was left out: %s", c.ID, why)
-		} else if err := a.write(ctx, c.ID, m); err != nil {
-			failed = err // it stays unread, for the next time, and those after it do not wait
-			continue
+		} else {
+			m.Private = c.SpaceID == nil
+			if err := a.write(ctx, c.ID, m); err != nil {
+				failed = err // it stays unread, for the next time, and those after it do not wait
+				continue
+			}
 		}
 		// Marked only once it is written down here, so nothing is lost in between.
 		if err := in.Store(imap.UIDSetNum(uid), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close(); err != nil {
@@ -297,7 +301,7 @@ func readMail(raw []byte, key mailboxKey) (m incoming, why string) {
 	first, _ := h.MsgIDList("References")
 	first = append(first, before...)
 	first = append(first, id)
-	m.Delivery, m.Thread, m.Private = id, id, true
+	m.Delivery, m.Thread = id, id
 	m.Conversation = m.Email + " " + first[0] // an answer to someone else's message is another conversation
 	m.Subject, _ = h.Subject()
 	m.Subject = strings.Join(strings.Fields(m.Subject), " ")
@@ -535,7 +539,7 @@ func (b *mailbox) write(to incoming, key, answer string) ([]byte, error) {
 		return nil, err
 	}
 	for _, line := range []string{
-		"From: " + (&mail.Address{Name: b.app.Product, Address: b.key.Address}).String(),
+		"From: " + (&mail.Address{Name: b.name, Address: b.key.Address}).String(),
 		"To: " + (&mail.Address{Address: to.Email}).String(),
 		"Subject: " + mime.QEncoding.Encode("utf-8", subject),
 		"Date: " + time.Now().Format(time.RFC1123Z),

@@ -26,7 +26,7 @@ import (
 )
 
 // Channels are chat apps outside where an assistant answers. In a room it is a team space's assistant, so everyone there
-// talks to the same one. In a direct message it is the person's own.
+// talks to the same one. In a direct message it is the person's own, and a mailbox can be either.
 
 // incoming is what someone wrote there, in the same form for every service.
 type incoming struct {
@@ -35,8 +35,9 @@ type incoming struct {
 	Private                bool // a direct message: nobody else reads it
 	Place, Thread          string
 	Asker                  string // the service's own number for the person
-	Subject                string // of an email
+	Subject                string // of an email, or a task's name
 	Files                  int    // how many came with it
+	Assigned               bool   // a task was given to it, so it has to read it as it is now
 }
 
 // service is a chat app with a channel's keys in it.
@@ -45,8 +46,8 @@ type service interface {
 	read(r *http.Request, body []byte) ([]incoming, error)
 	// say answers in the same place. The same key twice is the same message.
 	say(ctx context.Context, to incoming, key, markdown string) error
-	// around is what the assistant should know of the place, besides the message.
-	around(ctx context.Context, m incoming, since time.Time) (string, error)
+	// around is what the assistant should know of the place, besides the message. It can also give the message a subject.
+	around(ctx context.Context, m *incoming, since time.Time) (string, error)
 	// close undoes there what connecting it did.
 	close(ctx context.Context) error
 }
@@ -64,7 +65,10 @@ func (a *App) service(c db.Channel) (service, error) {
 		u := &clickUp{app: a, address: a.AppURL + "/channels/" + c.Address}
 		return u, a.unseal(c.Secret, ofChannel(c.ID), &u.key)
 	case "email":
-		b := &mailbox{app: a}
+		b := &mailbox{app: a, name: a.Product}
+		if c.SpaceID != nil {
+			b.name = c.Title
+		}
 		return b, a.unseal(c.Secret, ofChannel(c.ID), &b.key)
 	}
 	return nil, fmt.Errorf("unknown channel %q", c.Kind)
@@ -295,7 +299,7 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 	}
 	first := err != nil || chat.AccountID != account.ID
 	known := time.Now() // what others write while it answers is for the next time
-	around, err := s.around(ctx, m, chat.At)
+	around, err := s.around(ctx, &m, chat.At)
 	if err != nil {
 		return err
 	}
@@ -314,11 +318,12 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 	ending := files + "\n\n(Written " + cmp.Or(map[string]string{"email": "by email. Your answer is sent back as one email."}[c.Kind], "in "+services[c.Kind]+". Your answer is sent there as one short message.") + " If you need to ask something, ask it in your answer.)"
 
 	// If it takes a while, people should know that they were heard.
+	to := m // m can still change below
 	slow := time.AfterFunc(20*time.Second, func() {
 		if c.Kind == "email" {
 			return // nobody waits in front of it
 		}
-		if err := s.say(ctx, m, numbered(a.Secret, "slow", row.ID), "Working on it…"); err != nil {
+		if err := s.say(ctx, to, numbered(a.Secret, "slow", row.ID), "Working on it…"); err != nil {
 			log.Printf("channel %d: %v", c.ID, err)
 		}
 	})
@@ -330,14 +335,14 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 		if errors.Is(err, t3.ErrChatGone) {
 			// What the old chat knew of the place is gone with it.
 			first, known = true, time.Now()
-			if around, err = s.around(ctx, m, time.Time{}); err != nil {
+			if around, err = s.around(ctx, &m, time.Time{}); err != nil {
 				return err
 			}
 		}
 	}
 	if first {
 		thread = numbered(a.Secret, "chat", row.ID)
-		reply, err = a.asks(ctx, account, true, t3.Question{Thread: thread, Message: key, Title: title(m.Text), Text: bot + text + around + ending})
+		reply, err = a.asks(ctx, account, true, t3.Question{Thread: thread, Message: key, Title: title(cmp.Or(m.Subject, m.Text)), Text: bot + text + around + ending})
 	}
 	slow.Stop()
 	failed := err
@@ -419,6 +424,8 @@ func (a *App) channels(w http.ResponseWriter, r *http.Request, _ db.User) error 
 	return reply(w, out)
 }
 
+var addingMailbox sync.Mutex // one mailbox at a time, so that none is connected twice
+
 func (a *App) addChannel(w http.ResponseWriter, r *http.Request, user db.User) error {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
@@ -437,8 +444,8 @@ func (a *App) addChannel(w http.ResponseWriter, r *http.Request, user db.User) e
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	// Whoever connects a space to a room shows it to others, so it takes one of its owners.
-	space, of, place := user, (*int64)(nil), "everyone" // in a mailbox, everyone writes to their own assistant
-	if in.Kind != "email" {
+	space, of, place := user, (*int64)(nil), "everyone" // in a mailbox of no space, everyone writes to their own assistant
+	if in.Kind != "email" || in.SpaceID != 0 {
 		var err error
 		if space, _, err = a.space(ctx, itoa(in.SpaceID), user, "owner"); err != nil {
 			return err
@@ -454,6 +461,25 @@ func (a *App) addChannel(w http.ResponseWriter, r *http.Request, user db.User) e
 			return err
 		} else if role == "" || item.Kind != "bot" || item.CurrentRevision == nil {
 			return problem{http.StatusBadRequest, "That team space does not have this bot."}
+		}
+	}
+	if in.Kind == "email" {
+		addingMailbox.Lock()
+		defer addingMailbox.Unlock()
+		// Two that read the same inbox would each take some of its messages, and a team space shows its own to others.
+		all, err := a.q.ChannelsOf(ctx, new(int64))
+		if err != nil {
+			return err
+		}
+		for _, c := range all {
+			if c.Kind != "email" {
+				continue
+			}
+			if s, err := a.service(c); err != nil {
+				return err
+			} else if strings.EqualFold(s.(*mailbox).key.Address, strings.TrimSpace(in.Mail.Address)) {
+				return problem{http.StatusConflict, "This mailbox is already connected."}
+			}
 		}
 	}
 	address := strings.ToLower(rand.Text())

@@ -104,6 +104,8 @@ export function outside(req, res, body) {
   if (way === "GET task/t1/comment") return send({ comments: [
     { id: "2", date: String(Date.now() - 1000), comment_text: "@Helper what color?", user: { id: 1, username: "Bruno" } },
     { id: "1", date: String(Date.now() - 90_000), comment_text: "The ladder is broken", user: { id: 2, username: "Carla" } }] });
+  if (way === "GET task/t2") return send({ id: "t2", name: "Sweep the pier", status: { status: "open" }, url: "https://example.test/t2", markdown_description: "" });
+  if (way === "GET task/t2/comment") return send({ comments: [] });
   const comment = at.match(/^(task|comment)\/([^/]+)\/(comment|reply)$/);
   if (req.method === "POST" && comment) { said.push({ service: "clickup", place: comment[2], thread: comment[1] === "comment", comment: json().comment }); return send({ id: said.length }); }
   return send({ err: way }, 404);

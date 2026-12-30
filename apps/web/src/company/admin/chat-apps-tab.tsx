@@ -26,6 +26,8 @@ import { when } from "../shared/format";
 
 const SERVICES = { google: "Google Chat", clickup: "ClickUp", email: "Email" };
 const LOGOS = { google: "logo:googlechat", clickup: "logo:clickup", email: "glyph:mail" };
+/** Instead of a team space: whoever writes gets an answer from their own assistant. */
+const OWN = 0;
 const MAIL = { address: "", password: "", imap: "", smtp: "", checker: "" };
 
 /** Where a team space's assistant answers besides here. */
@@ -136,7 +138,14 @@ function NewChatApp({ onClose }: { onClose: () => void }) {
         onChange={(kind) => {
           setFile("");
           setOurs(true);
-          set({ kind: kind as Channel["kind"], key: "", workspace: "", mail: MAIL });
+          set({
+            kind: kind as Channel["kind"],
+            key: "",
+            workspace: "",
+            mail: MAIL,
+            spaceId: kind === "email" ? OWN : (spaces[0]?.id ?? 0),
+            membersOnly: false,
+          });
         }}
       />
       <Labeled label="Name">
@@ -216,9 +225,6 @@ function NewChatApp({ onClose }: { onClose: () => void }) {
                   />
                 </Labeled>
               ))}
-          <p className="text-muted-foreground text-xs">
-            Everyone who writes there gets an answer from their own assistant.
-          </p>
         </>
       ) : (
         <>
@@ -239,12 +245,17 @@ function NewChatApp({ onClose }: { onClose: () => void }) {
           </Labeled>
         </>
       )}
-      {spaces.length > 0 && !email ? (
+      {spaces.length > 0 ? (
         <Question
-          label="Which team space answers?"
+          label="Who answers?"
           value={String(value.spaceId)}
-          options={spaces.map((space) => [String(space.id), space.name] as const)}
-          onChange={(id) => set({ spaceId: Number(id) })}
+          options={[
+            ...(email ? [[String(OWN), "Each person's own assistant"] as const] : []),
+            ...spaces.map((space) => [String(space.id), space.name] as const),
+          ]}
+          onChange={(id) =>
+            set({ spaceId: Number(id), membersOnly: Number(id) !== OWN && value.membersOnly })
+          }
         />
       ) : null}
       {bots.length > 0 ? (
@@ -255,7 +266,7 @@ function NewChatApp({ onClose }: { onClose: () => void }) {
           onChange={(id) => set({ itemId: id === "" ? null : Number(id) })}
         />
       ) : null}
-      {email ? null : (
+      {value.spaceId === OWN ? null : (
         <label className="flex items-center gap-3 text-sm">
           <span className="flex-1 font-medium">Only members of the team space can ask</span>
           <Switch

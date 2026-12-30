@@ -675,7 +675,7 @@ select c.* from channels c join users u on u.id = c.space_id where c.address = $
 select * from channels where id = $1;
 
 -- name: Mailboxes :many
-select * from channels where kind = 'email';
+select c.* from channels c left join users u on u.id = c.space_id where c.kind = 'email' and u.disabled_at is null;
 
 -- name: ChannelsOf :many
 select * from channels where space_id = $1 or $1 = 0;

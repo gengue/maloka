@@ -51,7 +51,7 @@ func (g *googleChat) open(ctx context.Context, key string) error {
 
 func (g *googleChat) close(context.Context) error { return nil }
 
-func (g *googleChat) around(context.Context, incoming, time.Time) (string, error) { return "", nil }
+func (g *googleChat) around(context.Context, *incoming, time.Time) (string, error) { return "", nil }
 
 // Who calls: Google Chat itself, or the account Google gives to a project's add-ons. Neither says which app it is, so the
 // address is secret too. Who wrote is always filled in by Google.
