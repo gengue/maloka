@@ -201,19 +201,17 @@ update groups set models = $2 where id = $1;
 select g.*, m.editor, coalesce((select r.url from team_repos r where r.group_id = g.id and r.decisions), '')::text as decisions
 from groups g join group_members m on m.group_id = g.id where m.user_id = $1 order by g.name;
 
--- name: LeaveGroups :exec
-delete from group_members where user_id = $1;
-
--- name: JoinGroup :exec
-insert into group_members (group_id, user_id, editor) values ($1, $2, $3)
-on conflict (group_id, user_id) do update set editor = excluded.editor;
+-- name: LeadGroup :execrows
+-- Only for who is in it: someone else may have just taken them out.
+update group_members set editor = $3 where group_id = $1 and user_id = $2;
 
 -- name: CatalogFor :many
 -- What the person sees. "mine": given to everyone, added by the person, or needed by something of theirs.
 -- With "everything", also what is not for them ("theirs") and is not private, at the end.
--- With "brief", without the texts and files. The pins are the person's own, also in a team's space.
+-- With "brief", without the texts and files, and with "light" without those of bots and skills, which are the large ones.
+-- With "just", only that one. The pins are the person's own, also in a team's space.
 with every as (
-  select i.*, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id)))
+  select i.*, (sqlc.arg(brief)::bool or sqlc.arg(light)::bool and i.kind in ('bot', 'skill'))::bool as bare, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id)))
     or i.id in (select p.item_id from item_people p where p.user_id = sqlc.arg(user_id) or p.group_id in (select m.group_id from group_members m where m.user_id = sqlc.arg(user_id))))::bool as theirs
   from catalog_items i
 ), seen as (
@@ -226,8 +224,8 @@ with every as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
 select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, i.topic, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
-  coalesce(r.description, '')::text as description, (case when sqlc.arg(brief)::bool then '' else coalesce(r.body, '') end)::text as body, (case when sqlc.arg(brief)::bool then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
-  (case when sqlc.arg(brief)::bool then '{}' else coalesce(r.attached, '{}') end)::jsonb as attached,
+  coalesce(r.description, '')::text as description, (case when i.bare then '' else coalesce(r.body, '') end)::text as body, (case when i.bare then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
+  (case when i.bare then '{}' else coalesce(r.attached, '{}') end)::jsonb as attached,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
@@ -237,6 +235,7 @@ select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.ic
   (i.id in (select p.item_id from pins p where p.user_id = sqlc.arg(person)::bigint))::bool as pinned,
   coalesce((select n.at from installs n where n.item_id = i.id and n.user_id = sqlc.arg(user_id)), 'epoch')::timestamptz as added_at
 from seen i left join catalog_revisions r on r.id = i.current_revision
+where sqlc.arg(just)::bigint in (0, i.id)
 order by i.theirs desc, i.group_id nulls first, i.kind, i.slug;
 
 -- name: Item :one
@@ -424,7 +423,7 @@ select id, space from known union all select id, space from made;
 delete from group_members where group_id = $1 and user_id = $2;
 
 -- name: EnterGroup :exec
--- Unlike JoinGroup, whoever runs the team goes on running it.
+-- Whoever is in it already and runs it goes on running it.
 insert into group_members (group_id, user_id) values ($1, $2) on conflict do nothing;
 
 -- name: TeamMembers :many
@@ -570,7 +569,8 @@ select email, name from users where not space and disabled_at is null order by n
 insert into users (email, name, space) values ($1, $2, true) returning *;
 
 -- name: ChangeSpace :exec
-update users set name = $2, about = $3 where id = $1 and space;
+-- What is null stays.
+update users set name = coalesce(sqlc.narg(name), name), about = coalesce(sqlc.narg(about), about) where id = $1 and space;
 
 -- name: SpaceFor :one
 select sqlc.embed(u), m.role from users u join space_members m on m.space_id = u.id

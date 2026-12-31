@@ -148,21 +148,17 @@ func (a *App) waiting(ctx context.Context, user db.User) (n int, err error) {
 }
 
 // listCatalog: what is installed depends on the space the page is in, and what may be decided on the person.
+// Bots and skills come without their texts and files, which catalogItem has: with many, they are megabytes.
 // With "brief", only the items, without texts, files and roles: each chat asks for the names and faces.
 func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) error {
 	ctx, who := r.Context(), person(r, user)
-	type item struct {
-		db.CatalogForRow
-		CanPublish bool   `json:"canPublish"`
-		Role       string `json:"role"`
-	}
 	brief := r.URL.Query().Has("brief")
-	rows, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID, Person: who.ID, Everything: edits(who), Brief: brief}) // also what belongs to groups they are not in
+	rows, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID, Person: who.ID, Everything: edits(who), Brief: brief, Light: true}) // also what belongs to groups they are not in
 	if err != nil {
 		return err
 	}
 	if brief {
-		items := []item{}
+		items := []shownItem{}
 		for _, i := range rows {
 			can := false // only counts for the private bots they have: the menu of a chat asks no more
 			if i.Kind == "bot" && i.Private && i.Mine {
@@ -172,7 +168,7 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 				}
 				can = publishes(who, role, db.CatalogItem{Private: true}, false)
 			}
-			items = append(items, item{CatalogForRow: i, CanPublish: can})
+			items = append(items, shownItem{CatalogForRow: i, CanPublish: can})
 		}
 		return reply(w, map[string]any{"items": items})
 	}
@@ -180,15 +176,13 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 	if err != nil {
 		return err
 	}
-	items := []item{}
+	items := []shownItem{}
 	for _, i := range rows {
-		role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: i.ID, Person: who.ID})
+		one, err := a.shown(ctx, i, who, open)
 		if err != nil {
 			return err
 		}
-		i.Icon = a.lookOf(i.Kind, i.Settings, i.Icon, i.Title, i.Description)
-		can := publishes(who, role, db.CatalogItem{Private: i.Private, GroupID: i.GroupID, Verified: i.Verified}, open)
-		items = append(items, item{i, can, role})
+		items = append(items, one)
 	}
 	type group struct {
 		ID     int64  `json:"id"`
@@ -239,6 +233,40 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 	return reply(w, map[string]any{"items": items, "proposals": proposals, "groups": groups, "open": open})
 }
 
+type shownItem struct {
+	db.CatalogForRow
+	CanPublish bool   `json:"canPublish"`
+	Role       string `json:"role"`
+}
+
+// shown adds what this person may do with it.
+func (a *App) shown(ctx context.Context, i db.CatalogForRow, who db.User, open bool) (shownItem, error) {
+	role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: i.ID, Person: who.ID})
+	i.Icon = a.lookOf(i.Kind, i.Settings, i.Icon, i.Title, i.Description)
+	return shownItem{i, publishes(who, role, db.CatalogItem{Private: i.Private, GroupID: i.GroupID, Verified: i.Verified}, open), role}, err
+}
+
+// catalogItem is one of those in the list, with its texts and files.
+func (a *App) catalogItem(w http.ResponseWriter, r *http.Request, user db.User) error {
+	ctx, who, id := r.Context(), person(r, user), pathID(r)
+	rows, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: user.ID, Person: who.ID, Everything: edits(who), Just: cmp.Or(id, -1)}) // 0 is all of them
+	if err != nil {
+		return err
+	}
+	if len(rows) != 1 {
+		return problem{http.StatusNotFound, "This is not there anymore."}
+	}
+	open, err := setting[bool](ctx, a.q, openMarket)
+	if err != nil {
+		return err
+	}
+	one, err := a.shown(ctx, rows[0], who, open)
+	if err != nil {
+		return err
+	}
+	return reply(w, one)
+}
+
 func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) error {
 	ctx := r.Context()
 	var in struct {
@@ -248,11 +276,11 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		Attached                             map[string]keptFile
 		Needs                                []string
 		Schedule, Settings                   json.RawMessage
-		Everyone                             bool
+		Everyone                             *bool // stays as it is without it
 		Publish                              bool
 		Private                              bool   // only for whoever writes it, until they share it
 		Task                                 string // the automation of theirs that it is made from
-		Base                                 int64  // the version that it changes
+		Base                                 *int64 // the version that it changes, 0 if there was none
 	}
 	if err := read(r, &in); err != nil {
 		return err
@@ -260,10 +288,10 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	in.Title, in.Description = strings.Join(strings.Fields(in.Title), " "), strings.Join(strings.Fields(in.Description), " ")
 	in.Body = strings.TrimSpace(in.Body)
 	if in.Kind == "context" {
-		in.Slug, in.Title, in.Description, in.Files, in.Attached, in.Needs, in.Everyone = "context", "", "", nil, nil, nil, true
+		in.Slug, in.Title, in.Description, in.Files, in.Attached, in.Needs, in.Everyone = "context", "", "", nil, nil, nil, new(true)
 	}
 	if in.Private && in.Kind != "context" {
-		in.GroupID, in.Everyone, in.Publish, in.Slug = nil, false, true, privateSlug(in.Slug)
+		in.GroupID, in.Everyone, in.Publish, in.Slug = nil, nil, true, privateSlug(in.Slug)
 	} else {
 		in.Private = false
 	}
@@ -360,7 +388,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		item, err := q.ItemByPlace(ctx, db.ItemByPlaceParams{Kind: in.Kind, Slug: in.Slug, GroupID: group})
 		isNew := err == pgx.ErrNoRows
 		if isNew {
-			item, err = q.CreateItem(ctx, db.CreateItemParams{GroupID: in.GroupID, Kind: in.Kind, Slug: in.Slug, Everyone: in.Everyone && leads, Private: in.Private})
+			item, err = q.CreateItem(ctx, db.CreateItemParams{GroupID: in.GroupID, Kind: in.Kind, Slug: in.Slug, Everyone: leads && in.Everyone != nil && *in.Everyone, Private: in.Private})
 			if err == nil && in.Private {
 				err = theirs(ctx, q, user, item, "own")
 			}
@@ -377,7 +405,9 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 				return problem{http.StatusConflict, "That name is already in use."}
 			}
 			publish = (in.Publish || item.Private) && publishes(user, role, item, open)
-			in.Everyone = in.Everyone && !item.Private
+			if item.Private {
+				in.Everyone = nil
+			}
 			asks = item.Private && role == "own" && !in.Publish
 		}
 		if err != nil {
@@ -386,8 +416,11 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		if (item.GroupID == nil) != (in.GroupID == nil) || item.GroupID != nil && *item.GroupID != *in.GroupID {
 			return problem{http.StatusConflict, "That name is already in use."}
 		}
-		if in.Base != 0 && item.CurrentRevision != nil && *item.CurrentRevision != in.Base {
+		if in.Base != nil && revisionOf(item) != *in.Base {
 			return problem{http.StatusConflict, "Someone changed it meanwhile. Close it and open it again."}
+		}
+		if in.Kind == "context" && in.Base != nil && in.Publish && !publish {
+			return problem{http.StatusForbidden, "You no longer change these instructions."} // instead of a proposal that looks saved
 		}
 		if err := useAttached(ctx, q, in.Attached); err != nil {
 			return err
@@ -405,8 +438,8 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 			}
 		}
 		if publish {
-			if leads || item.Private {
-				if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: in.Everyone}); err != nil {
+			if leads && in.Everyone != nil {
+				if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: *in.Everyone}); err != nil {
 					return err
 				}
 			}
@@ -430,6 +463,14 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		}()
 	}
 	return a.published(w, ctx, publish)
+}
+
+// revisionOf is the version that people have, or 0.
+func revisionOf(item db.CatalogItem) int64 {
+	if item.CurrentRevision == nil {
+		return 0
+	}
+	return *item.CurrentRevision
 }
 
 // theirs gives something new to whoever wrote it.

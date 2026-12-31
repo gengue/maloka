@@ -55,7 +55,11 @@ export function Look({
 }
 
 /** What stands for something of the catalog, in a list. */
-export const ItemLook = ({ item }: { item: Content & { icon: string } }) =>
+export const ItemLook = ({
+  item,
+}: {
+  item: Pick<Content, "kind" | "slug" | "settings"> & { icon: string };
+}) =>
   item.kind === "bot" ? (
     <Avatar icon={item.settings.icon} name={item.slug} className="size-9" />
   ) : item.kind === "context" ? null : (

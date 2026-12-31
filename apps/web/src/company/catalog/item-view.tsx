@@ -1,5 +1,5 @@
 import { EllipsisIcon, HistoryIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -13,15 +13,16 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import { Spinner } from "../../components/ui/spinner";
 import { Switch } from "../../components/ui/switch";
 import { cn } from "../../lib/utils";
-import { api, type Item, type Revision } from "../shared/api";
+import { api, isWhole, type Item, type Revision, type Whole } from "../shared/api";
 import { Avatar } from "../shared/avatar";
 import { Look, Verified } from "../shared/look";
 import { me } from "../shared/me";
 import { AttachedFiles } from "./attached-files";
 import { ItemPeople, runs } from "./item-people";
-import { failed, List, Row, Section } from "../shared/parts";
+import { failed, List, Row, Section, useApi } from "../shared/parts";
 import { day, describe, when } from "../shared/format";
 
 /** What a catalog item says, and its past versions for those who look after it. */
@@ -38,7 +39,7 @@ export function ItemView({
   item: Item;
   onClose: () => void;
   onChanged: () => void;
-  onEdit?: () => void;
+  onEdit?: (whole: Whole) => void;
   /** Starts a chat with a bot. */
   onAsk?: (text: string) => void;
   /** Adds it to one's own, or takes it out. */
@@ -49,6 +50,19 @@ export function ItemView({
   uses?: string[];
 }) {
   // An automation can be added more than once, and each copy is removed where it runs.
+  const [came] = useApi<Whole>(
+    isWhole(item) ? undefined : `catalog/${item.id}`,
+    // Who has it changes without a new version.
+    `${item.revision} ${item.everyone} ${item.private} ${item.canPublish}`,
+  );
+  // Both are of the same version, or the list is asked for again.
+  const same = came?.revision === item.revision;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the list comes from the server too
+  useEffect(() => {
+    if (came && !same) onChanged();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- only when an answer comes, not when the list changes
+  }, [came]);
+  const whole = isWhole(item) ? item : same ? came : undefined;
   const removes = item.mine && item.kind !== "routine";
   const [sharing, setSharing] = useState(false);
   const [versions, setVersions] = useState<Revision[]>();
@@ -129,15 +143,15 @@ export function ItemView({
             </Section>
           ) : null}
           <Section title="Instructions">
-            <Long text={item.body} />
+            {whole ? <Long text={whole.body} /> : <Spinner aria-label="Loading" />}
           </Section>
-          {Object.entries(item.files).map(([name, content]) => (
+          {Object.entries(whole?.files ?? {}).map(([name, content]) => (
             <details key={name} className="rounded-xl border px-4 py-2 text-sm">
               <summary className="cursor-pointer">{name}</summary>
               <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{content}</pre>
             </details>
           ))}
-          <AttachedFiles attached={item.attached} />
+          <AttachedFiles attached={whole?.attached ?? {}} />
           {versions?.map((version) => (
             <details key={version.id} className="rounded-xl border px-4 py-2 text-sm">
               <summary className="cursor-pointer">
@@ -156,7 +170,7 @@ export function ItemView({
               )}
             </details>
           ))}
-          <Marks item={item} onChanged={onChanged} />
+          {whole ? <Marks item={item} revision={whole.revision} onChanged={onChanged} /> : null}
         </DialogPanel>
         <DialogFooter>
           {item.canPublish ? (
@@ -197,7 +211,7 @@ export function ItemView({
             </Button>
           ) : null}
           {!onEdit || (item.private && !item.canPublish) ? null : (
-            <Button variant="outline" onClick={onEdit}>
+            <Button variant="outline" disabled={!whole} onClick={() => whole && onEdit(whole)}>
               Edit
             </Button>
           )}
@@ -233,15 +247,21 @@ function Long({ text }: { text: string }) {
 }
 
 /** For whoever looks after what the company, or a team, shares. */
-function Marks({ item, onChanged }: { item: Item; onChanged: () => void }) {
+function Marks({
+  item,
+  revision,
+  onChanged,
+}: {
+  item: Item;
+  /** The one they have in front of them. */
+  revision: number;
+  onChanged: () => void;
+}) {
   const company = item.groupId === null;
   const looksAfter = item.groupId === null ? me.content : runs(item.groupId);
   if (!looksAfter || item.private || item.revision === 0) return null;
   const mark = (change: { verified?: boolean; everyone?: boolean }) =>
-    void api(`catalog/${item.id}`, "PATCH", { ...change, revision: item.revision }).then(
-      onChanged,
-      failed,
-    );
+    void api(`catalog/${item.id}`, "PATCH", { ...change, revision }).then(onChanged, failed);
   const option = (label: string, on: boolean, change: (on: boolean) => void) => (
     <Row>
       <label className="flex flex-1 cursor-pointer items-center justify-between gap-3">

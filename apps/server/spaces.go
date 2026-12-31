@@ -144,18 +144,24 @@ func (a *App) changeSpace(w http.ResponseWriter, r *http.Request, user db.User) 
 	if err != nil {
 		return err
 	}
-	var in struct{ Name, About string }
+	var in struct{ Name, About *string } // what is not sent stays
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	name, err := spaceName(in.Name)
-	if err != nil {
-		return err
+	name := space.Name
+	if in.Name != nil {
+		if name, err = spaceName(*in.Name); err != nil {
+			return err
+		}
+		in.Name = &name
 	}
-	if utf8.RuneCountInString(in.About) > 10_000 {
-		return problem{http.StatusBadRequest, "That is too long."}
+	if in.About != nil {
+		if utf8.RuneCountInString(*in.About) > 10_000 {
+			return problem{http.StatusBadRequest, "That is too long."}
+		}
+		*in.About = strings.TrimSpace(*in.About)
 	}
-	if err := a.q.ChangeSpace(r.Context(), db.ChangeSpaceParams{ID: space.ID, Name: name, About: strings.TrimSpace(in.About)}); err != nil {
+	if err := a.q.ChangeSpace(r.Context(), db.ChangeSpaceParams{ID: space.ID, Name: in.Name, About: in.About}); err != nil {
 		return err
 	}
 	if err := a.envs.WriteCatalog(r.Context(), space.ID); err != nil {

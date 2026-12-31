@@ -5,7 +5,7 @@ import { create } from "zustand";
 
 import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "../../components/ui/dialog";
 import { chatText } from "../files/sharing";
-import { api, type Catalog, type Content } from "../shared/api";
+import { api, type Catalog, type Content, type Whole } from "../shared/api";
 import { done, failed } from "../shared/parts";
 import { BLANK, type Edit, ItemEditor } from "./item-editor";
 
@@ -28,7 +28,7 @@ type Chat = Pick<EnvironmentThreadShell, "id" | "environmentId">;
 async function write(
   title: string,
   chat: Chat,
-  from: (chat: string, catalog: Catalog) => Promise<Omit<Ready, "catalog"> | undefined>,
+  from: (chat: string, closed: () => boolean) => Promise<Omit<Ready, "catalog"> | undefined>,
 ) {
   const work: Work = { title };
   useWork.setState({ work });
@@ -37,7 +37,7 @@ async function write(
   try {
     const [catalog, text] = await Promise.all([api<Catalog>("catalog"), chatText(chat)]);
     if (closed()) return;
-    const written = await from(short(text), catalog);
+    const written = await from(short(text), closed);
     if (closed()) return;
     useWork.setState({ work: written ? { title, ready: { ...written, catalog } } : null });
   } catch (error) {
@@ -61,8 +61,9 @@ export const makeSkill = (chat: Chat) =>
 
 /** Changes a bot's instructions with what one had to correct in a chat with it. */
 export const improveBot = (chat: Chat, id: number | undefined) =>
-  write("Reading the chat…", chat, async (text, catalog) => {
-    const bot = botIn(catalog, id);
+  write("Reading the chat…", chat, async (text, closed) => {
+    const bot = await botOf(id);
+    if (closed()) return undefined;
     const { body, edits } = await api<{ body: string; edits: Edit[] }>(
       "catalog/draft/improvement",
       "POST",
@@ -79,18 +80,17 @@ let lastEdit = 0;
 export async function editBot(id: number) {
   const edit = ++lastEdit;
   try {
-    const catalog = await api<Catalog>("catalog");
+    const [catalog, draft] = await Promise.all([api<Catalog>("catalog"), botOf(id)]);
     if (edit !== lastEdit) return;
-    useWork.setState({ work: { title: "", ready: { draft: botIn(catalog, id), catalog } } });
+    useWork.setState({ work: { title: "", ready: { draft, catalog } } });
   } catch (error) {
     failed(error);
   }
 }
 
-function botIn(catalog: Catalog, id: number | undefined) {
-  const bot = catalog.items.find((item) => item.id === id);
-  if (!bot) throw new Error("This bot is not there anymore.");
-  return bot;
+async function botOf(id: number | undefined) {
+  if (id === undefined) throw new Error("This bot is not there anymore.");
+  return api<Whole>(`catalog/${id}`);
 }
 
 export function MakeSkill() {

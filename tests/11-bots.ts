@@ -19,7 +19,7 @@ const owner = { email: "bruno@example.test", role: "own" };
 await people(bruno, porter, { private: true, people: [owner, { email: "carla@example.test", role: "use" }] });
 const hers = (await bots(carla)).find((b) => b.id === porter.id);
 check("shared with someone, they see it but do not have it yet", hers?.role === "use" && !hers.mine && !hers.canPublish, hers);
-const change = (who: Person) => who.api("catalog", "POST", { groupId: null, kind: "bot", slug: porter.slug, title: "Porter", description: porter.description, files: porter.files, body: "Porter rules, second edition.", publish: true });
+const change = async (who: Person) => who.api("catalog", "POST", { groupId: null, kind: "bot", slug: porter.slug, title: "Porter", description: porter.description, files: (await who.api(`catalog/${porter.id}`)).body.files, body: "Porter rules, second edition.", publish: true });
 check("who uses it does not change it", (await change(carla)).status === 409 && (await carla.api(`catalog/${porter.id}/history`)).status === 403 && (await people(carla, porter, { private: true, people: [] })).status === 403);
 await carla.api(`catalog/${porter.id}/mine`, "PUT");
 await people(bruno, porter, { private: true, people: [owner, { email: "carla@example.test", role: "edit" }] });

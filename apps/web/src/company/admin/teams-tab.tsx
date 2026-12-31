@@ -8,7 +8,7 @@ import type { People } from "../shared/api";
 import { hueOf } from "../shared/avatar";
 import { shortModel } from "../shared/format";
 import { Check, Empty, FEW, List, Note, PickPeople, Search, Tile, useSome } from "../shared/parts";
-import { type Act, teamsWith, usePeople } from "./people";
+import { type Act, usePeople } from "./people";
 
 /** Groups of people to share with and to give models to. */
 export function TeamsTab() {
@@ -146,7 +146,7 @@ function Members({ group, data, act }: { group: number; data: People; act: Act }
   const move = (email: string, member: boolean) => {
     const person = data.people.find((one) => one.email === email);
     if (person)
-      void act(`people/${person.id}`, "PATCH", { groups: teamsWith(person, group, member, false) });
+      void act(`people/${person.id}`, "PATCH", member ? { join: group } : { leave: group });
   };
   return (
     <>

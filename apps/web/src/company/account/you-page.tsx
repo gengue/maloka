@@ -19,7 +19,7 @@ import { Subscriptions } from "./subscriptions";
 import { UsageOf } from "./usage-of";
 import { chooseMode, isSimple, me } from "../shared/me";
 import { YOU } from "../shared/pages";
-import { done, failed, List, Page, Row, Section, Tabs } from "../shared/parts";
+import { done, failed, List, Page, Row, Section, Tabs, useUnsaved } from "../shared/parts";
 
 const SHOW: Record<string, ComponentType> = {
   "About you": About,
@@ -78,6 +78,7 @@ function Devices() {
 function About() {
   const [about, setAbout] = useState(me.about);
   const [saved, setSaved] = useState(me.about);
+  useUnsaved(() => about !== saved);
   const save = () =>
     api("me", "PATCH", { about }).then(() => {
       me.about = about;

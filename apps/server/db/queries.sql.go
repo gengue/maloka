@@ -867,37 +867,40 @@ func (q *Queries) BringTeamFileBack(ctx context.Context, id int64) error {
 
 const catalogFor = `-- name: CatalogFor :many
 with every as (
-  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, i.topic, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $2))
-    or i.id in (select p.item_id from item_people p where p.user_id = $2 or p.group_id in (select m.group_id from group_members m where m.user_id = $2)))::bool as theirs
+  select i.id, i.group_id, i.kind, i.slug, i.current_revision, i.everyone, i.private, i.icon, i.verified, i.topic, ($4::bool or $5::bool and i.kind in ('bot', 'skill'))::bool as bare, (not i.private and (i.group_id is null or i.group_id in (select m.group_id from group_members m where m.user_id = $1))
+    or i.id in (select p.item_id from item_people p where p.user_id = $1 or p.group_id in (select m.group_id from group_members m where m.user_id = $1)))::bool as theirs
   from catalog_items i
 ), seen as (
-  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, topic, theirs from every where theirs or $4::bool and not private
+  select id, group_id, kind, slug, current_revision, everyone, private, icon, verified, topic, bare, theirs from every where theirs or $6::bool and not private
 ), chosen as (
-  select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = $2)
-    or s.id in (select c.item_id from automation_copies c where c.user_id = $2)
-    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $2 where p.given))
+  select s.id, s.current_revision from seen s where s.theirs and (s.everyone or s.id in (select n.item_id from installs n where n.user_id = $1)
+    or s.id in (select c.item_id from automation_copies c where c.user_id = $1)
+    or s.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))
 ), needed as (
   select unnest(r.needs) as slug from chosen c join catalog_revisions r on r.id = c.current_revision
 )
 select i.id, i.group_id, i.kind, i.slug, i.everyone, i.private, i.verified, i.icon, i.topic, coalesce(r.settings, '{}')::jsonb as settings, coalesce(r.id, 0)::bigint as revision, coalesce(r.title, '')::text as title,
-  coalesce(r.description, '')::text as description, (case when $1::bool then '' else coalesce(r.body, '') end)::text as body, (case when $1::bool then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
-  (case when $1::bool then '{}' else coalesce(r.attached, '{}') end)::jsonb as attached,
+  coalesce(r.description, '')::text as description, (case when i.bare then '' else coalesce(r.body, '') end)::text as body, (case when i.bare then '{}' else coalesce(r.files, '{}') end)::jsonb as files,
+  (case when i.bare then '{}' else coalesce(r.attached, '{}') end)::jsonb as attached,
   coalesce(r.needs, '{}')::text[] as needs, coalesce(r.schedule, 'null')::jsonb as schedule,
   coalesce((select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from users u where u.id = r.author_id), '')::text as author, coalesce(r.created_at, 'epoch')::timestamptz as changed_at,
   coalesce((select array_agg(g.name order by g.name) from item_people p join groups g on g.id = p.group_id where p.item_id = i.id), '{}')::text[] as teams,
-  (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $2 where p.given))::bool as given,
+  (i.id in (select p.item_id from item_people p join group_members m on m.group_id = p.group_id and m.user_id = $1 where p.given))::bool as given,
   ((select count(*) from installs n where n.item_id = i.id) + (select count(distinct c.user_id) from automation_copies c where c.item_id = i.id))::bigint as people,
   (i.id in (select c.id from chosen c) or (i.theirs and i.kind = 'skill' and i.slug in (select d.slug from needed d)))::bool as mine,
-  (i.id in (select p.item_id from pins p where p.user_id = $3::bigint))::bool as pinned,
-  coalesce((select n.at from installs n where n.item_id = i.id and n.user_id = $2), 'epoch')::timestamptz as added_at
+  (i.id in (select p.item_id from pins p where p.user_id = $2::bigint))::bool as pinned,
+  coalesce((select n.at from installs n where n.item_id = i.id and n.user_id = $1), 'epoch')::timestamptz as added_at
 from seen i left join catalog_revisions r on r.id = i.current_revision
+where $3::bigint in (0, i.id)
 order by i.theirs desc, i.group_id nulls first, i.kind, i.slug
 `
 
 type CatalogForParams struct {
-	Brief      bool  `json:"brief"`
 	UserID     int64 `json:"userId"`
 	Person     int64 `json:"person"`
+	Just       int64 `json:"just"`
+	Brief      bool  `json:"brief"`
+	Light      bool  `json:"light"`
 	Everything bool  `json:"everything"`
 }
 
@@ -932,12 +935,15 @@ type CatalogForRow struct {
 
 // What the person sees. "mine": given to everyone, added by the person, or needed by something of theirs.
 // With "everything", also what is not for them ("theirs") and is not private, at the end.
-// With "brief", without the texts and files. The pins are the person's own, also in a team's space.
+// With "brief", without the texts and files, and with "light" without those of bots and skills, which are the large ones.
+// With "just", only that one. The pins are the person's own, also in a team's space.
 func (q *Queries) CatalogFor(ctx context.Context, arg CatalogForParams) ([]CatalogForRow, error) {
 	rows, err := q.db.Query(ctx, catalogFor,
-		arg.Brief,
 		arg.UserID,
 		arg.Person,
+		arg.Just,
+		arg.Brief,
+		arg.Light,
 		arg.Everything,
 	)
 	if err != nil {
@@ -1090,15 +1096,16 @@ func (q *Queries) ChangeShare(ctx context.Context, arg ChangeShareParams) (int64
 }
 
 const changeSpace = `-- name: ChangeSpace :exec
-update users set name = $2, about = $3 where id = $1 and space
+update users set name = coalesce($2, name), about = coalesce($3, about) where id = $1 and space
 `
 
 type ChangeSpaceParams struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	About string `json:"about"`
+	ID    int64   `json:"id"`
+	Name  *string `json:"name"`
+	About *string `json:"about"`
 }
 
+// What is null stays.
 func (q *Queries) ChangeSpace(ctx context.Context, arg ChangeSpaceParams) error {
 	_, err := q.db.Exec(ctx, changeSpace, arg.ID, arg.Name, arg.About)
 	return err
@@ -2385,7 +2392,7 @@ type EnterGroupParams struct {
 	UserID  int64 `json:"userId"`
 }
 
-// Unlike JoinGroup, whoever runs the team goes on running it.
+// Whoever is in it already and runs it goes on running it.
 func (q *Queries) EnterGroup(ctx context.Context, arg EnterGroupParams) error {
 	_, err := q.db.Exec(ctx, enterGroup, arg.GroupID, arg.UserID)
 	return err
@@ -3253,22 +3260,6 @@ func (q *Queries) JobsLately(ctx context.Context, accountID int64) (int64, error
 	return count, err
 }
 
-const joinGroup = `-- name: JoinGroup :exec
-insert into group_members (group_id, user_id, editor) values ($1, $2, $3)
-on conflict (group_id, user_id) do update set editor = excluded.editor
-`
-
-type JoinGroupParams struct {
-	GroupID int64 `json:"groupId"`
-	UserID  int64 `json:"userId"`
-	Editor  bool  `json:"editor"`
-}
-
-func (q *Queries) JoinGroup(ctx context.Context, arg JoinGroupParams) error {
-	_, err := q.db.Exec(ctx, joinGroup, arg.GroupID, arg.UserID, arg.Editor)
-	return err
-}
-
 const keepFeedback = `-- name: KeepFeedback :exec
 update feedback set state = 'kept', problem = '' where state = 'waiting'
 `
@@ -3424,6 +3415,25 @@ func (q *Queries) LastJob(ctx context.Context, arg LastJobParams) (BotJob, error
 	return i, err
 }
 
+const leadGroup = `-- name: LeadGroup :execrows
+update group_members set editor = $3 where group_id = $1 and user_id = $2
+`
+
+type LeadGroupParams struct {
+	GroupID int64 `json:"groupId"`
+	UserID  int64 `json:"userId"`
+	Editor  bool  `json:"editor"`
+}
+
+// Only for who is in it: someone else may have just taken them out.
+func (q *Queries) LeadGroup(ctx context.Context, arg LeadGroupParams) (int64, error) {
+	result, err := q.db.Exec(ctx, leadGroup, arg.GroupID, arg.UserID, arg.Editor)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const leaveGroup = `-- name: LeaveGroup :exec
 delete from group_members where group_id = $1 and user_id = $2
 `
@@ -3435,15 +3445,6 @@ type LeaveGroupParams struct {
 
 func (q *Queries) LeaveGroup(ctx context.Context, arg LeaveGroupParams) error {
 	_, err := q.db.Exec(ctx, leaveGroup, arg.GroupID, arg.UserID)
-	return err
-}
-
-const leaveGroups = `-- name: LeaveGroups :exec
-delete from group_members where user_id = $1
-`
-
-func (q *Queries) LeaveGroups(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, leaveGroups, userID)
 	return err
 }
 

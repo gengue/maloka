@@ -1,3 +1,4 @@
+import { useBlocker } from "@tanstack/react-router";
 import { type LucideIcon, PlusIcon, SearchIcon, UsersIcon, XIcon } from "lucide-react";
 import {
   createContext,
@@ -42,6 +43,7 @@ import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { api, type Colleague, type People, type Team } from "./api";
+import { me } from "./me";
 
 export function Page({
   title,
@@ -211,6 +213,32 @@ export function Labeled({
 }
 
 /** A dialog that asks for something and sends it. What fails is shown, and it stays open with what was written. */
+/** Whether a form says something else than at first. */
+export const differs = (now: object, first: object) =>
+  now !== first && JSON.stringify(now) !== JSON.stringify(first);
+
+/** Whether what was typed may go. */
+export const discards = (dirty: boolean) => !dirty || confirm("Discard your changes?");
+
+/** Asks before what was typed is lost with the page. While it is `sent`, only before the page itself is closed. */
+export const useUnsaved = (dirty: () => boolean, sent = false) =>
+  useBlocker({
+    shouldBlockFn: () => !sent && !discards(dirty()),
+    // Not when someone else signed in: then this page may not stay.
+    enableBeforeUnload: () => dirty() && localStorage.getItem("company:person") === me.email,
+  });
+
+/** The same for a form that closes: what it gives does something, like closing it, when what was typed may go. */
+export function useLeave(dirty: boolean, busy: boolean) {
+  const left = useRef(false);
+  useUnsaved(() => dirty && !left.current, busy);
+  return (then: () => void) => {
+    if (dirty && (busy || !discards(true))) return;
+    left.current = true; // closing it can go to another address, which would ask again
+    then();
+  };
+}
+
 export function FormDialog({
   title,
   about,
@@ -219,9 +247,10 @@ export function FormDialog({
   disabled = false,
   className,
   instead = "Cancel",
+  dirty = false,
   onSubmit,
   onClose,
-  onInstead = onClose,
+  onInstead,
   children,
 }: {
   title: string;
@@ -234,14 +263,17 @@ export function FormDialog({
   /** What the other button says, and does if that is not closing it. */
   instead?: string;
   onInstead?: () => void;
+  /** Something was typed, so closing it asks first. */
+  dirty?: boolean;
   /** Nothing can be sent again until it settles. */
   onSubmit: () => Promise<void>;
   onClose: () => void;
   children: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
+  const leave = useLeave(dirty, busy);
   return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
+    <Dialog open onOpenChange={(open) => open || leave(onClose)}>
       <DialogPopup className={className}>
         <form
           className="contents"
@@ -257,9 +289,9 @@ export function FormDialog({
             <DialogTitle>{title}</DialogTitle>
             {about ? <DialogDescription>{about}</DialogDescription> : null}
           </DialogHeader>
-          <DialogPanel>{children}</DialogPanel>
+          <DialogPanel inert={busy}>{children}</DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onInstead}>
+            <Button type="button" variant="ghost" onClick={() => leave(onInstead ?? onClose)}>
               {instead}
             </Button>
             <Button type="submit" disabled={busy || disabled}>
@@ -437,23 +469,41 @@ export const monthly = (data: People, kind: string, refId: number) =>
   data.limits.find((one) => one.kind === kind && one.refId === refId && one.period === "month")
     ?.usd ?? null;
 
+/** The last answers, for `useKept`. */
+const kept = new Map<string, unknown>();
+
+/** Like `useApi`, and shows what it said the last time until the new answer comes. Not for what people edit. */
+export const useKept = <T,>(path: string) => useApi<T>(path, "", true);
+
 /** What the company's server says at this address, if there is one, and a way to ask again. It also asks when `state` changes. */
 export function useApi<T>(
   path: string | undefined,
   state = "",
+  keep = false,
 ): [T | undefined, () => Promise<void>] {
-  const [data, setData] = useState<T>();
+  const [data, setData] = useState(() =>
+    keep && path !== undefined ? (kept.get(path) as T | undefined) : undefined,
+  );
   const asked = useRef(0);
   const load = async () => {
     if (path === undefined) return;
     const turn = ++asked.current;
     // Only the last answer counts: an earlier one can come after it.
     return api<T>(path).then((next) => {
-      if (turn === asked.current) setData(next);
+      if (turn !== asked.current) return;
+      if (keep) kept.set(path, next);
+      setData(next);
     }, failed);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync, react/exhaustive-effect-dependencies -- reads from the company's server when the page opens and when `state` changes
   useEffect(() => void load(), [load, state]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- what comes after leaving does not count
+  useEffect(
+    () => () => {
+      asked.current++;
+    },
+    [],
+  );
   return [data, load];
 }
 

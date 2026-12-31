@@ -18,7 +18,7 @@ import { PickAvatar } from "../shared/avatar";
 import { describe } from "../shared/format";
 import { PickLook } from "../shared/look";
 import { me } from "../shared/me";
-import { done, failed, Labeled, Question, Tabs } from "../shared/parts";
+import { differs, done, failed, Labeled, Question, Tabs, useLeave } from "../shared/parts";
 import { Needs } from "./needs";
 import { SkillFiles } from "./skill-files";
 
@@ -72,9 +72,11 @@ export function ItemEditor({
   edits?: Edit[] | undefined;
   onClose: (saved: boolean) => void;
 }) {
-  const [value, setValue] = useState(draft);
+  const [first] = useState(draft);
+  const [value, setValue] = useState(first);
   const [everyone, setEveryone] = useState(draft.everyone ?? false);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   // For a name with nothing to make an address of, as in Chinese.
   const [unnamed] = useState(() => `${draft.kind}-${Math.random().toString(36).slice(2, 10)}`);
   // What one shares from a team space with only some people would not be seen in it.
@@ -107,6 +109,11 @@ export function ItemEditor({
       (item) => item.kind === value.kind && item.slug === slug && item.revision > 0,
     );
   const publish = mine || draft.canPublish || leads || openly;
+  const leave = useLeave(
+    differs(value, first) || mine !== mayBePrivate || everyone !== (first.everyone ?? false),
+    busy,
+  );
+  const close = () => leave(() => onClose(false));
   const save = () => {
     setBusy(true);
     api("catalog", "POST", {
@@ -125,9 +132,10 @@ export function ItemEditor({
       schedule: value.schedule,
       settings: value.settings,
       private: mine,
-      everyone,
+      // Someone else can have changed it meanwhile.
+      ...(isNew || everyone !== (draft.everyone ?? false) ? { everyone } : {}),
       publish,
-      ...(draft.revision ? { base: draft.revision } : {}),
+      ...(draft.revision !== undefined ? { base: draft.revision } : {}),
       ...(draft.task === undefined ? {} : { task: draft.task }),
     }).then(
       () => {
@@ -189,7 +197,7 @@ export function ItemEditor({
     </>
   );
   return (
-    <Dialog open onOpenChange={(open) => open || onClose(false)}>
+    <Dialog open onOpenChange={(open) => open || close()}>
       <DialogPopup className="max-w-2xl">
         <form
           className="contents"
@@ -208,7 +216,7 @@ export function ItemEditor({
           <DialogHeader>
             <DialogTitle>{isNew ? heading[value.kind] : value.title || value.slug}</DialogTitle>
           </DialogHeader>
-          <DialogPanel>
+          <DialogPanel inert={busy}>
             {value.kind === "bot" ? (
               <Tabs
                 value={part}
@@ -302,8 +310,8 @@ export function ItemEditor({
                 <SkillFiles
                   files={value.files}
                   attached={value.attached}
-                  busy={busy}
-                  onBusy={setBusy}
+                  busy={uploading}
+                  onBusy={setUploading}
                   onChange={(change) => setValue((now) => ({ ...now, ...change(now) }))}
                 />
               ) : null}
@@ -317,10 +325,10 @@ export function ItemEditor({
             {value.kind === "bot" ? null : audience}
           </DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onClose(false)}>
+            <Button type="button" variant="ghost" onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || uploading}>
               {mine
                 ? value.kind === "routine"
                   ? "Choose people"

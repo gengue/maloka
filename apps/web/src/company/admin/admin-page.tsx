@@ -1,6 +1,6 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
-import { type ComponentType, lazy, Suspense } from "react";
+import { type ComponentType, useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { money } from "../shared/format";
@@ -9,33 +9,68 @@ import { Page, Section, Tile } from "../shared/parts";
 import { myAdmin } from "./admin";
 import { usePeople } from "./people";
 
-/** Each comes from the server the first time that somebody opens it. */
-const SHOW: Record<string, ComponentType> = {
-  people: lazy(async () => ({ default: (await import("./people-tab")).PeopleTab })),
-  teams: lazy(async () => ({ default: (await import("./teams-tab")).TeamsTab })),
-  reviews: lazy(async () => ({ default: (await import("./reviews-tab")).ReviewsTab })),
-  instructions: lazy(async () => ({ default: (await import("./context-tab")).InstructionsTab })),
-  memory: lazy(async () => ({ default: (await import("./memory-tab")).MemoryTab })),
-  marketplace: lazy(async () => ({ default: (await import("./marketplace-tab")).MarketplaceTab })),
-  files: lazy(async () => ({ default: (await import("./files-tab")).FilesTab })),
-  welcome: lazy(async () => ({ default: (await import("./company-messages")).CompanyMessages })),
-  integrations: lazy(async () => ({ default: (await import("./connectors-tab")).ConnectorsTab })),
-  programs: lazy(async () => ({ default: (await import("./programs-tab")).ProgramsTab })),
-  "chat-apps": lazy(async () => ({ default: (await import("./chat-apps-tab")).ChatAppsTab })),
-  models: lazy(async () => ({ default: (await import("./models-tab")).ModelsTab })),
-  apps: lazy(async () => ({ default: (await import("./apps-tab")).AppsTab })),
-  usage: lazy(async () => ({ default: (await import("./spending-tab")).SpendingTab })),
-  server: lazy(async () => ({ default: (await import("./server-tab")).ServerTab })),
-  activity: lazy(async () => ({ default: (await import("./activity-tab")).ActivityTab })),
+/** Each in a file of its own, so that only administrators load them. */
+const PARTS: Record<string, () => Promise<ComponentType>> = {
+  people: async () => (await import("./people-tab")).PeopleTab,
+  teams: async () => (await import("./teams-tab")).TeamsTab,
+  reviews: async () => (await import("./reviews-tab")).ReviewsTab,
+  instructions: async () => (await import("./context-tab")).InstructionsTab,
+  memory: async () => (await import("./memory-tab")).MemoryTab,
+  marketplace: async () => (await import("./marketplace-tab")).MarketplaceTab,
+  files: async () => (await import("./files-tab")).FilesTab,
+  welcome: async () => (await import("./company-messages")).CompanyMessages,
+  integrations: async () => (await import("./connectors-tab")).ConnectorsTab,
+  programs: async () => (await import("./programs-tab")).ProgramsTab,
+  "chat-apps": async () => (await import("./chat-apps-tab")).ChatAppsTab,
+  models: async () => (await import("./models-tab")).ModelsTab,
+  apps: async () => (await import("./apps-tab")).AppsTab,
+  usage: async () => (await import("./spending-tab")).SpendingTab,
+  server: async () => (await import("./server-tab")).ServerTab,
+  activity: async () => (await import("./activity-tab")).ActivityTab,
 };
+
+const loaded: Record<string, ComponentType> = {};
+
+/**
+ * One part, and then the others, so that they open at once. Not React's `lazy`: with it, a part
+ * that was not there yet starts a third of a second late.
+ */
+function usePart(id: string) {
+  const [, setCame] = useState("");
+  const [error, setError] = useState<unknown>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings code from the server
+  useEffect(() => {
+    let left = false;
+    const load = async (one: string) => (loaded[one] ??= await PARTS[one]!());
+    void (async () => {
+      try {
+        if (PARTS[id]) await load(id);
+        if (left) return;
+        setCame(id);
+      } catch (error) {
+        if (!left) setError(error);
+        return;
+      }
+      // If one of these fails, it is asked for again when it is opened.
+      await Promise.allSettled(allowed().map(load));
+    })();
+    return () => {
+      left = true;
+    };
+  }, [id]);
+  if (error !== undefined) throw error;
+}
+
+const allowed = () => myAdmin().flatMap(({ parts }) => parts.map((one) => one.id));
 
 export function AdminPage() {
   const id = useLocation({ select: (location) => location.hash });
   const part = myAdmin()
     .flatMap(({ parts }) => parts)
     .find((one) => one.id === id);
-  const Show = SHOW[id];
-  if (!part || !Show) {
+  usePart(part ? id : "");
+  const Show = loaded[id];
+  if (!part) {
     return (
       <Page title="Admin" about={`How ${me.product} works for your company.`}>
         <Overview />
@@ -59,9 +94,7 @@ export function AdminPage() {
         </Button>
       }
     >
-      <Suspense>
-        <Show />
-      </Suspense>
+      {Show ? <Show /> : null}
     </Page>
   );
 }

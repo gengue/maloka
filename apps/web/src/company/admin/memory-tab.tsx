@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { MessagesSquareIcon } from "lucide-react";
 
 import { Button } from "../../components/ui/button";
+import { Spinner } from "../../components/ui/spinner";
 import { Switch } from "../../components/ui/switch";
 import { Notes } from "../account/notes";
 import { api } from "../shared/api";
@@ -9,7 +10,7 @@ import { day, money } from "../shared/format";
 import { Look } from "../shared/look";
 import { me } from "../shared/me";
 import { NoModel } from "./provider";
-import { failed, List, Row, Section, useApi, useEvery, useSome } from "../shared/parts";
+import { failed, List, Row, Section, useApi, useEvery, useKept, useSome } from "../shared/parts";
 
 /** A group that is read, or was. The numbers are of the last 30 days. */
 type Group = {
@@ -40,15 +41,15 @@ type Removed = { id: number; text: string; endedAt: string; name: string };
 /** What the company remembers, and the chat groups it learns from. */
 export function MemoryTab() {
   const [read, reload] = useApi<Read>("admin/listening");
-  const [sources, reloadSources] = useApi<Source[]>("admin/listening/open");
+  const [sources, reloadSources] = useKept<Source[]>("admin/listening/open");
   useEvery(5, reload);
-  if (!read || !sources) return null;
+  if (!read) return null;
   const known = new Map(read.groups.map((group) => [group.place, group]));
   const act = (path: string, method: string, body?: object) =>
     api(path, method, body).then(reload, failed);
   const turn = (place: string, name: string, on: boolean) => {
     // Google Chat does not tell who can join some of them.
-    const offered = sources.flatMap((source) => source.groups);
+    const offered = (sources ?? []).flatMap((source) => source.groups);
     const everyone = !on || (offered.find((one) => one.place === place)?.everyone ?? false);
     if (
       !everyone &&
@@ -67,7 +68,9 @@ export function MemoryTab() {
     <>
       <Section title="Learn from chats" about="Open groups that you are in. Read every night.">
         {me.ai ? null : <NoModel />}
-        {sources.map((source) => (
+        {/* They ask Google Chat or Slack, which takes a moment. */}
+        {sources ? null : <Spinner size="md" aria-label="Looking for your groups" />}
+        {sources?.map((source) => (
           <List key={source.title}>
             <SourceRow source={source} />
             {rowsOf(source, read.groups).map(([place, name]) => (

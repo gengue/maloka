@@ -177,5 +177,5 @@ const ALL: { name: string; parts: AdminPart[] }[] = [
 export const myAdmin = () =>
   ALL.map(({ name, parts }) => ({
     name,
-    parts: parts.filter((part) => me.admin || part.content),
+    parts: parts.filter((part) => me.admin || (me.content && part.content)),
   })).filter(({ parts }) => parts.length > 0);

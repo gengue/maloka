@@ -80,6 +80,7 @@ function NotVerified({
       ) : null}
       {open ? (
         <ItemView
+          key={open.id}
           item={open}
           open={catalog.open}
           uses={needsOf(open, catalog)}

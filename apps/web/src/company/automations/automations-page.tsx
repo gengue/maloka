@@ -26,7 +26,9 @@ import {
   type Copied,
   type FixedTime,
   type Item,
+  isWhole,
   type Schedule,
+  type Whole,
 } from "../shared/api";
 import { hueOf } from "../shared/avatar";
 import { BLANK, ItemEditor } from "../catalog/item-editor";
@@ -46,9 +48,10 @@ import { type Mail, type MailFilter, MailFields, MailRow, saveMail, useMail } fr
 import { NotifyMe } from "../account/notify-me";
 import { Look } from "../shared/look";
 import { me } from "../shared/me";
-import { Needs, needsOf, trusted } from "../catalog/needs";
+import { Needs, needsOf, add } from "../catalog/needs";
 import { Reviews } from "../admin/reviews";
 import {
+  differs,
   Choice,
   Empty,
   failed,
@@ -80,7 +83,7 @@ type Draft = {
   needs: string[];
   schedule: Automation["schedule"];
   /** What it is a copy of. */
-  from?: Item;
+  from?: Whole;
   /** It starts when an email arrives, and not by its schedule. */
   mail?: MailFilter & { id?: number };
 };
@@ -129,8 +132,9 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const zone = query.data?.timeZone;
   const tasks = automationsOf(query.data?.tasks ?? [], zone);
   const mails = mail?.automations ?? [];
-  const shown = catalog?.items.find((item) => item.id === shownId);
-  const itemOf = (id: number | undefined) => catalog?.items.find((item) => item.id === id);
+  const whole = (catalog?.items ?? []).filter(isWhole);
+  const itemOf = (id: number | undefined) => whole.find((item) => item.id === id);
+  const shown = itemOf(shownId);
   // It is kept by the first task. If that one is gone, the next that began with it has it.
   const copyOf = (one: Automation) =>
     copied?.find(
@@ -142,7 +146,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
         )?.id,
     );
   const running = new Set(tasks.map((task) => copyOf(task)?.item));
-  const offered = (catalog?.items ?? []).filter(
+  const offered = whole.filter(
     (item) =>
       item.kind === "routine" && item.revision > 0 && item.role !== "own" && !running.has(item.id),
   );
@@ -166,8 +170,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const addNeeded = async (needs: string[]) => {
     for (const item of catalog?.items ?? []) {
       if (item.kind === "skill" && needs.includes(item.slug) && !item.mine) {
-        if (!trusted(item)) return false;
-        await api(`catalog/${item.id}/mine`, "PUT");
+        if (!(await add(item.id))) return false;
       }
     }
     return true;
@@ -533,8 +536,8 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
           }}
           onClose={() => setShown(undefined)}
           onChanged={() => void reload()}
-          onEdit={() => {
-            setShared(shown);
+          onEdit={(whole) => {
+            setShared(whole);
             setShown(undefined);
           }}
         />
@@ -544,7 +547,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
 }
 
 /** One's own, made from a shared one. */
-const copy = (item: Item): Draft => ({
+const copy = (item: Whole): Draft => ({
   title: item.title,
   prompt: item.body,
   needs: item.needs,
@@ -635,7 +638,8 @@ function Editor({
 }) {
   // Trying again after a failure goes on with the same one.
   const [progress] = useState((): Progress => ({ there: [...(draft.old?.tasks ?? [])], ids: [] }));
-  const [value, setValue] = useState(draft);
+  const [first] = useState(draft);
+  const [value, setValue] = useState(first);
   const { schedule } = value;
   const { old: task, from } = draft;
   const now = task && from ? splitNeeds(task.tasks[0].prompt).prompt : undefined;
@@ -670,6 +674,7 @@ function Editor({
       submit={task && from ? "Update" : from ? "Add" : "Save"}
       disabled={value.mail !== undefined && !mail?.connected}
       {...(task && from ? { instead: "Keep mine", onInstead: () => onKeep(task, from) } : {})}
+      dirty={differs(value, first)}
       onSubmit={() => onSave({ ...value, ...progress })}
       onClose={onClose}
     >

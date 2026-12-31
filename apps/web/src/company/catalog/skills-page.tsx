@@ -54,7 +54,7 @@ import { Look } from "../shared/look";
 import { DescribeBot } from "./describe-bot";
 import { BLANK, ItemEditor, slugOf } from "./item-editor";
 import { ItemView } from "./item-view";
-import { needsOf, trusted } from "./needs";
+import { add, needsOf } from "./needs";
 import {
   done,
   Empty,
@@ -68,7 +68,7 @@ import {
   Search,
   Section,
   Tabs,
-  useApi,
+  useKept,
   useSome,
 } from "../shared/parts";
 import { Reviews } from "../admin/reviews";
@@ -94,7 +94,7 @@ const topicOf = (item: Item) => item.topic || OTHER;
 
 /** Everything the company shares, to add to one's own with a click. */
 export function SkillsPage() {
-  const [catalog, reload] = useApi<Catalog>("catalog");
+  const [catalog, reload] = useKept<Catalog>("catalog");
   return catalog ? <Marketplace catalog={catalog} reload={reload} /> : <Page title="Marketplace" />;
 }
 
@@ -147,9 +147,12 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
         )
       : [];
   const topic = topics.length > 1 && topics.includes(picked) ? picked : "";
-  const act = (work: Promise<unknown>) => work.then(() => reload().then(() => true), failed);
-  const choose = (item: Item) =>
-    trusted(item) && act(api(`catalog/${item.id}/mine`, item.mine ? "DELETE" : "PUT"));
+  const choose = async (item: Item) => {
+    const work = item.mine
+      ? api(`catalog/${item.id}/mine`, "DELETE").then(() => true)
+      : add(item.id);
+    if (await work.catch(failed)) return reload().then(() => true);
+  };
   const start = async (item: Item, text = "") => {
     if (!has(item) && !(await choose(item))) return;
     await chat(`$bot-${item.slug} ${text}`);
@@ -275,6 +278,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
       ) : null}
       {open ? (
         <ItemView
+          key={open.id}
           item={open}
           open={catalog.open}
           uses={needsOf(open, catalog)}
@@ -286,9 +290,9 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
             : { onChoose: () => (open.kind === "routine" ? copy(open) : void choose(open)) })}
           onClose={close}
           onChanged={() => void reload()}
-          onEdit={() => {
+          onEdit={(whole) => {
             close();
-            setDraft(open);
+            setDraft(whole);
           }}
         />
       ) : null}

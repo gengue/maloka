@@ -144,7 +144,12 @@ function NewHook({ onClose }: { onClose: () => void }) {
 const Once = ({ label, value }: { label: string; value: string }) => (
   <Labeled label={label}>
     <span className="flex gap-2">
-      <Input readOnly value={value} onFocus={(event) => event.target.select()} />
+      <Input
+        readOnly
+        data-broadcast-field
+        value={value}
+        onFocus={(event) => event.target.select()}
+      />
       <Button type="button" variant="outline" onClick={() => void copy(value)}>
         Copy
       </Button>

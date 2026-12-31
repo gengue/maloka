@@ -7,7 +7,7 @@ import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { me, WORK_FOLDER } from "../shared/me";
-import { done, failed, Section, Tabs } from "../shared/parts";
+import { done, failed, Section, Tabs, useUnsaved } from "../shared/parts";
 import { useNewChat } from "../chat/new-chat";
 import { Notes } from "./notes";
 
@@ -21,6 +21,7 @@ const COMPANY = "company";
 /** All that is remembered: about this person, in each of their teams and in the company. */
 export function MemoryTab() {
   const [whose, setWhose] = useState("me");
+  const [opened, setOpened] = useState<string[]>([]);
   const teams = me.groups.map((group) => String(group.id));
   return (
     <>
@@ -32,13 +33,20 @@ export function MemoryTab() {
           [COMPANY]: "Company",
           ...Object.fromEntries(me.groups.map((group) => [group.id, group.name])),
         }}
-        onChange={setWhose}
+        onChange={(next) => {
+          setWhose(next);
+          if (next !== "me" && !opened.includes(next)) setOpened([...opened, next]);
+        }}
       />
-      {whose === "me" ? (
+      {/* What was opened stays there, with what was typed. */}
+      <div hidden={whose !== "me"}>
         <Memory />
-      ) : (
-        <Notes key={whose} groupId={whose === COMPANY ? null : Number(whose)} />
-      )}
+      </div>
+      {opened.map((one) => (
+        <div key={one} hidden={whose !== one}>
+          <Notes groupId={one === COMPANY ? null : Number(one)} />
+        </div>
+      ))}
     </>
   );
 }
@@ -56,12 +64,13 @@ export function Memory() {
   const [text, setText] = useState<string>();
   const saved = file.data?.contents ?? "";
   const shown = text ?? saved;
+  useUnsaved(() => shown !== saved);
   if (environmentId === null || !file.isSuccess) return null;
   const save = async () => {
     const result = await write({ environmentId, input: { ...FILE, contents: shown } });
     if (result._tag === "Failure") return failed("The memory could not be saved. Try again.");
     done("Saved");
-    setText(undefined);
+    setText((now) => (now === shown ? undefined : now)); // not what was typed meanwhile
     file.refresh();
   };
   return (
