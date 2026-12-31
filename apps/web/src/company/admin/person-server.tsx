@@ -6,12 +6,20 @@ import type { Person, Server } from "../shared/api";
 import { Choice, useApi, useEvery } from "../shared/parts";
 import type { Act } from "./people";
 
-export function PersonServer({ person, act }: { person: Person; act: Act }) {
-  const [servers, reload] = useApi<Server[]>("admin/servers");
+export function PersonServer({
+  person,
+  act,
+  reload,
+}: {
+  person: Person;
+  act: Act;
+  reload: () => Promise<void>;
+}) {
+  const [servers, reloadServers] = useApi<Server[]>("admin/servers");
   const [busy, setBusy] = useState(false);
   const refresh = async () => {
     if (!servers || servers.length < 2) return; // there is no move to follow
-    await Promise.all([reload(), act("people", "GET")]);
+    await Promise.all([reloadServers(), reload()]);
   };
   useEvery(3, refresh);
   if (!servers || servers.length < 2) return null;

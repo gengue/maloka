@@ -33,7 +33,7 @@ import {
 import { shareLink } from "../files/sharing";
 import type { Connector, Shares } from "../shared/api";
 import { Look } from "../shared/look";
-import { me } from "../shared/me";
+import { me, useLimits } from "../shared/me";
 import { Hint, useApi } from "../shared/parts";
 import { changedFiles } from "./changed-files";
 import { useNamed } from "./main-chat";
@@ -58,7 +58,7 @@ export function ChatDetails({
 }) {
   const navigate = useNavigate();
   const place = usePlace(chat.environmentId);
-  const spent = Math.max(0, ...me.limits.map((limit) => limit.used));
+  const spent = Math.max(0, ...useLimits().map((limit) => limit.used));
   const pages = Object.keys(useThreadPreviewState(chat).sessions).length;
   const files = useChangedFiles(chat, folder);
   const used = useQuietThreadVisibleTurnItemsValue(chat, usedIn);
@@ -108,7 +108,7 @@ export function ChatDetails({
         <Line
           icon={WalletIcon}
           name="Spending limit"
-          onOpen={() => void navigate({ to: "/you", hash: "usage" })}
+          onOpen={() => void navigate(me.space ? { to: "/team" } : { to: "/you", hash: "usage" })}
         >
           {`${Math.round(spent * 100)}% used`}
         </Line>

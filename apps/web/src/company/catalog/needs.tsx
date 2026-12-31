@@ -1,5 +1,8 @@
 import { api, isUnverified, type Catalog, type Item } from "../shared/api";
+import { useState } from "react";
+
 import { Toggle } from "../../components/ui/toggle-group";
+import { FEW, Search } from "../shared/parts";
 
 /** Which skills something uses. */
 export function Needs({
@@ -11,13 +14,28 @@ export function Needs({
   value: string[];
   onChange: (needs: string[]) => void;
 }) {
+  const [text, setText] = useState("");
   const skills = items.filter((item) => item.kind === "skill");
   if (skills.length === 0) return null;
+  const many = skills.length > FEW;
+  const words = text.trim().toLowerCase();
+  const matches = skills
+    .filter(
+      (skill) =>
+        !value.includes(skill.slug) &&
+        `${skill.title} ${skill.slug} ${skill.description}`.toLowerCase().includes(words),
+    )
+    .slice(0, FEW);
+  // Of many, those it uses and the first that match.
+  const shown = many
+    ? [...skills.filter((skill) => value.includes(skill.slug)), ...matches]
+    : skills;
   return (
     <div className="flex flex-col gap-1.5">
       <span className="font-medium text-sm">Skills</span>
+      {many ? <Search label="Search skills" value={text} onChange={setText} /> : null}
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Skills">
-        {skills.map((skill) => (
+        {shown.map((skill) => (
           <Toggle
             key={skill.slug}
             size="sm"

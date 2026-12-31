@@ -8,9 +8,9 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
+  ArrowLeftIcon,
   CheckCheckIcon,
   CheckIcon,
-  ChevronLeftIcon,
   ChevronRightIcon,
   EllipsisIcon,
   PencilIcon,
@@ -72,13 +72,13 @@ import { useNewChat } from "./new-chat";
 import { usePlace } from "./place";
 import { CONNECT_AI, useOwnModel } from "./own-model";
 import { UpdateButton } from "./update-button";
-import { me } from "../shared/me";
+import { me, useLimits } from "../shared/me";
 import { chatTitle } from "../files/sharing";
 import { AccountMenu } from "../account/account-menu";
 import { SettingsParts, useInSettings } from "../account/settings";
 import { SpaceSwitcher } from "../account/space-menu";
 import { Waiting } from "../account/company-menu";
-import { Ago, failed, Heading, Hint, Tile, useNow } from "../shared/parts";
+import { Ago, failed, Heading, Hint, Search, useNow } from "../shared/parts";
 
 const SOME_DONE = 20;
 /** The groups that can be cleared at once: the others hold what someone chose to keep in sight. */
@@ -129,7 +129,7 @@ export function SimpleSidebar() {
   );
   const asked = all.filter(askedByMain);
   const helping = new Set(asked.filter(atWork).map(({ title }) => title));
-  const used = Math.max(0, ...me.limits.map((limit) => limit.used));
+  const used = Math.max(0, ...useLimits().map((limit) => limit.used));
 
   return (
     // Closes the drawer after any choice in it.
@@ -377,29 +377,41 @@ function Undo() {
 /** What can be set, in place of the chats. */
 function AdminParts() {
   const on = useLocation({ select: (location) => location.hash });
+  const [text, setText] = useState("");
+  const words = text.trim().toLowerCase();
+  const groups = myAdmin()
+    .map(({ name, parts }) => ({
+      name,
+      parts: parts.filter((part) => `${part.name} ${part.about}`.toLowerCase().includes(words)),
+    }))
+    .filter(({ parts }) => parts.length > 0);
   return (
     <>
-      <SidebarGroup className="shrink-0">
-        <Link to="/" data-goes className="company-foot">
-          <ChevronLeftIcon className="size-4 text-sidebar-muted-foreground" />
-          Chats
+      <SidebarGroup className="shrink-0 gap-2">
+        <Link to="/" data-goes className="company-foot font-semibold">
+          <ArrowLeftIcon className="size-4 text-sidebar-muted-foreground" />
+          Admin
         </Link>
+        <Search label="Find in Admin" value={text} onChange={setText} />
       </SidebarGroup>
-      {myAdmin().map(({ name, parts }) => (
+      {groups.length === 0 ? (
+        <p className="px-2 py-6 text-center text-sidebar-muted-foreground text-sm">
+          Nothing found.
+        </p>
+      ) : null}
+      {groups.map(({ name, parts }) => (
         <SidebarGroup key={name}>
           <Heading>{name}</Heading>
           <SidebarMenu>
-            {parts.map(({ id, name: part, icon, hue }) => (
+            {parts.map(({ id, name: part, icon: Icon }) => (
               <SidebarMenuItem key={id}>
                 <SidebarMenuButton
                   isActive={on === id}
-                  className="h-auto gap-3 py-1.5"
+                  className="gap-3"
                   render={<Link to="/admin" hash={id} data-goes />}
                 >
-                  <Tile icon={icon} hue={hue} className="size-8" />
-                  <span className="flex-1 truncate font-medium text-sidebar-foreground">
-                    {part}
-                  </span>
+                  <Icon />
+                  <span className="flex-1 truncate">{part}</span>
                   {id === "reviews" && me.waiting > 0 ? <Waiting /> : null}
                 </SidebarMenuButton>
               </SidebarMenuItem>

@@ -1,11 +1,11 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { ArrowLeftIcon } from "lucide-react";
+import { ArrowLeftIcon, ShieldIcon } from "lucide-react";
 import { type ComponentType, useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { money } from "../shared/format";
-import { me } from "../shared/me";
-import { Page, Section, Tile } from "../shared/parts";
+import { isSimple, me } from "../shared/me";
+import { Empty, Page, Section, Tile } from "../shared/parts";
 import { myAdmin } from "./admin";
 import { usePeople } from "./people";
 
@@ -70,6 +70,15 @@ export function AdminPage() {
     .find((one) => one.id === id);
   usePart(part ? id : "");
   const Show = loaded[id];
+  if (allowed().length === 0) {
+    return (
+      <Page title="Admin">
+        <Empty icon={ShieldIcon} title="Only for administrators">
+          Ask one of them for what you need.
+        </Empty>
+      </Page>
+    );
+  }
   if (!part) {
     return (
       <Page title="Admin" about={`How ${me.product} works for your company.`}>
@@ -86,7 +95,8 @@ export function AdminPage() {
         <Button
           size="sm"
           variant="ghost"
-          className="md:hidden"
+          // The sidebar of the simple view has the other parts.
+          className={isSimple() ? "md:hidden" : ""}
           render={<Link to="/admin" hash="" />}
         >
           <ArrowLeftIcon />

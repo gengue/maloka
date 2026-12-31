@@ -77,4 +77,4 @@ An administrator adds [GitLab or GitHub](../admin/tools.md) first.
 
 ## If you lead a team
 
-**Settings**, **Teams I lead** lets you add and remove members, write the team's instructions, and go to its files. You also see what the team spent this month, in whole dollars, if it has at least 3 people. You do not see its members' own chats or files. [People](../admin/people.md) has more about roles.
+**Settings**, **Teams I lead** lets you add and remove members, write the team's instructions, decide on those that others suggest, and go to its files. You also see what the team spent this month, in whole dollars, if it has at least 3 people. You do not see its members' own chats or files. [People](../admin/people.md) has more about roles.

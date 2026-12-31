@@ -507,7 +507,7 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 		if err := q.LoseItem(ctx, item.ID); err != nil {
 			return err
 		}
-		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "share " + item.Kind, Target: item.Slug})
+		return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "share " + item.Kind, ItemID: item.ID})
 	})
 	if err != nil {
 		return err

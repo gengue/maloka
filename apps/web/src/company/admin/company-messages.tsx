@@ -5,7 +5,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { api, type Prompt } from "../shared/api";
-import { me } from "../shared/me";
+import { me, refresh } from "../shared/me";
 import { smallLogo } from "../shared/avatar";
 import { done, failed, PickFiles, Section, useUnsaved } from "../shared/parts";
 
@@ -164,6 +164,7 @@ function Identity() {
 function Announce() {
   const [saved, setSaved] = useState(me.announcement.text);
   const [text, setText] = useState(saved);
+  const [busy, setBusy] = useState(false);
   useUnsaved(() => text.trim() !== saved);
   return (
     <Section title="Announcement" about="Everyone sees it above a new chat until they close it.">
@@ -179,12 +180,15 @@ function Announce() {
         <Button
           className="self-end"
           size="sm"
-          onClick={() =>
-            void save({ announcement: text }).then(() => {
-              setSaved(text.trim());
-              me.announcement = { id: String(Date.now()), text: text.trim() };
-            }, failed)
-          }
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void save({ announcement: text })
+              .then(refresh)
+              .then(() => setSaved(text.trim()))
+              .catch(failed)
+              .finally(() => setBusy(false));
+          }}
         >
           {text.trim() === "" ? "Remove" : "Announce"}
         </Button>

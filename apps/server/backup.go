@@ -115,11 +115,13 @@ func (b *Backups) Watch(ctx context.Context) {
 			return
 		case <-b.now:
 			asked = true
+			b.working.Store(true) // from now, or it looks idle while the settings are read
 		case <-time.After(time.Minute):
 		}
 		state, err := setting[backupState](ctx, b.q, "backup")
 		if err != nil {
 			log.Println("backup:", err)
+			b.working.Store(false)
 			continue
 		}
 		if !asked && !state.dueAgain(time.Now().In(zone), b.BackupHour) {
@@ -928,7 +930,7 @@ func (a *App) server(w http.ResponseWriter, r *http.Request, _ db.User) error {
 		return err
 	}
 	return reply(w, map[string]any{"memory": now.Memory, "disk": now.Disk, "running": len(on), "sizes": sizes, "full": a.envs.fullOnes(),
-		"backup": map[string]any{"on": len(a.Restic) > 0, "working": a.backups.working.Load(), "last": state.Last, "problem": state.Problem}})
+		"backup": map[string]any{"on": len(a.Restic) > 0, "working": a.backups.working.Load() || len(a.backups.now) > 0, "last": state.Last, "problem": state.Problem}})
 }
 
 func (a *App) backUpNow(w http.ResponseWriter, r *http.Request, actor db.User) error {

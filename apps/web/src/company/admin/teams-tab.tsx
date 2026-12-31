@@ -25,6 +25,29 @@ export function TeamsTab() {
     models.length === 0 ? data.models : models.filter((one) => data.models.includes(one));
   return (
     <>
+      <form
+        className="flex gap-2"
+        onSubmit={(event: FormEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          const input = event.currentTarget.elements.namedItem("name") as HTMLInputElement;
+          const name = input.value;
+          void act("groups", "POST", { name }).then((worked) => {
+            if (worked && input.value === name) input.value = "";
+          });
+        }}
+      >
+        <Input
+          required
+          name="name"
+          className="flex-1"
+          maxLength={80}
+          aria-label="Name"
+          placeholder="Name of a new team"
+        />
+        <Button type="submit" variant="outline">
+          Add team
+        </Button>
+      </form>
       {data.groups.length > FEW ? (
         <Search label="Search teams" value={text} onChange={setText} />
       ) : null}
@@ -112,28 +135,6 @@ export function TeamsTab() {
           once.
         </Empty>
       ) : null}
-      <form
-        className="flex gap-2"
-        onSubmit={(event: FormEvent<HTMLFormElement>) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          void act("groups", "POST", { name: new FormData(form).get("name") }).then(() =>
-            form.reset(),
-          );
-        }}
-      >
-        <Input
-          required
-          name="name"
-          className="flex-1"
-          maxLength={80}
-          aria-label="Name"
-          placeholder="Name of a new team"
-        />
-        <Button type="submit" variant="outline">
-          Add team
-        </Button>
-      </form>
     </>
   );
 }

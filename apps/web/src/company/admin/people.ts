@@ -1,12 +1,24 @@
 import { api, type People } from "../shared/api";
 import { failed, useApi } from "../shared/parts";
 
-export type Act = (path: string, method: string, body?: unknown) => Promise<void>;
+/** Changes something, and says whether that worked. */
+export type Act = (path: string, method: string, body?: unknown) => Promise<boolean>;
 
-export function usePeople(): [People | undefined, Act] {
+export function usePeople(): [People | undefined, Act, reload: () => Promise<void>] {
   const [data, reload] = useApi<People>("admin/people");
   return [
     data,
-    (path, method, body) => api(`admin/${path}`, method, body).catch(failed).then(reload),
+    async (path, method, body) => {
+      const worked = await api(`admin/${path}`, method, body).then(
+        () => true,
+        (error) => {
+          failed(error);
+          return false;
+        },
+      );
+      await reload();
+      return worked;
+    },
+    reload,
   ];
 }

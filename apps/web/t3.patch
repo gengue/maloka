@@ -454,12 +454,12 @@ index 0762eb43..bc117472 100644
        return resolve(msg("Enter project path (e.g. ~/projects/my-app)"));
      case "submenu":
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index da26fae8..d19aa864 100644
+index da26fae8..2aae4354 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
 @@ -1,3 +1,6 @@
 +import { isSimple } from "../company/shared/me";
-+import { companyPages } from "../company/shared/pages";
++import { companyPages, companyParts } from "../company/shared/pages";
 +import { commandsFor } from "../company/chat/plain";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -484,14 +484,15 @@ index da26fae8..d19aa864 100644
          icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
          shortcutCommand: "chat.newLocal",
          run: async () => {
-@@ -2158,7 +2163,13 @@ function OpenCommandPaletteDialog(props: {
+@@ -2158,7 +2163,14 @@ function OpenCommandPaletteDialog(props: {
      });
    }
  
 -  const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
++  const goToCompany: Parameters<typeof companyPages>[0] = (to, hash) => navigate({ to, hash });
 +  const rootGroups = buildRootGroups(
 +    {
-+      actionItems: commandsFor([...companyPages((to) => navigate({ to })), ...actionItems]),
++      actionItems: commandsFor([...companyPages(goToCompany), ...actionItems]),
 +      recentThreadItems,
 +    },
 +    messages,
@@ -499,12 +500,15 @@ index da26fae8..d19aa864 100644
    const sourceSelectionViewValue =
      addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
    const activeGroups =
-@@ -2201,11 +2212,11 @@ function OpenCommandPaletteDialog(props: {
+@@ -2201,11 +2213,14 @@ function OpenCommandPaletteDialog(props: {
          ? {
              allOptions: {
                rootGroups,
 -              nestedItems: buildNestedSearchItems(actionItems, deferredQuery),
-+              nestedItems: buildNestedSearchItems(commandsFor(actionItems), deferredQuery),
++              nestedItems: [
++                ...companyParts(goToCompany),
++                ...buildNestedSearchItems(commandsFor(actionItems), deferredQuery),
++              ],
              },
            }
          : {}),
@@ -513,6 +517,27 @@ index da26fae8..d19aa864 100644
        settingsSearchItems,
        threadSearchItems:
          isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
+diff --git a/apps/web/src/components/CommandPaletteSettingsItems.tsx b/apps/web/src/components/CommandPaletteSettingsItems.tsx
+index 6d2da7a6..b5424f84 100644
+--- a/apps/web/src/components/CommandPaletteSettingsItems.tsx
++++ b/apps/web/src/components/CommandPaletteSettingsItems.tsx
+@@ -1,4 +1,5 @@
+ import { useLocation, useNavigate } from "@tanstack/react-router";
++import { inPlain } from "../company/chat/plain";
+ import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
+ import { useAtomValue } from "@effect/atom-react";
+ import { mSource, useMessages } from "gt-react";
+@@ -43,8 +44,8 @@ export function useCommandPaletteSettingsItems(
+       SETTINGS_SECTION_LABELS[item.to],
+       SETTINGS_NAV_LABELS[item.to],
+       ...(item.searchTerms ?? []),
+-    ].flatMap((term) => [messages(term), mSource(term)]),
+-    title: messages(item.title),
++    ].flatMap((term) => [inPlain(messages(term)), mSource(term)]),
++    title: inPlain(messages(item.title)),
+     // The group is already headed "Settings"; the row names only its section.
+     description: messages(SETTINGS_SECTION_LABELS[item.to]),
+     ...(item.secondary ? { secondary: true } : {}),
 diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 index 43c7cbd0..77779dda 100644
 --- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
@@ -2034,18 +2059,19 @@ index 277e034b..1d007bd3 100644
  const isLocalEnvironment = (environmentId: EnvironmentId) =>
    isLocalConnection(readPreparedConnection(environmentId));
 diff --git a/apps/web/src/components/settings/settingsLayout.tsx b/apps/web/src/components/settings/settingsLayout.tsx
-index 0f4f0055..22975862 100644
+index 0f4f0055..bb613d7d 100644
 --- a/apps/web/src/components/settings/settingsLayout.tsx
 +++ b/apps/web/src/components/settings/settingsLayout.tsx
-@@ -1,3 +1,7 @@
+@@ -1,3 +1,8 @@
 +import { isSimple } from "../../company/shared/me";
 +import { useLeftOut } from "../../company/account/all-settings";
 +import { PageTitle } from "../../company/shared/parts";
++import { inPlain } from "../../company/chat/plain";
 +import { SettingsRest, SettingsTitle } from "../../company/account/settings";
  import { SETTINGS_ROW_DIVIDERS, SettingsGroup } from "./SettingsGroup";
  import { textDirection } from "../../textDirection";
  import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
-@@ -13,6 +17,7 @@ import {
+@@ -13,6 +18,7 @@ import {
    createContext,
    type ComponentPropsWithoutRef,
    type ReactNode,
@@ -2053,7 +2079,7 @@ index 0f4f0055..22975862 100644
    useContext,
    useId,
  } from "react";
-@@ -219,7 +224,19 @@ export function PolicyTooltip({ children }: { readonly children: string }) {
+@@ -219,7 +225,21 @@ export function PolicyTooltip({ children }: { readonly children: string }) {
    );
  }
  
@@ -2065,6 +2091,8 @@ index 0f4f0055..22975862 100644
 +  return useLeftOut(props.id) ? null : (
 +    <ShownSettingsSection
 +      {...props}
++      // With an icon it is the name of a project.
++      title={props.icon ? props.title : inPlain(props.title)}
 +      hideTitle={props.hideTitle || (named && !props.headerAction)}
 +    />
 +  );
@@ -2074,21 +2102,27 @@ index 0f4f0055..22975862 100644
    title,
    hideTitle = false,
    icon,
-@@ -330,7 +347,12 @@ function projectOverrides(
+@@ -330,7 +350,18 @@ function projectOverrides(
    });
  }
  
 -export function SettingsRow({
 +/** The simple view leaves some out. */
 +export function SettingsRow(props: ComponentPropsWithoutRef<typeof ShownSettingsRow>) {
-+  return useLeftOut(props.id) ? null : <ShownSettingsRow {...props} />;
++  return useLeftOut(props.id) ? null : (
++    <ShownSettingsRow
++      {...props}
++      title={inPlain(props.title)}
++      description={inPlain(props.description)}
++    />
++  );
 +}
 +
 +function ShownSettingsRow({
    title,
    description,
    status,
-@@ -796,8 +818,9 @@ export function SettingsPageContainer({
+@@ -796,8 +827,9 @@ export function SettingsPageContainer({
        >
          <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
            {banner}
@@ -2660,14 +2694,15 @@ index f2caa88f..d69f3ad9 100644
    onCatch: (error) => reportClientError("router.error", error),
    notFoundComponent: RootRouteNotFoundView,
 diff --git a/apps/web/src/routes/_chat.index.tsx b/apps/web/src/routes/_chat.index.tsx
-index c8914173..de2983fd 100644
+index c8914173..434a4459 100644
 --- a/apps/web/src/routes/_chat.index.tsx
 +++ b/apps/web/src/routes/_chat.index.tsx
-@@ -7,12 +7,14 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
+@@ -7,12 +7,15 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
  import { T, useGT } from "gt-react";
  import { useEffect, useEffectEvent, useRef, useState } from "react";
  
-+import { starting as assistantStarting } from "../company/shared/me";
++import { useAssistant } from "../company/shared/me";
++import { NotStarted } from "../company/chat/not-started";
  import { isElectron } from "../env";
  import { NoProjectsHero } from "../components/NoProjectsHero";
  import { Button } from "../components/ui/button";
@@ -2678,12 +2713,31 @@ index c8914173..de2983fd 100644
  import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
  import { pickHomeProject } from "../homeDraft";
  import { useDeadlinePassed } from "../hooks/useDeadline";
-@@ -113,6 +115,8 @@ function IndexDraftLanding() {
+@@ -55,6 +58,7 @@ function IndexDraftLanding() {
+   const router = useRouter();
+   // Read at effect time; this page can stay mounted while the router is already navigating away.
+   const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
++  const assistant = useAssistant();
+   const startedAttemptRef = useRef<number | null>(null);
+   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
+ 
+@@ -76,7 +80,8 @@ function IndexDraftLanding() {
+     connectedEnvironmentIds: connected,
+     primary,
+   });
+-  const mostRecentProject = waitingForPrimary && !timedOut ? null : homeProject;
++  const mostRecentProject =
++    assistant !== "on" || (waitingForPrimary && !timedOut) ? null : homeProject;
+   const attempt = startState.retryRequest;
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
+@@ -113,6 +118,9 @@ function IndexDraftLanding() {
        />
      ) : null;
    }
 +  // Whoever comes from Admin can be here before their assistant has started.
-+  if (assistantStarting) return <Spinner className="m-auto size-6" />;
++  if (assistant === "starting") return <Spinner className="m-auto size-6" />;
++  if (assistant === "off") return <NotStarted />;
    // A pending environment cannot prove the workspace is empty.
    return bootstrapped ? <NoProjectsHero /> : null;
  }
@@ -2781,6 +2835,21 @@ index b96f7465..9696cb92 100644
    } catch {
      return null;
    }
+diff --git a/packages/client-runtime/src/work-log/presentation.ts b/packages/client-runtime/src/work-log/presentation.ts
+index 4fb8204e..e3948495 100644
+--- a/packages/client-runtime/src/work-log/presentation.ts
++++ b/packages/client-runtime/src/work-log/presentation.ts
+@@ -108,6 +108,10 @@ export function providerErrorPresentation(
+   resolve: M = mSource,
+   locale?: string,
+ ): { readonly label: string; readonly detail: string } {
++  // Ours, not the provider's.
++  if (item.failure.message.includes("Spending limit reached")) {
++    return { label: "Spending limit reached", detail: "Ask an administrator to raise it." };
++  }
+   if (item.retry === undefined) {
+     return {
+       label:
 diff --git a/packages/shared/src/themePalettes.ts b/packages/shared/src/themePalettes.ts
 index d57ca1e6..6a6f0c75 100644
 --- a/packages/shared/src/themePalettes.ts

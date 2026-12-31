@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"platform/db"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // What every conversation starts from: the company's words and files, and who the person is.
@@ -30,6 +32,8 @@ import (
 const (
 	maxFile   = 20 << 20
 	maxFolder = 500 << 20
+	// How long the next file of an upload can take.
+	folderWait = 20 * time.Second
 
 	// In the work folder, so that the web can open it like any other file. The dot keeps it out of the list.
 	memoryFile = "/home/node/work/.memory.md"
@@ -115,45 +119,60 @@ func (a *App) saveCompanyFile(w http.ResponseWriter, r *http.Request, user db.Us
 	if err != nil {
 		return problem{http.StatusRequestEntityTooLarge, "The file is too large."}
 	}
-	files, err := a.q.CompanyFiles(r.Context())
-	if err != nil {
-		return err
-	}
-	total := int64(len(content))
-	for _, f := range files {
-		if f.Path != name {
-			total += f.Size
-		}
-		if strings.HasPrefix(f.Path, name+"/") || strings.HasPrefix(name, f.Path+"/") {
-			return problem{http.StatusConflict, "That name is already in use."}
-		}
-	}
-	if total > maxFolder {
-		return problem{http.StatusRequestEntityTooLarge, "The folder is full."}
-	}
-	if version := r.URL.Query().Get("version"); version != "" {
-		var n int64
-		if version == "none" { // the file is not there
-			n, err = a.q.AddCompanyFile(r.Context(), db.AddCompanyFileParams{Path: name, Content: content, Size: int64(len(content))})
-		} else {
-			had, wrong := time.Parse(time.RFC3339Nano, version)
-			if wrong != nil {
+	version, action := r.URL.Query().Get("version"), "add file"
+	had := time.Time{}
+	if version != "" {
+		action = "change file"
+		if version != "none" { // the file is not there
+			if had, err = time.Parse(time.RFC3339Nano, version); err != nil {
 				return problem{http.StatusBadRequest, "The version is not valid."}
 			}
-			n, err = a.q.ChangeCompanyFile(r.Context(), db.ChangeCompanyFileParams{Path: name, Content: content, Size: int64(len(content)), UpdatedAt: had})
 		}
+	}
+	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
+		q := a.q.WithTx(tx)
+		if err := q.LockCompanyFiles(r.Context()); err != nil {
+			return err
+		}
+		files, err := q.CompanyFiles(r.Context())
 		if err != nil {
 			return err
 		}
-		if n == 0 {
+		size := int64(len(content))
+		total := size
+		for _, f := range files {
+			if f.Path != name {
+				total += f.Size
+			}
+			if strings.HasPrefix(f.Path, name+"/") || strings.HasPrefix(name, f.Path+"/") {
+				return problem{http.StatusConflict, "That name is already in use."}
+			}
+		}
+		if total > maxFolder {
+			return problem{http.StatusRequestEntityTooLarge, "The folder is full."}
+		}
+		n := int64(1)
+		switch version {
+		case "":
+			err = q.SaveCompanyFile(r.Context(), db.SaveCompanyFileParams{Path: name, Content: content, Size: size})
+		case "none":
+			n, err = q.AddCompanyFile(r.Context(), db.AddCompanyFileParams{Path: name, Content: content, Size: size})
+		default:
+			n, err = q.ChangeCompanyFile(r.Context(), db.ChangeCompanyFileParams{Path: name, Content: content, Size: size, UpdatedAt: had})
+		}
+		if err == nil && n == 0 {
 			return problem{http.StatusConflict, "Someone changed this file meanwhile."}
 		}
-		return a.folderChanged(w, r, user, "change file", name)
-	}
-	if err := a.q.SaveCompanyFile(r.Context(), db.SaveCompanyFileParams{Path: name, Content: content, Size: int64(len(content))}); err != nil {
+		return err
+	})
+	if err != nil {
 		return err
 	}
-	return a.folderChanged(w, r, user, "add file", name)
+	if r.URL.Query().Has("more") { // others follow, and the last one brings them all to the assistants
+		a.folderSoon.Reset(folderWait)
+		return a.noted(w, r, user, action, name)
+	}
+	return a.folderChanged(w, r, user, action, name)
 }
 
 func (a *App) removeCompanyFile(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -168,13 +187,33 @@ func (a *App) removeCompanyFile(w http.ResponseWriter, r *http.Request, user db.
 }
 
 func (a *App) folderChanged(w http.ResponseWriter, r *http.Request, user db.User, action, name string) error {
-	if err := a.envs.WriteCompany(r.Context()); err != nil {
-		return err
-	}
-	if err := a.spread(r.Context()); err != nil {
+	a.folderSoon.Stop()
+	if err := a.bringFolder(r.Context()); err != nil {
+		a.folderSoon.Reset(folderWait) // whoever sent it can be gone, and the files are there
 		return err
 	}
 	return a.noted(w, r, user, action, name)
+}
+
+func (a *App) bringFolder(ctx context.Context) error {
+	if err := a.envs.WriteCompany(ctx); err != nil {
+		return err
+	}
+	return a.spread(ctx)
+}
+
+// newFolderSoon brings the files when the last one of an upload never came.
+func (a *App) newFolderSoon() *time.Timer {
+	t := time.AfterFunc(folderWait, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		if err := a.bringFolder(ctx); err != nil {
+			log.Println("company files:", err)
+			a.folderSoon.Reset(folderWait)
+		}
+	})
+	t.Stop()
+	return t
 }
 
 // WriteCompany makes the shared folder equal to what the database has.

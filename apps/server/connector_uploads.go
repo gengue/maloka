@@ -141,7 +141,7 @@ func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if err := a.connectorsChanged(r.Context(), false, user); err != nil {
 		return err
 	}
-	return a.noted(w, r, user, "add program", name)
+	return a.noted(w, r, user, "add program", in.Title)
 }
 
 // addPlace adds a program in one environment. about has what is the same in all of them.
@@ -179,7 +179,7 @@ func (a *App) changeTool(w http.ResponseWriter, r *http.Request, user db.User) e
 	if err := a.replaceTool(r.Context(), c, old, up, nil, in.Reconnect); err != nil {
 		return err
 	}
-	return a.noted(w, r, user, "update program", c.Slug)
+	return a.noted(w, r, user, "update program", c.Title)
 }
 
 func (a *App) tool(ctx context.Context, id int64) (c db.Connector, t db.Tool, err error) {

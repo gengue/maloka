@@ -17,8 +17,13 @@ export const size = (bytes: number): string =>
       ? `${Math.ceil(bytes / 2 ** 20)} MB`
       : `${Math.round((bytes / 2 ** 30) * 10) / 10} GB`;
 
-export const when = (iso: string): string =>
-  new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", hour12: false });
+export const when = (iso: string, zone?: string): string =>
+  new Date(iso).toLocaleString("en", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    hour12: false,
+    timeZone: zone,
+  });
 
 export const day = (iso: string): string =>
   new Date(iso).toLocaleDateString("en", { month: "short", day: "numeric" });

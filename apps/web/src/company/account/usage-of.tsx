@@ -1,7 +1,9 @@
+import { useEffect } from "react";
+
 import { Days } from "../shared/days";
 import { size } from "../shared/format";
-import { me } from "../shared/me";
-import { Section, useApi } from "../shared/parts";
+import { me, refresh, useLimits } from "../shared/me";
+import { Bar, failed, Section, useApi } from "../shared/parts";
 
 const WHOSE: Record<string, string> = { company: "Company", group: "Your group" };
 const PERIOD: Record<string, string> = { day: "Daily", week: "Weekly", month: "Monthly" };
@@ -10,12 +12,15 @@ const PERIOD: Record<string, string> = { day: "Daily", week: "Weekly", month: "M
 export function UsageOf() {
   const [days] = useApi<{ day: string; usd: number }[]>("usage");
   const [room] = useApi<{ used: number; total: number }>("room");
+  const limits = useLimits();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- what was spent since the page loaded counts too
+  useEffect(() => void refresh().catch(failed), []);
   return (
     <>
       {days ? (
         <Section title="Usage">
           <Days days={days} />
-          {me.limits.map((limit) => {
+          {limits.map((limit) => {
             const whose = WHOSE[limit.kind] ?? (me.space ? "Team" : "Your");
             return (
               <Level
@@ -48,7 +53,7 @@ export function UsageOf() {
 const Level = ({ name, used, text }: { name: string; used: number; text: string }) => (
   <div className="flex items-center gap-3 text-sm">
     <span className="sm:w-44">{name}</span>
-    <meter className="h-2 min-w-0 flex-1" aria-label={name} high={0.8} max={1} value={used} />
+    <Bar name={name} used={used} className="min-w-0 flex-1" />
     <span className="text-right sm:w-32 tabular-nums">{text}</span>
   </div>
 );

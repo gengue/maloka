@@ -44,6 +44,7 @@ type App struct {
 	icons       singleflight.Group                                                                    // one choice at a time for each item
 	hookTurns   sync.Map                                                                              // by account, a place for each hook's work at a time
 	feedbackNow chan struct{}                                                                         // to look at once for what an app has to get
+	folderSoon  *time.Timer                                                                           // brings the company's files to the assistants
 	updates     sync.Mutex                                                                            // held while a program is changed for another version
 	spending    chan struct{}                                                                         // one place, for the call to a model that is being written down against the limits
 	asks        func(ctx context.Context, account db.User, first bool, q t3.Question) (string, error) // asks an assistant
@@ -131,6 +132,7 @@ func main() {
 	}
 	app := &App{Config: config, pool: pool, q: db.New(pool), modelCalls: tunnel.NewQueue(), wayOut: tunnel.NewQueue(), feedbackNow: make(chan struct{}, 1),
 		spending: make(chan struct{}, 1)}
+	app.folderSoon = app.newFolderSoon()
 	if err := app.q.NameOwners(ctx, config.Owners); err != nil { // those already signed in do not sign in again
 		log.Fatal(err)
 	}

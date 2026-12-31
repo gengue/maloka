@@ -4,6 +4,7 @@ import { FolderIcon } from "lucide-react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { ContextEditor, textFor } from "../admin/context-tab";
+import { Reviews } from "../admin/reviews";
 import { api, type Catalog, type LedTeam } from "../shared/api";
 import { Initial } from "../shared/avatar";
 import { me } from "../shared/me";
@@ -17,6 +18,9 @@ export function LedTeams() {
     .filter((group) => group.editor)
     .map((group) => {
       const item = textFor(catalog, group.id);
+      const suggested = catalog.proposals.filter(
+        (one) => one.kind === "context" && one.groupId === group.id && one.canPublish,
+      );
       return (
         <Section
           key={group.id}
@@ -34,6 +38,13 @@ export function LedTeams() {
         >
           <Members id={group.id} />
           <p className="mt-2 font-medium text-sm">What every assistant in the team knows</p>
+          {suggested.length > 0 ? (
+            <Reviews
+              proposals={suggested}
+              now={() => item?.body ?? ""}
+              onChanged={() => void reload()}
+            />
+          ) : null}
           <ContextEditor groupId={group.id} item={item} reload={reload} />
         </Section>
       );

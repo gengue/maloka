@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/button";
 import { DraftInput } from "../../components/ui/draft-input";
 import { api, type Size } from "../shared/api";
 import { when } from "../shared/format";
-import { done, failed, List, Row, Section, useApi, useEvery } from "../shared/parts";
+import { Bar, failed, List, Row, Section, useApi, useEvery } from "../shared/parts";
 import { usePeople } from "./people";
 import { gb, Servers } from "./servers";
 
@@ -30,12 +30,13 @@ export function ServerTab() {
   const [data, reload] = useApi<Server>("admin/server");
   const [people] = usePeople();
   const [saving, setSaving] = useState(false);
-  useEvery(10, reload);
+  useEvery(data?.backup.working ? 5 : 10, reload);
   if (!data) return null;
   const { memory, disk, running, sizes, full, backup } = data;
   const change = (kind: keyof Server["sizes"], field: keyof Size, text: string) => {
     const value = Number(text);
-    if (!Number.isInteger(value) || value < 1 || value === sizes[kind][field]) return;
+    if (value === sizes[kind][field]) return;
+    if (!Number.isInteger(value) || value < 1) return failed("Write a whole number, 1 or more.");
     setSaving(true);
     void api("admin/sizes", "PUT", { [kind]: { [field]: value } })
       .then(reload, failed)
@@ -122,12 +123,7 @@ export function ServerTab() {
                 size="sm"
                 variant="outline"
                 disabled={backup.working}
-                onClick={() =>
-                  void api("admin/backup", "POST").then(
-                    () => done("A copy starts in a moment"),
-                    failed,
-                  )
-                }
+                onClick={() => void api("admin/backup", "POST").then(reload, failed)}
               >
                 Back up now
               </Button>
@@ -151,12 +147,7 @@ function Room({ name, room }: { name: string; room: Room }) {
   return (
     <Row>
       <span className="flex-1 font-medium">{name}</span>
-      <span aria-hidden className="h-1.5 w-28 overflow-hidden rounded-full bg-muted">
-        <span
-          className={`block h-full rounded-full ${used > 0.9 ? "bg-destructive" : "bg-primary"}`}
-          style={{ width: `${used * 100}%` }}
-        />
-      </span>
+      <Bar name={name} used={used} className="w-28" />
       <span className="w-36 text-right tabular-nums">
         {gb(room.free)} of {gb(room.total)} free
       </span>

@@ -50,6 +50,10 @@ update users set about = $2 where id = $1;
 -- name: SetProfile :exec
 update users set profile = $2 where id = $1;
 
+-- name: LockCompanyFiles :exec
+-- What is there and what it takes stay the same until this transaction ends.
+select pg_advisory_xact_lock(5);
+
 -- name: CompanyFiles :many
 select path, size, updated_at from company_files order by path;
 
@@ -404,6 +408,13 @@ from usage where at >= now() - interval '30 days' group by model order by 2 desc
 -- name: AddAudit :exec
 insert into audit (actor_id, action, target) values ($1, $2, $3);
 
+-- name: AddItemAudit :exec
+-- By the name that people know it by: that of this revision, or of the current one. What only some see keeps its first name.
+insert into audit (actor_id, action, target)
+select sqlc.arg(actor_id)::bigint, sqlc.arg(action)::text, case when i.kind = 'context' then concat_ws(': ', 'Instructions', g.name) when i.private then i.slug
+  else coalesce((select nullif(r.title, '') from catalog_revisions r where r.item_id = i.id order by r.id = coalesce(sqlc.narg(revision), i.current_revision) desc nulls last, r.id desc limit 1), i.slug) end
+from catalog_items i left join groups g on g.id = i.group_id where i.id = sqlc.arg(item_id);
+
 -- name: Audit :many
 -- The newest first, a page at a time. "about" are the first words of actions, or a whole one with a dot at the end; none means all of them.
 select a.id, a.at, coalesce(u.email, '')::text as actor, a.action, a.target
@@ -629,11 +640,11 @@ where o.disabled_at is null and (s.kind <> 'app' or s.version > 0) and s.account
     or exists (select 1 from group_members m where m.user_id = sqlc.arg(user_id) and 'team:' || m.group_id = any(s.people))))
 order by s.updated_at desc limit 200;
 
--- name: ChangeShare :execrows
-update shares set access = $3, people = $4 where id = $1 and account_id = $2;
+-- name: ChangeShare :one
+update shares set access = $3, people = $4 where id = $1 and account_id = $2 returning title;
 
--- name: Unshare :execrows
-delete from shares where id = $1 and account_id = $2;
+-- name: Unshare :one
+delete from shares where id = $1 and account_id = $2 returning title;
 
 -- name: SharedSize :one
 select (coalesce((select sum(length(s.content)) from shares s where s.account_id = $1), 0)

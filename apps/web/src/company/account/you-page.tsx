@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import { SettingsIcon } from "lucide-react";
 import { type ComponentType, useState } from "react";
 
 import { APP_VERSION } from "../../branding";
@@ -46,6 +47,14 @@ export function YouPage() {
       title={isSimple() ? name : YOU}
       width={isSimple() ? "readable" : "wide"}
       header={isSimple() ? <AllSettings /> : null}
+      actions={
+        isSimple() ? null : (
+          <Button size="sm" variant="ghost" render={<Link to="/settings/general" />}>
+            <SettingsIcon />
+            App settings
+          </Button>
+        )
+      }
     >
       {isSimple() ? null : (
         <Tabs

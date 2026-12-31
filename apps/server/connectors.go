@@ -221,7 +221,7 @@ func (a *App) addConnector(own bool) handler {
 		if err := a.connectorsChanged(r.Context(), own, user); err != nil {
 			return err
 		}
-		return a.noted(w, r, user, "add connector", row.Slug)
+		return a.noted(w, r, user, "add connector", row.Title)
 	}
 }
 
@@ -305,8 +305,7 @@ func (a *App) removeConnector(own bool) handler {
 		if err != nil {
 			return err
 		}
-		slug, err := a.q.RemoveConnector(r.Context(), which)
-		if err != nil {
+		if _, err := a.q.RemoveConnector(r.Context(), which); err != nil {
 			return err
 		}
 		// People's sign-ins there end with it, unless something else still uses them.
@@ -320,7 +319,7 @@ func (a *App) removeConnector(own bool) handler {
 		if err := a.connectorsChanged(r.Context(), own, user); err != nil {
 			return err
 		}
-		return a.noted(w, r, user, "remove connector", slug)
+		return a.noted(w, r, user, "remove connector", c.Title)
 	}
 }
 

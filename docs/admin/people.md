@@ -51,7 +51,7 @@ A [server](../operate/servers.md) that was only for the team is then for everyon
 
 A team lead looks after one team, with any role. To make someone a lead, open them in **Admin**, **People**, and mark **Team lead** next to the team.
 
-They work in **Settings**, **Teams I lead**. There they add and remove people, write the team's instructions, and see roughly what the team spent this month. The amount is in
+They work in **Settings**, **Teams I lead**. There they add and remove people, write the team's instructions, decide on those that others suggest, and see roughly what the team spent this month. The amount is in
 whole dollars, and only appears from three people on. They also publish bots and skills for the team, and find the proposals for it in **Marketplace**, under **Review**. Only an administrator removes a team lead.
 
 ## Sizes

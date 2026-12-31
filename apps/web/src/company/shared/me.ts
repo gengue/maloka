@@ -1,4 +1,5 @@
 import type { ClientSettings } from "@t3tools/contracts/settings";
+import { useSyncExternalStore } from "react";
 
 import "./simple.css";
 import { startComputer } from "../chat/computer";
@@ -11,7 +12,29 @@ export let me: Me;
 export let withoutAssistant = false;
 
 /** Their assistant still starts, while they are already in Admin. */
-export let starting = false;
+let starting = false;
+
+const watching = new Set<() => void>();
+const changed = () => {
+  for (const tell of watching) tell();
+};
+const watch = (tell: () => void) => {
+  watching.add(tell);
+  return () => void watching.delete(tell);
+};
+export const useAssistant = () =>
+  useSyncExternalStore(watch, () => (starting ? "starting" : withoutAssistant ? "off" : "on"));
+export const useLimits = () => useSyncExternalStore(watch, () => me.limits);
+
+let asked = 0;
+/** Asks again for what changes while the page is open. */
+export async function refresh(): Promise<void> {
+  const turn = ++asked;
+  const { limits, announcement } = await api<Me>("me");
+  if (turn !== asked) return; // an earlier answer can come later
+  Object.assign(me, { limits, announcement });
+  changed();
+}
 
 /** Whether the person chose the interface for people who do not program. */
 export const isSimple = () => me.mode !== "advanced";
@@ -73,7 +96,8 @@ export async function start(): Promise<void> {
         console.error("assistant", error);
         withoutAssistant = true;
       },
-    );
+    )
+    .finally(changed);
   if (!withoutAssistant) await ready;
   // The page does not wait for it: without this computer everything else works.
   if (currentSpace() === null) startComputer().catch((error) => console.error("computer", error));

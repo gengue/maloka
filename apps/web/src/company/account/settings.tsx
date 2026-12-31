@@ -39,6 +39,7 @@ import {
   useSidebarMobile,
 } from "../../components/ui/sidebar";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
+import { inPlain } from "../chat/plain";
 import { me } from "../shared/me";
 import { Heading, PageTitle, Search } from "../shared/parts";
 import { Asked, MoreSettings, RareSettings } from "./all-settings";
@@ -182,7 +183,7 @@ export function SettingsParts() {
     </SidebarMenuItem>
   );
   const pages = all.filter((one) => `${one.name} ${one.words}`.toLowerCase().includes(words));
-  const single = searchSettings(text, available, m).slice(0, 12);
+  const single = searchSettings(text, available, (words) => inPlain(m(words))).slice(0, 12);
   return (
     <>
       <SidebarGroup className="shrink-0 gap-2">
@@ -215,7 +216,7 @@ export function SettingsParts() {
                     }}
                   >
                     <span className="min-w-0">
-                      <span className="block truncate">{m(item.title)}</span>
+                      <span className="block truncate">{inPlain(m(item.title))}</span>
                       <span className="block truncate text-sidebar-muted-foreground text-xs">
                         {page?.name ?? PARENT[item.to]}
                       </span>

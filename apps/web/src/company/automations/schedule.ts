@@ -67,7 +67,12 @@ export function automationsOf(tasks: readonly ScheduledTask[], zone: string | un
     return {
       id,
       tasks: all,
-      next: next && (monthDay === undefined ? when(next) : onThatDay(next, monthDay, zone)),
+      next:
+        next &&
+        (monthDay !== undefined
+          ? onThatDay(next, monthDay, zone)
+          : // As the times it is shown with, which are the server's.
+            when(next, schedule.type === "fixed_time" ? zone : undefined)),
       schedule:
         schedule.type === "fixed_time"
           ? {

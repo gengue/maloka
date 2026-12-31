@@ -92,6 +92,20 @@ export const FOR_CODE: Record<string, true> = Object.fromEntries(
     .map((id) => [id, true]),
 );
 
+const WORDS: [RegExp, string][] = [
+  [/ ?Projects can override (it|them|this)\./g, ""],
+  [/\bthread/g, "chat"],
+  [/\bThread/g, "Chat"],
+  [/\bagent/g, "assistant"],
+  [/\bAgent/g, "Assistant"],
+];
+
+/** What T3 Code's settings say, in words that the simple view uses elsewhere. */
+export const inPlain = <T>(text: T): T =>
+  isSimple() && typeof text === "string"
+    ? (WORDS.reduce<string>((said, [word, plain]) => said.replace(word, plain), text) as T)
+    : text;
+
 /** The assistants that only need a sign-in, or that T3 Code installs by itself. */
 export const READY_ASSISTANTS = ["claudeAgent", "codex", "cursor", "antigravity", "opencode"];
 

@@ -454,7 +454,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 				return err
 			}
 		}
-		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "propose", Target: item.Slug})
+		return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "propose", ItemID: item.ID, Revision: &revision.ID})
 	})
 	if err != nil {
 		return err
@@ -537,7 +537,7 @@ func setCurrent(ctx context.Context, q *db.Queries, user db.User, item db.Catalo
 			return err
 		}
 	}
-	return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "publish", Target: item.Slug + " " + strconv.FormatInt(revision, 10)})
+	return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "publish", ItemID: item.ID})
 }
 
 // verify is for a version that someone who looks after the company's items has seen. From then on it changes through reviews, or
@@ -602,7 +602,7 @@ func (a *App) markItem(w http.ResponseWriter, r *http.Request, user db.User) err
 			return errChanged
 		}
 		note := func(action string) error {
-			return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: action, Target: item.Slug})
+			return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: action, ItemID: item.ID})
 		}
 		if in.Everyone != nil {
 			item.Everyone = *in.Everyone
@@ -760,7 +760,7 @@ func (a *App) decide(publish bool) handler {
 			if err := q.SetRevisionState(ctx, db.SetRevisionStateParams{ID: revision.ID, State: "rejected", Note: in.Note}); err != nil {
 				return err
 			}
-			return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "reject", Target: item.Slug})
+			return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "reject", ItemID: item.ID, Revision: &revision.ID})
 		})
 		if err != nil {
 			return err
@@ -803,12 +803,16 @@ func (a *App) proposePrivate(w http.ResponseWriter, r *http.Request, user db.Use
 		} else if role != "own" || !locked.Private || locked.CurrentRevision == nil || *locked.CurrentRevision != now.ID {
 			return errChanged
 		}
-		return q.ProposeCurrent(ctx, db.ProposeCurrentParams{Item: item.ID, Author: &user.ID})
+		if err := q.ProposeCurrent(ctx, db.ProposeCurrentParams{Item: item.ID, Author: &user.ID}); err != nil {
+			return err
+		}
+		return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: person(r, user).ID, Action: "propose", ItemID: item.ID})
 	})
 	if err != nil {
 		return err
 	}
-	return a.noted(w, r, user, "propose", item.Slug)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (a *App) withdraw(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -833,15 +837,15 @@ func (a *App) withdraw(w http.ResponseWriter, r *http.Request, user db.User) err
 				return problem{http.StatusConflict, "Still needed by " + strings.Join(users, ", ") + "."}
 			}
 		}
+		if err := q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "withdraw", ItemID: item.ID}); err != nil {
+			return err
+		}
 		if item.Private {
 			err = q.DeleteItem(ctx, item.ID)
 		} else if err = q.SetCurrent(ctx, db.SetCurrentParams{ID: item.ID}); err == nil && !item.Verified && item.GroupID == nil && edits(user) {
 			err = q.OnlyUse(ctx, item.ID) // or its author would put it back
 		}
-		if err != nil {
-			return err
-		}
-		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "withdraw", Target: item.Slug})
+		return err
 	})
 	if err != nil {
 		return err

@@ -66,6 +66,11 @@ const signedIn = (person: Person) => person.name !== "" || used(person);
 const used = (person: Person) => !person.lastAt.startsWith("1970");
 const limitOf = (person: Person, data: People) =>
   monthly(data, "user", person.id) ?? monthly(data, "person", 0);
+/** What holds for whoever has no limit of their own. */
+const withoutOwn = (data: People) => {
+  const general = monthly(data, "person", 0);
+  return general === null ? "No limit" : `${general} (general)`;
+};
 
 const SHOWS: Record<string, (person: Person, data: People) => boolean> = {
   "": (person) => !person.disabled,
@@ -82,7 +87,7 @@ const SHOWS: Record<string, (person: Person, data: People) => boolean> = {
 };
 
 export function PeopleTab() {
-  const [data, act] = usePeople();
+  const [data, act, reload] = usePeople();
   const [text, setText] = useState("");
   const [show, setShow] = useState("");
   const [team, setTeam] = useState("");
@@ -172,6 +177,7 @@ export function PeopleTab() {
                 person={person}
                 data={data}
                 act={act}
+                reload={reload}
                 mark={
                   <Checkbox
                     aria-label={`Select ${nameOf(person)}`}
@@ -197,13 +203,13 @@ export function PeopleTab() {
         >
           <List>
             {spaces.map((space) => (
-              <PersonRow key={space.id} person={space} data={data} act={act} />
+              <PersonRow key={space.id} person={space} data={data} act={act} reload={reload} />
             ))}
           </List>
         </Section>
       ) : null}
       {me.admin && !words && !show && !team ? <OwnComputers /> : null}
-      {adding ? <AddPeople data={data} act={act} onClose={() => setAdding(false)} /> : null}
+      {adding ? <AddPeople data={data} reload={reload} onClose={() => setAdding(false)} /> : null}
     </>
   );
 }
@@ -249,7 +255,7 @@ function Together({
             step="0.01"
             className="w-28"
             aria-label="Monthly limit for each"
-            placeholder="No limit"
+            placeholder={withoutOwn(data)}
           />
           <Button size="sm" type="submit">
             Set
@@ -315,7 +321,15 @@ const PickTeam = ({
 );
 
 /** Puts people in their team, with their limits, before they sign in for the first time. */
-function AddPeople({ data, act, onClose }: { data: People; act: Act; onClose: () => void }) {
+function AddPeople({
+  data,
+  reload,
+  onClose,
+}: {
+  data: People;
+  reload: () => Promise<void>;
+  onClose: () => void;
+}) {
   const [text, setText] = useState("");
   const [team, setTeam] = useState("");
   // Also as mail programs copy them: Ana Example <ana@example.test>
@@ -330,7 +344,7 @@ function AddPeople({ data, act, onClose }: { data: People; act: Act; onClose: ()
         api("admin/people", "POST", { emails, groupId: team ? Number(team) : null }).then(() => {
           done(`${count(emails.length)} added`);
           onClose();
-          return act("people", "GET");
+          return reload();
         })
       }
       onClose={onClose}
@@ -366,11 +380,13 @@ function PersonRow({
   person,
   data,
   act,
+  reload,
   mark,
 }: {
   person: Person;
   data: People;
   act: Act;
+  reload: () => Promise<void>;
   mark?: ReactNode;
 }) {
   const on = data.running.includes(person.id);
@@ -417,7 +433,7 @@ function PersonRow({
             </span>
           </span>
         </summary>
-        {open ? <PersonForm person={person} data={data} act={act} on={on} /> : null}
+        {open ? <PersonForm person={person} data={data} act={act} reload={reload} on={on} /> : null}
       </details>
     </li>
   );
@@ -427,11 +443,13 @@ function PersonForm({
   person,
   data,
   act,
+  reload,
   on,
 }: {
   person: Person;
   data: People;
   act: Act;
+  reload: () => Promise<void>;
   on: boolean;
 }) {
   const label = person.space ? person.name : person.email;
@@ -454,7 +472,15 @@ function PersonForm({
                 options={(Object.keys(ROLES) as RoleName[])
                   .filter((role) => me.owner || role === "member" || role === "content")
                   .map((role) => [role, ROLES[role][0]] as const)}
-                onChange={(role) => change({ role })}
+                onChange={(role) => {
+                  // It holds at once, so nobody gets it by a wrong click.
+                  const more =
+                    role === "owner" || (role === "admin" && !administers(person))
+                      ? ROLES[role]
+                      : undefined;
+                  if (!more || confirm(`Make ${label} an ${more[0].toLowerCase()}? ${more[1]}`))
+                    change({ role });
+                }}
               />
             </div>
           ) : (
@@ -488,6 +514,7 @@ function PersonForm({
       <Amount
         label="Monthly limit"
         value={monthly(data, "user", person.id)}
+        without={withoutOwn(data)}
         onChange={(usd) =>
           void act("limits", "PUT", { kind: "user", refId: person.id, period: "month", usd })
         }
@@ -507,7 +534,7 @@ function PersonForm({
           />
         </div>
       </div>
-      <PersonServer person={person} act={act} />
+      <PersonServer person={person} act={act} reload={reload} />
       {data.images.length > 1 ? (
         <div className="flex items-center justify-between gap-3">
           Assistant version

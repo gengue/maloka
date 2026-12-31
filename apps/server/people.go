@@ -40,7 +40,7 @@ func (a *App) people(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	if err != nil {
 		return err
 	}
-	// Not slices.Collect: that gives null for none.
+	// Not slices.Collect nor slices.Concat: they give null for none.
 	running := slices.AppendSeq([]int64{}, maps.Keys(on))
 	screens := false // whether this server has the programs for one
 	for _, image := range a.Images {
@@ -50,7 +50,7 @@ func (a *App) people(w http.ResponseWriter, r *http.Request, _ db.User) error {
 		}
 		screens = screens || has
 	}
-	return reply(w, map[string]any{"screens": screens, "people": people, "groups": groups, "limits": limits, "running": running, "images": a.Images, "models": slices.Concat(models, more)})
+	return reply(w, map[string]any{"screens": screens, "people": people, "groups": groups, "limits": limits, "running": running, "images": a.Images, "models": append(append([]string{}, models...), more...)})
 }
 
 func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User) error {

@@ -36,6 +36,7 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `32-providers` | Other providers of models, the company's own address, and none, also in Chrome |
 | `33-team-files` | Files and repositories of a team, with the assistants of two people, in Chrome |
 | `34-edits` | What people type on the settings pages is not lost, and nobody undoes what someone else changed, in Chrome |
+| `35-details` | What the pages say is what is so, and nothing happens twice, in Chrome |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 
 By hand:

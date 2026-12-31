@@ -52,7 +52,7 @@ func (a *App) sourceTool(w http.ResponseWriter, r *http.Request, user db.User) e
 	if err != nil {
 		return err
 	}
-	return a.noted(w, r, user, "change updates of program", c.Slug)
+	return a.noted(w, r, user, "change updates of program", c.Title)
 }
 
 // updateTool looks for a newer version now.
@@ -113,7 +113,7 @@ func (a *App) update(ctx context.Context, was db.Tool, from source) error {
 	case err != nil:
 	case changed:
 		if err = a.replaceTool(ctx, c, t, up, &up.from, false); err == nil {
-			err = a.q.AddAudit(ctx, db.AddAuditParams{Action: "update program", Target: c.Slug})
+			err = a.q.AddAudit(ctx, db.AddAuditParams{Action: "update program", Target: c.Title})
 		}
 	default:
 		if t.Trouble != "" { // the last one may have been saved without reaching everyone

@@ -326,6 +326,31 @@ func (q *Queries) AddHookCall(ctx context.Context, arg AddHookCallParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const addItemAudit = `-- name: AddItemAudit :exec
+insert into audit (actor_id, action, target)
+select $1::bigint, $2::text, case when i.kind = 'context' then concat_ws(': ', 'Instructions', g.name) when i.private then i.slug
+  else coalesce((select nullif(r.title, '') from catalog_revisions r where r.item_id = i.id order by r.id = coalesce($3, i.current_revision) desc nulls last, r.id desc limit 1), i.slug) end
+from catalog_items i left join groups g on g.id = i.group_id where i.id = $4
+`
+
+type AddItemAuditParams struct {
+	ActorID  int64  `json:"actorId"`
+	Action   string `json:"action"`
+	Revision *int64 `json:"revision"`
+	ItemID   int64  `json:"itemId"`
+}
+
+// By the name that people know it by: that of this revision, or of the current one. What only some see keeps its first name.
+func (q *Queries) AddItemAudit(ctx context.Context, arg AddItemAuditParams) error {
+	_, err := q.db.Exec(ctx, addItemAudit,
+		arg.ActorID,
+		arg.Action,
+		arg.Revision,
+		arg.ItemID,
+	)
+	return err
+}
+
 const addItemPerson = `-- name: AddItemPerson :exec
 insert into item_people (item_id, user_id, group_id, role, given) values ($1, $2, $3, $4, $5) on conflict do nothing
 `
@@ -1071,8 +1096,8 @@ func (q *Queries) ChangeServer(ctx context.Context, arg ChangeServerParams) (int
 	return result.RowsAffected(), nil
 }
 
-const changeShare = `-- name: ChangeShare :execrows
-update shares set access = $3, people = $4 where id = $1 and account_id = $2
+const changeShare = `-- name: ChangeShare :one
+update shares set access = $3, people = $4 where id = $1 and account_id = $2 returning title
 `
 
 type ChangeShareParams struct {
@@ -1082,17 +1107,16 @@ type ChangeShareParams struct {
 	People    []string `json:"people"`
 }
 
-func (q *Queries) ChangeShare(ctx context.Context, arg ChangeShareParams) (int64, error) {
-	result, err := q.db.Exec(ctx, changeShare,
+func (q *Queries) ChangeShare(ctx context.Context, arg ChangeShareParams) (string, error) {
+	row := q.db.QueryRow(ctx, changeShare,
 		arg.ID,
 		arg.AccountID,
 		arg.Access,
 		arg.People,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var title string
+	err := row.Scan(&title)
+	return title, err
 }
 
 const changeSpace = `-- name: ChangeSpace :exec
@@ -3731,6 +3755,16 @@ select pg_advisory_xact_lock(4)
 // Before anything else in what changes which apps are always on. Several at once would all count the same free place as theirs.
 func (q *Queries) LockAlwaysOn(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockAlwaysOn)
+	return err
+}
+
+const lockCompanyFiles = `-- name: LockCompanyFiles :exec
+select pg_advisory_xact_lock(5)
+`
+
+// What is there and what it takes stay the same until this transaction ends.
+func (q *Queries) LockCompanyFiles(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockCompanyFiles)
 	return err
 }
 
@@ -7419,8 +7453,8 @@ func (q *Queries) Unpin(ctx context.Context, arg UnpinParams) error {
 	return err
 }
 
-const unshare = `-- name: Unshare :execrows
-delete from shares where id = $1 and account_id = $2
+const unshare = `-- name: Unshare :one
+delete from shares where id = $1 and account_id = $2 returning title
 `
 
 type UnshareParams struct {
@@ -7428,12 +7462,11 @@ type UnshareParams struct {
 	AccountID int64  `json:"accountId"`
 }
 
-func (q *Queries) Unshare(ctx context.Context, arg UnshareParams) (int64, error) {
-	result, err := q.db.Exec(ctx, unshare, arg.ID, arg.AccountID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) Unshare(ctx context.Context, arg UnshareParams) (string, error) {
+	row := q.db.QueryRow(ctx, unshare, arg.ID, arg.AccountID)
+	var title string
+	err := row.Scan(&title)
+	return title, err
 }
 
 const uploads = `-- name: Uploads :many

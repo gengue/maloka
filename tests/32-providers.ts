@@ -120,6 +120,7 @@ await click(dialog, "Save");
 await dialog.waitFor({ state: "detached" });
 await page.getByText("Off: chat apps").waitFor();
 await shot(page, "7-off");
+check("Teams needs no models", Array.isArray((await ana.api("admin/people")).body.models));
 check("in the page: nobody", (await ana.api("me")).body.ai === false && (await ana.api("admin/models")).body.provider.kind === "none");
 check("then nothing is asked for in the company's name", (await ana.api("catalog/draft", "POST", { text: "tides" })).status === 409 && (await bruno.api("main", "POST", {})).status === 409);
 check("and the company's assistant is off, with no models", await until(async () => { const now = await offers().catch(() => null); return now && !now.enabled && now.models.length === 0; }, 30), await offers());

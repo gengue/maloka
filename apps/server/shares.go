@@ -129,13 +129,11 @@ func (a *App) changeShare(w http.ResponseWriter, r *http.Request, user db.User) 
 	} else if s.Kind == "app" && in.Access == "anyone" {
 		return problem{http.StatusBadRequest, "An app is only for people of the company."}
 	}
-	n, err := a.q.ChangeShare(r.Context(), db.ChangeShareParams{ID: r.PathValue("id"), AccountID: user.ID, Access: in.Access, People: people})
+	title, err := a.q.ChangeShare(r.Context(), db.ChangeShareParams{ID: r.PathValue("id"), AccountID: user.ID, Access: in.Access, People: people})
 	if err != nil {
 		return err
-	} else if n == 0 {
-		return pgx.ErrNoRows
 	}
-	return a.noted(w, r, user, "change sharing", r.PathValue("id")+" ("+in.Access+")")
+	return a.noted(w, r, user, "change sharing", title+" ("+in.Access+")")
 }
 
 func (a *App) unshare(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -147,13 +145,11 @@ func (a *App) unshare(w http.ResponseWriter, r *http.Request, user db.User) erro
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	n, err := a.q.Unshare(r.Context(), db.UnshareParams{ID: r.PathValue("id"), AccountID: user.ID})
+	title, err := a.q.Unshare(r.Context(), db.UnshareParams{ID: r.PathValue("id"), AccountID: user.ID})
 	if err != nil {
 		return err
-	} else if n == 0 {
-		return pgx.ErrNoRows
 	}
-	return a.noted(w, r, user, "stop sharing", r.PathValue("id"))
+	return a.noted(w, r, user, "stop sharing", title)
 }
 
 // openShared answers the link itself. It is the only page that can be open to people without an account.

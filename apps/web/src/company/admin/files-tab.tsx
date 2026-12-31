@@ -44,8 +44,10 @@ export function FilesTab() {
     if (taken.length > 0 && !confirm(`Replace ${which}?`)) return;
     setBusy(true);
     try {
-      for (const { file, path } of wanted) {
-        await api(`files/${address(path)}`, "PUT", new Blob([file]));
+      for (const [index, { file, path }] of wanted.entries()) {
+        // The assistants get them with the last one.
+        const more = index < wanted.length - 1 ? "?more" : "";
+        await api(`files/${address(path)}${more}`, "PUT", new Blob([file]));
       }
     } catch (error) {
       failed(error);

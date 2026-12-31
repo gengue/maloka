@@ -186,6 +186,31 @@ export const Hint = ({ text, children }: { text: ReactNode; children: ReactEleme
   </Tooltip>
 );
 
+/** How much of something is used, from 0 to 1. */
+export const Bar = ({
+  name,
+  used,
+  className,
+}: {
+  name: string;
+  used: number;
+  className?: string;
+}) => (
+  <span
+    role="meter"
+    aria-label={name}
+    aria-valuemin={0}
+    aria-valuemax={100}
+    aria-valuenow={Math.round(Math.min(used, 1) * 100)}
+    className={cn("h-1.5 overflow-hidden rounded-full bg-muted", className)}
+  >
+    <span
+      className={cn("block h-full rounded-full", used > 0.9 ? "bg-destructive" : "bg-primary")}
+      style={{ width: `${Math.min(used, 1) * 100}%` }}
+    />
+  </span>
+);
+
 /** Whether something is on. */
 export const Dot = ({ on }: { on: boolean }) => (
   <span
@@ -389,6 +414,8 @@ export const Search = ({
       placeholder={label}
       value={value}
       onChange={(event) => onChange(event.target.value)}
+      // Not the form around it.
+      onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
     />
   </div>
 );
@@ -440,10 +467,13 @@ export function Check({
 export function Amount({
   label,
   value,
+  without = "No limit",
   onChange,
 }: {
   label: string;
   value: number | null;
+  /** What holds while there is none. */
+  without?: string;
   onChange: (usd: number | null) => void;
 }) {
   return (
@@ -456,7 +486,7 @@ export function Amount({
           min={0}
           step="0.01"
           className="w-32"
-          placeholder="No limit"
+          placeholder={without}
           value={value?.toString() ?? ""}
           onCommit={(text) => onChange(text.trim() === "" ? null : Number(text))}
         />

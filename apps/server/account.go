@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -52,8 +53,8 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 		return err
 	}
 	_, screen, err := a.envs.imageOf(ctx, using)
-	if err != nil {
-		return err
+	if err != nil { // Docker can be down, and an administrator still gets in to see that
+		log.Println("screen:", err)
 	}
 	feedbackTo, err := a.feedbackTo(ctx)
 	if err != nil {

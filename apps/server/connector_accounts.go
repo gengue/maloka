@@ -221,7 +221,7 @@ func (a *App) connect(r *http.Request, user db.User, joined []joining, refused [
 			if err := q.Connect(r.Context(), db.ConnectParams{ConnectorID: one.ID, UserID: whose, Secret: a.seal(one.secret, ofHolder(one.ID, whose))}); err != nil {
 				return err
 			}
-			if err := q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &who.ID, Action: "connect", Target: one.Slug}); err != nil {
+			if err := q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &who.ID, Action: "connect", Target: one.Title}); err != nil {
 				return err
 			}
 		}
@@ -292,7 +292,7 @@ func (a *App) disconnect(w http.ResponseWriter, r *http.Request, user db.User) e
 	if err := a.connectorsChanged(r.Context(), whose != nil, user); err != nil {
 		return err
 	}
-	return a.noted(w, r, user, "disconnect", c.Slug)
+	return a.noted(w, r, user, "disconnect", c.Title)
 }
 
 func whichSignsIn(access string) bool { return access == "account" || access == "shared" }

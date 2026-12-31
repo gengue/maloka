@@ -11,6 +11,7 @@ export function Keys() {
   const [keys, reload] = useApi<Key[]>("keys");
   const [name, setName] = useState("");
   const [fresh, setFresh] = useState("");
+  const [busy, setBusy] = useState(false);
   if (!keys) return null;
   return (
     <Section title="API keys">
@@ -61,11 +62,14 @@ export function Keys() {
         className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void api<{ key: string }>("keys", "POST", { name }).then(({ key }) => {
-            setFresh(key);
-            setName("");
-            return reload();
-          }, failed);
+          setBusy(true);
+          void api<{ key: string }>("keys", "POST", { name })
+            .then(({ key }) => {
+              setFresh(key);
+              setName("");
+              return reload();
+            }, failed)
+            .finally(() => setBusy(false));
         }}
       >
         <Input
@@ -76,7 +80,7 @@ export function Keys() {
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <Button type="submit" variant="outline">
+        <Button type="submit" variant="outline" disabled={busy}>
           Create key
         </Button>
       </form>

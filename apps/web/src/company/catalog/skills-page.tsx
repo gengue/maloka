@@ -103,7 +103,12 @@ const has = (item: Item) => item.mine || item.everyone || item.given;
 
 function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Promise<void> }) {
   const hash = useLocation({ select: (location) => location.hash });
-  const part: Part = [...PARTS, REVIEW].find((one) => one.toLowerCase() === hash) ?? "All";
+  // One of the things here has an address of its own. A chat links to what it used.
+  const linked = hash.startsWith("item-") ? Number(hash.slice(5)) : undefined;
+  /** The part it was opened from. */
+  const [behind, setBehind] = useState<string>();
+  const at = linked === undefined ? hash : behind;
+  const part: Part = [...PARTS, REVIEW].find((one) => one.toLowerCase() === at) ?? "All";
   const navigate = useNavigate();
   const go = (next: Part) =>
     void navigate({ to: "/skills", hash: next === "All" ? "" : next.toLowerCase() });
@@ -112,7 +117,6 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
   const [checked, setChecked] = useState(false);
   const [picked, setPicked] = useState("");
   const [draft, setDraft] = useState<Content & { id?: number }>();
-  const [shown, setShown] = useState<number>();
   const [describing, setDescribing] = useState(false);
   const [importing, setImporting] = useState(false);
   const chat = useNewChat();
@@ -157,12 +161,15 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
     if (!has(item) && !(await choose(item))) return;
     await chat(`$bot-${item.slug} ${text}`);
   };
-  // A chat links to what it used.
-  const linked = hash.startsWith("item-") ? Number(hash.slice(5)) : undefined;
-  const open = catalog.items.find((item) => item.id === (shown ?? linked));
+  const open = catalog.items.find((item) => item.id === linked);
+  const look = (item: Item) => {
+    setBehind(hash);
+    void navigate({ to: "/skills", hash: `item-${item.id}` });
+  };
   const close = () => {
-    setShown(undefined);
-    if (linked !== undefined) go("All");
+    if (location.hash !== `#item-${linked}`) return; // closed already, while something was saved
+    if (behind === undefined) void navigate({ to: "/skills", hash: "", replace: true });
+    else history.back();
   };
   const make = (kind: (typeof KINDS)[number]["kind"]) =>
     kind === "bot" && me.ai
@@ -259,7 +266,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
               key={item.id}
               item={item}
               group={catalog.groups.find((one) => one.id === item.groupId)?.name}
-              onOpen={() => setShown(item.id)}
+              onOpen={() => look(item)}
               onUse={() =>
                 kind === "routine"
                   ? copy(item)
