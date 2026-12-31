@@ -7,7 +7,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { api, type Prompt } from "../shared/api";
 import { me } from "../shared/me";
 import { smallLogo } from "../shared/avatar";
-import { done, failed, PickFiles, Section } from "../shared/parts";
+import { done, failed, PickFiles, Section, useUnsaved } from "../shared/parts";
 
 const save = (change: object) => api("admin/settings", "PUT", change).then(() => done("Saved"));
 
@@ -25,6 +25,7 @@ export function CompanyMessages() {
 function Prompts() {
   const [saved, setSaved] = useState(me.prompts ?? []);
   const [list, setList] = useState(saved);
+  useUnsaved(() => list !== saved);
   const set = (index: number, part: Partial<Prompt>) =>
     setList(list.map((one, at) => (at === index ? { ...one, ...part } : one)));
   return (
@@ -96,7 +97,8 @@ function Prompts() {
 
 function Identity() {
   const [now, setNow] = useState(me.company);
-  const changed = now.logo !== me.company.logo || now.name.trim() !== me.company.name;
+  const changed = () => now.logo !== me.company.logo || now.name.trim() !== me.company.name;
+  useUnsaved(changed);
   return (
     <Section title="Company" about="Shown at the top left and on what people share with a link.">
       <form
@@ -104,7 +106,10 @@ function Identity() {
         onSubmit={(event) => {
           event.preventDefault();
           // Loaded again, because it is all over the page.
-          void save({ company: now }).then(() => location.reload(), failed);
+          void save({ company: now }).then(() => {
+            me.company = { ...now, name: now.name.trim() };
+            location.reload();
+          }, failed);
         }}
       >
         {now.logo ? (
@@ -146,7 +151,7 @@ function Identity() {
           value={now.name}
           onChange={(event) => setNow({ ...now, name: event.target.value })}
         />
-        {changed ? (
+        {changed() ? (
           <Button size="sm" type="submit">
             Save
           </Button>
@@ -159,6 +164,7 @@ function Identity() {
 function Announce() {
   const [saved, setSaved] = useState(me.announcement.text);
   const [text, setText] = useState(saved);
+  useUnsaved(() => text.trim() !== saved);
   return (
     <Section title="Announcement" about="Everyone sees it above a new chat until they close it.">
       <Textarea

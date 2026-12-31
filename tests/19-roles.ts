@@ -1,7 +1,7 @@
 // What each role may and may not do, asked of the server directly and then in Chrome. Needs tests/compose.yaml. With OUT, screenshots go there.
 import { readdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { APP, check, login, pageFor, shot, sql, t3For, type Person } from "./client.ts";
+import { APP, check, login, pageFor, shot, sql, t3For, teamsOf, type Person } from "./client.ts";
 
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((name) => login(`${name}@example.test`)));
 sql("delete from groups where name in ('Pier', 'Dock')");
@@ -9,7 +9,7 @@ await ana.api("admin/people", "POST", { emails: ["olga@example.test", "pedro@exa
 const people = async () => Object.fromEntries((await ana.api("admin/people")).body.people.map((p) => [p.email.split("@")[0], p]));
 const id = Object.fromEntries(Object.entries(await people()).map(([name, p]) => [name, p.id]));
 const role = (who: Person, name: string, role: string) => who.api(`admin/people/${id[name]}`, "PATCH", { role }).then((r) => r.status);
-const teams = (name: string, groups) => ana.api(`admin/people/${id[name]}`, "PATCH", { groups });
+const teams = (name: string, groups) => teamsOf(ana, id[name], groups);
 for (const name of ["Pier", "Dock"]) await ana.api("admin/groups", "POST", { name });
 const all = (await ana.api("teams")).body, pier = all.find((t) => t.name === "Pier").id, dock = all.find((t) => t.name === "Dock").id;
 for (const name of ["bruno", "carla", "olga", "pedro"]) { await role(ana, name, "member"); await teams(name, []); }

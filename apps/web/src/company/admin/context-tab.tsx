@@ -2,9 +2,9 @@ import { useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/textarea";
-import { api, type Catalog, type Item, type Revision } from "../shared/api";
+import { api, type Catalog, isWhole, Refused, type Revision, type Whole } from "../shared/api";
 import { when } from "../shared/format";
-import { done, failed, FormDialog, List, Section, useApi } from "../shared/parts";
+import { done, failed, FormDialog, List, Section, useApi, useUnsaved } from "../shared/parts";
 import { Reviews } from "./reviews";
 
 // What a good one says, for whoever does not know where to start.
@@ -14,17 +14,16 @@ const ENOUGH = 600;
 
 const wordsIn = (text: string) => text.split(/\s+/).filter(Boolean).length;
 export const textFor = (catalog: Catalog, groupId: number | null) =>
-  catalog.items.find((item) => item.kind === "context" && item.groupId === groupId);
+  catalog.items.filter(isWhole).find((item) => item.kind === "context" && item.groupId === groupId);
 
 export function InstructionsTab() {
   const [catalog, reload] = useApi<Catalog>("catalog");
   if (!catalog) return null;
-  const saved = () => void reload();
   const ours = textFor(catalog, null);
   return (
     <>
       <Section title="For everyone">
-        <ContextEditor key={ours?.revision ?? 0} groupId={null} item={ours} onSaved={saved} />
+        <ContextEditor groupId={null} item={ours} reload={reload} />
       </Section>
       {catalog.groups.length > 0 ? (
         <Section
@@ -44,12 +43,7 @@ export function InstructionsTab() {
                       </span>
                     </summary>
                     <div className="pb-4">
-                      <ContextEditor
-                        key={item?.revision ?? 0}
-                        groupId={group.id}
-                        item={item}
-                        onSaved={saved}
-                      />
+                      <ContextEditor groupId={group.id} item={item} reload={reload} />
                     </div>
                   </details>
                 </li>
@@ -65,23 +59,55 @@ export function InstructionsTab() {
 export function ContextEditor({
   groupId,
   item,
-  onSaved,
+  reload,
 }: {
   groupId: number | null;
-  item: Item | undefined;
-  onSaved: () => void;
+  item: Whole | undefined;
+  reload: () => Promise<void>;
 }) {
   const body = item?.body ?? "";
-  const [text, setText] = useState(body);
+  const revision = item?.revision ?? 0;
+  /** What was typed, and the version it changes. */
+  const [draft, setDraft] = useState<{ text: string; base: number }>();
   const [versions, setVersions] = useState<Revision[]>();
-  const save = () =>
-    api("catalog", "POST", { groupId, kind: "context", body: text, publish: true }).then(() => {
+  const [busy, setBusy] = useState(false);
+  const text = draft?.text ?? body;
+  const dirty = text.trim() !== body.trim();
+  /** Someone else saved another one meanwhile. */
+  const passed = dirty && draft !== undefined && draft.base !== revision;
+  useUnsaved(() => dirty);
+  const setText = (next: string) =>
+    setDraft(
+      next === body ? undefined : { text: next, base: dirty && draft ? draft.base : revision },
+    );
+  const save = async (base: number) => {
+    setBusy(true);
+    try {
+      await api("catalog", "POST", { groupId, kind: "context", body: text, publish: true, base });
       done("Saved. New chats start with it.");
-      onSaved();
-    }, failed);
+      await reload();
+      setDraft(undefined);
+      setVersions(undefined);
+    } catch (error) {
+      if (!(error instanceof Refused && error.status === 409)) failed(error);
+      else await reload(); // which shows that it was changed
+    }
+    setBusy(false);
+  };
   return (
     <div className="flex flex-col gap-2">
-      <Words rows={groupId === null ? 14 : 6} value={text} onChange={setText} />
+      <Words rows={groupId === null ? 14 : 6} value={text} readOnly={busy} onChange={setText} />
+      {passed ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="min-w-0 flex-1">Someone changed this while you were editing.</span>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setDraft(undefined)}>
+            Use theirs
+          </Button>
+          <Button size="sm" disabled={busy} onClick={() => void save(revision)}>
+            Keep mine
+          </Button>
+        </div>
+      ) : null}
       <div className="flex items-center justify-end gap-2">
         {item && item.revision > 0 && !versions ? (
           <Button
@@ -94,8 +120,8 @@ export function ContextEditor({
             Version history
           </Button>
         ) : null}
-        {text.trim() === body.trim() ? null : (
-          <Button size="sm" onClick={() => void save()}>
+        {!dirty || passed ? null : (
+          <Button size="sm" disabled={busy} onClick={() => void save(draft?.base ?? revision)}>
             Save
           </Button>
         )}
@@ -108,7 +134,12 @@ export function ContextEditor({
           </summary>
           <pre className="my-2 whitespace-pre-wrap text-xs">{version.body}</pre>
           {version.id === item?.revision ? null : (
-            <Button size="sm" variant="outline" onClick={() => setText(version.body)}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setText(version.body)}
+            >
               Use this text
             </Button>
           )}
@@ -122,10 +153,12 @@ export function ContextEditor({
 function Words({
   rows,
   value,
+  readOnly,
   onChange,
 }: {
   rows: number;
   value: string;
+  readOnly: boolean;
   onChange: (text: string) => void;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
@@ -142,6 +175,7 @@ function Words({
               size="xs"
               variant="outline"
               className="rounded-full font-normal"
+              disabled={readOnly}
               onClick={() => {
                 onChange(`${value.trimEnd()}${value.trim() ? "\n\n" : ""}## ${topic}\n`);
                 box.current?.focus();
@@ -157,6 +191,7 @@ function Words({
         aria-label="Instructions"
         rows={rows}
         value={value}
+        readOnly={readOnly}
         placeholder="Start with a topic above, or just write."
         onChange={(event) => onChange(event.target.value)}
       />
@@ -244,6 +279,7 @@ function Suggest({
       about="Change the text. It is reviewed before anyone else gets it."
       submit="Send"
       disabled={text.trim() === body.trim()}
+      dirty={text !== body}
       onSubmit={() =>
         api("catalog", "POST", { groupId, kind: "context", body: text, publish: false }).then(
           () => {

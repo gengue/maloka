@@ -673,7 +673,7 @@ func checkPeople(t *testing.T, a *App, ana, bruno *tester) {
 	if status, _ := ana.do(t, "PATCH", "/company/admin/people", map[string]any{"ids": []int64{bruno.id}, "join": 99999}); status != 400 {
 		t.Error("a team that does not exist:", status)
 	}
-	if status, out := ana.do(t, "PATCH", fmt.Sprintf("/company/admin/people/%d", bruno.id), map[string]any{"groups": []map[string]any{{"id": 99999}}}); status != 400 {
+	if status, out := ana.do(t, "PATCH", fmt.Sprintf("/company/admin/people/%d", bruno.id), map[string]any{"join": 99999}); status != 400 {
 		t.Error("someone's teams, with one that is gone:", status, string(out))
 	}
 	var found []struct{ Action, Target string }
@@ -748,7 +748,7 @@ func checkSpread(t *testing.T, a *App, ana, bruno, carla *tester) {
 		has          bool
 	}{
 		{"PUT", fmt.Sprintf("/company/teams/%d/members", team), map[string]any{"email": "bruno@example.test", "member": true}, true},
-		{"PATCH", fmt.Sprintf("/company/admin/people/%d", bruno.id), map[string]any{"groups": []any{}}, false},
+		{"PATCH", fmt.Sprintf("/company/admin/people/%d", bruno.id), map[string]any{"leave": team}, false},
 		{"PATCH", "/company/admin/people", map[string]any{"ids": []int64{bruno.id}, "join": team}, true},
 	} {
 		os.Remove(a.envs.shared(ana.id, "catalog") + "/RULES.md") // comes back only if ana's catalog is written
@@ -780,7 +780,7 @@ func checkSpread(t *testing.T, a *App, ana, bruno, carla *tester) {
 	if strings.Contains(files()["space/RULES.md"], "carla@example.test") {
 		t.Error("the space names whoever is shut out")
 	}
-	ana.must(t, 204, "PATCH", fmt.Sprintf("/company/admin/people/%d", carla.id), map[string]any{"groups": []any{}, "disabled": false})
+	ana.must(t, 204, "PATCH", fmt.Sprintf("/company/admin/people/%d", carla.id), map[string]any{"leave": team, "disabled": false})
 	if !strings.Contains(files()["space/RULES.md"], "carla@example.test") {
 		t.Error("the space does not name who was let in again")
 	}

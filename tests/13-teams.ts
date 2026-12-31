@@ -1,5 +1,5 @@
 // Sharing with a team: access follows who is in it, which administrators decide in the app.
-import { APP, check, login, sql, type Person } from "./client.ts";
+import { APP, check, login, sql, teamsOf, type Person } from "./client.ts";
 
 const people = ["ana", "bruno", "carla"].map((name) => `${name}@example.test`);
 const [ana, bruno, carla] = await Promise.all(people.map((email) => login(email)));
@@ -12,7 +12,7 @@ const make = async (who: Person, kind: string, title: string, more = {}) => {
   return status === 204 ? seen(who, title) : { status };
 };
 const share = (who: Person, item, list, others: any[] = []) => who.api(`catalog/${item.id}/people`, "PUT", { private: true, people: [{ email: "bruno@example.test", role: "own" }, ...list, ...others] });
-const put = (name: string, groups) => ana.api(`admin/people/${id[name]}`, "PATCH", { groups });
+const put = (name: string, groups) => teamsOf(ana, id[name], groups);
 
 await ana.api("admin/groups", "POST", { name: "Harbor" });
 const teams = async (who: Person) => (await who.api("teams")).body;

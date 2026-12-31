@@ -27,7 +27,8 @@ const reply = await b.ask("Bruno: the second tide", chat);
 check("two people talk in one chat", reply.text.includes("the second tide"), reply);
 const own = t3For(bruno.cookie); await own.online;
 check("it stays out of their own chats", !(await threads(own.client)).some((t) => t.id === chat) && (await threads(b.client)).some((t) => t.id === chat));
-await bruno.api(`spaces/${space}`, "PATCH", { name: "Harbor crew", about: "We only speak about tides." });
+await bruno.api(`spaces/${space}`, "PATCH", { name: "Harbor crew", about: "Later." });
+await bruno.api(`spaces/${space}`, "PATCH", { about: "We only speak about tides." }); // its name stays
 const rules = inside(space, "cat /etc/claude-code/CLAUDE.md");
 inside(space, "echo high > /home/node/work/tides.txt"); // downloaded below
 check("its assistant knows the team", rules.includes("We only speak about tides.") && rules.includes("bruno@example.test"), rules);

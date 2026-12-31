@@ -21,6 +21,7 @@ import {
   Row,
   Section,
   useApi,
+  useUnsaved,
 } from "../shared/parts";
 import { UsageOf } from "./usage-of";
 
@@ -123,7 +124,7 @@ function Team({ id }: { id: number }) {
       </Section>
       {space.role === "viewer" ? null : (
         <>
-          <About key={space.about + space.name} space={space} onSaved={() => void reload()} />
+          <About space={space} reload={reload} />
           <Memory />
           <Connections />
           {me.ai ? <Keys /> : null}
@@ -147,17 +148,20 @@ function Team({ id }: { id: number }) {
   );
 }
 
-function About({ space, onSaved }: { space: Space; onSaved: () => void }) {
-  const [name, setName] = useState(space.name);
-  const [about, setAbout] = useState(space.about);
+function About({ space, reload }: { space: Space; reload: () => Promise<void> }) {
+  const [typed, setTyped] = useState<{ name?: string; about?: string }>({});
+  const { name, about } = { ...space, ...typed };
+  const dirty = name !== space.name || about !== space.about;
+  useUnsaved(() => dirty);
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void api(`spaces/${space.id}`, "PATCH", { name, about }).then(() => {
+        void api(`spaces/${space.id}`, "PATCH", typed).then(async () => {
           done("Saved");
-          onSaved();
+          await reload();
+          setTyped((now) => (now === typed ? {} : now)); // not what was typed meanwhile
         }, failed);
       }}
     >
@@ -166,7 +170,7 @@ function About({ space, onSaved }: { space: Space; onSaved: () => void }) {
           required
           maxLength={80}
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => setTyped({ ...typed, name: event.target.value })}
         />
       </Labeled>
       <Labeled label="Instructions for the assistant">
@@ -175,14 +179,14 @@ function About({ space, onSaved }: { space: Space; onSaved: () => void }) {
           maxLength={10_000}
           value={about}
           placeholder="What this team works on, how it likes things done…"
-          onChange={(event) => setAbout(event.target.value)}
+          onChange={(event) => setTyped({ ...typed, about: event.target.value })}
         />
       </Labeled>
-      {name === space.name && about === space.about ? null : (
+      {dirty ? (
         <Button className="self-end" size="sm" type="submit">
           Save
         </Button>
-      )}
+      ) : null}
     </form>
   );
 }

@@ -60,9 +60,11 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 		Disabled *bool
 		Image    *string
 		Size     *string // empty for what their teams give
-		Groups   *[]struct {
-			ID     int64
-			Editor bool
+		// One team at a time: a list of all of them would undo what someone else changes meanwhile.
+		Join, Leave int64
+		Lead        *struct {
+			ID int64
+			On bool
 		}
 	}
 	if err := read(r, &in); err != nil {
@@ -81,6 +83,7 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 	if actor.Role != "owner" && (in.Role != nil && (administers(person) || administers(db.User{Role: *in.Role})) || in.Disabled != nil && administers(person)) {
 		return problem{http.StatusForbidden, "Only an owner decides who is an administrator."}
 	}
+	teams := in.Join != 0 || in.Leave != 0 || in.Lead != nil
 	losesOwner := person.Role == "owner" && (in.Role != nil && *in.Role != "owner" || in.Disabled != nil && *in.Disabled)
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := a.q.WithTx(tx)
@@ -133,15 +136,24 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 				return err
 			}
 		}
-		if in.Groups != nil {
-			if err := q.LeaveGroups(ctx, person.ID); err != nil {
+		if in.Join != 0 {
+			if err := q.EnterGroup(ctx, db.EnterGroupParams{GroupID: in.Join, UserID: person.ID}); err != nil {
+				return noSuchTeam(err)
+			}
+		}
+		if in.Leave != 0 {
+			if err := q.LeaveGroup(ctx, db.LeaveGroupParams{GroupID: in.Leave, UserID: person.ID}); err != nil {
 				return err
 			}
-			for _, g := range *in.Groups {
-				if err := q.JoinGroup(ctx, db.JoinGroupParams{GroupID: g.ID, UserID: person.ID, Editor: g.Editor}); err != nil {
-					return noSuchTeam(err)
-				}
+		}
+		if in.Lead != nil {
+			if n, err := q.LeadGroup(ctx, db.LeadGroupParams{GroupID: in.Lead.ID, UserID: person.ID, Editor: in.Lead.On}); err != nil {
+				return err
+			} else if n == 0 {
+				return problem{http.StatusConflict, "They are not in this team anymore."}
 			}
+		}
+		if teams {
 			if err := note("groups"); err != nil {
 				return err
 			}
@@ -182,7 +194,7 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 		if err := a.envs.Stop(ctx, person.ID); err != nil {
 			return err
 		}
-	} else if in.Groups != nil {
+	} else if teams {
 		only := []int64{person.ID}
 		if in.Disabled != nil {
 			only = nil // their team spaces name them again

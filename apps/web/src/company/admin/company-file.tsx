@@ -1,4 +1,3 @@
-import { useBlocker } from "@tanstack/react-router";
 import { ArrowLeftIcon, DownloadIcon, EllipsisIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
@@ -9,7 +8,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { typed } from "../files/files";
 import { api, Refused } from "../shared/api";
 import { address } from "../shared/format";
-import { failed } from "../shared/parts";
+import { discards, failed, useUnsaved } from "../shared/parts";
 
 const Preview = lazy(async () => {
   const { AttachmentFilePreview } = await import("../../components/files/AttachmentFilePreview");
@@ -78,10 +77,7 @@ export function CompanyFileView({
       here.current = false;
     };
   }, []);
-  useBlocker({
-    shouldBlockFn: () => dirty && !confirm("Discard your changes?"),
-    enableBeforeUnload: () => dirty,
-  });
+  useUnsaved(() => dirty);
 
   const show = (next: Content) => {
     setContent(next);
@@ -145,7 +141,7 @@ export function CompanyFileView({
               variant="ghost"
               disabled={busy}
               onClick={() => {
-                if (content && (!dirty || confirm("Discard your changes?"))) show(content);
+                if (content && discards(dirty)) show(content);
               }}
             >
               Cancel

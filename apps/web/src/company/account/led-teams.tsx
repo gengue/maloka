@@ -34,12 +34,7 @@ export function LedTeams() {
         >
           <Members id={group.id} />
           <p className="mt-2 font-medium text-sm">What every assistant in the team knows</p>
-          <ContextEditor
-            key={item?.revision ?? 0}
-            groupId={group.id}
-            item={item}
-            onSaved={() => void reload()}
-          />
+          <ContextEditor groupId={group.id} item={item} reload={reload} />
         </Section>
       );
     });

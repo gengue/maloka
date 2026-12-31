@@ -63,12 +63,12 @@ check("the company context arrives", inside("ana", "cat /etc/claude-code/CLAUDE.
 
 const group = async (name: string) => { await ana.api("admin/groups", "POST", { name }); return (await ana.api("admin/people")).body.groups.find((g) => g.name === name).id; };
 const finance = await group("Finance");
-await ana.api(`admin/people/${id.bruno}`, "PATCH", { groups: [{ id: finance, editor: true }] });
+await ana.api(`admin/people/${id.bruno}`, "PATCH", { join: finance, lead: { id: finance, on: true } });
 check("an editor publishes in their group", (await put(bruno, { ...skill, groupId: finance, slug: "month-close" })).status === 204 && inside("bruno", "ls /catalog/skills").includes("month-close"));
 check("others do not get it", !inside("ana", "ls /catalog/skills").includes("month-close") && !JSON.stringify((await carla.api("catalog")).body).includes("month-close"));
 check("nor can they write to that group", (await put(carla, { ...skill, groupId: finance, slug: "sneaky" })).status === 403);
 check("an editor cannot publish for the company", (await put(bruno, { ...skill, slug: "wide" })).status === 204 && !inside("bruno", "ls /catalog/skills").includes("wide"));
-await ana.api(`admin/people/${id.bruno}`, "PATCH", { groups: [] });
+await ana.api(`admin/people/${id.bruno}`, "PATCH", { leave: finance });
 check("leaving the group takes it away", !inside("bruno", "ls /catalog/skills").includes("month-close"));
 
 // Limits.

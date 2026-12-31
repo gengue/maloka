@@ -133,9 +133,9 @@ check("both go together", inside("reef-trial").startsWith("exit 127"), inside("r
 const group = (await ana.api("admin/people")).body.groups.find((g) => g.name === "Tide team").id;
 const made = await send("POST", "admin/tools", [file("harbor", "#!/bin/sh\necho harbor\n"), skill], { title: "Harbor", about: "", command: "harbor", access: "open", groupId: group });
 check("one for a team is only in its environments", made.status === 204 && inside("harbor").startsWith("exit 127"), made.status);
-await ana.api(`admin/people/${id.bruno}`, "PATCH", { groups: [{ id: group, editor: false }] });
+await ana.api(`admin/people/${id.bruno}`, "PATCH", { join: group });
 check("and comes with joining it", inside("harbor") === "harbor", inside("harbor"));
-await ana.api(`admin/people/${id.bruno}`, "PATCH", { groups: [] });
+await ana.api(`admin/people/${id.bruno}`, "PATCH", { leave: group });
 check("and goes with leaving it", inside("harbor").startsWith("exit 127"));
 
 let everyone = 0; // the list of all people is slow to make, and only the team's name is needed

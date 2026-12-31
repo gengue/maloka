@@ -130,7 +130,7 @@ func checkTeamLeaves(t *testing.T, a *App, ana, bruno, carla *tester) {
 	bodies := map[string]string{}
 	for _, i := range carla.catalog(t).Items {
 		if i.Kind == "skill" && strings.HasPrefix(i.Slug, "knots") {
-			bodies[i.Role] = i.Body
+			bodies[i.Role] = carla.whole(t, i.ID).Body
 		}
 	}
 	if bodies["own"] != "two" || bodies["use"] != "one" {

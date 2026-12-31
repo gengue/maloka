@@ -28,7 +28,7 @@ import {
   useSome,
 } from "../shared/parts";
 import { OwnComputers } from "./own-computers";
-import { type Act, teamsWith, usePeople } from "./people";
+import { type Act, usePeople } from "./people";
 import { PersonServer } from "./person-server";
 import { ScreenSwitch } from "./screen-switch";
 
@@ -436,8 +436,6 @@ function PersonForm({
 }) {
   const label = person.space ? person.name : person.email;
   const change = (body: object) => void act(`people/${person.id}`, "PATCH", body);
-  const join = (id: number, member: boolean, editor: boolean) =>
-    change({ groups: teamsWith(person, id, member, editor) });
   const others = data.groups.filter((group) => !person.groups.includes(group.id));
   const power = data.groups.some((group) => group.power && person.groups.includes(group.id));
   return (
@@ -472,20 +470,20 @@ function PersonForm({
             <Check
               label="Team lead"
               on={person.editorOf.includes(group.id)}
-              onChange={(yes) => join(group.id, true, yes)}
+              onChange={(on) => change({ lead: { id: group.id, on } })}
             />
             <Button
               size="icon-sm"
               variant="ghost"
               aria-label={`Remove from ${group.name}`}
-              onClick={() => join(group.id, false, false)}
+              onClick={() => change({ leave: group.id })}
             >
               <XIcon />
             </Button>
           </div>
         ))}
       {others.length > 0 ? (
-        <PickTeam label="Add to team" teams={others} onPick={(id) => join(id, true, false)} />
+        <PickTeam label="Add to team" teams={others} onPick={(join) => change({ join })} />
       ) : null}
       <Amount
         label="Monthly limit"

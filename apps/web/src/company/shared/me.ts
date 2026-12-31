@@ -2,7 +2,7 @@ import type { ClientSettings } from "@t3tools/contracts/settings";
 
 import "./simple.css";
 import { startComputer } from "../chat/computer";
-import { api, currentSpace, enter, type Me } from "./api";
+import { api, arrive, currentSpace, enter, type Me } from "./api";
 
 /** The person signed in. Set before the app loads, so it can be read anywhere. */
 export let me: Me;
@@ -19,14 +19,7 @@ const SETTINGS = "t3code:client-settings:v1";
 
 /** Runs before T3 Code's own code: finds out who this is and waits for their environment. */
 export async function start(): Promise<void> {
-  const here = new URL(location.href);
-  if (here.searchParams.has("space")) {
-    // A link into a team space, as people send them to each other.
-    const space = Number(here.searchParams.get("space"));
-    here.searchParams.delete("space");
-    enter(space > 0 ? space : null, here.pathname + here.search);
-    return new Promise(() => {});
-  }
+  arrive();
   tellSpace();
   // Asked for together with who this is, to save a round trip. What goes wrong is dealt with below.
   const folder = prepareFolder();

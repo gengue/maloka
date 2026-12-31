@@ -20,16 +20,27 @@ type marketItem struct {
 	Private, Everyone, Mine, Verified bool
 	CanPublish                        bool
 	GroupID                           *int64
+	Files                             map[string]string
 }
 
 func (p *tester) market(t *testing.T, slug string) (found marketItem) {
 	t.Helper()
 	for _, i := range p.catalog(t).Items {
 		if i.Slug == slug || i.Private && strings.HasPrefix(i.Slug, slug+"-") {
-			return i
+			return p.whole(t, i.ID)
 		}
 	}
 	return marketItem{}
+}
+
+// whole is one of them with its texts and files, which the list leaves out.
+func (p *tester) whole(t *testing.T, id int64) (item marketItem) {
+	t.Helper()
+	status, body := p.do(t, "GET", fmt.Sprintf("/company/catalog/%d", id), nil)
+	if status != 200 || json.Unmarshal(body, &item) != nil {
+		t.Fatal(status, string(body))
+	}
+	return item
 }
 
 // checkMarket: who publishes what, with reviews and without.
@@ -246,7 +257,8 @@ func checkBrief(t *testing.T, bruno, carla *tester) {
 				t.Errorf("%s sees %v, and in brief %v", who.name, i, b)
 			}
 			if i.ID == lookout.ID {
-				found = i.Mine && i.Body == "one" && i.Files["notes.md"] == "Look." && i.CanPublish == can && b.CanPublish == can
+				one := who.whole(t, i.ID)
+				found = i.Mine && i.Body == "" && len(i.Files) == 0 && one.Body == "one" && one.Files["notes.md"] == "Look." && i.CanPublish == can && one.CanPublish == can && b.CanPublish == can
 			}
 		}
 		if !found {

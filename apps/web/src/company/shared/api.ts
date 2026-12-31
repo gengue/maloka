@@ -191,7 +191,13 @@ export type Content = {
   /** Its look, if its author chose one. The rest only a bot has. */
   settings: { icon?: string; starters?: string[] };
 };
-export type Item = Content & {
+/** Of a bot or a skill, the list has no texts and files: the whole one comes when it is opened. */
+export type Item = Listed | Whole;
+type Listed = Omit<Content, "kind" | "body" | "files" | "attached"> & {
+  kind: "bot" | "skill";
+} & InCatalog;
+export type Whole = Content & InCatalog;
+type InCatalog = {
   id: number;
   everyone: boolean;
   revision: number;
@@ -219,6 +225,9 @@ export type Item = Content & {
   author: string;
   changedAt: string;
 };
+/** Whether the list has all of it. */
+export const isWhole = (item: Item): item is Whole =>
+  item.kind === "routine" || item.kind === "context";
 /** For the whole company, and nobody who looks after what it shares has seen it. */
 export const isUnverified = (item: Item) =>
   !item.verified &&
@@ -438,10 +447,21 @@ const SPACE = "company:space";
 export const currentSpace = () => sessionStorage.getItem(SPACE);
 
 /** Loads the app again in a team space, or in one's own without one. */
-export function enter(space: number | null, page = "/"): void {
-  if (space === null) sessionStorage.removeItem(SPACE);
-  else sessionStorage.setItem(SPACE, String(space));
-  location.assign(page);
+export function enter(next: number | null, page = "/"): void {
+  const to = new URL(page, location.origin);
+  to.searchParams.set("space", String(next ?? 0));
+  location.assign(to);
+}
+
+/** The new page takes the space from its address, so that whoever decides to stay on the old one stays in its space. */
+export function arrive(): void {
+  const here = new URL(location.href);
+  const next = here.searchParams.get("space");
+  if (next === null) return;
+  if (Number(next) > 0) sessionStorage.setItem(SPACE, next);
+  else sessionStorage.removeItem(SPACE);
+  here.searchParams.delete("space");
+  history.replaceState(history.state, "", here);
 }
 
 /** Tells what stays on screen that something was saved. */
@@ -463,7 +483,8 @@ export async function api<T = void>(path: string, method = "GET", body?: unknown
   });
   if (response.status === 401) {
     location.assign("/login");
-    return new Promise(() => {});
+    if (method === "GET") return new Promise(() => {});
+    throw new Refused("Sign in again.", 401); // so that a form still works for whoever stays
   }
   if (response.ok && method !== "GET") dispatchEvent(new Event(CHANGED));
   const text = await response.text();

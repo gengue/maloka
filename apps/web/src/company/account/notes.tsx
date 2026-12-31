@@ -7,7 +7,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
 import { api, type SharedNote, type TeamRepo } from "../shared/api";
 import { day } from "../shared/format";
-import { failed, List, Note, Row, Search, useApi, useSome } from "../shared/parts";
+import { failed, List, Note, Row, Search, useApi, useSome, useUnsaved } from "../shared/parts";
 
 const LONGEST = 600;
 
@@ -17,6 +17,7 @@ export function Notes({ groupId, state }: { groupId: number | null; state?: stri
   const [asked, setAsked] = useState("");
   const [adding, setAdding] = useState("");
   const [busy, setBusy] = useState(false);
+  useUnsaved(() => adding !== "");
   const [repos] = useApi<TeamRepo[]>(groupId === null ? undefined : `teams/${groupId}/repos`);
   // Then there are no new ones: assistants write in that repository instead.
   const kept = repos?.find(({ decisions }) => decisions);
@@ -96,7 +97,7 @@ export function Notes({ groupId, state }: { groupId: number | null; state?: stri
           event.preventDefault();
           setBusy(true);
           void change("notes", "POST", { groupId, text: adding })
-            .then(() => setAdding(""), failed)
+            .then(() => setAdding((now) => (now === adding ? "" : now)), failed)
             .finally(() => setBusy(false));
         }}
       >
@@ -132,6 +133,8 @@ function Line({
   onKeep: (other: number) => void;
 }) {
   const [text, setText] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  useUnsaved(() => text !== undefined && text !== note.text);
   if (text !== undefined) {
     return (
       <Row>
@@ -140,6 +143,7 @@ function Line({
           rows={2}
           maxLength={LONGEST}
           value={text}
+          readOnly={busy}
           onChange={(event) => setText(event.target.value)}
         />
         <div className="flex w-full justify-end gap-2">
@@ -148,8 +152,13 @@ function Line({
           </Button>
           <Button
             size="sm"
-            disabled={text.trim() === "" || text === note.text}
-            onClick={() => void onSave(text).catch(failed)}
+            disabled={busy || text.trim() === "" || text === note.text}
+            onClick={() => {
+              setBusy(true);
+              void onSave(text)
+                .catch(failed)
+                .finally(() => setBusy(false));
+            }}
           >
             Save
           </Button>

@@ -120,6 +120,12 @@ export function check(name: string, ok: unknown, detail?: unknown): void {
 export const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
 export const until = async (what, tries = 60, every = 1) => { for (let i = 0; i < tries; i++) { if (await what()) return true; await sleep(every); } return false; };
 export const wait = async (find, seconds = 60) => { for (let i = 0; i < seconds * 2; i++) { const found = await find(); if (found) return found; await sleep(0.5); } };
+/** Puts someone in these teams and in no other, as an administrator does: one at a time. */
+export async function teamsOf(admin: Person, id: number, teams: { id: number; editor: boolean }[]) {
+  const { groups } = (await admin.api("admin/people")).body.people.find((one) => one.id === id);
+  for (const leave of groups) if (!teams.some((team) => team.id === leave)) await admin.api(`admin/people/${id}`, "PATCH", { leave });
+  for (const { id: join, editor } of teams) await admin.api(`admin/people/${id}`, "PATCH", { join, lead: { id: join, on: editor } });
+}
 /** The conversations as they are now. */
 export const threads = (client: T3) => new Promise<Thread[]>((r) => { const stop = client.threads((all) => { r(all); setTimeout(() => stop()); }); });
 

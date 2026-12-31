@@ -114,7 +114,7 @@ signIn("mail-token");
 
 // Better instructions for a bot, from a chat with it.
 await who.api("catalog", "POST", { groupId: null, kind: "bot", slug: "keeper", title: "Keeper", description: "Keeps the light", body: "Keep the light.\nBe kind.", files: {}, needs: [], schedule: null, settings: { starters: ["Is it on?"] }, publish: true });
-const keeper = async () => (await who.api("catalog")).body.items.find((one: { slug: string }) => one.slug === "keeper");
+const keeper = async () => (await who.api(`catalog/${(await who.api("catalog")).body.items.find((one: { slug: string }) => one.slug === "keeper").id}`)).body;
 await page.goto(`${APP}/skills#bots`);
 await button("Chat: Keeper").click();
 await page.getByRole("textbox").getByText("Keeper").waitFor();
