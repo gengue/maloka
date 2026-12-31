@@ -483,8 +483,9 @@ export async function api<T = void>(path: string, method = "GET", body?: unknown
   });
   if (response.status === 401) {
     location.assign("/login");
-    if (method === "GET") return new Promise(() => {});
-    throw new Refused("Sign in again.", 401); // so that a form still works for whoever stays
+    // Whoever has something unsaved can stay, and their form has to work again. What only reads gives the page time to leave.
+    if (method === "GET") await new Promise((resolve) => setTimeout(resolve, 5000));
+    throw new Refused("Sign in again.", 401);
   }
   if (response.ok && method !== "GET") dispatchEvent(new Event(CHANGED));
   const text = await response.text();

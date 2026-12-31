@@ -2,7 +2,7 @@ import type { ClientSettings } from "@t3tools/contracts/settings";
 
 import "./simple.css";
 import { startComputer } from "../chat/computer";
-import { api, arrive, currentSpace, enter, type Me } from "./api";
+import { api, arrive, currentSpace, enter, type Me, Refused } from "./api";
 
 /** The person signed in. Set before the app loads, so it can be read anywhere. */
 export let me: Me;
@@ -27,6 +27,7 @@ export async function start(): Promise<void> {
   try {
     me = await api<Me>("me");
   } catch (error) {
+    if (error instanceof Refused && error.status === 401) return new Promise(() => {}); // it is on its way to the sign-in page
     if (currentSpace() === null) throw error;
     enter(null); // no longer in that team space
     return new Promise(() => {});

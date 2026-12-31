@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
-import { api, type Attached, type Content } from "../shared/api";
+import { api, type Attached, type Content, Refused } from "../shared/api";
 import { failed, PickFiles } from "../shared/parts";
 import { AttachedLink } from "./attached-files";
 
@@ -45,6 +45,7 @@ export function SkillFiles({
         });
       } catch (error) {
         failed(error);
+        if (error instanceof Refused && error.status === 401) break;
       }
     }
     onBusy(false);

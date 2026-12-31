@@ -51,6 +51,7 @@ import { me } from "../shared/me";
 import { Needs, needsOf, add } from "../catalog/needs";
 import { Reviews } from "../admin/reviews";
 import {
+  differs,
   Choice,
   Empty,
   failed,
@@ -673,7 +674,7 @@ function Editor({
       submit={task && from ? "Update" : from ? "Add" : "Save"}
       disabled={value.mail !== undefined && !mail?.connected}
       {...(task && from ? { instead: "Keep mine", onInstead: () => onKeep(task, from) } : {})}
-      dirty={value !== first}
+      dirty={differs(value, first)}
       onSubmit={() => onSave({ ...value, ...progress })}
       onClose={onClose}
     >

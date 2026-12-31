@@ -137,6 +137,10 @@ check("a new automation without anything typed just closes", (await asked(page, 
 await page.getByRole("button", { name: "New", exact: true }).click();
 await dialog.getByLabel("What should the assistant do?").fill("Count the boats.");
 check("with something typed it asks", (await asked(page, false, () => page.keyboard.press("Escape"))) === DISCARD && (await dialog.getByLabel("What should the assistant do?").inputValue()) === "Count the boats.");
+await dialog.getByLabel("What should the assistant do?").fill("");
+check("not when it was taken out again", (await asked(page, false, () => page.keyboard.press("Escape"))) === "" && (await dialog.count()) === 0);
+await page.getByRole("button", { name: "New", exact: true }).click();
+await dialog.getByLabel("What should the assistant do?").fill("Count the boats.");
 await asked(page, true, () => dialog.getByRole("button", { name: "Cancel" }).click());
 check("and closes with a yes", (await dialog.count()) === 0);
 
@@ -163,6 +167,16 @@ await page.goto(`${APP}/skills`);
 await page.getByLabel("Search", { exact: true }).fill("Tide lines");
 await page.getByRole("button", { name: "Tide lines", exact: true }).click();
 await dialog.getByText("Look at the wall.").waitFor();
+// Someone publishes another version and then goes back to the one before, which this page does not know of.
+await page.keyboard.press("Escape");
+await ana.api("catalog", "POST", { ...skill, body: "Look at the floor." });
+await page.getByRole("button", { name: "Tide lines", exact: true }).click();
+await dialog.getByText("Look at the floor.").waitFor();
+await page.keyboard.press("Escape");
+await ana.api(`revisions/${listed.revision}/publish`, "POST");
+await page.getByRole("button", { name: "Tide lines", exact: true }).click();
+await dialog.getByText("Look at the wall.").waitFor();
+check("a skill opens in the version of now, also an earlier one", await dialog.getByRole("button", { name: "Edit" }).isEnabled());
 await dialog.getByRole("button", { name: "Edit" }).click();
 await dialog.getByLabel("Description").fill("Read the tide today");
 check("closing an editor asks", (await asked(page, false, () => page.keyboard.press("Escape"))) === DISCARD);

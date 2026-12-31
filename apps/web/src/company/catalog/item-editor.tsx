@@ -18,7 +18,7 @@ import { PickAvatar } from "../shared/avatar";
 import { describe } from "../shared/format";
 import { PickLook } from "../shared/look";
 import { me } from "../shared/me";
-import { done, failed, Labeled, Question, Tabs, useLeave } from "../shared/parts";
+import { differs, done, failed, Labeled, Question, Tabs, useLeave } from "../shared/parts";
 import { Needs } from "./needs";
 import { SkillFiles } from "./skill-files";
 
@@ -109,7 +109,10 @@ export function ItemEditor({
       (item) => item.kind === value.kind && item.slug === slug && item.revision > 0,
     );
   const publish = mine || draft.canPublish || leads || openly;
-  const leave = useLeave(value !== first || everyone !== (first.everyone ?? false), busy);
+  const leave = useLeave(
+    differs(value, first) || mine !== mayBePrivate || everyone !== (first.everyone ?? false),
+    busy,
+  );
   const close = () => leave(() => onClose(false));
   const save = () => {
     setBusy(true);

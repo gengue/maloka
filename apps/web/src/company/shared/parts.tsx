@@ -213,6 +213,10 @@ export function Labeled({
 }
 
 /** A dialog that asks for something and sends it. What fails is shown, and it stays open with what was written. */
+/** Whether a form says something else than at first. */
+export const differs = (now: object, first: object) =>
+  now !== first && JSON.stringify(now) !== JSON.stringify(first);
+
 /** Whether what was typed may go. */
 export const discards = (dirty: boolean) => !dirty || confirm("Discard your changes?");
 

@@ -1,5 +1,5 @@
 import { EllipsisIcon, HistoryIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -55,8 +55,14 @@ export function ItemView({
     // Who has it changes without a new version.
     `${item.revision} ${item.everyone} ${item.private} ${item.canPublish}`,
   );
-  // Not an older version than the rest of what is shown.
-  const whole = isWhole(item) ? item : came && came.revision >= item.revision ? came : undefined;
+  // Both are of the same version, or the list is asked for again.
+  const same = came?.revision === item.revision;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the list comes from the server too
+  useEffect(() => {
+    if (came && !same) onChanged();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- only when an answer comes, not when the list changes
+  }, [came]);
+  const whole = isWhole(item) ? item : same ? came : undefined;
   const removes = item.mine && item.kind !== "routine";
   const [sharing, setSharing] = useState(false);
   const [versions, setVersions] = useState<Revision[]>();
@@ -164,7 +170,7 @@ export function ItemView({
               )}
             </details>
           ))}
-          <Marks item={item} onChanged={onChanged} />
+          {whole ? <Marks item={item} revision={whole.revision} onChanged={onChanged} /> : null}
         </DialogPanel>
         <DialogFooter>
           {item.canPublish ? (
@@ -241,15 +247,21 @@ function Long({ text }: { text: string }) {
 }
 
 /** For whoever looks after what the company, or a team, shares. */
-function Marks({ item, onChanged }: { item: Item; onChanged: () => void }) {
+function Marks({
+  item,
+  revision,
+  onChanged,
+}: {
+  item: Item;
+  /** The one they have in front of them. */
+  revision: number;
+  onChanged: () => void;
+}) {
   const company = item.groupId === null;
   const looksAfter = item.groupId === null ? me.content : runs(item.groupId);
   if (!looksAfter || item.private || item.revision === 0) return null;
   const mark = (change: { verified?: boolean; everyone?: boolean }) =>
-    void api(`catalog/${item.id}`, "PATCH", { ...change, revision: item.revision }).then(
-      onChanged,
-      failed,
-    );
+    void api(`catalog/${item.id}`, "PATCH", { ...change, revision }).then(onChanged, failed);
   const option = (label: string, on: boolean, change: (on: boolean) => void) => (
     <Row>
       <label className="flex flex-1 cursor-pointer items-center justify-between gap-3">
