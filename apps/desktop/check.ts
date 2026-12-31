@@ -46,7 +46,7 @@ const company = http.createServer(async (request, answer) => {
   }
   answer.setHeader("content-type", "text/html");
   answer.end(`<script>/* /desktop/session */
-    const start = (pass) => maloka.start({ pass, attached: { "skills/x/logo.png": "${logo}" }, files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: {}, remote: false });
+    const start = (pass, settings) => maloka.start({ pass, attached: { "skills/x/logo.png": "${logo}" }, files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: { defaultRuntimeMode: "auto", ...settings }, remote: false });
     // Twice, as when someone signs in again while the app is open.
     maloka.keep("its-key").then(() => (maloka.remote(true), start("before"))).then(() => start("check")).catch((error) => ({ error: String(error) }))
       .then((it) => fetch("/started", { method: "POST", body: JSON.stringify(it) }))</script>`);
@@ -109,6 +109,13 @@ try {
   assert.ok(fs.existsSync(memory), memory);
   assert.deepEqual([...fs.readFileSync(path.join(path.dirname(config!), "skills/x/logo.png"))], [0, 255]);
   ok("T3 Code answers beside the window");
+  const settings = path.join(path.dirname(config!), "../t3/userdata/settings.json");
+  const now = () => JSON.parse(fs.readFileSync(settings, "utf8"));
+  assert.equal(now().defaultRuntimeMode, "auto");
+  fs.writeFileSync(settings, JSON.stringify({ ...now(), defaultRuntimeMode: "full-access" })); // as T3 Code does when a person chooses
+  await inPage(`start("check", { sidebarAutoSettleOnMerge: false }).then(() => "")`);
+  assert.deepEqual([now().defaultRuntimeMode, now().sidebarAutoSettleOnMerge], ["full-access", false]);
+  ok("what a person chose for new chats stays");
   assert.match(await inPage("maloka.ssh.discoverSshHosts().then(JSON.stringify, String)"), /"alias":"devbox"/);
   ok("it knows the devices of ssh's settings");
 

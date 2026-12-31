@@ -100,8 +100,14 @@ func TestComputer(t *testing.T) {
 		insert into tool_builds (connector_id, arch, hash, content) select connector_id, '', 'x', 'program' from t`); err != nil {
 		t.Fatal(err)
 	}
-	var got struct{ Files map[string]string }
+	var got struct {
+		Files    map[string]string
+		Settings map[string]any
+	}
 	json.Unmarshal(call(routes, "GET", "/company/computer", first, "", "", nil).Body.Bytes(), &got)
+	if mode := got.Settings["defaultRuntimeMode"]; mode != "auto" || got.Files["review/index.ts"] == "" || !strings.Contains(got.Files["opencode.json"], `"{catalog}/review"`) {
+		t.Error("on a person's computer it asks when it is not sure, and has what decides that:", mode)
+	}
 	for name := range got.Files {
 		if strings.HasPrefix(name, "programs/") || strings.HasPrefix(name, "bin/") {
 			t.Error("a program of the cloud:", name)

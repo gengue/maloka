@@ -18,6 +18,8 @@ The first time, the app asks for the company's address. It accepts only a Maloka
 The page hands the app the catalog as texts. For the other files of a skill (`catalog_attached.go`) it gets their hashes, and asks the server once for each. Version 0.5.1 and
 older do not know them and work without those files.
 
+New chats start with **Ask when unsure**. What the person chooses in Settings stays when the app opens again; version 0.6.0 and older go back to the default.
+
 ## Use it from other devices
 
 `line.ts` makes this work without opening a port on the computer:

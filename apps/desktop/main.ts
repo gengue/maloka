@@ -182,14 +182,18 @@ const makeFolder = (address: string, access: string) =>
 
 /** Puts settings with names like "a.b" in T3 Code's file, and leaves the others as they are. */
 function keep(file: string, settings: Setup["settings"]) {
-  const all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+  const read = (from: string) => (fs.existsSync(from) ? JSON.parse(fs.readFileSync(from, "utf8")) : {});
+  const all = read(file), before = `${file}.said`, said = read(before);
   for (const [name, value] of Object.entries(settings)) {
+    // Told already, or never by us: what the person chose stays. Up to 0.6.0 the app did not note what it told, which was one of the other two.
+    if (name === "defaultRuntimeMode" && (name in said ? said[name] === value : ["auto-accept-edits", "full-access"].includes(all[name]))) continue;
     const steps = name.split(".");
     const last = steps.pop()!;
     steps.reduce((at, step) => (at[step] ??= {}), all)[last] = value;
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(all, null, 2));
+  fs.writeFileSync(before, JSON.stringify(settings));
 }
 
 const freePort = () =>

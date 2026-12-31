@@ -47,6 +47,7 @@ By hand:
 - `screenshots.ts`: makes the pictures of the README again, with an invented company. Run `scripts/screenshots.sh`, which needs
   what `scripts/dev.sh` built, and Chrome.
 - `evals/main-chat.ts`: whether a real model gives work to the right bot. Costs money too.
+- `evals/review.ts`: which steps a real model lets pass with "Ask when unsure". Two cents.
 - `TestIconEval` in `apps/server`: whether a real model chooses icons that make sense. A cent. `TestImproveEval`: whether it improves a bot with what a chat taught it.
 
 `llm.ts` is the stand-in for the model, `outside.ts` for Google Chat, Gmail, Slack, ClickUp and email, and `gitlab.ts` for GitLab. `simulator/` is for the server's own tests.

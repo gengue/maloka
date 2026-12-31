@@ -105,8 +105,9 @@ await add({ title: "Messages", access: "open", url: "http://llm:8090/mcp/asks" }
 for (let n = 0; n < 120 && started() === before; n++) await sleep(1000);
 const asking = t3For(bruno.cookie);
 await asking.online;
-const use = async (mode: string, tool: string[], args) => {
-  const id = await asking.client.start(`CALL execute ${JSON.stringify({ code: `return await tools[${JSON.stringify(tool[0])}].${tool[1]}(${JSON.stringify(args)})` })}`, "deepseek/deepseek-v4.1-flash", mode);
+const use = (mode: string, tool: string[], args) => take(mode, "execute", { code: `return await tools[${JSON.stringify(tool[0])}].${tool[1]}(${JSON.stringify(args)})` });
+const take = async (mode: string, tool: string, args) => {
+  const id = await asking.client.start(`CALL ${tool} ${JSON.stringify(args)}`, "deepseek/deepseek-v4.1-flash", mode);
   const kinds: any[] = [], done = new Set();
   return new Promise<any>((resolve) => {
     const timer = setTimeout(() => resolve({ kinds, text: "no answer" }), 60_000);
@@ -129,6 +130,13 @@ const form = (name: string) => inside("bruno", `curl -s -m 9 -X POST -H "Authori
 check("the other harnesses can show it", form("claude-code").includes("input_required") && form("opencode").includes("BLOCKED"), form("claude-code"));
 const wrote = await use("approval-required", ["own-tides", "next_tide"], {});
 check("we add no questions of our own", wrote.kinds === "" && wrote.text.includes("noon"), wrote);
+// "Ask when unsure" is ours for OpenCode (review.ts). The stand-in for the model is unsure of what says UNSURE.
+const runs = async (mode: string, command: string) => (await take(mode, "shell", { command, description: "Try" })).kinds;
+const writes = async (mode: string, file: string) => (await take(mode, "write", { path: file, content: "x" })).kinds;
+const auto = { routine: await runs("auto", "ls"), unsure: await runs("auto", "echo UNSURE"), never: await runs("auto", "sudo ls"), file: await writes("auto", "tide.txt"), own: await writes("auto", ".opencode/x.json"), outside: await writes("auto", "/tmp/UNSURE.txt") };
+check("when unsure it asks, and routine work goes on", JSON.stringify(auto) === JSON.stringify({ routine: "", unsure: "command", never: "command", file: "", own: "file-change", outside: "file-change" }), auto);
+const always = [await runs("approval-required", "ls"), await writes("approval-required", "tide.txt")];
+check("who wants to be asked every time still is", always.join() === "command,file-change", always);
 asking.client.close();
 await bruno.api(`connectors/${own.id}/key`, "DELETE");
 check("disconnecting takes it away", !ask("bruno", "own-tides").includes("noon"));

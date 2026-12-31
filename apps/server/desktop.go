@@ -214,8 +214,8 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	for name, s := range policy.Settings {
 		settings[name] = s.Value
 	}
-	// These are the person's own files: until they say otherwise, it asks.
-	settings["defaultRuntimeMode"] = json.RawMessage(`"approval-required"`)
+	// These are the person's own files: until they say otherwise, it asks when it is not sure.
+	settings["defaultRuntimeMode"] = json.RawMessage(`"auto"`)
 	return reply(w, map[string]any{"pass": a.computerPass(session.Value, one.KeyHash), "files": files, "attached": attached, "settings": settings, "remote": one.Remote})
 }
 

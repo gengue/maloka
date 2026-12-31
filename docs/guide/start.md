@@ -21,7 +21,8 @@ You can change it later in the menu behind your name, with **Advanced view**. Th
 You can close the page while the assistant works. To stop it, use the red square button by the message box.
 
 By default the assistant **Acts on its own**: it does not ask before each step. The menu by the message box changes this for the chat, for example
-to **Ask every time**.
+to **Ask every time**. On your own computer it starts with **Ask when unsure**: it looks around and writes in its folder by itself, and asks before it deletes,
+sends or installs something.
 
 ## Find your way
 

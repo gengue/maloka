@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 )
+
+//go:embed review.ts
+var reviewPlugin string
 
 // WriteCatalog puts what a person may use where their environment reads it.
 // Files are rewritten in place: a running OpenCode notices that, but not a link that changes.
@@ -155,6 +159,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	rules := contextFor(user, members, texts, len(company) > 0)
 	// Claude Code puts the file named after "@" in its place, and OpenCode is told about it in its settings.
 	files["publish"] = []byte(publishScript)
+	files["review/index.ts"] = []byte(reviewPlugin)
 	files["RULES.md"] = []byte(rules + "\n\n@" + memoryFile + "\n")
 	if slices.ContainsFunc(connectors, func(c db.ConnectorsForRow) bool { return c.Kind == "cli" }) {
 		files["ca.pem"] = e.authorities
@@ -179,6 +184,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 		"disabled_providers": []string{"opencode"}, // its free models are not among those the company allows, and may learn from what they read
 		"instructions":       []string{"/catalog/RULES.md", memoryFile},
 		"mcp":                map[string]any{"servers": opencode},
+		"plugins":            []string{"/catalog/review"},
 	}
 	if provider.Kind != openRouter { // the variable with the pass has its name, so OpenCode would offer all it has
 		settings["disabled_providers"] = []string{"opencode", "openrouter"}
