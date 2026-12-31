@@ -4,7 +4,7 @@ name: ${PREFIX:-workspace}
 
 services:
   platform:
-    build: { context: ., args: { T3_VERSION: 0.1.19-nightly.20261228.6924 } }
+    build: { context: ., args: { T3_VERSION: 0.1.19-nightly.20261231.7071 } }
     restart: unless-stopped
     depends_on: [postgres, dex]
     env_file: ["${ENV_FILE:-.env}"]
