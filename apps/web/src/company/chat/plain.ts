@@ -78,7 +78,7 @@ export const FOR_CODE: Record<string, true> = Object.fromEntries(
   [
     // General
     "language project-grouping project-order navigation-entries host-request-notifications",
-    "quit-confirmation telemetry privacy working-shelf sidebar",
+    "quit-confirmation telemetry privacy working-shelf sidebar boring-sidebar boring-sidebar-multiline",
     // Appearance
     "environment-identification thread-details-items sidebar-row-layout composer-context html-preview-width",
     // New chats

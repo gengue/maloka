@@ -70,6 +70,7 @@ check("until one says so", (await said()).body === "Ana writes this.");
 await until(async () => (await page.getByRole("button", { name: "Keep mine" }).count()) === 0, 20, 0.5);
 await words.fill("Ana writes more."); await save.click();
 await until(async () => (await said()).body === "Ana writes more.", 20, 0.5);
+await save.waitFor({ state: "hidden" }); // the page knows a moment later than the server
 check("and after saving, one goes on from there", (await said()).body === "Ana writes more." && (await asked(page, true, () => go(page, "welcome"))) === "");
 await ana.api("catalog", "POST", { groupId: null, kind: "context", body: before, publish: true });
 

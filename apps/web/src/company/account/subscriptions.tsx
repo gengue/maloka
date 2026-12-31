@@ -65,7 +65,7 @@ export function Subscriptions() {
           return (
             <SettingsGroup key={driver}>
               {driver === "codex" ? (
-                <ChatGptAccount {...props} mode="managed" enabled onModeChange={() => {}} />
+                <ChatGptAccount {...props} enabled />
               ) : (
                 <ProviderAccount {...props} environmentLabel="your assistant" />
               )}

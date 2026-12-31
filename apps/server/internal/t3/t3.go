@@ -31,12 +31,27 @@ var Transport = &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * ti
 type Task struct {
 	ID, Title, LastRunStatus string
 	Enabled                  bool
-	LastRunAt                *time.Time
+	LastRunAt, NextRunAt     *time.Time
+	Schedule                 struct{ Type, RunAt string }
 	LastRunQueued            bool
 	LastRunInProgress        bool
 	ThreadID                 string // the chat where it always goes on, if it has one
 	Model                    Model  `json:"modelSelection"`
 	whole                    json.RawMessage
+}
+
+// Unfinished says whether the last run may still end in another way: it waits, it goes on, or T3 Code tries again by itself,
+// which it does with a routine for one time whose folder could not be prepared.
+func (t Task) Unfinished() bool {
+	if t.LastRunQueued || t.LastRunInProgress {
+		return true
+	}
+	if t.LastRunStatus != "failed" || t.Schedule.Type != "once" || t.LastRunAt == nil || t.NextRunAt == nil {
+		return false
+	}
+	// Someone may also have run it by hand before its time, and that is not tried again.
+	at, err := time.Parse(time.RFC3339, t.Schedule.RunAt)
+	return err == nil && !t.LastRunAt.Before(at)
 }
 
 // Model is what a chat or a routine uses.
