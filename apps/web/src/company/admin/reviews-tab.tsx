@@ -7,6 +7,7 @@ import { api, isUnverified, type Catalog, type Item } from "../shared/api";
 import { ItemLook } from "../shared/look";
 import { me } from "../shared/me";
 import { failed, List, Note, Row, Section, useApi, useSome } from "../shared/parts";
+import { textFor } from "./context-tab";
 import { FeedbackList } from "./feedback-list";
 import { Reviews } from "./reviews";
 
@@ -22,7 +23,11 @@ export function ReviewsTab() {
           <Note>Nothing to review. What people want to share with the company appears here.</Note>
         )
       ) : (
-        <Reviews proposals={waiting} onChanged={() => void reload()} />
+        <Reviews
+          proposals={waiting}
+          onChanged={() => void reload()}
+          now={(proposal) => textFor(catalog!, proposal.groupId)?.body ?? ""}
+        />
       )}
       {me.content ? <NotVerified catalog={catalog!} items={unverified} reload={reload} /> : null}
       {me.admin ? <FeedbackList /> : null}

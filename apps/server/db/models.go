@@ -82,6 +82,7 @@ type CatalogRevision struct {
 	Note        string          `json:"note"`
 	Settings    json.RawMessage `json:"settings"`
 	Attached    json.RawMessage `json:"attached"`
+	Base        *int64          `json:"base"`
 }
 
 type Channel struct {

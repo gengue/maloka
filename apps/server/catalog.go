@@ -176,13 +176,14 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 	if err != nil {
 		return err
 	}
-	items := []shownItem{}
+	items, now := []shownItem{}, map[int64]int64{}
 	for _, i := range rows {
 		one, err := a.shown(ctx, i, who, open)
 		if err != nil {
 			return err
 		}
 		items = append(items, one)
+		now[i.ID] = i.Revision
 	}
 	type group struct {
 		ID     int64  `json:"id"`
@@ -213,7 +214,8 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 	}
 	type proposal struct {
 		db.ProposalsRow
-		CanPublish bool `json:"canPublish"`
+		CanPublish bool  `json:"canPublish"`
+		Now        int64 `json:"now"` // of the item in the same answer, which is what they compare it with
 	}
 	proposals := []proposal{}
 	for _, p := range all {
@@ -227,7 +229,7 @@ func (a *App) listCatalog(w http.ResponseWriter, r *http.Request, user db.User) 
 		}
 		p.Icon = a.lookOf(p.Kind, p.Settings, p.Icon, p.Title, p.Description)
 		if can && p.State == "proposed" || p.AuthorID == who.ID {
-			proposals = append(proposals, proposal{p, can})
+			proposals = append(proposals, proposal{p, can, now[p.ItemID]})
 		}
 	}
 	return reply(w, map[string]any{"items": items, "proposals": proposals, "groups": groups, "open": open})
@@ -416,7 +418,9 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		if (item.GroupID == nil) != (in.GroupID == nil) || item.GroupID != nil && *item.GroupID != *in.GroupID {
 			return problem{http.StatusConflict, "That name is already in use."}
 		}
-		if in.Base != nil && revisionOf(item) != *in.Base {
+		// Whoever decides on suggested instructions sees that they are of an older text.
+		suggests := in.Kind == "context" && !in.Publish
+		if in.Base != nil && revisionOf(item) != *in.Base && !suggests {
 			return problem{http.StatusConflict, "Someone changed it meanwhile. Close it and open it again."}
 		}
 		if in.Kind == "context" && in.Base != nil && in.Publish && !publish {
@@ -427,7 +431,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 		}
 		revision, err := q.Propose(ctx, db.ProposeParams{ItemID: item.ID, Title: in.Title, Description: in.Description, Body: in.Body,
 			Files: encode(orEmpty(in.Files)), Needs: append([]string{}, in.Needs...), Schedule: orNull(in.Schedule), AuthorID: user.ID, Settings: []byte(cmp.Or(string(in.Settings), "{}")),
-			Attached: encode(in.Attached)})
+			Attached: encode(in.Attached), Base: in.Base})
 		if err != nil {
 			return err
 		}
@@ -702,8 +706,11 @@ func (a *App) decide(publish bool) handler {
 				return err
 			}
 		}
-		var in struct{ Note string } // what to change
-		if !publish {
+		var in struct {
+			Note string // what to change
+			Over *int64 // the version that this one is to take the place of
+		}
+		if !publish || r.ContentLength != 0 {
 			if err := read(r, &in); err != nil {
 				return err
 			}
@@ -730,6 +737,10 @@ func (a *App) decide(publish bool) handler {
 			}
 			if locked.Private != item.Private || again.State != revision.State {
 				return errChanged
+			}
+			// Suggested instructions are the whole text: they undo what was written since, unless whoever decides has seen it.
+			if over := cmp.Or(in.Over, again.Base, new(int64)); publish && item.Kind == "context" && *over != revisionOf(locked) {
+				return problem{http.StatusConflict, "The instructions changed after this was suggested. Look at them again."}
 			}
 			if publish && opens {
 				if err := setCurrent(ctx, q, user, item, revision.ID); err != nil {

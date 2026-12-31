@@ -20,7 +20,7 @@ Each team can have its own text under **For one team**. It is added to the compa
 
 New chats start with the saved text. **Version history** shows earlier texts, and **Use this text** puts one in the box for you to save.
 
-People see these texts in **Settings**, **About you**, and can suggest a change. It arrives in [Reviews](people.md#reviews).
+People see these texts in **Settings**, **About you**, and can suggest a change. It arrives in [Reviews](people.md#reviews). If the text changed after someone suggested theirs, Reviews says so and shows both.
 
 If the server is connected to your records about people (`PROFILE_URL` in the [settings](../operate/settings.md)), each assistant also knows what they say about its person.
 

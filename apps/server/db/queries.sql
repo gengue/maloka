@@ -276,8 +276,8 @@ select i.* from catalog_items i where i.kind = 'skill' and i.slug = $1 and i.cur
 select i.slug from catalog_items i join catalog_revisions r on r.id = i.current_revision where sqlc.arg(slug)::text = any(r.needs) order by i.slug;
 
 -- name: Propose :one
-insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings, attached)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *;
+insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings, attached, base)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning *;
 
 -- name: AddAttachment :exec
 insert into attachments (hash, content, size) values ($1, sqlc.arg(content)::bytea, length(sqlc.arg(content)::bytea)) on conflict (hash) do update set used_at = now();
@@ -324,7 +324,7 @@ from catalog_revisions r join users u on u.id = r.author_id where r.item_id = $1
 
 -- name: Proposals :many
 -- Those waiting, and those sent back that nobody has answered yet.
-select r.id, r.item_id, r.title, r.description, r.body, r.files, r.attached, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.attached, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, coalesce(r.base, 0) as base, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id;

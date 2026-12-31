@@ -2626,7 +2626,7 @@ index 81e5477c..f176aaff 100644
          ),
          terminalObservationsByThreadKey: Object.fromEntries(
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
-index f2caa88f..7066db4c 100644
+index f2caa88f..d69f3ad9 100644
 --- a/apps/web/src/routes/__root.tsx
 +++ b/apps/web/src/routes/__root.tsx
 @@ -18,6 +18,8 @@ import { CheckIcon, CopyIcon } from "lucide-react";
@@ -2638,18 +2638,19 @@ index f2caa88f..7066db4c 100644
  import { AppSidebarLayout } from "../components/AppSidebarLayout";
  import { CommandPalette } from "../components/CommandPaletteHost";
  import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
-@@ -110,7 +112,9 @@ export const Route = createRootRoute({
+@@ -110,7 +112,10 @@ export const Route = createRootRoute({
        };
      }
  
 -    const authGateState = await resolveInitialServerAuthGateState();
-+    const authGateState = withoutAssistant
-+      ? ({ status: "authenticated" } as const)
-+      : await resolveInitialServerAuthGateState();
++    const authGateState =
++      withoutAssistant || (me.admin && location.pathname === "/admin")
++        ? ({ status: "authenticated" } as const)
++        : await resolveInitialServerAuthGateState();
      if (authGateState.status === "authenticated") {
        // Idempotent, so every navigation can ask for it.
        void configureClientTracing();
-@@ -127,7 +131,7 @@ export const Route = createRootRoute({
+@@ -127,7 +132,7 @@ export const Route = createRootRoute({
        authGateState,
      };
    },
@@ -2658,6 +2659,34 @@ index f2caa88f..7066db4c 100644
    errorComponent: RootRouteErrorView,
    onCatch: (error) => reportClientError("router.error", error),
    notFoundComponent: RootRouteNotFoundView,
+diff --git a/apps/web/src/routes/_chat.index.tsx b/apps/web/src/routes/_chat.index.tsx
+index c8914173..de2983fd 100644
+--- a/apps/web/src/routes/_chat.index.tsx
++++ b/apps/web/src/routes/_chat.index.tsx
+@@ -7,12 +7,14 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
+ import { T, useGT } from "gt-react";
+ import { useEffect, useEffectEvent, useRef, useState } from "react";
+ 
++import { starting as assistantStarting } from "../company/shared/me";
+ import { isElectron } from "../env";
+ import { NoProjectsHero } from "../components/NoProjectsHero";
+ import { Button } from "../components/ui/button";
+ import { HostedEmptyState } from "../components/HostedEmptyState";
+ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+ import { SidebarInset } from "../components/ui/sidebar";
++import { Spinner } from "../components/ui/spinner";
+ import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+ import { pickHomeProject } from "../homeDraft";
+ import { useDeadlinePassed } from "../hooks/useDeadline";
+@@ -113,6 +115,8 @@ function IndexDraftLanding() {
+       />
+     ) : null;
+   }
++  // Whoever comes from Admin can be here before their assistant has started.
++  if (assistantStarting) return <Spinner className="m-auto size-6" />;
+   // A pending environment cannot prove the workspace is empty.
+   return bootstrapped ? <NoProjectsHero /> : null;
+ }
 diff --git a/apps/web/src/routes/_chat.settings.tsx b/apps/web/src/routes/_chat.settings.tsx
 index fcde31c4..ff476163 100644
 --- a/apps/web/src/routes/_chat.settings.tsx
