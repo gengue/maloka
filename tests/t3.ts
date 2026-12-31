@@ -87,6 +87,10 @@ export class T3 {
     return this.#call("server.updateSettings", { patch: {}, providerInstanceMutation: { operation: "create", instanceId, instance } });
   }
 
+  removeAssistant(instanceId: string) {
+    return this.#call("server.updateSettings", { patch: {}, providerInstanceMutation: { operation: "remove", instanceId } });
+  }
+
   async start(text: string, model: string, runtimeMode = "full-access", instanceId = "opencode") {
     const threadId = crypto.randomUUID();
     await this.#ensureProject();

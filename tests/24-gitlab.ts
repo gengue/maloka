@@ -57,6 +57,7 @@ const offered = async (instance: string) => (await call(bruno, "server.getConfig
 check("the token of a connection brings no models", await until(async () => (await offered("opencode")).length > 0, 60) && (await offered("opencode")).every((one) => one.startsWith("openrouter/")), await offered("opencode"));
 await chat.client.addAssistant("tidal", "opencode");
 check("nor to an assistant that the person adds", await until(async () => (await offered("tidal")).length > 0, 60) && !(await offered("tidal")).some((one) => one.startsWith("gitlab/")), await offered("tidal"));
+await chat.client.removeAssistant("tidal"); // 32-providers needs someone without an account
 const run = async (command: string) => (await chat.ask(`CALL shell ${JSON.stringify({ command, description: "x" })}`)).text;
 const cloned = await run(`cd ~/work && git clone -q git@git.example.test:tides/tables.git ${folder} && ls ${folder}/skills`);
 check("the assistant clones it, also with the address for SSH", cloned.includes("tide"), cloned);
