@@ -86,18 +86,21 @@ func TestARunIsToldOnce(t *testing.T) {
 }
 
 func TestARunThatIsTriedAgainHasNotFailedYet(t *testing.T) {
-	soon := time.Now()
+	ran := time.Now()
+	soon, past := ran.Add(time.Minute), ran.Add(-time.Second)
 	for name, one := range map[string]struct {
 		schedule   string
+		at         time.Time
 		next       *time.Time
 		unfinished bool
 	}{
-		"tried again":         {"once", &soon, true},
-		"no more tries":       {"once", nil, false},
-		"one that comes back": {"interval", &soon, false},
+		"tried again":         {"once", past, &soon, true},
+		"no more tries":       {"once", past, nil, false},
+		"run by hand before":  {"once", soon, &soon, false},
+		"one that comes back": {"interval", past, &soon, false},
 	} {
-		task := t3.Task{LastRunStatus: "failed", NextRunAt: one.next}
-		task.Schedule.Type = one.schedule
+		task := t3.Task{LastRunStatus: "failed", LastRunAt: &ran, NextRunAt: one.next}
+		task.Schedule.Type, task.Schedule.RunAt = one.schedule, one.at.Format(time.RFC3339Nano)
 		if task.Unfinished() != one.unfinished {
 			t.Errorf("%s: not %v", name, one.unfinished)
 		}
