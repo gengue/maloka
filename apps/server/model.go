@@ -206,7 +206,7 @@ func (a *App) allowedOf(ctx context.Context, p Provider, id int64) (models, more
 	if err != nil {
 		return nil, nil, err
 	}
-	if models, err = a.envs.modelsOf(ctx, p.Kind); err != nil {
+	if models, err = a.envs.modelsOf(ctx, p); err != nil {
 		return nil, nil, err
 	}
 	more, err = a.envs.moreModelsOf(ctx, p.Kind)
@@ -223,7 +223,7 @@ func (e *Environments) modelsFor(ctx context.Context, id int64) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-	models, err := e.modelsOf(ctx, p.Kind)
+	models, err := e.modelsOf(ctx, p)
 	return p.named(allowedTo(groups, models)), err
 }
 
@@ -269,6 +269,7 @@ func (a *App) offeredBy(ctx context.Context, p Provider) ([]model, error) {
 		list, err := a.readOffers(ctx, p)
 		if err == nil {
 			c.keep(list)
+			a.permit(ctx, p, list)
 		}
 		return list, err
 	}
@@ -326,6 +327,7 @@ func (a *App) renew(ctx context.Context, p Provider) {
 		return
 	}
 	c.keep(list)
+	a.permit(ctx, p, list)
 }
 
 func (c *catalogue) keep(list []model) {
@@ -335,17 +337,20 @@ func (c *catalogue) keep(list []model) {
 	}
 }
 
+// readModels only has what the key may use: OpenRouter's account can leave some out, with its guardrails for example.
 func readModels(ctx context.Context, p Provider) ([]model, error) {
-	req, err := p.request(ctx, "GET", "models?output_modalities=all", nil, false)
+	req, err := p.request(ctx, "GET", "models/user?output_modalities=all", nil, false)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Del("Authorization") // it is public
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, refusedKey{res.StatusCode}
+	}
 	var body struct{ Data []json.RawMessage }
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 		return nil, err
@@ -353,7 +358,8 @@ func readModels(ctx context.Context, p Provider) ([]model, error) {
 	list := make([]model, 0, len(body.Data))
 	for _, raw := range body.Data {
 		m := model{raw: raw}
-		if json.Unmarshal(raw, &m) == nil {
+		// A preset is the account's own name for other models, and would go around the list.
+		if json.Unmarshal(raw, &m) == nil && !strings.HasPrefix(m.ID, "@preset/") {
 			m.Rates, m.Context = nil, 0
 			list = append(list, m)
 		}

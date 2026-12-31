@@ -167,7 +167,7 @@ Under **Provider**, **Change** says who answers. There is one at a time, and Mal
 
 | Provider | What to know |
 | --- | --- |
-| **OpenRouter** | Models of nearly every maker with one key. The only one here with models for images and rerank |
+| **OpenRouter** | Models of nearly every maker with one key. The only one here with models for images and rerank. Maloka offers only what the key may use, so the guardrails and privacy settings of your OpenRouter account count |
 | **OpenAI**, **Anthropic**, **Gemini** | Your key of that maker (with Anthropic, one of a single workspace). Maloka counts the cost of each call with the prices of [models.dev](https://models.dev), and offers only models that have one |
 | **Another address** | Any that speaks as OpenAI does (`/chat/completions` and `/models`), such as a gateway like LiteLLM, or a model on your own servers with vLLM or Ollama. Write what each model costs, or 0: limits count with it. Without https, only on a private network |
 | **Nobody** | Each person signs in to [their own account](../guide/connections.md#your-own-claude-or-chatgpt-subscription) |
@@ -183,6 +183,7 @@ lists of [teams](people.md#teams) name models of one provider: a team with a lis
 - **New chats start with** sets the tool and model that a new chat begins with. If you choose one that people use with their own Claude or ChatGPT account, each person has to sign in to it.
 - **Paid by the company** lists the models people can choose, with prices for a million tokens. **Rename** gives a model a name people understand.
 - The price of a model at **another address** can be changed beside its name.
+- If OpenRouter stops allowing the key a model on the list, people stop seeing it within about 20 minutes. It stays on the list, for when it is allowed again.
 - **Add a model** searches what the provider offers. For chats it only finds models that can use tools.
 - **Not for chats** has the models for images, embeddings and rerank, if the provider has them. Assistants, and programs that use the [API](../develop/api.md), can call them.
 

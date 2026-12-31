@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -163,10 +164,11 @@ func TestChangeProvider(t *testing.T) {
 		switch {
 		case r.URL.Path == "/api.json":
 			io.WriteString(w, `{"anthropic":{"models":{"one":{"name":"One","tool_call":true,"modalities":{"output":["text"]},"cost":{"input":1000000,"output":2000000}},"old":{"tool_call":true,"status":"deprecated","modalities":{"output":["text"]},"cost":{"input":1,"output":1}}}}}`)
-		case r.URL.Path == "/api/v1/models": // OpenRouter's is public
-			io.WriteString(w, `{"data":[{"id":"one","architecture":{"output_modalities":["text"]},"supported_parameters":["tools"]}]}`)
 		case !strings.HasSuffix(key, "good") && !strings.HasSuffix(key, "Bearer test"):
 			w.WriteHeader(http.StatusUnauthorized)
+		case r.URL.Path == "/api/v1/models/user": // what the key may use at OpenRouter, without "routed"
+			about := `","architecture":{"output_modalities":["text"]},"supported_parameters":["tools"]}`
+			io.WriteString(w, `{"data":[{"id":"one`+about+`,{"id":"@preset/any`+about+`]}`)
 		case r.Method == "GET":
 			io.WriteString(w, `{"data":[{"id":"one"},{"id":"old"},{"id":"unheard-of"}]}`)
 		case r.URL.Path == "/v1/messages":
@@ -210,8 +212,11 @@ func TestChangeProvider(t *testing.T) {
 	}
 
 	for _, bad := range []string{
-		`{"kind":"anthropic","models":["one"]}`,                     // no key
-		`{"kind":"anthropic","key":"bad","models":["one"]}`,         // not a good one
+		`{"kind":"anthropic","models":["one"]}`,                  // no key
+		`{"kind":"anthropic","key":"bad","models":["one"]}`,      // not a good one
+		`{"kind":"openrouter","key":"bad","models":["one"]}`,     // the same
+		`{"kind":"openrouter","key":"good","models":["routed"]}`, // its key may not use it
+		`{"kind":"openrouter","key":"good","models":["@preset/any"]}`,
 		`{"kind":"anthropic","key":"good","models":[]}`,             // no model
 		`{"kind":"anthropic","key":"good","models":["unheard-of"]}`, // without a price
 		`{"kind":"custom","url":"ftp://x","models":["one"]}`,
@@ -304,5 +309,24 @@ func TestChangeProvider(t *testing.T) {
 	}
 	if models, _ := a.envs.modelsFor(ctx, admin.ID); len(models) != 1 || models[0] != "openrouter/one" {
 		t.Error("back at OpenRouter:", models)
+	}
+
+	// A model that was chosen, and that the key may not use any more, is not offered. It stays chosen, for when it may again.
+	a.pool.Exec(ctx, "update settings set value = '[\"routed\", \"one\", \"one:nitro\"]' where key = 'models'")
+	a.envs.OpenRouterURL = provider.URL
+	a.envs.permitted.Store(nil)
+	a.catalogue = catalogue{}
+	if models, _ := a.envs.modelsFor(ctx, admin.ID); len(models) != 3 {
+		t.Error("before it is known what the key may use:", models)
+	}
+	a.lookAtModels(ctx)
+	if models, _ := a.envs.modelsFor(ctx, admin.ID); !slices.Equal(models, []string{"openrouter/one", "openrouter/one:nitro"}) {
+		t.Error("what the key may use:", models)
+	}
+	if chosen, _ := a.envs.chosenOf(ctx, openRouter); len(chosen) != 3 {
+		t.Error("chosen:", chosen)
+	}
+	if code, _ := call("/api/v1/chat/completions", `{"model":"routed","messages":[]}`); code != http.StatusForbidden {
+		t.Error("a model that the key may not use:", code)
 	}
 }

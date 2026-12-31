@@ -168,6 +168,7 @@ func main() {
 		log.Println("hooks:", err)
 	}
 	go app.envs.Watch(ctx)
+	go app.watchModels(ctx)
 	go app.programs.Watch(ctx)
 	go app.backups.Watch(ctx)
 	go app.watchTools(ctx)

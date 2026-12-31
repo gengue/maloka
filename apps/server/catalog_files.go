@@ -90,7 +90,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	if err != nil {
 		return err
 	}
-	models, err := e.modelsOf(ctx, provider.Kind)
+	models, err := e.modelsOf(ctx, provider)
 	if err != nil {
 		return err
 	}
@@ -181,13 +181,15 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	files["codex.toml"] = []byte("developer_instructions = " + string(encode(rules)) + codexRules + codex)
 	settings := map[string]any{
 		"$schema": "https://opencode.ai/config.json", "autoupdate": false,
-		"disabled_providers": []string{"opencode"}, // its free models are not among those the company allows, and may learn from what they read
+		// OpenCode's free models are not among those the company allows, and may learn from what they read. GitLab's come by themselves with
+		// the token of a connection. An assistant that a person adds may have others, with an account of their own.
+		"disabled_providers": []string{"opencode", "gitlab"},
 		"instructions":       []string{"/catalog/RULES.md", memoryFile},
 		"mcp":                map[string]any{"servers": opencode},
 		"plugins":            []string{"/catalog/review"},
 	}
 	if provider.Kind != openRouter { // the variable with the pass has its name, so OpenCode would offer all it has
-		settings["disabled_providers"] = []string{"opencode", "openrouter"}
+		settings["disabled_providers"] = []string{"opencode", "gitlab", "openrouter"}
 	}
 	if len(models) > 0 {
 		settings["model"] = provider.prefix() + models[0]
@@ -199,7 +201,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	if err != nil {
 		return err
 	}
-	files["t3/policy.json"] = encode(e.policy(first(provider.named(models)), start))
+	files["t3/policy.json"] = encode(e.policy(provider, first(provider.named(models)), start))
 
 	root := e.shared(id, "catalog")
 	keep := maps.Clone(files)
@@ -307,10 +309,14 @@ type Start struct {
 }
 
 // policy is T3 Code's own administrator policy. Without a model of the company's, T3 Code goes by the accounts that the person has.
-func (e *Environments) policy(model string, start Start) map[string]any {
+func (e *Environments) policy(provider Provider, model string, start Start) map[string]any {
 	setting := func(value any, locked bool) map[string]any { return map[string]any{"value": value, "locked": locked} }
+	// OpenCode offers all the models of whatever it finds a key for, also one that a connection brought for a program. The company's
+	// assistant only has the company's.
+	only := encode(map[string]any{"enabled_providers": []string{strings.TrimSuffix(provider.prefix(), "/")}})
 	settings := map[string]any{
-		"providerInstances.opencode": setting(map[string]any{"driver": "opencode", "enabled": model != "", "config": map[string]any{}}, true),
+		"providerInstances.opencode": setting(map[string]any{"driver": "opencode", "enabled": model != "", "config": map[string]any{},
+			"environment": []any{map[string]any{"name": "OPENCODE_CONFIG_CONTENT", "value": string(only), "sensitive": false}}}, true),
 	}
 	if model != "" {
 		company := map[string]any{"instanceId": "opencode", "model": model}

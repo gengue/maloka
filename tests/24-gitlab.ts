@@ -1,7 +1,7 @@
 // A company's own GitLab, in Chrome: an administrator adds it, someone signs in, and git, glab and T3 Code's own pages work with it.
 // Needs tests/compose.yaml, after 5-company.ts. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
-import { APP, check, docker, environment, login, pageFor, shot, t3For, type Person } from "./client.ts";
+import { APP, call, check, docker, environment, login, pageFor, shot, t3For, until, type Person } from "./client.ts";
 
 const site = "https://git.example.test", branch = `high-tide-${Date.now()}`;
 const folder = `tables-${Date.now()}`; // T3 Code remembers for a minute that a folder had no repository
@@ -52,6 +52,11 @@ await shot(his, "5-connected");
 const starts = async (ready) => { for (let i = 0; i < 60; i++) { try { if (ready(docker("exec", environment(id.bruno), "env"))) return; } catch {} await new Promise((r) => setTimeout(r, 1000)); } throw new Error("it did not start again"); };
 await starts((env) => env.includes("GITLAB_HOST=git.example.test"));
 const chat = t3For(bruno.cookie); await chat.online;
+// OpenCode knows GitLab's own models, and would offer them with the token that is for glab.
+const offered = async (instance: string) => (await call(bruno, "server.getConfig").catch(() => null))?.exit?.value?.providers.find((one) => one.instanceId === instance)?.models.map((one) => one.slug) ?? [];
+check("the token of a connection brings no models", await until(async () => (await offered("opencode")).length > 0, 60) && (await offered("opencode")).every((one) => one.startsWith("openrouter/")), await offered("opencode"));
+await chat.client.addAssistant("tidal", "opencode");
+check("nor to an assistant that the person adds", await until(async () => (await offered("tidal")).length > 0, 60) && !(await offered("tidal")).some((one) => one.startsWith("gitlab/")), await offered("tidal"));
 const run = async (command: string) => (await chat.ask(`CALL shell ${JSON.stringify({ command, description: "x" })}`)).text;
 const cloned = await run(`cd ~/work && git clone -q git@git.example.test:tides/tables.git ${folder} && ls ${folder}/skills`);
 check("the assistant clones it, also with the address for SSH", cloned.includes("tide"), cloned);

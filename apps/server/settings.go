@@ -74,7 +74,7 @@ func (e *Environments) AllModels(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return e.modelsOf(ctx, p.Kind)
+	return e.modelsOf(ctx, p)
 }
 
 // MoreModels are for other programs and for what assistants make, such as pictures. Nobody chats with them.
@@ -293,7 +293,7 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 		log.Println("models:", err)
 		silent = true
 	}
-	chosen, err := a.envs.modelsOf(ctx, p.Kind)
+	chosen, err := a.envs.chosenOf(ctx, p.Kind)
 	if err != nil {
 		return err
 	}

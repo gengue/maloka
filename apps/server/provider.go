@@ -520,8 +520,76 @@ func (a *App) priced(ctx context.Context, p Provider, id string) (model, error) 
 
 // ---- What administrators choose ----
 
-// modelsOf are the models chosen for a kind of provider, the default first. Each kind keeps its own, so going back finds them.
-func (e *Environments) modelsOf(ctx context.Context, kind string) ([]string, error) {
+// modelsOf are the chosen models that the company's key may still use, the default first.
+func (e *Environments) modelsOf(ctx context.Context, p Provider) ([]string, error) {
+	models, err := e.chosenOf(ctx, p.Kind)
+	if can := e.permitted.Load(); can != nil && can.of == p {
+		models = slices.DeleteFunc(slices.Clone(models), func(id string) bool { return !can.has(id) })
+	}
+	return models, err
+}
+
+// permitted are the models that OpenRouter lets a key use. Until they are known, all that were chosen count.
+type permitted struct {
+	of     Provider
+	models map[string]bool
+}
+
+// has also knows the endings that can be put after any model and that OpenRouter does not list.
+func (c *permitted) has(id string) bool {
+	base, ending, _ := strings.Cut(id, ":")
+	return c.models[id] || slices.Contains([]string{"nitro", "floor", "exacto", "online"}, ending) && c.models[base]
+}
+
+// permit remembers what a key may use, and has the assistants follow if it takes away or gives back one of the chosen models.
+func (a *App) permit(ctx context.Context, p Provider, list []model) {
+	if p.Kind != openRouter || a.envs == nil {
+		return
+	}
+	now := &permitted{p, map[string]bool{}}
+	for _, m := range list {
+		now.models[m.ID] = true
+	}
+	chosen, err := a.envs.chosenOf(ctx, p.Kind)
+	was := a.envs.permitted.Swap(now)
+	if err != nil {
+		log.Println("models:", err)
+		return
+	}
+	could := func(id string) bool { return was == nil || was.of != p || was.has(id) }
+	if slices.ContainsFunc(chosen, func(id string) bool { return could(id) != now.has(id) }) {
+		go func() { // whoever asked for the list does not wait for it
+			if err := a.modelsChanged(context.WithoutCancel(ctx)); err != nil {
+				log.Println("models:", err)
+			}
+		}()
+	}
+}
+
+// watchModels keeps up with what the key may use, also while nobody asks a model anything.
+func (a *App) watchModels(ctx context.Context) {
+	for {
+		a.lookAtModels(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Minute):
+		}
+	}
+}
+
+func (a *App) lookAtModels(ctx context.Context) {
+	p, err := a.modelProvider(ctx, a.q)
+	if err == nil && p.Kind == openRouter {
+		_, err = a.offeredBy(ctx, p)
+	}
+	if err != nil {
+		log.Println("models:", err)
+	}
+}
+
+// chosenOf are the models chosen for a kind of provider, the default first. Each kind keeps its own, so going back finds them.
+func (e *Environments) chosenOf(ctx context.Context, kind string) ([]string, error) {
 	if kind == nobody {
 		return nil, nil
 	}
@@ -585,21 +653,9 @@ func (a *App) wanted(r *http.Request) (in wantedProvider, p Provider, err error)
 	return in, p, nil
 }
 
-// check asks the provider for its models, and for OpenRouter also whether the key is good, which its public list does not tell.
+// check asks the provider for its models, which also tells whether the key is good.
 func (a *App) check(ctx context.Context, p Provider) ([]model, error) {
 	list, err := a.read(ctx, p)
-	if err == nil && p.Kind == openRouter {
-		var req *http.Request
-		var res *http.Response
-		if req, err = p.request(ctx, "GET", "key", nil, false); err == nil {
-			if res, err = p.client().Do(req); err == nil {
-				res.Body.Close()
-				if res.StatusCode != http.StatusOK {
-					err = refusedKey{res.StatusCode}
-				}
-			}
-		}
-	}
 	var refused refusedKey
 	switch {
 	case err == nil:
@@ -626,7 +682,7 @@ func (a *App) lookAtProvider(w http.ResponseWriter, r *http.Request, _ db.User) 
 	if err != nil {
 		return err
 	}
-	chosen, err := a.envs.modelsOf(ctx, p.Kind)
+	chosen, err := a.envs.chosenOf(ctx, p.Kind)
 	if err != nil {
 		return err
 	}

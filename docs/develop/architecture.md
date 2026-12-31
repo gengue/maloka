@@ -121,4 +121,6 @@ answered, so a backup can contain one that was waiting.
 - **Assistants speak to OpenAI, Anthropic and Gemini in their own languages,** not in the form that all share. There, some lose the cache of what was said before, which costs several
   times more, or cannot think while they use tools. Only the fields in `passedOn` go on, because everyone's calls have the same key: what one person left at the provider, such as a file or
   a thread, would be within reach of all. Tools that run there are refused: they have prices of their own that Maloka does not count.
+- **The company's assistant only has the company's provider.** OpenCode offers the models of every service it finds a key for, also a key that a connection brought for a program,
+  such as `GITLAB_TOKEN`. An assistant that a person adds is not limited to it, so it can use an account of their own.
 - **OpenCode's own free models are off.** They are not among those the company allows, and may learn from what they read.

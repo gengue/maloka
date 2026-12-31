@@ -47,6 +47,7 @@ type Environments struct {
 	attached    sync.Mutex    // the same with the attachments of skills
 	changes     atomic.Int64  // how often everyone's catalogs had to change
 	authorities []byte        // that an environment trusts: the usual ones and our way out
+	permitted   atomic.Pointer[permitted]
 	news        func(ctx context.Context, id int64, address, token string, tasks []t3.Task, waits []t3.Waiting) error
 }
 
