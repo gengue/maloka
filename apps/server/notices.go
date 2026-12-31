@@ -113,7 +113,7 @@ func (a *App) tellNews(ctx context.Context, id int64, address, token string, tas
 		if task.LastRunAt == nil {
 			continue
 		}
-		if !task.LastRunAt.After(before[task.ID]) || task.LastRunQueued || task.LastRunInProgress || task.LastRunStatus != "succeeded" && task.LastRunStatus != "failed" {
+		if !task.LastRunAt.After(before[task.ID]) || task.Unfinished() || task.LastRunStatus != "succeeded" && task.LastRunStatus != "failed" {
 			now[task.ID] = before[task.ID]
 			continue
 		}

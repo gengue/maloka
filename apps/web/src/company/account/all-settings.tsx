@@ -17,7 +17,7 @@ const RARE: Record<string, readonly string[]> = Object.fromEntries(
     "/settings/threads":
       "fallback-model snooze snooze-options usage-limits snooze-limited-threads auto-resume-limited-threads auto-settle auto-settle-inactive-threads days-before-auto-settle text-generation text-generation-model prompt-suggestions thread-title-instructions response-streaming",
     "/settings/voice":
-      "voice-microphone dictation-shortcut-mode speech-translate-to-english speech-project-dictionary speech-post-processing-model speech-correction-word speech-silence-filtering remove-filler-words speech-post-processing voice-raw-audio speech-models speech-hardware speech-streaming microphone-test transcription-test",
+      "voice-microphone dictation-shortcut-mode speech-translate-to-english speech-project-dictionary speech-post-processing-model speech-cleanup-instructions speech-correction-word speech-silence-filtering remove-filler-words speech-post-processing voice-raw-audio speech-models speech-hardware speech-streaming microphone-test transcription-test",
     "/settings/keybindings": "keybinding-conditions",
   }).map(([page, ids]) => [page, ids.split(" ")]),
 );

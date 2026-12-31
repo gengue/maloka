@@ -1274,7 +1274,7 @@ index 0c888895..9acd1e68 100644
            // A lone "Previous agents" row names itself; the heading returns for status or actions.
            showHeading={
 diff --git a/apps/web/src/components/chat/ThreadRepositorySections.tsx b/apps/web/src/components/chat/ThreadRepositorySections.tsx
-index f0b7a9b8..5c85fa8e 100644
+index f0b7a9b8..d6116caf 100644
 --- a/apps/web/src/components/chat/ThreadRepositorySections.tsx
 +++ b/apps/web/src/components/chat/ThreadRepositorySections.tsx
 @@ -26,6 +26,8 @@ import {
@@ -1286,7 +1286,15 @@ index f0b7a9b8..5c85fa8e 100644
  import { textDirection } from "~/textDirection";
  import { cn } from "~/lib/utils";
  import { useQuietThreadProjection } from "~/state/entities";
-@@ -97,6 +99,8 @@ const RepositorySection = memo(function RepositorySection(props: {
+@@ -39,6 +41,7 @@ import { GitActionsControl } from "../GitActionsControl";
+ import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "../ui/menu";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { stackedThreadToast, toastManager } from "../ui/toast";
++import { DiffStatLabel } from "./DiffStatLabel";
+ import { ThreadDetailsControl } from "./ThreadDetailsControl";
+ import {
+   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+@@ -97,6 +100,8 @@ const RepositorySection = memo(function RepositorySection(props: {
    const showChanges = props.onOpenChanges !== undefined && summary?.isRepository === true;
    const expandable = props.showActions || props.removable || showChanges;
    const expanded = props.expanded && expandable;
@@ -1295,7 +1303,7 @@ index f0b7a9b8..5c85fa8e 100644
    const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
    const bodyId = `thread-repository-${props.sectionKey}`;
    const gt = useGT();
-@@ -124,20 +128,29 @@ const RepositorySection = memo(function RepositorySection(props: {
+@@ -124,20 +129,31 @@ const RepositorySection = memo(function RepositorySection(props: {
              size="sm"
              variant="ghost"
              part="row"
@@ -1306,10 +1314,12 @@ index f0b7a9b8..5c85fa8e 100644
 -                  "aria-controls": expanded ? bodyId : undefined,
 -                  onClick: () => props.onToggle(props.sectionKey),
 +                  onClick: () => {
-+                    openBeside(props.sectionKey, "branch");
-+                    useDiffPanelStore
-+                      .getState()
-+                      .selectDefaultScope(props.threadRef, props.sectionKey);
++                    // Not the latest turn, which may have changed another repository.
++                    const { defaultScope } = useDiffPanelStore.getState();
++                    openBeside(
++                      props.sectionKey,
++                      defaultScope === "unstaged" ? "unstaged" : "branch",
++                    );
 +                  },
                  }
 -              : {
@@ -1337,7 +1347,7 @@ index f0b7a9b8..5c85fa8e 100644
            />
          }
          label={
-@@ -153,10 +166,14 @@ const RepositorySection = memo(function RepositorySection(props: {
+@@ -153,10 +169,14 @@ const RepositorySection = memo(function RepositorySection(props: {
            </div>
          }
        >
@@ -1356,6 +1366,21 @@ index f0b7a9b8..5c85fa8e 100644
          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
            <span dir={textDirection(props.name)} className="min-w-0 max-w-2/3 truncate">
              {props.name}
+@@ -172,6 +192,14 @@ const RepositorySection = memo(function RepositorySection(props: {
+               #{summary.pullRequest.number}
+             </span>
+           ) : null}
++          {openBeside && status.data?.hasWorkingTreeChanges ? (
++            <DiffStatLabel
++              additions={status.data.workingTree.insertions}
++              deletions={status.data.workingTree.deletions}
++              layout="inline"
++              className="ms-auto shrink-0 font-normal"
++            />
++          ) : null}
+         </span>
+       </SharedTooltipTrigger>
+       {expanded ? (
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 index ad95720f..8430affc 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
@@ -1394,6 +1419,26 @@ index 99bc2961..e4a1ad74 100644
    return {
      mode,
      ...config,
+diff --git a/apps/web/src/components/chat/useCodexCliNotice.tsx b/apps/web/src/components/chat/useCodexCliNotice.tsx
+index 044ccd69..bb3e754f 100644
+--- a/apps/web/src/components/chat/useCodexCliNotice.tsx
++++ b/apps/web/src/components/chat/useCodexCliNotice.tsx
+@@ -11,6 +11,7 @@ import { useMessages } from "gt-react";
+ import { AlertTriangleIcon } from "lucide-react";
+ import { useState } from "react";
+ 
++import { isSimple } from "../../company/shared/me";
+ import { useLocalStorage } from "../../hooks/useLocalStorage";
+ import { useEnvironmentScope } from "../../state/session";
+ import { CODEX_CLI_SWITCH } from "../settings/codexCliSwitchCopy";
+@@ -41,6 +42,7 @@ export function useCodexCliNotice({
+   );
+   const [now] = useState(() => Date.now());
+   if (
++    isSimple() ||
+     provider === null ||
+     !canManage ||
+     !showsCodexCliNotice({ environmentId, provider, config, dismissals, now })
 diff --git a/apps/web/src/components/chat/useMultipleModelSend.ts b/apps/web/src/components/chat/useMultipleModelSend.ts
 index e35b640a..a8373a3c 100644
 --- a/apps/web/src/components/chat/useMultipleModelSend.ts
@@ -1554,7 +1599,7 @@ index c4bf9ba1..bdc0f703 100644
    const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
    const connectSshEnvironment = useAtomCommand(connectSshEnvironmentAtom, {
 diff --git a/apps/web/src/components/settings/AddProviderInstanceDialog.tsx b/apps/web/src/components/settings/AddProviderInstanceDialog.tsx
-index 41d1deeb..8b2ea4d9 100644
+index 41d1deeb..b9ec6050 100644
 --- a/apps/web/src/components/settings/AddProviderInstanceDialog.tsx
 +++ b/apps/web/src/components/settings/AddProviderInstanceDialog.tsx
 @@ -1,3 +1,5 @@
@@ -1574,7 +1619,7 @@ index 41d1deeb..8b2ea4d9 100644
    const agentsAllowed = isManagedDriverAllowed(managedPolicy, ACP_DRIVER_KIND);
    const addedDrivers = new Set<string>(
      deriveProviderInstanceRows(settings, serverProviders).map((row) => row.driver),
-@@ -312,8 +318,8 @@ export function AddProviderInstanceDialog({
+@@ -312,15 +318,17 @@ export function AddProviderInstanceDialog({
    const [choice, setChoice] = useState<Choice>(() => ({
      kind: "provider",
      driver:
@@ -1585,7 +1630,17 @@ index 41d1deeb..8b2ea4d9 100644
    }));
    // The tile Back returns to after an agent was opened from the list below the tiles.
    const [selectedDriver, setSelectedDriver] = useState(
-@@ -340,7 +346,7 @@ export function AddProviderInstanceDialog({
+     choice.kind === "provider" ? choice.driver : CODEX_DRIVER_KIND,
+   );
+   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+-  const [codexAccount, setCodexAccount] = useState<"cli" | "chatgpt">("cli");
++  const [codexAccount, setCodexAccount] = useState<"cli" | "chatgpt">(
++    isSimple() ? "chatgpt" : "cli",
++  );
+   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
+   const [advancedOpen, setAdvancedOpen] = useState(false);
+   const [attempted, setAttempted] = useState(false);
+@@ -340,7 +348,7 @@ export function AddProviderInstanceDialog({
  
    const registry = useAcpRegistrySearch(
      environmentId,
@@ -1594,7 +1649,7 @@ index 41d1deeb..8b2ea4d9 100644
    );
    const isPreparingAgent = registry.preparingId !== null;
  
-@@ -585,16 +591,27 @@ export function AddProviderInstanceDialog({
+@@ -585,16 +593,27 @@ export function AddProviderInstanceDialog({
              <WizardPanel>
                {step === 0 ? (
                  <div className="grid gap-6">
@@ -1625,6 +1680,15 @@ index 41d1deeb..8b2ea4d9 100644
                      <AcpRegistrySearchStep
                        environmentId={environmentId}
                        registry={registry}
+@@ -633,7 +652,7 @@ export function AddProviderInstanceDialog({
+                     <AgentLinks agent={choice.agent} />
+                   </div>
+                 ) : null}
+-                {choosesCodexAccount ? (
++                {choosesCodexAccount && !isSimple() ? (
+                   <CodexAccountChoice
+                     value={codexAccount}
+                     environmentLabel={environmentLabel}
 diff --git a/apps/web/src/components/settings/AdvancedSettings.tsx b/apps/web/src/components/settings/AdvancedSettings.tsx
 index b7300f7d..db93e7f1 100644
 --- a/apps/web/src/components/settings/AdvancedSettings.tsx
@@ -1716,7 +1780,7 @@ index 1eb0310f..fcfcb4dc 100644
      <SettingsPageContainer>
        <SettingsSection id="browser-agent-access" title={gt`Agent access`}>
 diff --git a/apps/web/src/components/settings/KeybindingsSettings.tsx b/apps/web/src/components/settings/KeybindingsSettings.tsx
-index 84777338..0f5b201b 100644
+index 84777338..5a70e549 100644
 --- a/apps/web/src/components/settings/KeybindingsSettings.tsx
 +++ b/apps/web/src/components/settings/KeybindingsSettings.tsx
 @@ -1,3 +1,4 @@
@@ -1733,6 +1797,33 @@ index 84777338..0f5b201b 100644
    return (
      <span className="flex h-6 items-center gap-1.5">
        <span className="text-xs leading-none text-muted-foreground/70">
+@@ -1625,6 +1628,7 @@ function useKeybindingCatalog() {
+ }
+ 
+ export function KeybindingsSettingsPanel() {
++  const showsAll = useAllSettings();
+   const searchableSetting = useSearchableSetting();
+   const gt = useGT();
+   const m = useMessages();
+@@ -1877,11 +1881,13 @@ export function KeybindingsSettingsPanel() {
+         </p>
+       ) : null}
+       <div inert={!canWriteSettings} className="flex flex-col gap-8">
+-        <KeybindingIssuesSection
+-          issues={primaryEnvironment?.serverConfig?.issues ?? []}
+-          isRemoving={isRemovingIssue}
+-          onRemove={removeIssue}
+-        />
++        {showsAll ? (
++          <KeybindingIssuesSection
++            issues={primaryEnvironment?.serverConfig?.issues ?? []}
++            isRemoving={isRemovingIssue}
++            onRemove={removeIssue}
++          />
++        ) : null}
+         {isAddingBinding ? (
+           <SettingsGroup>
+             <NewKeybindingSettingsRow
 diff --git a/apps/web/src/components/settings/NotificationSettings.tsx b/apps/web/src/components/settings/NotificationSettings.tsx
 index 09007b42..de2fd526 100644
 --- a/apps/web/src/components/settings/NotificationSettings.tsx
@@ -1833,15 +1924,16 @@ index 95f13a27..af6a7652 100644
                  <Input
                    size="sm"
 diff --git a/apps/web/src/components/settings/ProviderInstanceDetail.tsx b/apps/web/src/components/settings/ProviderInstanceDetail.tsx
-index ae338df0..b0da3665 100644
+index ae338df0..f5f95c03 100644
 --- a/apps/web/src/components/settings/ProviderInstanceDetail.tsx
 +++ b/apps/web/src/components/settings/ProviderInstanceDetail.tsx
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++import { isSimple } from "../../company/shared/me";
 +import { useOfCompany } from "../../company/chat/devices";
  import { usageAccessReadsSentence } from "@t3tools/client-runtime/state/usage-access";
  import {
    readInstanceCustomModels,
-@@ -280,6 +281,7 @@ export function ProviderInstanceDetail({
+@@ -280,6 +282,7 @@ export function ProviderInstanceDetail({
    const email = provider?.auth.email?.trim();
  
    const managedPolicy = useManagedPolicy(environmentId);
@@ -1849,7 +1941,16 @@ index ae338df0..b0da3665 100644
    const instanceLocks = managedInstanceLocks(managedPolicy, instance.driver, m);
    const enableDenial = managedProviderEnableDenial(managedPolicy, instance.driver);
    const removalDenial =
-@@ -616,7 +618,7 @@ export function ProviderInstanceDetail({
+@@ -450,7 +453,7 @@ export function ProviderInstanceDetail({
+             </T>
+           </p>
+         ) : null}
+-        {codexCliSwitch.notice}
++        {isSimple() ? null : codexCliSwitch.notice}
+ 
+         {projectOverride && accountRows && !resolveProviderInstanceEnabled(instance) ? (
+           <Alert variant="info" role="note">
+@@ -616,7 +619,7 @@ export function ProviderInstanceDetail({
              />
            </div>
          ) : null}
@@ -1858,7 +1959,7 @@ index ae338df0..b0da3665 100644
            <SettingsRow
              title={
                <>
-@@ -641,7 +643,7 @@ export function ProviderInstanceDetail({
+@@ -641,7 +644,7 @@ export function ProviderInstanceDetail({
          ) : null}
        </SettingsSection>
  
@@ -1867,7 +1968,7 @@ index ae338df0..b0da3665 100644
          {managedRuntime ??
            (driverOption ? (
              <ProviderSettingsForm
-@@ -701,7 +703,7 @@ export function ProviderInstanceDetail({
+@@ -701,7 +704,7 @@ export function ProviderInstanceDetail({
          </div>
        </SettingsSection>
  

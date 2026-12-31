@@ -85,6 +85,25 @@ func TestARunIsToldOnce(t *testing.T) {
 	}
 }
 
+func TestARunThatIsTriedAgainHasNotFailedYet(t *testing.T) {
+	soon := time.Now()
+	for name, one := range map[string]struct {
+		schedule   string
+		next       *time.Time
+		unfinished bool
+	}{
+		"tried again":         {"once", &soon, true},
+		"no more tries":       {"once", nil, false},
+		"one that comes back": {"interval", &soon, false},
+	} {
+		task := t3.Task{LastRunStatus: "failed", NextRunAt: one.next}
+		task.Schedule.Type = one.schedule
+		if task.Unfinished() != one.unfinished {
+			t.Errorf("%s: not %v", name, one.unfinished)
+		}
+	}
+}
+
 func TestNothingNew(t *testing.T) {
 	for answer, quiet := range map[string]bool{"Nothing new.": true, "**nothing new**\n": true, "": false, "Nothing new in the shop, but the lamp broke.": false} {
 		if nothingNew(answer) != quiet {
