@@ -710,7 +710,7 @@ func (a *App) decide(publish bool) handler {
 			Note string // what to change
 			Over *int64 // the version that this one is to take the place of
 		}
-		if !publish || r.ContentLength != 0 {
+		if !publish || r.ContentLength > 0 {
 			if err := read(r, &in); err != nil {
 				return err
 			}
