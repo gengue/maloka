@@ -207,13 +207,21 @@ function Words({
 /** What the company tells everyone's assistant, for the people who work with it. */
 export function CompanyWords() {
   const [catalog, reload] = useApi<Catalog>("catalog");
-  const [changing, setChanging] = useState<{ groupId: number | null; body: string }>();
+  const [changing, setChanging] = useState<{
+    groupId: number | null;
+    body: string;
+    base: number;
+  }>();
   if (!catalog) return null;
   const texts = [
     { groupId: null as number | null, name: "For everyone" },
     ...catalog.groups.map((group) => ({ groupId: group.id as number | null, name: group.name })),
   ]
-    .map((one) => ({ ...one, body: textFor(catalog, one.groupId)?.body ?? "" }))
+    .map((one) => ({
+      ...one,
+      body: textFor(catalog, one.groupId)?.body ?? "",
+      base: textFor(catalog, one.groupId)?.revision ?? 0,
+    }))
     .filter((one) => one.body !== "");
   const mine = catalog.proposals.filter((one) => one.kind === "context" && !one.canPublish);
   if (texts.length === 0 && mine.length === 0) return null;
@@ -234,7 +242,9 @@ export function CompanyWords() {
                 className="mb-4"
                 size="sm"
                 variant="outline"
-                onClick={() => setChanging({ groupId: one.groupId, body: one.body })}
+                onClick={() =>
+                  setChanging({ groupId: one.groupId, body: one.body, base: one.base })
+                }
               >
                 Suggest a change
               </Button>
@@ -246,7 +256,7 @@ export function CompanyWords() {
         <Reviews
           proposals={mine}
           onChanged={() => void reload()}
-          onEdit={({ groupId, body }) => setChanging({ groupId, body })}
+          onEdit={({ groupId, body, base }) => setChanging({ groupId, body, base })}
         />
       ) : null}
       {changing ? (
@@ -265,10 +275,13 @@ export function CompanyWords() {
 function Suggest({
   groupId,
   body,
+  base,
   onClose,
 }: {
   groupId: number | null;
   body: string;
+  /** The version it was written from. */
+  base: number;
   onClose: (sent: boolean) => void;
 }) {
   const [text, setText] = useState(body);
@@ -281,7 +294,7 @@ function Suggest({
       disabled={text.trim() === body.trim()}
       dirty={text !== body}
       onSubmit={() =>
-        api("catalog", "POST", { groupId, kind: "context", body: text, publish: false }).then(
+        api("catalog", "POST", { groupId, kind: "context", body: text, base, publish: false }).then(
           () => {
             done("Sent for review");
             onClose(true);

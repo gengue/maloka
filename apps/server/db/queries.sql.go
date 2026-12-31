@@ -5098,7 +5098,7 @@ func (q *Queries) ProgramsOf(ctx context.Context, accountID int64) ([]Program, e
 }
 
 const proposals = `-- name: Proposals :many
-select r.id, r.item_id, r.title, r.description, r.body, r.files, r.attached, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
+select r.id, r.item_id, r.title, r.description, r.body, r.files, r.attached, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, coalesce(r.base, 0) as base, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
 where r.state = 'proposed'
   or (r.state = 'rejected' and r.id = (select max(l.id) from catalog_revisions l where l.item_id = r.item_id)) order by r.id
@@ -5118,6 +5118,7 @@ type ProposalsRow struct {
 	AuthorID    int64           `json:"authorId"`
 	State       string          `json:"state"`
 	Note        string          `json:"note"`
+	Base        int64           `json:"base"`
 	GroupID     *int64          `json:"groupId"`
 	Kind        string          `json:"kind"`
 	Slug        string          `json:"slug"`
@@ -5151,6 +5152,7 @@ func (q *Queries) Proposals(ctx context.Context) ([]ProposalsRow, error) {
 			&i.AuthorID,
 			&i.State,
 			&i.Note,
+			&i.Base,
 			&i.GroupID,
 			&i.Kind,
 			&i.Slug,
@@ -5188,8 +5190,8 @@ func (q *Queries) ProposalsWaiting(ctx context.Context, arg ProposalsWaitingPara
 }
 
 const propose = `-- name: Propose :one
-insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings, attached)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id, item_id, description, body, author_id, state, created_at, title, files, needs, schedule, note, settings, attached
+insert into catalog_revisions (item_id, title, description, body, files, needs, schedule, author_id, settings, attached, base)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id, item_id, description, body, author_id, state, created_at, title, files, needs, schedule, note, settings, attached, base
 `
 
 type ProposeParams struct {
@@ -5203,6 +5205,7 @@ type ProposeParams struct {
 	AuthorID    int64           `json:"authorId"`
 	Settings    json.RawMessage `json:"settings"`
 	Attached    json.RawMessage `json:"attached"`
+	Base        *int64          `json:"base"`
 }
 
 func (q *Queries) Propose(ctx context.Context, arg ProposeParams) (CatalogRevision, error) {
@@ -5217,6 +5220,7 @@ func (q *Queries) Propose(ctx context.Context, arg ProposeParams) (CatalogRevisi
 		arg.AuthorID,
 		arg.Settings,
 		arg.Attached,
+		arg.Base,
 	)
 	var i CatalogRevision
 	err := row.Scan(
@@ -5234,6 +5238,7 @@ func (q *Queries) Propose(ctx context.Context, arg ProposeParams) (CatalogRevisi
 		&i.Note,
 		&i.Settings,
 		&i.Attached,
+		&i.Base,
 	)
 	return i, err
 }
@@ -5572,7 +5577,7 @@ func (q *Queries) RenameGroup(ctx context.Context, arg RenameGroupParams) error 
 }
 
 const revision = `-- name: Revision :one
-select id, item_id, description, body, author_id, state, created_at, title, files, needs, schedule, note, settings, attached from catalog_revisions where id = $1
+select id, item_id, description, body, author_id, state, created_at, title, files, needs, schedule, note, settings, attached, base from catalog_revisions where id = $1
 `
 
 func (q *Queries) Revision(ctx context.Context, id int64) (CatalogRevision, error) {
@@ -5593,6 +5598,7 @@ func (q *Queries) Revision(ctx context.Context, id int64) (CatalogRevision, erro
 		&i.Note,
 		&i.Settings,
 		&i.Attached,
+		&i.Base,
 	)
 	return i, err
 }

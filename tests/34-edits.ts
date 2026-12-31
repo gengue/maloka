@@ -1,6 +1,6 @@
 // What people type and change on the settings pages, in a real browser (Chrome has to be installed): nothing is lost, and nobody undoes what someone else did.
 import { chromium, type Page, type Route } from "playwright-core";
-import { APP, check, login, pageFor, sql, until } from "./client.ts";
+import { APP, check, docker, environment, login, pageFor, sql, until } from "./client.ts";
 
 const browser = await chromium.launch({ channel: "chrome" });
 const wrong: string[] = [];
@@ -73,6 +73,27 @@ await until(async () => (await said()).body === "Ana writes more.", 20, 0.5);
 check("and after saving, one goes on from there", (await said()).body === "Ana writes more." && (await asked(page, true, () => go(page, "welcome"))) === "");
 await ana.api("catalog", "POST", { groupId: null, kind: "context", body: before, publish: true });
 
+// ---- A suggestion that is older than the text ----
+const suggest = (body: string, base?: number) => bruno.api("catalog", "POST", { groupId: null, kind: "context", body, base, publish: false });
+const waiting = async (body: string) => (await ana.api("catalog")).body.proposals.find((one) => one.body === body);
+await suggest("Bruno suggests this.", (await said()).revision);
+await suggest("Bruno suggests more.", (await said()).revision);
+const first = await waiting("Bruno suggests this."), second = await waiting("Bruno suggests more.");
+check("a suggestion for the text of now is published", (await ana.api(`revisions/${first.id}/publish`, "POST")).status === 204 && (await said()).body === "Bruno suggests this.");
+check("nor is one published again over a newer one, from a page that was open", (await ana.api(`revisions/${first.id}/publish`, "POST", { over: 0 })).status === 409 && (await ana.api(`revisions/${first.id}/publish`, "POST")).status === 409);
+check("one written before that is not, unless whoever decides has seen it", (await ana.api(`revisions/${second.id}/publish`, "POST")).status === 409 && (await said()).body === "Bruno suggests this.");
+await asked(page, true, () => go(page, "reviews"));
+await page.getByText("The instructions changed after this was suggested.").waitFor();
+await ana.api("catalog", "POST", { groupId: null, kind: "context", body: "Newer than what Ana sees.", publish: true });
+await page.getByRole("button", { name: "Replace", exact: true }).click();
+await page.getByText("Newer than what Ana sees.").waitFor();
+check("nor is a text replaced that came after opening the page", (await said()).body === "Newer than what Ana sees.");
+await page.getByRole("button", { name: "Replace", exact: true }).click();
+await until(async () => (await said()).body === "Bruno suggests more.", 20, 0.5);
+check("with both in front of one, it is", (await said()).body === "Bruno suggests more.");
+await ana.api("catalog", "POST", { groupId: null, kind: "context", body: before, publish: true });
+await go(page, "welcome");
+
 // ---- Home screen ----
 await page.getByRole("textbox", { name: "Announcement" }).fill("Closed on Friday.");
 check("the home screen asks too, and a yes goes", (await asked(page, true, () => go(page, "teams"))) === DISCARD && page.url().endsWith("#teams"));
@@ -127,6 +148,25 @@ await ana.api(`spaces/${space}`, "DELETE");
 sql("delete from notes where text = 'Tide test'");
 check("and after the page loads again", await page.evaluate(() => sessionStorage.getItem("company:space")) === null);
 await page.getByRole("button", { name: "Me", exact: true }).click(); await memory.fill("");
+
+// ---- Admin while one's own assistant is off ----
+const own = environment(sql("select id from users where email = 'ana@example.test'"));
+await page.goto(APP); await page.locator("[contenteditable=true]").first().waitFor({ timeout: 60_000 });
+docker("stop", "-t", "1", own);
+const starting = (route: Route) => setTimeout(() => void route.continue().catch(() => {}), 8000);
+await page.route("**/api/projects", starting); // as long as an assistant can take to start
+const began = Date.now();
+await page.goto(`${APP}/admin#people`);
+await page.getByText("bruno@example.test").first().waitFor();
+const took = Date.now() - began;
+check("Admin does not wait for one's own assistant", took < 5000, took);
+await page.locator('a[href="/"]').first().click();
+await page.waitForTimeout(500);
+if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+const box = page.locator("[contenteditable=true]").first();
+await box.waitFor({ timeout: 60_000 }); await box.click(); await page.keyboard.type("who lights the lamp"); await page.keyboard.press("Enter");
+check("and from there one writes to it as soon as it is on", await page.getByText(/ECHO .*who lights the lamp/).first().waitFor({ timeout: 60_000 }).then(() => true, () => false));
+await page.unroute("**/api/projects", starting);
 
 // ---- A new automation ----
 await page.goto(`${APP}/automations`);

@@ -10,6 +10,9 @@ export let me: Me;
 /** An administrator gets in also while their assistant does not answer: its server can be the one to bring people back from. */
 export let withoutAssistant = false;
 
+/** Their assistant still starts, while they are already in Admin. */
+export let starting = false;
+
 /** Whether the person chose the interface for people who do not program. */
 export const isSimple = () => me.mode !== "advanced";
 
@@ -55,11 +58,23 @@ export async function start(): Promise<void> {
   addEventListener("storage", ({ key, newValue }) => {
     if (key === "company:person" && newValue !== me.email) location.reload();
   });
-  await folder.catch((error) => {
-    if (!me.admin) throw error;
-    console.error("assistant", error);
-    withoutAssistant = true;
-  });
+  // Admin does not need the assistant, so it does not wait for it to start.
+  withoutAssistant = starting = me.admin && location.pathname === "/admin";
+  const ready = folder
+    .finally(() => {
+      starting = false;
+    })
+    .then(
+      () => {
+        withoutAssistant = false;
+      },
+      (error) => {
+        if (!me.admin) throw error;
+        console.error("assistant", error);
+        withoutAssistant = true;
+      },
+    );
+  if (!withoutAssistant) await ready;
   // The page does not wait for it: without this computer everything else works.
   if (currentSpace() === null) startComputer().catch((error) => console.error("computer", error));
 }

@@ -243,6 +243,9 @@ export type Proposal = Content & {
   note: string;
   canPublish: boolean;
   icon: string;
+  /** The version it was written from, and the one there is now. */
+  base: number;
+  now: number;
 };
 export type Catalog = {
   items: Item[];

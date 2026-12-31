@@ -22,27 +22,38 @@ export function Reviews({
   proposals,
   onChanged,
   onEdit,
+  now,
 }: {
   proposals: Proposal[];
   onChanged: () => void;
   onEdit?: (proposal: Proposal) => void;
+  /** The instructions there are now, in the place of these. */
+  now?: (proposal: Proposal) => string;
 }) {
   const [asking, setAsking] = useState<number>();
   const [note, setNote] = useState("");
   const decide = (proposal: Proposal, how: "publish" | "reject", body?: object) =>
-    api(`revisions/${proposal.id}/${how}`, "POST", body).then(() => {
-      done(how === "publish" ? "Published" : "Sent back");
-      me.waiting = Math.max(0, me.waiting - 1);
-      setAsking(undefined);
-      setNote("");
-      onChanged();
-    }, failed);
+    api(`revisions/${proposal.id}/${how}`, "POST", body).then(
+      () => {
+        done(how === "publish" ? "Published" : "Sent back");
+        me.waiting = Math.max(0, me.waiting - 1);
+        setAsking(undefined);
+        setNote("");
+        onChanged();
+      },
+      (error) => {
+        failed(error);
+        onChanged(); // someone else can have changed it
+      },
+    );
+  const older = (proposal: Proposal) =>
+    proposal.kind === "context" && proposal.state === "proposed" && proposal.base !== proposal.now;
   return (
     <List>
       {proposals.map((proposal) => (
         <Row key={proposal.id}>
           <ItemLook item={proposal} />
-          <details className="min-w-0 flex-1">
+          <details key={proposal.now} className="min-w-0 flex-1" open={older(proposal)}>
             <summary className="cursor-pointer">
               <span className="font-medium">
                 {proposal.kind === "context"
@@ -67,6 +78,14 @@ export function Reviews({
               ].join("\n")}
             </pre>
             <AttachedFiles attached={proposal.attached} />
+            {now && older(proposal) ? (
+              <>
+                <p className="mt-3 font-medium">What it says now</p>
+                <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">
+                  {now(proposal)}
+                </pre>
+              </>
+            ) : null}
           </details>
           {proposal.state === "rejected" ? (
             <>
@@ -83,13 +102,21 @@ export function Reviews({
               <Button size="sm" variant="ghost" onClick={() => setAsking(proposal.id)}>
                 Ask for changes
               </Button>
-              <Button size="sm" onClick={() => void decide(proposal, "publish")}>
-                Publish
+              <Button
+                size="sm"
+                onClick={() => void decide(proposal, "publish", { over: proposal.now })}
+              >
+                {older(proposal) ? "Replace" : "Publish"}
               </Button>
             </>
           ) : (
             <Badge variant="secondary">In review</Badge>
           )}
+          {proposal.canPublish && older(proposal) ? (
+            <p className="w-full text-warning-foreground">
+              The instructions changed after this was suggested.
+            </p>
+          ) : null}
           {asking === proposal.id ? (
             <form
               className="flex w-full gap-2"
