@@ -20,6 +20,8 @@ Its main chat opens, and the assistant starts with the goal.
 
 ## Work in it
 
+![A project with its main chat: one of its chats waits for an answer and another is working](../images/project.webp)
+
 Write in the main chat what you need next. To have a bot do a part, write **@** and choose it: it works in this project, knows its goal and answers there.
 
 For something apart, point at the project in the sidebar and select **+**. That chat works with the same files.
