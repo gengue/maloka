@@ -1,8 +1,10 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import type * as Atom from "effect/reactivity/Atom";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { CheckIcon, FolderMinusIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -22,7 +24,9 @@ import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { cn, newMessageId } from "../../lib/utils";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { environmentServerConfigsAtom } from "../../state/server";
+import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../../state/environments";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -45,11 +49,24 @@ const useKept = create<{ look: Look }>(() => {
   return { look: kept === "list" || kept === "rooms" ? kept : "now" };
 });
 
-/** A team's space stays as it is: the others there do not see projects. */
-const allowed = (look: Look): Look =>
-  me.trySidebars && !me.space && me.mode !== "advanced" ? look : "now";
-export const useLook = () => allowed(useKept((state) => state.look));
-export const hasProjects = () => allowed(useKept.getState().look) !== "now";
+type Configs = Atom.Type<typeof environmentServerConfigsAtom>;
+/** Where there are no projects: in a team's space, as the others there would not see them, and with T3 Code's groups off. */
+const mayTry = (configs: Configs, environmentId: EnvironmentId | null) =>
+  me.trySidebars &&
+  !me.space &&
+  me.mode !== "advanced" &&
+  environmentId !== null &&
+  configs.get(environmentId)?.settings.threadGroupsEnabled !== false;
+
+export const useMayTry = () =>
+  mayTry(useAtomValue(environmentServerConfigsAtom), usePrimaryEnvironmentId());
+export function useLook(): Look {
+  const look = useKept((state) => state.look);
+  return useMayTry() ? look : "now";
+}
+export const hasProjects = () =>
+  useKept.getState().look !== "now" &&
+  mayTry(appAtomRegistry.get(environmentServerConfigsAtom), readPrimaryEnvironmentId());
 export function chooseLook(look: Look) {
   localStorage.setItem(KEPT, look);
   useKept.setState({ look });

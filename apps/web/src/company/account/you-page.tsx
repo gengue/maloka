@@ -18,7 +18,7 @@ import { Servers } from "./servers";
 import { AllSettings, mySettings, useSetting } from "./settings";
 import { Subscriptions } from "./subscriptions";
 import { UsageOf } from "./usage-of";
-import { chooseLook, type Look, LOOKS, useLook } from "../chat/projects";
+import { chooseLook, type Look, LOOKS, useLook, useMayTry } from "../chat/projects";
 import { chooseMode, isSimple, me } from "../shared/me";
 import { YOU } from "../shared/pages";
 import { done, failed, List, Page, Row, Section, Tabs, useUnsaved } from "../shared/parts";
@@ -124,6 +124,7 @@ function About() {
 
 function Developers() {
   const look = useLook();
+  const mayTry = useMayTry();
   return (
     <>
       {me.space || !me.ai ? null : <Keys />}
@@ -141,7 +142,7 @@ function Developers() {
             }
           />
         </Row>
-        {me.trySidebars && isSimple() && !me.space ? (
+        {mayTry ? (
           <Row>
             <div className="flex-1">
               <p>Sidebar</p>

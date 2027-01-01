@@ -1,7 +1,7 @@
 // The trial of three sidebars, in Chrome: projects, their main chat, moving chats, and what needs the person in all of them.
 // Needs TRY_SIDEBARS=bruno@example.test in .env. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
-import { APP, check, login, pageFor, shot, t3For, until } from "./client.ts";
+import { APP, call, check, login, pageFor, shot, t3For, until } from "./client.ts";
 
 const browser = await chromium.launch({ channel: "chrome" });
 const [bruno, carla] = await Promise.all(["bruno", "carla"].map((name) => login(`${name}@example.test`)));
@@ -84,6 +84,11 @@ check("the other one shows every project, and what has none", await link(name).f
 await side.getByRole("link", { name: new RegExp(`${name}$`) }).first().click();
 check("the open project shows its chats", await link(`Find a room ${run}`).waitFor().then(() => true));
 await shot(page, "projects");
+const groupsOn = (on: boolean) => call(bruno!, "server.updateSettings", { patch: { threadGroupsEnabled: on } });
+await groupsOn(false);
+check("without T3 Code's groups the sidebar is that of today, with every chat", await page.getByRole("link", { name: "More bots" }).waitFor().then(() => true) && await link(`Find a room ${run}`).isVisible() && await link(loose).isVisible());
+await groupsOn(true);
+check("and with them the projects are back as they were", await button(`Menu: ${name}`).waitFor().then(() => true) && await link(`Find a room ${run}`).isVisible());
 await button(`Menu: ${name}`).click();
 await page.getByRole("menuitem", { name: "Rename" }).click();
 await page.getByRole("textbox", { name: "Name" }).fill(`Summer ${run}`);
