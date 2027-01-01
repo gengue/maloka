@@ -78,7 +78,7 @@ func TestAJobHasTheTextsOfItsBot(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	if list := ask("tools/list", "{}"); !strings.Contains(list, "- pilot: Brings ships in.") {
+	if list := ask("tools/list", "{}"); !strings.Contains(list, "- pilot (@Pilot): Brings ships in.") {
 		t.Error("the list does not say what the bot does:", list)
 	}
 	for _, from = range []string{"", "helper-1", "someone-else"} {

@@ -688,7 +688,7 @@ insert into chat_work (account_id, chat, parent, bot, read_to, runs) values ($1,
 on conflict (account_id, chat) do update set parent = excluded.parent, bot = excluded.bot, read_to = excluded.read_to, runs = excluded.runs;
 
 -- name: ForgetWork :exec
-with gone as (delete from uploads p where p.account_id = $1) delete from chat_work w where w.account_id = $1;
+with gone as (delete from uploads u where u.account_id = $1), over as (delete from projects p where p.account_id = $1) delete from chat_work w where w.account_id = $1;
 
 -- name: PageVersions :many
 select version, min(at)::timestamptz as at from share_files where share_id = $1 group by version order by version desc;
@@ -940,6 +940,9 @@ insert into bot_jobs (account_id, item_id, revision, main, chat) values ($1, $2,
 
 -- name: LastJob :one
 select * from bot_jobs where account_id = $1 and item_id = $2 and main = $3 order by id desc limit 1;
+
+-- name: BotsAsked :many
+select distinct on (j.chat) j.chat, i.slug from bot_jobs j join catalog_items i on i.id = j.item_id where j.account_id = $1 order by j.chat, j.id desc;
 
 -- name: JobsLately :one
 select count(*) from bot_jobs where account_id = $1 and at > now() - interval '10 minutes';
@@ -1392,9 +1395,13 @@ select user_id from group_members where group_id = $1;
 -- name: TeamRepos :many
 select * from team_repos where group_id = $1 order by url;
 
--- name: TeamReposFor :many
-select r.*, g.name as team from team_repos r join groups g on g.id = r.group_id join group_members m on m.group_id = g.id
-where m.user_id = $1 order by r.id;
+-- name: ReposFor :many
+select r.url, r.decisions, g.name as team from team_repos r join groups g on g.id = r.group_id join group_members m on m.group_id = g.id
+where m.user_id = $1
+union all
+select r.url, false, '' from project_repos r join projects p on p.account_id = r.account_id and p.id = r.project_id
+where r.account_id = $1 and not p.archived
+order by team desc, url;
 
 -- name: AddTeamRepo :execrows
 insert into team_repos (group_id, url) values ($1, $2) on conflict do nothing;
@@ -1407,3 +1414,29 @@ update team_repos set decisions = false where group_id = $1 and decisions;
 
 -- name: TeamDecisions :one
 update team_repos set decisions = true where id = $1 and group_id = $2 returning url;
+
+-- name: Projects :many
+select p.*, coalesce((select array_agg(r.url order by r.url) from project_repos r where r.account_id = p.account_id and r.project_id = p.id), '{}')::text[] as repos
+from projects p where p.account_id = $1;
+
+-- name: Project :one
+-- T3 Code may have one that we know nothing of yet.
+select coalesce(p.goal, '')::text as goal, coalesce(p.paused, '{}')::text[] as paused,
+  coalesce((select array_agg(r.url order by r.url) from project_repos r where r.account_id = p.account_id and r.project_id = p.id), '{}')::text[] as repos
+from (select 1) one left join projects p on p.account_id = $1 and p.id = $2;
+
+-- name: SaveProject :exec
+insert into projects (account_id, id, goal) values ($1, $2, $3) on conflict (account_id, id) do update set goal = excluded.goal;
+
+-- name: SetArchived :exec
+insert into projects (account_id, id, archived, paused) values ($1, $2, $3, $4)
+on conflict (account_id, id) do update set archived = excluded.archived, paused = excluded.paused;
+
+-- name: DropProjectRepos :exec
+delete from project_repos where account_id = $1 and project_id = $2;
+
+-- name: AddProjectRepos :exec
+insert into project_repos (account_id, project_id, url) select $1, $2, unnest(sqlc.arg(urls)::text[]) on conflict do nothing;
+
+-- name: ForgetProject :exec
+delete from projects where account_id = $1 and id = $2;

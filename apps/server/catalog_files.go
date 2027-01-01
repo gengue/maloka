@@ -115,7 +115,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 		return err
 	}
 	texts = append(texts, memoryRules(teams), pageRules)
-	repos, err := e.q.TeamReposFor(ctx, id)
+	repos, err := e.q.ReposFor(ctx, id)
 	if err != nil {
 		return err
 	}

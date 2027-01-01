@@ -3,8 +3,15 @@
 # Of an app: publish --logs FOLDER shows what it wrote, publish --code FOLDER brings its files back.
 set -eu
 at=${PAGES_URL:-http://platform:8090/pages}
-# A folder goes by its own name, also when it is given as a dot.
-named() { basename "$(cd "$1" 2> /dev/null && pwd || echo "$1")" .html | tr -cs 'A-Za-z0-9\n' -; }
+work=${WORK_FOLDER:-/home/node/work}
+# A folder goes by its own name, also when it is given as a dot. Inside of a project, by that of the project too: two can have a "report".
+named() {
+  full=$(cd "$1" 2> /dev/null && pwd || echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")")
+  name=$(basename "$full" .html | tr -cs 'A-Za-z0-9\n' -)
+  top=${full#"$work"/}; top=$work/${top%%/*}
+  if [ "$full" != "$top" ] && [ -f "$top/.project" ]; then name=$name-$(cut -c9-16 "$top/.project"); fi
+  echo "$name"
+}
 ask() { curl -sS --noproxy '*' -H "Authorization: Bearer $OPENROUTER_API_KEY" "$@"; }
 case ${1:-} in
   --logs) ask "$at/$(named "$2")?logs"; exit;;

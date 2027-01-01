@@ -122,6 +122,11 @@ func TestComputer(t *testing.T) {
 	if !strings.Contains(got.Files["opencode.json"], `"{catalog}/RULES.md"`) {
 		t.Error(got.Files["opencode.json"])
 	}
+	for name, text := range got.Files {
+		if strings.Contains(text, "relay.py") || strings.Contains(text, "ask_bots") {
+			t.Error("a tool that only works in the cloud:", name)
+		}
+	}
 	if _, there := got.Files[attachedList]; there {
 		t.Error("the app gets a list that is not for it")
 	}

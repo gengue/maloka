@@ -61,6 +61,7 @@ type environment struct {
 	stale   atomic.Bool // its agents started before the connectors changed
 	id      int64
 	server  atomic.Int64 // where it is, 0 if nowhere yet
+	giving  sync.Mutex   // held while its chats give jobs to bots
 	moving  atomic.Bool  // it is on its way to another, and cannot be used
 	catalog sync.Mutex   // held while writing the catalog
 	telling sync.Mutex   // held while finding out what to tell about it

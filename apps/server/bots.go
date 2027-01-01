@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"platform/db"
@@ -69,7 +70,10 @@ func (a *App) openMain(w http.ResponseWriter, r *http.Request, user db.User) err
 		return errNoAI
 	}
 	main = mainPrefix + uuid()
-	if err := t3.Create(ctx, address, token, main, "Assistant", in.Model); err != nil {
+	if err := t3.MakeHome(ctx, address, token); err != nil {
+		return err
+	}
+	if err := t3.Create(ctx, address, token, t3.HomeProject, main, "Assistant", in.Model); err != nil {
 		return err
 	}
 	if err := a.q.SetMain(ctx, db.SetMainParams{UserID: user.ID, Main: main}); err != nil {
@@ -88,18 +92,28 @@ func botsOf(items []db.CatalogForRow) (out []db.CatalogForRow) {
 	return out
 }
 
+// On someone's own computer there is no tool for it: the platform gives jobs to chats in the cloud.
+const (
+	botsGive = "Give them every request that is their job with the tool ask_bots, instead of doing it yourself, and always when the person names one with an @."
+	botsHere = "Do what is their job yourself, without mentioning the bots."
+)
+
 func botRules(bots []db.CatalogForRow) string {
 	if len(bots) == 0 {
 		return ""
 	}
-	out := "Bots of this company, each with rules and knowledge that you do not have. Give them every request that is their job with the tool ask_bots, instead of doing it yourself. " +
+	out := "Bots of this company, each with rules and knowledge that you do not have. " + botsGive + " " +
 		"If a message told you that you are one of them, you are that bot: do the job yourself and never use ask_bots.\n"
 	return out + listed(bots)
 }
 
 func listed(bots []db.CatalogForRow) (out string) {
 	for _, b := range bots {
-		out += "\n- " + b.Slug + ": " + b.Description
+		out += "\n- " + b.Slug
+		if b.Title != "" && b.Title != b.Slug {
+			out += " (@" + b.Title + ")"
+		}
+		out += ": " + b.Description
 	}
 	return out
 }
@@ -228,6 +242,14 @@ func (a *App) giveJobs(ctx context.Context, account db.User, chat string, bots [
 		return "", no("Too many jobs in a short time. Tell the person, and wait for their next message.")
 	}
 
+	// Two requests of a chat at the same moment would start the same bot twice.
+	giving := &a.envs.of(account.ID).giving
+	giving.Lock()
+	unlock := sync.OnceFunc(giving.Unlock)
+	defer unlock()
+	if main, err = t3.Read(ctx, address, token, main.Thread.ID); err != nil {
+		return "", err
+	}
 	out, given := []string{}, map[string]string{} // by the job's id, the bot's name
 	for _, j := range jobs {
 		bot := bots[slices.IndexFunc(bots, func(b db.CatalogForRow) bool { return b.Slug == j.Bot })]
@@ -242,6 +264,7 @@ func (a *App) giveJobs(ctx context.Context, account db.User, chat string, bots [
 		}
 		given[job] = bot.Title
 	}
+	unlock()
 	done := map[string]t3.Job{}
 	for end := time.Now().Add(botPatience); len(done) < len(given) && time.Now().Before(end) && ctx.Err() == nil; {
 		time.Sleep(time.Second)
@@ -301,11 +324,11 @@ func (a *App) giveJob(ctx context.Context, account db.User, address, token strin
 	}
 	goOn := ready && !busy && last.Revision == bot.Revision && !ask.Fresh
 	if goOn {
-		if _, err := t3.Read(ctx, address, token, last.Chat); errors.Is(err, t3.ErrChatGone) {
-			goOn = false
-		} else if err != nil {
+		chat, err := t3.Read(ctx, address, token, last.Chat)
+		if err != nil && !errors.Is(err, t3.ErrChatGone) {
 			return "", err
 		}
+		goOn = err == nil && chat.Thread.ProjectID == main.Thread.ProjectID // the chat that asks may have moved
 	}
 	q := t3.Question{Thread: last.Chat, Message: uuid(), Title: bot.Title, Text: strings.TrimSpace(ask.Request), Selection: main.Thread.ModelSelection}
 	if !goOn {

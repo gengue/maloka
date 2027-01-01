@@ -324,15 +324,15 @@ func TestRepoAddress(t *testing.T) {
 }
 
 func TestRepoRules(t *testing.T) {
-	one := db.TeamReposForRow{Url: "https://git.example.test:8443/tides/tables", Team: "Tide"}
-	if out := repoRules([]db.TeamReposForRow{one}); !strings.Contains(out, "/home/node/repos/git.example.test-8443/tides/tables, of the team Tide") || strings.Contains(out, "decisions/") {
+	one := db.ReposForRow{Url: "https://git.example.test:8443/tides/tables", Team: "Tide"}
+	if out := repoRules([]db.ReposForRow{one}); !strings.Contains(out, "/home/node/repos/git.example.test-8443/tides/tables, of the team Tide") || strings.Contains(out, "decisions/") {
 		t.Error(out)
 	}
 	one.Decisions = true
-	if out := repoRules([]db.TeamReposForRow{one}); !strings.Contains(out, "decisions/") {
+	if out := repoRules([]db.ReposForRow{one}); !strings.Contains(out, "decisions/") {
 		t.Error("it does not say where decisions go")
 	}
-	if got := string(repoList(db.User{Name: "Ana\tB\nC", Email: "ana@example.test"}, []db.TeamReposForRow{one, one})); got != "Ana B C\tana@example.test\nhttps://git.example.test:8443/tides/tables\tgit.example.test-8443/tides/tables\n" {
+	if got := string(repoList(db.User{Name: "Ana\tB\nC", Email: "ana@example.test"}, []db.ReposForRow{one, one})); got != "Ana B C\tana@example.test\nhttps://git.example.test:8443/tides/tables\tgit.example.test-8443/tides/tables\n" {
 		t.Errorf("%q", got)
 	}
 	if got := foldersOf([]db.UserGroupsRow{{ID: 1, Name: "a-b"}, {ID: 2, Name: "a-b 3"}, {ID: 3, Name: "a/b"}}); got[2] == got[3] {

@@ -203,6 +203,12 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	if err := withoutScreen(files); err != nil {
 		return err
 	}
+	if err := withoutServer(files, botsServer); err != nil {
+		return err
+	}
+	files["codex.toml"] = strings.ReplaceAll(strings.ReplaceAll(files["codex.toml"], here.Replace(catalogPath.ReplaceAllString(codexBots, "${1}{catalog}/")), ""), botsGive, botsHere)
+	files["RULES.md"] = strings.ReplaceAll(files["RULES.md"], botsGive, botsHere)
+	delete(files, filepath.Base(relayFile))
 	files["RULES.md"] += "\nYou run on the person's own computer, with their files and programs. Their usual folders are ~/Desktop, ~/Documents and ~/Downloads. Say what you are going to change before you change it.\n"
 	var policy struct {
 		Settings map[string]struct {

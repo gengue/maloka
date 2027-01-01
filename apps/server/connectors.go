@@ -343,6 +343,8 @@ const relayFile = "/catalog/relay.py"
 //go:embed relay.py
 var relay []byte
 
+var codexBots = fmt.Sprintf("\n[mcp_servers.%s]\ncommand = \"python3\"\nargs = [%q, %q]\nenv_vars = [\"OPENROUTER_API_KEY\"]\ntool_timeout_sec = 120\n", botsServer, relayFile, ourAddress+"/"+botsServer)
+
 // connectorFiles gives the three harnesses the same connectors, each in its own form.
 func connectorFiles(list []db.ConnectorsForRow) (opencode map[string]any, codex string, claude map[string]any) {
 	opencode, claude = map[string]any{}, map[string]any{}
@@ -362,7 +364,7 @@ func connectorFiles(list []db.ConnectorsForRow) (opencode map[string]any, codex 
 	args := []string{relayFile, ourAddress + "/" + botsServer}
 	opencode[botsServer] = map[string]any{"type": "local", "command": append([]string{"python3"}, args...)}
 	claude[botsServer] = map[string]any{"type": "stdio", "command": "python3", "args": args, "env": map[string]string{"OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"}}
-	fmt.Fprintf(&toml, "\n[mcp_servers.%s]\ncommand = \"python3\"\nargs = [%q, %q]\nenv_vars = [\"OPENROUTER_API_KEY\"]\ntool_timeout_sec = 120\n", botsServer, args[0], args[1])
+	toml.WriteString(codexBots)
 	add(memoryServer, "/"+memoryServer)
 	return opencode, toml.String(), claude
 }

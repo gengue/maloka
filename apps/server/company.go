@@ -507,7 +507,10 @@ func (a *App) removeWork(w http.ResponseWriter, r *http.Request, user db.User) e
 	if _, _, err := a.envs.Start(r.Context(), user.ID, false); err != nil {
 		return err
 	}
-	if _, err := a.envs.on(user.ID).docker.Run(r.Context(), a.envs.name(user.ID), workFolder, "rm", "-r", "--", name); err != nil {
+	if _, err := a.runIn(r.Context(), user.ID, "test", "-e", name+"/"+projectMark); err == nil {
+		return problem{http.StatusConflict, "This is the folder of a project. Archive the project instead."}
+	}
+	if _, err := a.runIn(r.Context(), user.ID, "rm", "-r", "--", name); err != nil {
 		log.Printf("files of user %d: %v", user.ID, err)
 		return problem{http.StatusConflict, "The file could not be deleted."}
 	}

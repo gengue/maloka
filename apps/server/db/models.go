@@ -348,6 +348,20 @@ type Program struct {
 	Note     string          `json:"note"`
 }
 
+type Project struct {
+	AccountID int64    `json:"accountId"`
+	ID        string   `json:"id"`
+	Goal      string   `json:"goal"`
+	Archived  bool     `json:"archived"`
+	Paused    []string `json:"paused"`
+}
+
+type ProjectRepo struct {
+	AccountID int64  `json:"accountId"`
+	ProjectID string `json:"projectId"`
+	Url       string `json:"url"`
+}
+
 type Reading struct {
 	ListenedID int64     `json:"listenedId"`
 	At         time.Time `json:"at"`

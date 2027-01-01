@@ -67,27 +67,32 @@ func repoPlace(address string) string {
 
 // ---- What assistants are told ----
 
-func repoRules(repos []db.TeamReposForRow) string {
+func repoRules(repos []db.ReposForRow) string {
 	if len(repos) == 0 {
 		return ""
 	}
-	out := "Repositories of the person's teams, always up to date. Read them there and never change files there:\n"
+	out := "Repositories of the person's teams and projects, always up to date. Read them there and never change files there:\n"
 	for _, r := range repos {
-		out += "\n- " + repoFolder + "/" + repoPlace(r.Url) + ", of the team " + r.Team + "."
+		out += "\n- " + repoFolder + "/" + repoPlace(r.Url)
+		if r.Team == "" {
+			out += ", of a project."
+		} else {
+			out += ", of the team " + r.Team + "."
+		}
 		if r.Decisions {
 			out += " The team keeps here what it decides, its documentation and its tasks."
 		}
 	}
 	out += `
 
-Before you work on something of a team, read the AGENTS.md or CLAUDE.md of its repositories, if there is one, and do as it says. To change something:
+Before you work on something in one of them, read its AGENTS.md or CLAUDE.md, if there is one, and do as it says. To change something:
 
     sh /catalog/repo open FOLDER                 makes a copy and prints where it is
     sh /catalog/repo save COPY "what changed"    publishes it for everyone
     sh /catalog/repo propose COPY "what changed" opens a merge request instead: for code, and where the team wants a review
 
 If a folder is not there, "sh /catalog/repo sync" says why. Change what tells assistants how to work (AGENTS.md, CLAUDE.md, skills) only when the person asks.`
-	if slices.ContainsFunc(repos, func(r db.TeamReposForRow) bool { return r.Decisions }) {
+	if slices.ContainsFunc(repos, func(r db.ReposForRow) bool { return r.Decisions }) {
 		out += "\nWhen a conversation ends in a decision, a plan, documentation or a task of a team that keeps those in a repository, save it there without asking, " +
 			"in the place and form that the repository uses, and say so in a few words. Without a place for it, use decisions/DATE-NAME.md."
 	}
@@ -95,7 +100,7 @@ If a folder is not there, "sh /catalog/repo sync" says why. Change what tells as
 }
 
 // repoList is what the command reads: who they are, and then each repository with its folder.
-func repoList(user db.User, repos []db.TeamReposForRow) []byte {
+func repoList(user db.User, repos []db.ReposForRow) []byte {
 	plain := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	name := plain(user.Name)
 	if name == "" {
@@ -139,15 +144,22 @@ func (a *App) teamRepos(w http.ResponseWriter, r *http.Request, user db.User) er
 	}
 	out := []repoView{}
 	for _, one := range repos {
-		view := repoView{ID: one.ID, URL: one.Url, Name: path.Base(one.Url), Decisions: one.Decisions}
-		at, _ := url.Parse(one.Url)
-		view.Connect = !slices.ContainsFunc(list, func(c db.ConnectorsForRow) bool { return c.Ready && gitAt(c, at) })
-		if state, ok := a.envs.of(user.ID).repos.Load(one.Url); ok {
-			view.At, view.Problem = state.(repoState).at, state.(repoState).problem
-		}
+		view := a.viewRepo(user.ID, one.Url, list)
+		view.ID, view.Decisions = one.ID, one.Decisions
 		out = append(out, view)
 	}
 	return reply(w, out)
+}
+
+// viewRepo says how an account's copy of a repository is.
+func (a *App) viewRepo(account int64, address string, list []db.ConnectorsForRow) repoView {
+	view := repoView{URL: address, Name: path.Base(address)}
+	at, _ := url.Parse(address)
+	view.Connect = !slices.ContainsFunc(list, func(c db.ConnectorsForRow) bool { return c.Ready && gitAt(c, at) })
+	if state, ok := a.envs.of(account).repos.Load(address); ok {
+		view.At, view.Problem = state.(repoState).at, state.(repoState).problem
+	}
+	return view
 }
 
 // gitAt says whether a connector signs git in at an address.
@@ -383,7 +395,7 @@ func (e *Environments) syncRepos(ctx context.Context, id int64) {
 	env := e.of(id)
 	env.syncing.Lock()
 	defer env.syncing.Unlock()
-	repos, err := e.q.TeamReposFor(ctx, id)
+	repos, err := e.q.ReposFor(ctx, id)
 	if err != nil {
 		log.Printf("environment %d: repositories: %v", id, err)
 		return
@@ -391,7 +403,7 @@ func (e *Environments) syncRepos(ctx context.Context, id int64) {
 	first := env.synced.Swap(time.Now().Unix()) == 0
 	var gone []any // what is still there and the teams no longer have
 	env.repos.Range(func(address, _ any) bool {
-		if !slices.ContainsFunc(repos, func(r db.TeamReposForRow) bool { return r.Url == address }) {
+		if !slices.ContainsFunc(repos, func(r db.ReposForRow) bool { return r.Url == address }) {
 			gone = append(gone, address)
 		}
 		return true
@@ -399,7 +411,7 @@ func (e *Environments) syncRepos(ctx context.Context, id int64) {
 	if len(repos)+len(gone) == 0 && !first {
 		return
 	}
-	fresh := slices.ContainsFunc(repos, func(r db.TeamReposForRow) bool { _, known := env.repos.Load(r.Url); return !known })
+	fresh := slices.ContainsFunc(repos, func(r db.ReposForRow) bool { _, known := env.repos.Load(r.Url); return !known })
 	if fresh { // the first time takes long, and it must not go off meanwhile. Later this does not count, or it would never go off.
 		defer e.Use(id)()
 	}

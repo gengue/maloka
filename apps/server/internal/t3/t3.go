@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ type Task struct {
 	Schedule                 struct{ Type, RunAt string }
 	LastRunQueued            bool
 	LastRunInProgress        bool
+	ProjectID                string
 	ThreadID                 string // the chat where it always goes on, if it has one
 	Model                    Model  `json:"modelSelection"`
 	whole                    json.RawMessage
@@ -204,6 +206,16 @@ func Ask(ctx context.Context, address, token string, first bool, ask Question) (
 	}
 }
 
+// Tell puts a message in a chat and does not wait for the answer.
+func Tell(ctx context.Context, address, token string, ask Question) error {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return err
+	}
+	defer t.conn.CloseNow()
+	return t.send(ctx, address, token, false, ask)
+}
+
 // pause is how long to wait before a chat is read again. All of it comes each time, so a long one is read less often.
 func pause(began time.Time) time.Duration {
 	return min(max(time.Second, 10*time.Since(began)), 10*time.Second)
@@ -234,11 +246,11 @@ func (t *connection) send(ctx context.Context, address, token string, first bool
 		}
 	}
 	if first {
-		if err := makeProject(ctx, address, token); err != nil {
+		if err := MakeHome(ctx, address, token); err != nil {
 			return err
 		}
 		return t.call(ctx, "orchestration.launchThread", map[string]any{
-			"commandId": rand.Text(), "threadId": ask.Thread, "projectId": project, "title": ask.Title, "modelSelection": model,
+			"commandId": rand.Text(), "threadId": ask.Thread, "projectId": HomeProject, "title": ask.Title, "modelSelection": model,
 			"runtimeMode": "full-access", "interactionMode": "default", "workspaceStrategy": map[string]string{"type": "root"},
 			"initialMessage": map[string]any{"messageId": ask.Message, "text": ask.Text, "attachments": []any{}}}, nil)
 	}
@@ -300,11 +312,8 @@ func Settle(ctx context.Context, address, token, thread, message string) error {
 	return t.command(ctx, map[string]any{"type": "thread.settle", "threadId": thread, "expectedLatestRunId": run})
 }
 
-// Create makes an empty chat.
-func Create(ctx context.Context, address, token, id, title string, model map[string]any) error {
-	if err := makeProject(ctx, address, token); err != nil {
-		return err
-	}
+// Create makes an empty chat in a project.
+func Create(ctx context.Context, address, token, project, id, title string, model map[string]any) error {
 	t, err := dial(ctx, address, token)
 	if err != nil {
 		return err
@@ -487,13 +496,22 @@ func WorkSince(ctx context.Context, address, token string, read map[string]time.
 	}
 	defer t.conn.CloseNow()
 	type listed struct {
-		ID        string
-		UpdatedAt time.Time
-		Lineage   struct{ ParentThreadID, RelationshipToParent string }
+		ID, ProjectID string
+		UpdatedAt     time.Time
+		Lineage       struct{ ParentThreadID, RelationshipToParent string }
 	}
-	var shell struct{ Snapshot struct{ Threads []listed } }
+	var shell struct {
+		Snapshot struct {
+			Threads  []listed
+			Projects []Project
+		}
+	}
 	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
 		return err
+	}
+	folders := map[string]string{}
+	for _, p := range shell.Snapshot.Projects {
+		folders[p.ID] = p.WorkspaceRoot
 	}
 	list := shell.Snapshot.Threads
 	slices.SortFunc(list, func(x, y listed) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
@@ -508,6 +526,13 @@ func WorkSince(ctx context.Context, address, token string, read map[string]time.
 			return err
 		}
 		one := Worked{Chat: thread.ID, UpdatedAt: thread.UpdatedAt, Work: chat.work(thread.UpdatedAt)}
+		for _, work := range one.Work {
+			for i, name := range work.Files {
+				if folder := folders[thread.ProjectID]; folder != "" && !path.IsAbs(name) {
+					work.Files[i] = path.Join(folder, name)
+				}
+			}
+		}
 		if thread.Lineage.RelationshipToParent == "subagent" {
 			one.Parent = thread.Lineage.ParentThreadID
 		}
@@ -630,21 +655,90 @@ func Named(ctx context.Context, address, token, name string) (id, title string, 
 	return "", "", ErrChatGone
 }
 
-const project = "work" // the one project of every environment
+// HomeProject is where the chats are that are in no other project. Every environment has it.
+const HomeProject = "work"
 
-// makeProject makes it, in an environment that nobody has opened yet.
-func makeProject(ctx context.Context, address, token string) error {
-	var list struct{ Projects []struct{ ID string } }
-	if err := request(ctx, address, token, "GET", "/api/projects", nil, &list); err != nil {
+type Project struct {
+	ID, Title, WorkspaceRoot string
+	ArchivedAt               *time.Time
+}
+
+func Projects(ctx context.Context, address, token string) ([]Project, error) {
+	var list struct{ Projects []Project }
+	err := request(ctx, address, token, "GET", "/api/projects", nil, &list)
+	return list.Projects, err
+}
+
+// MakeHome makes that project, in an environment that nobody has opened yet.
+func MakeHome(ctx context.Context, address, token string) error {
+	list, err := Projects(ctx, address, token)
+	if err != nil || slices.ContainsFunc(list, func(p Project) bool { return p.ID == HomeProject }) {
 		return err
 	}
-	for _, p := range list.Projects {
-		if p.ID == project {
-			return nil
+	return MakeProject(ctx, address, token, HomeProject, "Work", "/home/node/work")
+}
+
+func MakeProject(ctx context.Context, address, token, id, title, folder string) error {
+	return changeProject(ctx, address, token, id, map[string]any{"type": "project.create", "title": title, "workspaceRoot": folder, "createWorkspaceRootIfMissing": true})
+}
+
+// ArchiveProject only marks it. Its chats and routines stay as they are.
+func ArchiveProject(ctx context.Context, address, token, id string, archived bool) error {
+	return changeProject(ctx, address, token, id, map[string]any{"type": "project.update", "archived": archived})
+}
+
+// DeleteProject leaves its folder.
+func DeleteProject(ctx context.Context, address, token, id string) error {
+	return changeProject(ctx, address, token, id, map[string]any{"type": "project.delete", "force": true})
+}
+
+func changeProject(ctx context.Context, address, token, id string, change map[string]any) error {
+	change["commandId"], change["projectId"] = rand.Text(), id
+	return request(ctx, address, token, "POST", "/api/projects/mutate", change, nil)
+}
+
+// Enable turns routines on or off. One that T3 Code does not take stays as it is: it was deleted, or its only time has passed.
+func Enable(ctx context.Context, address, token string, tasks []string, on bool) error {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return err
+	}
+	defer t.conn.CloseNow()
+	for _, id := range tasks {
+		err := t.call(ctx, "scheduledTasks.setEnabled", map[string]any{"id": id, "enabled": on}, nil)
+		var refused refusal
+		if err != nil && !errors.As(err, &refused) {
+			return err
 		}
 	}
-	return request(ctx, address, token, "POST", "/api/projects/mutate", map[string]any{"type": "project.create", "commandId": rand.Text(),
-		"projectId": project, "title": "Work", "workspaceRoot": "/home/node/work", "createWorkspaceRootIfMissing": true}, nil)
+	return nil
+}
+
+// StopAll ends what the chats of a project are doing, with the jobs they gave.
+func StopAll(ctx context.Context, address, token, project string) error {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return err
+	}
+	defer t.conn.CloseNow()
+	var shell struct {
+		Snapshot struct {
+			Threads []struct{ ID, ProjectID, Status string }
+		}
+	}
+	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
+		return err
+	}
+	for _, thread := range shell.Snapshot.Threads {
+		if thread.ProjectID == project && slices.Contains([]string{"preparing", "queued", "starting", "running", "waiting"}, thread.Status) {
+			err := t.command(ctx, map[string]any{"type": "thread.stop", "threadId": thread.ID})
+			var refused refusal // it ended a moment ago, or with the chat above it
+			if err != nil && !errors.As(err, &refused) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Pair gives a code with which one of T3 Code's own apps signs in, once.
@@ -691,7 +785,7 @@ func request(ctx context.Context, address, token, method, path string, body, int
 
 type Chat struct {
 	Thread struct {
-		ID                    string
+		ID, ProjectID         string
 		DeletedAt, ArchivedAt *string
 		ModelSelection        json.RawMessage
 	}

@@ -119,6 +119,13 @@ func (a *App) chatBots(w http.ResponseWriter, r *http.Request, account db.User) 
 			bots[id] = one.bot
 		}
 	}
+	asked, err := a.q.BotsAsked(ctx, account.ID) // those that got a job from another chat
+	if err != nil {
+		return err
+	}
+	for _, one := range asked {
+		bots[one.Chat] = one.Slug
+	}
 	return reply(w, map[string]any{"bots": bots, "all": all})
 }
 
@@ -200,7 +207,7 @@ func madeBy(chats map[string]chatWorked, all bool, file string, at time.Time) *m
 // visible is the chat that a person knows: a helper that a chat started by itself is part of that chat.
 func visible(byID map[string]chatWorked, one chatWorked) string {
 	for range len(byID) {
-		if one.parent == "" || strings.HasPrefix(one.parent, mainPrefix) {
+		if one.parent == "" || strings.HasPrefix(one.parent, mainPrefix) || strings.HasPrefix(one.parent, projectPrefix) {
 			break
 		}
 		above, ok := byID[one.parent]

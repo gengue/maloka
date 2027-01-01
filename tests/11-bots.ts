@@ -34,7 +34,7 @@ const inside = (command: string) => docker("exec", environment(id), "sh", "-c", 
 sql(`delete from bot_jobs where account_id = ${id}`);
 const { id: main } = (await bruno.api("main", "POST")).body;
 check("there is one main chat", main?.startsWith("main-") && (await bruno.api("main", "POST")).body.id === main, main);
-check("the assistant knows the bots", inside("cat /catalog/RULES.md").includes(`- ${porter.slug}: Knows Porter`) && ["opencode.json", "codex.toml", "claude-mcp.json"].every((f) => inside(`cat /catalog/${f}`).includes("http://platform:8090/bots")));
+check("the assistant knows the bots", inside("cat /catalog/RULES.md").includes(`- ${porter.slug} (@Porter): Knows Porter`) && ["opencode.json", "codex.toml", "claude-mcp.json"].every((f) => inside(`cat /catalog/${f}`).includes("http://platform:8090/bots")));
 const chat = t3For(bruno.cookie); await chat.online;
 const give = (request, more = {}) => `CALL execute ${JSON.stringify({ code: `return await tools.bots.ask_bots(${JSON.stringify({ jobs: [{ bot: porter.slug, request, ...more }] })})` })}`;
 const first = await chat.ask(give("open the gate"), main);

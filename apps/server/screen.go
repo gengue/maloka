@@ -76,6 +76,11 @@ func addScreen(opencode map[string]any, codex *string, claude map[string]any) {
 func withoutScreen(files map[string]string) error {
 	files["codex.toml"] = strings.ReplaceAll(strings.ReplaceAll(files["codex.toml"], codexScreen, ""), quoted(screenRules), "")
 	files["RULES.md"] = strings.ReplaceAll(files["RULES.md"], screenRules, "")
+	return withoutServer(files, "screen")
+}
+
+// withoutServer takes one of our tools out of what OpenCode and Claude Code read.
+func withoutServer(files map[string]string, server string) error {
 	for name, path := range map[string][]string{"opencode.json": {"mcp", "servers"}, "claude-mcp.json": {"mcpServers"}} {
 		var all map[string]any
 		if err := json.Unmarshal([]byte(files[name]), &all); err != nil {
@@ -85,7 +90,7 @@ func withoutScreen(files map[string]string) error {
 		for _, key := range path {
 			servers, _ = servers[key].(map[string]any)
 		}
-		delete(servers, "screen")
+		delete(servers, server)
 		files[name] = string(encode(all))
 	}
 	return nil

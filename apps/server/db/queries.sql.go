@@ -585,6 +585,21 @@ func (q *Queries) AddProgram(ctx context.Context, arg AddProgramParams) error {
 	return err
 }
 
+const addProjectRepos = `-- name: AddProjectRepos :exec
+insert into project_repos (account_id, project_id, url) select $1, $2, unnest($3::text[]) on conflict do nothing
+`
+
+type AddProjectReposParams struct {
+	AccountID int64    `json:"accountId"`
+	ProjectID string   `json:"projectId"`
+	Urls      []string `json:"urls"`
+}
+
+func (q *Queries) AddProjectRepos(ctx context.Context, arg AddProjectReposParams) error {
+	_, err := q.db.Exec(ctx, addProjectRepos, arg.AccountID, arg.ProjectID, arg.Urls)
+	return err
+}
+
 const addReading = `-- name: AddReading :exec
 insert into readings (listened_id, messages, usd) values ($1, $2, $3)
 `
@@ -871,6 +886,35 @@ func (q *Queries) AutomationCopies(ctx context.Context, userID int64) ([]Automat
 			&i.Shared,
 			&i.Newer,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const botsAsked = `-- name: BotsAsked :many
+select distinct on (j.chat) j.chat, i.slug from bot_jobs j join catalog_items i on i.id = j.item_id where j.account_id = $1 order by j.chat, j.id desc
+`
+
+type BotsAskedRow struct {
+	Chat string `json:"chat"`
+	Slug string `json:"slug"`
+}
+
+func (q *Queries) BotsAsked(ctx context.Context, accountID int64) ([]BotsAskedRow, error) {
+	rows, err := q.db.Query(ctx, botsAsked, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BotsAskedRow{}
+	for rows.Next() {
+		var i BotsAskedRow
+		if err := rows.Scan(&i.Chat, &i.Slug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2238,6 +2282,20 @@ func (q *Queries) DropOlder(ctx context.Context, arg DropOlderParams) error {
 	return err
 }
 
+const dropProjectRepos = `-- name: DropProjectRepos :exec
+delete from project_repos where account_id = $1 and project_id = $2
+`
+
+type DropProjectReposParams struct {
+	AccountID int64  `json:"accountId"`
+	ProjectID string `json:"projectId"`
+}
+
+func (q *Queries) DropProjectRepos(ctx context.Context, arg DropProjectReposParams) error {
+	_, err := q.db.Exec(ctx, dropProjectRepos, arg.AccountID, arg.ProjectID)
+	return err
+}
+
 const dropProposals = `-- name: DropProposals :exec
 delete from catalog_revisions where item_id = $1 and state = 'proposed'
 `
@@ -2806,6 +2864,20 @@ func (q *Queries) ForgetOldFiles(ctx context.Context, userID int64) error {
 	return err
 }
 
+const forgetProject = `-- name: ForgetProject :exec
+delete from projects where account_id = $1 and id = $2
+`
+
+type ForgetProjectParams struct {
+	AccountID int64  `json:"accountId"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) ForgetProject(ctx context.Context, arg ForgetProjectParams) error {
+	_, err := q.db.Exec(ctx, forgetProject, arg.AccountID, arg.ID)
+	return err
+}
+
 const forgetTeamFiles = `-- name: ForgetTeamFiles :exec
 delete from team_files t using (
   select id, ended_at, row_number() over (partition by group_id, path order by ended_at desc, id desc) as nth
@@ -2835,7 +2907,7 @@ func (q *Queries) ForgetUploads(ctx context.Context, arg ForgetUploadsParams) er
 }
 
 const forgetWork = `-- name: ForgetWork :exec
-with gone as (delete from uploads p where p.account_id = $1) delete from chat_work w where w.account_id = $1
+with gone as (delete from uploads u where u.account_id = $1), over as (delete from projects p where p.account_id = $1) delete from chat_work w where w.account_id = $1
 `
 
 func (q *Queries) ForgetWork(ctx context.Context, accountID int64) error {
@@ -5131,6 +5203,72 @@ func (q *Queries) ProgramsOf(ctx context.Context, accountID int64) ([]Program, e
 	return items, nil
 }
 
+const project = `-- name: Project :one
+select coalesce(p.goal, '')::text as goal, coalesce(p.paused, '{}')::text[] as paused,
+  coalesce((select array_agg(r.url order by r.url) from project_repos r where r.account_id = p.account_id and r.project_id = p.id), '{}')::text[] as repos
+from (select 1) one left join projects p on p.account_id = $1 and p.id = $2
+`
+
+type ProjectParams struct {
+	AccountID int64  `json:"accountId"`
+	ID        string `json:"id"`
+}
+
+type ProjectRow struct {
+	Goal   string   `json:"goal"`
+	Paused []string `json:"paused"`
+	Repos  []string `json:"repos"`
+}
+
+// T3 Code may have one that we know nothing of yet.
+func (q *Queries) Project(ctx context.Context, arg ProjectParams) (ProjectRow, error) {
+	row := q.db.QueryRow(ctx, project, arg.AccountID, arg.ID)
+	var i ProjectRow
+	err := row.Scan(&i.Goal, &i.Paused, &i.Repos)
+	return i, err
+}
+
+const projects = `-- name: Projects :many
+select p.account_id, p.id, p.goal, p.archived, p.paused, coalesce((select array_agg(r.url order by r.url) from project_repos r where r.account_id = p.account_id and r.project_id = p.id), '{}')::text[] as repos
+from projects p where p.account_id = $1
+`
+
+type ProjectsRow struct {
+	AccountID int64    `json:"accountId"`
+	ID        string   `json:"id"`
+	Goal      string   `json:"goal"`
+	Archived  bool     `json:"archived"`
+	Paused    []string `json:"paused"`
+	Repos     []string `json:"repos"`
+}
+
+func (q *Queries) Projects(ctx context.Context, accountID int64) ([]ProjectsRow, error) {
+	rows, err := q.db.Query(ctx, projects, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ProjectsRow{}
+	for rows.Next() {
+		var i ProjectsRow
+		if err := rows.Scan(
+			&i.AccountID,
+			&i.ID,
+			&i.Goal,
+			&i.Archived,
+			&i.Paused,
+			&i.Repos,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const proposals = `-- name: Proposals :many
 select r.id, r.item_id, r.title, r.description, r.body, r.files, r.attached, r.needs, r.schedule, r.settings, r.author_id, r.state, r.note, coalesce(r.base, 0) as base, i.group_id, i.kind, i.slug, i.private as opens, i.verified, i.icon, u.name as author
 from catalog_revisions r join catalog_items i on i.id = r.item_id join users u on u.id = r.author_id
@@ -5610,6 +5748,41 @@ func (q *Queries) RenameGroup(ctx context.Context, arg RenameGroupParams) error 
 	return err
 }
 
+const reposFor = `-- name: ReposFor :many
+select r.url, r.decisions, g.name as team from team_repos r join groups g on g.id = r.group_id join group_members m on m.group_id = g.id
+where m.user_id = $1
+union all
+select r.url, false, '' from project_repos r join projects p on p.account_id = r.account_id and p.id = r.project_id
+where r.account_id = $1 and not p.archived
+order by team desc, url
+`
+
+type ReposForRow struct {
+	Url       string `json:"url"`
+	Decisions bool   `json:"decisions"`
+	Team      string `json:"team"`
+}
+
+func (q *Queries) ReposFor(ctx context.Context, userID int64) ([]ReposForRow, error) {
+	rows, err := q.db.Query(ctx, reposFor, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReposForRow{}
+	for rows.Next() {
+		var i ReposForRow
+		if err := rows.Scan(&i.Url, &i.Decisions, &i.Team); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revision = `-- name: Revision :one
 select id, item_id, description, body, author_id, state, created_at, title, files, needs, schedule, note, settings, attached, base from catalog_revisions where id = $1
 `
@@ -5711,6 +5884,21 @@ type SaveCompanyFileParams struct {
 
 func (q *Queries) SaveCompanyFile(ctx context.Context, arg SaveCompanyFileParams) error {
 	_, err := q.db.Exec(ctx, saveCompanyFile, arg.Path, arg.Content, arg.Size)
+	return err
+}
+
+const saveProject = `-- name: SaveProject :exec
+insert into projects (account_id, id, goal) values ($1, $2, $3) on conflict (account_id, id) do update set goal = excluded.goal
+`
+
+type SaveProjectParams struct {
+	AccountID int64  `json:"accountId"`
+	ID        string `json:"id"`
+	Goal      string `json:"goal"`
+}
+
+func (q *Queries) SaveProject(ctx context.Context, arg SaveProjectParams) error {
+	_, err := q.db.Exec(ctx, saveProject, arg.AccountID, arg.ID, arg.Goal)
 	return err
 }
 
@@ -5860,6 +6048,28 @@ type SetAppsParams struct {
 
 func (q *Queries) SetApps(ctx context.Context, arg SetAppsParams) error {
 	_, err := q.db.Exec(ctx, setApps, arg.UserID, arg.Apps)
+	return err
+}
+
+const setArchived = `-- name: SetArchived :exec
+insert into projects (account_id, id, archived, paused) values ($1, $2, $3, $4)
+on conflict (account_id, id) do update set archived = excluded.archived, paused = excluded.paused
+`
+
+type SetArchivedParams struct {
+	AccountID int64    `json:"accountId"`
+	ID        string   `json:"id"`
+	Archived  bool     `json:"archived"`
+	Paused    []string `json:"paused"`
+}
+
+func (q *Queries) SetArchived(ctx context.Context, arg SetArchivedParams) error {
+	_, err := q.db.Exec(ctx, setArchived,
+		arg.AccountID,
+		arg.ID,
+		arg.Archived,
+		arg.Paused,
+	)
 	return err
 }
 
@@ -7071,45 +7281,6 @@ func (q *Queries) TeamRepos(ctx context.Context, groupID int64) ([]TeamRepo, err
 			&i.GroupID,
 			&i.Url,
 			&i.Decisions,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const teamReposFor = `-- name: TeamReposFor :many
-select r.id, r.group_id, r.url, r.decisions, g.name as team from team_repos r join groups g on g.id = r.group_id join group_members m on m.group_id = g.id
-where m.user_id = $1 order by r.id
-`
-
-type TeamReposForRow struct {
-	ID        int64  `json:"id"`
-	GroupID   int64  `json:"groupId"`
-	Url       string `json:"url"`
-	Decisions bool   `json:"decisions"`
-	Team      string `json:"team"`
-}
-
-func (q *Queries) TeamReposFor(ctx context.Context, userID int64) ([]TeamReposForRow, error) {
-	rows, err := q.db.Query(ctx, teamReposFor, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TeamReposForRow{}
-	for rows.Next() {
-		var i TeamReposForRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.GroupID,
-			&i.Url,
-			&i.Decisions,
-			&i.Team,
 		); err != nil {
 			return nil, err
 		}
