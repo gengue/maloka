@@ -108,7 +108,7 @@ export function PlaceHelp({
   );
 }
 
-/** Beside the title of an open chat. Projects are always in the cloud, so there it says nothing. */
+/** Beside the title of an open chat. A project in the cloud says nothing about it. */
 export function PlaceSign({
   environment,
   projectId,
@@ -116,9 +116,9 @@ export function PlaceSign({
   environment: EnvironmentId;
   projectId: string | undefined;
 }) {
-  const { name, icon: Icon } = usePlace(environment);
+  const { name, icon: Icon, cloud } = usePlace(environment);
   const project = useProjectOf(projectId ? { environmentId: environment, projectId } : null);
-  if (project) return null;
+  if (project && cloud) return null;
   return (
     <PlaceHelp
       environment={environment}
@@ -303,7 +303,7 @@ export function ChoosePlace({
 }
 
 /** The computers to show: those that can be used, on or not, and those that only miss a newer app. Each once, though signed in twice. */
-function listed({ offered, list }: Computers): Computer[] {
+export function listed({ offered, list }: Computers): Computer[] {
   if (!offered) return [];
   const used = list.filter((one) => one.remote || !one.ready);
   const here = list.find((one) => one.this);
@@ -316,7 +316,7 @@ function listed({ offered, list }: Computers): Computer[] {
 }
 
 /** One place to choose. What is beside its name says whether it is on. */
-function Place({
+export function Place({
   value,
   icon: Icon,
   name,

@@ -2846,6 +2846,20 @@ func (q *Queries) ForgetChannelMessages(ctx context.Context) error {
 	return err
 }
 
+const forgetComputerProject = `-- name: ForgetComputerProject :exec
+delete from projects where account_id = $1 and id = $2 and environment <> ''
+`
+
+type ForgetComputerProjectParams struct {
+	AccountID int64  `json:"accountId"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) ForgetComputerProject(ctx context.Context, arg ForgetComputerProjectParams) error {
+	_, err := q.db.Exec(ctx, forgetComputerProject, arg.AccountID, arg.ID)
+	return err
+}
+
 const forgetNotes = `-- name: ForgetNotes :exec
 delete from notes where ended_at < now() - interval '30 days'
 `
@@ -2948,6 +2962,40 @@ func (q *Queries) GiveServerCode(ctx context.Context, arg GiveServerCodeParams) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const goalsOnComputer = `-- name: GoalsOnComputer :many
+select folder, goal from projects where account_id = $1 and environment = $2 and environment <> '' and goal <> '' order by folder
+`
+
+type GoalsOnComputerParams struct {
+	AccountID   int64  `json:"accountId"`
+	Environment string `json:"environment"`
+}
+
+type GoalsOnComputerRow struct {
+	Folder string `json:"folder"`
+	Goal   string `json:"goal"`
+}
+
+func (q *Queries) GoalsOnComputer(ctx context.Context, arg GoalsOnComputerParams) ([]GoalsOnComputerRow, error) {
+	rows, err := q.db.Query(ctx, goalsOnComputer, arg.AccountID, arg.Environment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GoalsOnComputerRow{}
+	for rows.Next() {
+		var i GoalsOnComputerRow
+		if err := rows.Scan(&i.Folder, &i.Goal); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const googleChannel = `-- name: GoogleChannel :one
@@ -5229,17 +5277,19 @@ func (q *Queries) Project(ctx context.Context, arg ProjectParams) (ProjectRow, e
 }
 
 const projects = `-- name: Projects :many
-select p.account_id, p.id, p.goal, p.archived, p.paused, coalesce((select array_agg(r.url order by r.url) from project_repos r where r.account_id = p.account_id and r.project_id = p.id), '{}')::text[] as repos
+select p.account_id, p.id, p.goal, p.archived, p.paused, p.environment, p.folder, coalesce((select array_agg(r.url order by r.url) from project_repos r where r.account_id = p.account_id and r.project_id = p.id), '{}')::text[] as repos
 from projects p where p.account_id = $1
 `
 
 type ProjectsRow struct {
-	AccountID int64    `json:"accountId"`
-	ID        string   `json:"id"`
-	Goal      string   `json:"goal"`
-	Archived  bool     `json:"archived"`
-	Paused    []string `json:"paused"`
-	Repos     []string `json:"repos"`
+	AccountID   int64    `json:"accountId"`
+	ID          string   `json:"id"`
+	Goal        string   `json:"goal"`
+	Archived    bool     `json:"archived"`
+	Paused      []string `json:"paused"`
+	Environment string   `json:"environment"`
+	Folder      string   `json:"folder"`
+	Repos       []string `json:"repos"`
 }
 
 func (q *Queries) Projects(ctx context.Context, accountID int64) ([]ProjectsRow, error) {
@@ -5257,6 +5307,8 @@ func (q *Queries) Projects(ctx context.Context, accountID int64) ([]ProjectsRow,
 			&i.Goal,
 			&i.Archived,
 			&i.Paused,
+			&i.Environment,
+			&i.Folder,
 			&i.Repos,
 		); err != nil {
 			return nil, err
@@ -5885,6 +5937,34 @@ type SaveCompanyFileParams struct {
 func (q *Queries) SaveCompanyFile(ctx context.Context, arg SaveCompanyFileParams) error {
 	_, err := q.db.Exec(ctx, saveCompanyFile, arg.Path, arg.Content, arg.Size)
 	return err
+}
+
+const saveComputerProject = `-- name: SaveComputerProject :execrows
+insert into projects (account_id, id, goal, environment, folder) values ($1, $2, $3, $4, $5)
+on conflict (account_id, id) do update set goal = excluded.goal, folder = excluded.folder where projects.environment = excluded.environment
+`
+
+type SaveComputerProjectParams struct {
+	AccountID   int64  `json:"accountId"`
+	ID          string `json:"id"`
+	Goal        string `json:"goal"`
+	Environment string `json:"environment"`
+	Folder      string `json:"folder"`
+}
+
+// One in the cloud stays there.
+func (q *Queries) SaveComputerProject(ctx context.Context, arg SaveComputerProjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveComputerProject,
+		arg.AccountID,
+		arg.ID,
+		arg.Goal,
+		arg.Environment,
+		arg.Folder,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveProject = `-- name: SaveProject :exec

@@ -56,6 +56,7 @@ function useJobs(chat: ScopedThreadRef | null) {
     of = project.id;
     isJob = (one) =>
       one.projectId === project.id &&
+      one.environmentId === project.environmentId &&
       !isMainOf(one) &&
       (isListedThreadLineage(one.lineage) || askedByLead(one));
   } else if (isMain(thread.id)) {
@@ -98,7 +99,7 @@ export function JobsButtons({ chat }: { chat: ScopedThreadRef }) {
             size="icon-sm"
             variant="ghost"
             aria-label="About this project"
-            onClick={() => askProject({ kind: "about", project: project.id })}
+            onClick={() => askProject({ kind: "about", project })}
           >
             <SettingsIcon />
           </Button>
@@ -132,7 +133,7 @@ export function Jobs({ chat }: { chat: ScopedThreadRef | null }) {
           <button
             type="button"
             className="company-foot"
-            onClick={() => void start(undefined, project.id).catch(failed)}
+            onClick={() => void start(undefined, project).catch(failed)}
           >
             <PlusIcon className="mx-1 size-4" /> New chat
           </button>

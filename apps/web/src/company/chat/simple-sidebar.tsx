@@ -20,6 +20,7 @@ import {
   PlusIcon,
   SearchIcon,
   XIcon,
+  LaptopIcon,
 } from "lucide-react";
 import { useMessages } from "gt-react";
 import {
@@ -78,7 +79,7 @@ import {
   useMyBots,
 } from "./main-chat";
 import { asksFor } from "./inbox";
-import { useMyProjects, useOpenProject } from "./my-projects";
+import { useComputerOf, useMyProjects, useOpenProject } from "./my-projects";
 import { useNewChat } from "./new-chat";
 import { askProject, ProjectMark } from "./projects";
 import { usePlace } from "./place";
@@ -277,9 +278,11 @@ function Projects({
   }
   const row = (project: EnvironmentProject) => (
     <Project
-      key={project.id}
+      key={`${project.environmentId}:${project.id}`}
       project={project}
-      chats={chats.filter(({ projectId }) => projectId === project.id)}
+      chats={chats.filter(
+        (one) => one.projectId === project.id && one.environmentId === project.environmentId,
+      )}
       pathname={pathname}
     />
   );
@@ -338,18 +341,21 @@ function Project({
   const waiting = chats.filter((thread) => asksFor(thread) && !effectiveSnoozed(thread, { now }));
   const isOpen = chats.some(({ id }) => pathname.endsWith(`/${id}`));
   const isNews = chats.some((thread) => resolveThreadStatusPill({ thread }));
-  const [first] = waiting;
+  const computer = useComputerOf(project);
+  // Nobody can answer on a computer that is off.
+  const first = computer?.off ? undefined : waiting[0];
   let state: ReactNode = null;
   if (!first && chats.some(atWork)) {
     state = <Spinner aria-label="Working" className="size-3.5" />;
   } else if (!first && isNews && !isOpen) {
     state = <span role="img" aria-label="Finished" className="size-2 rounded-full bg-success" />;
   }
+  if (computer?.off) state = <span className="text-sidebar-muted-foreground text-xs">Offline</span>;
   return (
     <SidebarMenuItem className="group/project relative">
       <SidebarMenuButton
         data-goes
-        className={cn("h-9 gap-2.5", project.archivedAt && "opacity-60")}
+        className={cn("h-9 gap-2.5", (project.archivedAt || computer?.off) && "opacity-60")}
         isActive={isOpen}
         onClick={() => open(project)}
       >
@@ -359,6 +365,13 @@ function Project({
         >
           {project.title}
         </span>
+        {computer ? (
+          <LaptopIcon
+            role="img"
+            aria-label={`On ${computer.name}${computer.off ? `. ${computer.off}` : ""}`}
+            className="size-3.5 shrink-0 text-sidebar-muted-foreground"
+          />
+        ) : null}
         <span className={cn("flex min-w-6 items-center justify-center", first && "invisible")}>
           {state}
         </span>
@@ -381,14 +394,14 @@ function Project({
           </button>
         </Hint>
       ) : null}
-      {project.archivedAt || me.space?.role === "viewer" ? null : (
+      {project.archivedAt || computer?.off || me.space?.role === "viewer" ? null : (
         <Hint text="New chat">
           <button
             type="button"
             data-goes
             aria-label={`New chat in ${project.title}`}
             className={cn(ROW_BUTTON, "right-8 group-hover/project:opacity-100")}
-            onClick={() => void chat(undefined, project.id).catch(failed)}
+            onClick={() => void chat(undefined, project).catch(failed)}
           >
             <PlusIcon className="size-4" />
           </button>

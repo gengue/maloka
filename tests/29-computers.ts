@@ -55,12 +55,14 @@ async function start({ pass, files, settings, remote }: { pass: string; files: R
     child.stdin.end(JSON.stringify({ mode: "desktop", noBrowser: true, port: PORT, t3Home: "/home/node/.t3", host: "0.0.0.0", desktopBootstrapToken: TOKEN, tailscaleServeEnabled: false, tailscaleServePort: 443 }) + "\n");
   }
   if (!(await wait(() => fetch(`${local}.well-known/t3/environment`).then((r) => r.ok, () => false)))) throw new Error("T3 Code did not start");
+  const known = { id: "this-computer", label: "This computer", runningDistro: null, httpBaseUrl: local, wsBaseUrl: local.replace("http", "ws"), bootstrapToken: TOKEN };
+  if (own) return known; // asked again, it only renews the files
   const first = await exchange(TOKEN);
   await mutate(first, "projects/mutate", { type: "project.create", commandId: crypto.randomUUID(), projectId: "work", title: "Maloka", workspaceRoot: "/home/node/Maloka" });
   own = await exchange((await mutate(first, "auth/pairing-token", { scopes: [...scopes, "access:write"] })).credential); // the page trades the token again, which ends the first
   hasStarted();
   if (remote) await serve(true);
-  return { id: "this-computer", label: "This computer", runningDistro: null, httpBaseUrl: local, wsBaseUrl: local.replace("http", "ws"), bootstrapToken: TOKEN };
+  return known;
 }
 let own: string | undefined;
 let hasStarted = () => {};
@@ -159,6 +161,87 @@ try {
   await here.getByText("MacBook Air").first().waitFor();
   await shot(here, "computers-settings", { fullPage: true });
 
+  // ---- A project in a folder that is there already, with a repository. Nothing in it changes ----
+  const inThere = (cmd: string) => docker("exec", "-u", "node", laptop, "sh", "-c", cmd);
+  inThere(`mkdir -p code/shop/src && cd code/shop && git init -q && printf '# Shop\\n' > README.md && echo draft > src/notes.txt && ln -s README.md link && git add . && git -c user.name=a -c user.email=a@example.test commit -qm first && echo more >> src/notes.txt`);
+  // T3 Code keeps its own points to go back to in .git, as for any chat. The person's branch, index and files are theirs.
+  const look = () => inThere("cd code/shop && find . -path ./.git -prune -o -printf '%p %y %m %s %T@ %l\\n' | sort && find . -path ./.git -prune -o -type f -exec sha256sum {} + | sort && git status --porcelain && git rev-parse HEAD && git branch -a");
+  const before = look();
+  await app.goto(APP);
+  const side = app.locator("[data-app-sidebar]");
+  await side.getByRole("button", { name: "New project" }).click();
+  const making = app.getByRole("dialog", { name: "New project" });
+  await making.getByRole("button", { name: "Where: Cloud" }).click();
+  await app.getByRole("menuitemradio", { name: /MacBook Air/ }).click();
+  const choosing = app.getByRole("dialog", { name: "Folder on MacBook Air" });
+  check("without choosing, it gets a new folder", await making.getByRole("button", { name: "Folder: New folder" }).click().then(() => true));
+  for (const name of ["code", "shop"]) await choosing.getByRole("button", { name, exact: true }).click();
+  await choosing.getByText("/home/node/code/shop").waitFor();
+  await shot(app, "computers-project-folder");
+  await choosing.getByRole("button", { name: "Use this folder" }).click();
+  check("it is called like its folder", (await making.getByLabel("Name").inputValue()) === "shop");
+  check("and asks for no repositories", (await making.getByText("Repositories").count()) === 0);
+  await making.getByLabel("Goal").fill("Sell the first boat");
+  await shot(app, "computers-project-new");
+  await making.getByRole("button", { name: "Create" }).click();
+  await app.locator("[contenteditable=true]", { hasText: "Sell the first boat" }).waitFor();
+  check("nothing starts in a folder of the person until they send it", (await app.getByText("ECHO Sell").count()) === 0);
+  await app.locator("button:enabled[aria-label='Submit message']").waitFor();
+  await app.locator("[contenteditable=true]").first().click();
+  await app.keyboard.press("Enter");
+  check("its main chat works on the goal, there", await app.getByText("ECHO Sell the first boat").waitFor().then(() => true));
+  const shopRow = side.getByRole("button", { name: /shop/ }).first();
+  check("the sidebar says on which computer it is", await shopRow.getByRole("img", { name: "On MacBook Air" }).waitFor().then(() => true));
+  check("and the chat too", await app.getByRole("button", { name: "Works in: MacBook Air" }).waitFor().then(() => true));
+  const rulesThere = () => fs.readFileSync(path.join(home, "catalog/RULES.md"), "utf8");
+  check("its other chats get the goal with the rules", await wait(() => rulesThere().includes("## In /home/node/code/shop\n\nSell the first boat"), 10), rulesThere().slice(-300));
+  await shot(app, "computers-project");
+  await side.getByRole("button", { name: "New chat in shop" }).click({ force: true });
+  await app.locator("[contenteditable=true]").first().click();
+  await app.keyboard.type("look at the notes");
+  await app.keyboard.press("Enter");
+  check("a new chat in it works in its folder", await app.getByText("ECHO look at the notes").waitFor().then(() => true));
+  await app.getByRole("button", { name: "About this project" }).click();
+  const about = app.getByRole("dialog", { name: "About this project" });
+  await about.getByText("/home/node/code/shop").waitFor();
+  await shot(app, "computers-project-about");
+  await about.getByLabel("Name").fill("Boat shop");
+  await about.getByLabel("Goal").fill("Sell ten boats");
+  await about.getByRole("button", { name: "Save" }).click();
+  await side.getByRole("button", { name: /Boat shop/ }).first().waitFor();
+  check("a changed goal arrives", await wait(() => rulesThere().includes("Sell ten boats") && !rulesThere().includes("first boat"), 10));
+  await side.getByRole("button", { name: "New project" }).click();
+  await making.getByRole("button", { name: "Where: Cloud" }).click();
+  await app.getByRole("menuitemradio", { name: /MacBook Air/ }).click();
+  await making.getByRole("button", { name: "Folder: New folder" }).click();
+  for (const name of ["code", "shop"]) await choosing.getByRole("button", { name, exact: true }).click();
+  check("a folder has one project", await choosing.getByText("Boat shop is in this folder").waitFor().then(() => choosing.getByRole("button", { name: "Use this folder" }).isDisabled()));
+  await choosing.getByRole("button", { name: "Cancel" }).click();
+  inThere("mkdir -p 'Maloka/Boat trips' && echo mine > 'Maloka/Boat trips/a.txt' && touch 'Maloka/Boat trips (2)'");
+  await making.getByLabel("Name").fill("Boat: trips");
+  await making.getByLabel("Goal").fill("Plan the trips");
+  await making.getByRole("button", { name: "Create" }).click();
+  await side.getByRole("button", { name: /Boat: trips/ }).first().waitFor();
+  check("in a new folder it starts by itself", await app.getByText("ECHO Plan the trips").waitFor().then(() => true));
+  check("a new folder is next to one with the same name, which stays", inThere("ls -d Maloka/Boat*; cat 'Maloka/Boat trips/a.txt'; ls -A 'Maloka/Boat trips (3)'").trim() === "Maloka/Boat trips\nMaloka/Boat trips (2)\nMaloka/Boat trips (3)\nmine");
+  const archive = async () => {
+    await side.getByRole("button", { name: /Boat shop/ }).first().click();
+    await app.getByRole("button", { name: "About this project" }).click();
+    await about.getByRole("button", { name: "Archive project" }).click();
+    await app.getByText("Nothing in its folder changes").waitFor();
+    await shot(app, "computers-project-archive");
+    await app.getByRole("button", { name: "Archive", exact: true }).click();
+  };
+  await archive();
+  await side.getByRole("button", { name: "1 archived" }).click();
+  await side.getByRole("button", { name: /Boat shop/ }).first().click();
+  await app.getByRole("button", { name: "Restore" }).click();
+  check("it is archived and comes back", await app.getByRole("button", { name: "Restore" }).waitFor({ state: "detached" }).then(() => side.getByRole("button", { name: /archived/ }).count()).then((n) => n === 0));
+  const after = look();
+  check("the folder is exactly as it was", after === before, { before, after });
+  await here.goto(APP);
+  check("a browser elsewhere has it too", await here.locator("[data-app-sidebar]").getByRole("button", { name: /Boat shop/ }).first().waitFor().then(() => true));
+
   // ---- Signing in again gives another address, and the page finds it ----
   const [computer] = (await ana.api("computers")).body.list.filter((one: any) => one.name === "MacBook Air");
   const again = await login("ana@example.test");
@@ -181,6 +264,13 @@ try {
   await places.getByRole("button", { name: /^Works in: / }).click();
   check("off, it is there but cannot be chosen", await here.getByRole("menuitemradio", { name: /MacBook Air.*Offline/ }).waitFor().then(async () => here.getByRole("menuitemradio", { name: /MacBook Air/ }).isDisabled()));
   await shot(here, "computers-offline");
+  await here.keyboard.press("Escape");
+  const offRow = here.locator("[data-app-sidebar]").getByRole("button", { name: /Boat shop/ }).first();
+  check("a project on it says so", await offRow.getByText("Offline").waitFor().then(() => true));
+  await offRow.click();
+  await here.getByRole("button", { name: "About this project" }).click();
+  check("and cannot be changed meanwhile", await here.getByRole("dialog", { name: "About this project" }).getByLabel("Goal").isDisabled());
+  await shot(here, "computers-project-offline");
   await here.keyboard.press("Escape");
   await serve(true);
   check("it comes back", await wait(async () => (await again.api("computers")).body.list.at(-1).online));

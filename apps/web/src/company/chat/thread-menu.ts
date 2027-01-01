@@ -7,6 +7,8 @@ import { readPrimaryEnvironmentId } from "../../state/environments";
 import { editBot, improveBot, makeSkill } from "../catalog/make-skill";
 import { isSimple, me } from "../shared/me";
 import { botOf } from "./chat-face";
+import { isThisComputer } from "./computer";
+import { isComputer, useComputers } from "./computers";
 import { isLead, isMain, mayEdit } from "./main-chat";
 import { isMainOf } from "./my-projects";
 import { ofCompany } from "./plain";
@@ -78,10 +80,12 @@ export function forMode<T extends string>(
   return [...known.slice(0, at), ...move, ...ours, ...known.slice(at)];
 }
 
-/** Projects are in the company's cloud. */
 const mayMove = (thread: EnvironmentThreadShell) =>
   me.space?.role !== "viewer" &&
-  thread.environmentId === readPrimaryEnvironmentId() &&
+  // On a server that the person added there are none.
+  (thread.environmentId === readPrimaryEnvironmentId() ||
+    isThisComputer(thread.environmentId) ||
+    isComputer(useComputers.getState(), thread.environmentId)) &&
   isListedThreadLineage(thread.lineage) &&
   !isLead(thread.id);
 

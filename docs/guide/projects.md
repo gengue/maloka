@@ -18,6 +18,19 @@ Three things are easy to tell apart:
 
 Its main chat opens, and the assistant starts with the goal.
 
+## In a folder of your computer
+
+A project can also be on [a computer of yours](devices.md#your-other-computers), for example in a folder that already has a repository.
+
+1. In **New project**, select **Cloud** and then the computer.
+2. It gets a new folder in `Maloka`, in your home folder there. To use one that you have, select **New folder**, open the one you want and select **Use this folder**. There, the goal waits in the message box and nothing starts until you send it.
+
+The laptop sign next to its name in the sidebar says that it is there. It works while that computer is on, with your company's app open. Otherwise it says **Offline**: you can read its chats, but not go on.
+
+Making, changing, archiving or restoring the project never changes the files in your folder. Only the assistant does, when you ask for work.
+
+Some things are only for projects in the cloud: **Repositories**, **Starts by itself**, bots that work in chats of their own, and teams. Each folder can have one project. If you use your own subscription there, a chat does not know the goal: write it in its first message.
+
 ## Work in it
 
 ![A project with its main chat: one of its chats waits for an answer and another is working](../images/project.webp)
@@ -48,4 +61,4 @@ Select the gear and then **Archive project**. Its chats leave the sidebar, what 
 
 To read it again, select **archived** under your projects. **Restore** brings everything back, and the automations that were on go on.
 
-Projects are in the company's cloud. Chats on [your own devices](devices.md) cannot be in one.
+A chat can only move to a project in the same place: the cloud, or that computer.

@@ -12,6 +12,7 @@ import {
   FolderIcon,
   FolderMinusIcon,
   GitBranchIcon,
+  LaptopIcon,
   PauseIcon,
   PlusIcon,
   TriangleAlertIcon,
@@ -48,7 +49,15 @@ import { api, type ProjectMore, type Repo } from "../shared/api";
 import { describe } from "../shared/format";
 import { me } from "../shared/me";
 import { differs, failed, FormDialog, Hint, Labeled, useApi } from "../shared/parts";
-import { useMyProjects, useOpenProject, useProjectOf } from "./my-projects";
+import {
+  ChooseWhere,
+  lastOf,
+  saveGoal,
+  useArchiveThere,
+  useMakeThere,
+  type Where,
+} from "./computer-projects";
+import { useComputerOf, useMyProjects, useOpenProject, useProjectOf } from "./my-projects";
 import { CONNECT_AI, useOwnModel } from "./own-model";
 
 /** The icon that was chosen, or the first letters on a color. */
@@ -73,9 +82,11 @@ export const ProjectMark = ({
 type Asked =
   | { kind: "new"; chat?: EnvironmentThreadShell }
   | { kind: "move"; chat: EnvironmentThreadShell }
-  | { kind: "about" | "archive"; project: string };
+  | { kind: "about" | "archive"; project: EnvironmentProject };
 const useAsked = create<{ asked: Asked | null }>(() => ({ asked: null }));
 export const askProject = (asked: Asked | null) => useAsked.setState({ asked });
+const isSame = (a: EnvironmentProject, b: EnvironmentProject) =>
+  a.id === b.id && a.environmentId === b.environmentId;
 const close = () => askProject(null);
 
 /** What the sidebar, an open chat and the menu of a chat ask for. */
@@ -86,7 +97,8 @@ export function ProjectDialogs() {
   if (asked === null || environmentId === null) return null;
   if (asked.kind === "new") return <New chat={asked.chat} environmentId={environmentId} />;
   if (asked.kind === "move") return <Move chat={asked.chat} />;
-  const project = projects.find(({ id }) => id === asked.project);
+  // As it is now. The same id can be on two computers.
+  const project = projects.find((one) => isSame(one, asked.project));
   if (!project) return null;
   return asked.kind === "about" ? <About project={project} /> : <Archive project={project} />;
 }
@@ -108,22 +120,33 @@ function New({
 }) {
   const [first] = useState<Fields>({ name: "", icon: null, goal: "", repos: [] });
   const [value, setValue] = useState(first);
-  const model = useOwnModel(environmentId);
+  const [where, setWhere] = useState<Where>(null);
+  const [newId] = useState(() => `project-${crypto.randomUUID()}`);
+  const makeThere = useMakeThere(where?.environmentId ?? environmentId);
+  const model = useOwnModel(where?.environmentId ?? environmentId);
   const navigate = useNavigate();
   const update = useAtomCommand(projectEnvironment.update, { reportFailure: false });
   const move = useMove();
   const make = async () => {
+    const { name, icon, goal, repos } = value;
+    if (where) {
+      if (model === null) throw new Error("That computer has no AI yet.");
+      await makeThere(newId, { folder: where.folder, name: name.trim(), goal }, model);
+      return finish(where.environmentId, newId, icon);
+    }
     if (!me.ai && model === null) {
       close();
       return navigate(CONNECT_AI);
     }
-    const { name, icon, goal, repos } = value;
     const { id } = await api<{ id: string }>("projects", "POST", {
       name,
       goal,
       repos: repos.map(({ url }) => url),
       ...(me.ai ? {} : { model }),
     });
+    await finish(environmentId, id, icon);
+  };
+  const finish = async (environmentId: EnvironmentId, id: string, icon: Fields["icon"]) => {
     close();
     if (icon) {
       const input = { projectId: ProjectId.make(id), projectIcon: icon };
@@ -144,7 +167,19 @@ function New({
       onSubmit={make}
       onClose={close}
     >
-      <ProjectFields value={value} onChange={setValue} />
+      <ProjectFields value={value} onChange={setValue} hasRepos={where === null}>
+        {/* A chat stays where it works. */}
+        {chat ? null : (
+          <ChooseWhere
+            where={where}
+            onChange={(next) => {
+              setWhere(next);
+              if (next?.folder && !value.name.trim())
+                setValue({ ...value, name: lastOf(next.folder).slice(0, 80) });
+            }}
+          />
+        )}
+      </ProjectFields>
     </FormDialog>
   );
 }
@@ -158,6 +193,7 @@ function About({ project }: { project: EnvironmentProject }) {
 
 function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMore }) {
   const { environmentId } = project;
+  const computer = useComputerOf(project);
   const [first] = useState<Fields>({
     name: project.title,
     icon: project.projectIcon?.kind ? (project.projectIcon as ProjectIconOverride) : null,
@@ -173,7 +209,11 @@ function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMor
     // Only what changed: someone else in the team can have changed the rest meanwhile.
     const goal = value.goal === first.goal ? undefined : value.goal;
     const repos = differs(value.repos, first.repos) ? value.repos.map(({ url }) => url) : undefined;
-    if (goal !== undefined || repos) await api(`projects/${project.id}`, "PATCH", { goal, repos });
+    if (computer) {
+      if (goal !== undefined)
+        await saveGoal({ id: project.id, environmentId, folder: project.workspaceRoot }, goal);
+    } else if (goal !== undefined || repos)
+      await api(`projects/${project.id}`, "PATCH", { goal, repos });
     if (title !== first.name || differs({ icon: value.icon }, { icon: first.icon })) {
       const input = { projectId: project.id, title, projectIcon: value.icon };
       const changed = await updateProject({ environmentId, input });
@@ -184,7 +224,7 @@ function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMor
       await updateChat({ environmentId, input: { threadId: ThreadId.make(project.id), title } });
     close();
   };
-  const readOnly = me.space?.role === "viewer";
+  const readOnly = me.space?.role === "viewer" || Boolean(computer?.off);
   return (
     <FormDialog
       title="About this project"
@@ -196,11 +236,25 @@ function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMor
     >
       <div className="flex flex-col gap-5">
         <fieldset disabled={readOnly} className="contents">
-          <ProjectFields value={value} onChange={setValue} />
+          <ProjectFields value={value} onChange={setValue} hasRepos={computer === null} />
         </fieldset>
-        <Part name="Starts by itself">
-          <Tasks project={project} readOnly={readOnly} />
-        </Part>
+        {computer ? (
+          <Part name="Where">
+            <span className="company-chip">
+              <LaptopIcon className="size-3.5" />
+              {computer.name}
+              {computer.off ? <span className="text-warning">{computer.off}</span> : null}
+            </span>
+            <span className="company-chip max-w-full">
+              <FolderIcon className="size-3.5 shrink-0" />
+              <span className="truncate">{project.workspaceRoot}</span>
+            </span>
+          </Part>
+        ) : (
+          <Part name="Starts by itself">
+            <Tasks project={project} readOnly={readOnly} />
+          </Part>
+        )}
         <Part name="People">
           {me.space ? (
             <Link to="/team" className="company-chip" onClick={close}>
@@ -216,7 +270,7 @@ function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMor
             type="button"
             variant="ghost"
             className="w-fit text-muted-foreground"
-            onClick={() => askProject({ kind: "archive", project: project.id })}
+            onClick={() => askProject({ kind: "archive", project })}
           >
             <ArchiveIcon /> Archive project
           </Button>
@@ -226,7 +280,19 @@ function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMor
   );
 }
 
-function ProjectFields({ value, onChange }: { value: Fields; onChange: (value: Fields) => void }) {
+function ProjectFields({
+  value,
+  onChange,
+  hasRepos,
+  children,
+}: {
+  value: Fields;
+  onChange: (value: Fields) => void;
+  /** On a computer the folder can be one. */
+  hasRepos: boolean;
+  /** Where it goes, while that can be chosen. */
+  children?: ReactNode;
+}) {
   const [picking, setPicking] = useState<"icon" | "repos">();
   const set = (part: Partial<Fields>) => onChange({ ...value, ...part });
   const { name, icon, goal, repos } = value;
@@ -269,32 +335,35 @@ function ProjectFields({ value, onChange }: { value: Fields; onChange: (value: F
           onChange={(event) => set({ goal: event.target.value })}
         />
       </Labeled>
-      <Part name="Repositories">
-        {repos.map((repo) => (
-          <span key={repo.url} className="company-chip max-w-full">
-            {repo.problem ? (
-              <Hint text={repo.problem}>
-                <TriangleAlertIcon
-                  role="img"
-                  aria-label={`Not up to date: ${repo.problem}`}
-                  className="size-3.5 shrink-0 text-warning"
-                />
-              </Hint>
-            ) : (
-              <GitBranchIcon className="size-3.5 shrink-0" />
-            )}
-            <span className="truncate">{repo.name}</span>
-            <button
-              type="button"
-              aria-label={`Remove: ${repo.name}`}
-              onClick={() => set({ repos: repos.filter((one) => one !== repo) })}
-            >
-              <XIcon className="size-3.5" />
-            </button>
-          </span>
-        ))}
-        <AddChip name="Add a repository" onClick={() => setPicking("repos")} />
-      </Part>
+      {hasRepos ? (
+        <Part name="Repositories">
+          {repos.map((repo) => (
+            <span key={repo.url} className="company-chip max-w-full">
+              {repo.problem ? (
+                <Hint text={repo.problem}>
+                  <TriangleAlertIcon
+                    role="img"
+                    aria-label={`Not up to date: ${repo.problem}`}
+                    className="size-3.5 shrink-0 text-warning"
+                  />
+                </Hint>
+              ) : (
+                <GitBranchIcon className="size-3.5 shrink-0" />
+              )}
+              <span className="truncate">{repo.name}</span>
+              <button
+                type="button"
+                aria-label={`Remove: ${repo.name}`}
+                onClick={() => set({ repos: repos.filter((one) => one !== repo) })}
+              >
+                <XIcon className="size-3.5" />
+              </button>
+            </span>
+          ))}
+          <AddChip name="Add a repository" onClick={() => setPicking("repos")} />
+        </Part>
+      ) : null}
+      {children ? <div className="flex flex-wrap items-center gap-1.5">{children}</div> : null}
       <ProjectIconPickerDialog
         open={picking === "icon"}
         current={icon}
@@ -363,9 +432,14 @@ function Tasks({ project, readOnly }: { project: EnvironmentProject; readOnly: b
 
 function Archive({ project }: { project: EnvironmentProject }) {
   const navigate = useNavigate();
+  const computer = useComputerOf(project);
+  const setArchived = useSetArchived();
   const lines = [
-    { icon: PauseIcon, text: "What it does by itself stops" },
-    { icon: FolderIcon, text: "Its files stay, and you can restore it" },
+    { icon: PauseIcon, text: computer ? "Its chats stop" : "What it does by itself stops" },
+    {
+      icon: FolderIcon,
+      text: computer ? "Nothing in its folder changes" : "Its files stay, and you can restore it",
+    },
   ];
   return (
     <FormDialog
@@ -390,12 +464,20 @@ function Archive({ project }: { project: EnvironmentProject }) {
   );
 }
 
-const setArchived = ({ id }: EnvironmentProject, archived: boolean) =>
-  api(`projects/${id}/archived`, "PUT", { archived });
+function useSetArchived() {
+  const cloud = usePrimaryEnvironmentId();
+  const there = useArchiveThere();
+  return async (project: EnvironmentProject, archived: boolean): Promise<void> => {
+    if (project.environmentId !== cloud) return there(project, archived);
+    await api(`projects/${project.id}/archived`, "PUT", { archived });
+  };
+}
 
 /** In place of the box to write, in a chat of a project that was put away. */
 export function PutAway({ project }: { project: EnvironmentProject }) {
   const [busy, setBusy] = useState(false);
+  const computer = useComputerOf(project);
+  const setArchived = useSetArchived();
   return (
     <div className="flex items-center justify-center gap-3 rounded-2xl border bg-card p-3 text-sm">
       <ArchiveIcon className="size-4 text-muted-foreground" />
@@ -404,7 +486,7 @@ export function PutAway({ project }: { project: EnvironmentProject }) {
         <Button
           size="sm"
           variant="outline"
-          disabled={busy}
+          disabled={busy || Boolean(computer?.off)}
           onClick={() => {
             setBusy(true);
             void setArchived(project, false)
@@ -437,7 +519,10 @@ function useMove() {
 }
 
 function Move({ chat }: { chat: EnvironmentThreadShell }) {
-  const projects = useMyProjects().filter(({ archivedAt }) => !archivedAt);
+  const projects = useMyProjects().filter(
+    ({ archivedAt, environmentId }) => !archivedAt && environmentId === chat.environmentId,
+  );
+  const isInCloud = chat.environmentId === usePrimaryEnvironmentId();
   const now = useProjectOf(chat);
   const move = useMove();
   const moveTo = (id: string) => {
@@ -465,13 +550,17 @@ function Move({ chat }: { chat: EnvironmentThreadShell }) {
                 {project.id === now?.id ? <CheckIcon className="size-4" /> : null}
               </button>
             ))}
-            <button
-              type="button"
-              className="company-foot"
-              onClick={() => askProject({ kind: "new", chat })}
-            >
-              <PlusIcon className="mx-1 size-4" /> New project
-            </button>
+            {isInCloud ? (
+              <button
+                type="button"
+                className="company-foot"
+                onClick={() => askProject({ kind: "new", chat })}
+              >
+                <PlusIcon className="mx-1 size-4" /> New project
+              </button>
+            ) : projects.length === 0 ? (
+              <p className="p-2 text-muted-foreground text-sm">No projects on this computer yet.</p>
+            ) : null}
             {now ? (
               <button type="button" className="company-foot" onClick={() => moveTo("work")}>
                 <FolderMinusIcon className="mx-1 size-4" /> Take out of {now.title}

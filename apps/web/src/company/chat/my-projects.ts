@@ -6,22 +6,31 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { offlineSince } from "../shared/format";
+import { me } from "../shared/me";
 import { failed } from "../shared/parts";
+import { named, useComputers } from "./computers";
 import { useNewChat } from "./new-chat";
+import { usePlace } from "./place";
 
-// A project is one of T3 Code's, in a folder of its own. Its goal, its repositories and that it was put away are in the
-// server (projects.go). Its main chat, led by the assistant, has the same id.
+// A project is one of T3 Code's: in the company's cloud, where its folder, goal and repositories are the server's work
+// (projects.go), or in a folder of one of the person's computers (computer-projects.tsx). Its main chat, led by the
+// assistant, has the same id.
 
+const PREFIX = "project-";
+
+/** Whether it is one of those in the cloud. */
 export const isOurs = (project: { id: string; environmentId: string }, cloud: string | null) =>
-  project.environmentId === cloud && project.id.startsWith("project-");
+  project.environmentId === cloud && project.id.startsWith(PREFIX);
 
 /** The newest first. They do not move when they are used, so that one finds them. */
 export function useMyProjects(): EnvironmentProject[] {
   const cloud = usePrimaryEnvironmentId();
+  // A team has only those in the cloud.
   return useProjects()
-    .filter((project) => isOurs(project, cloud))
+    .filter((project) => (me.space ? isOurs(project, cloud) : project.id.startsWith(PREFIX)))
     .toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
 
@@ -35,6 +44,20 @@ export function useProjectOf(
   );
 }
 
+/** The computer that a project is on, and since when that one is off. Null for those in the cloud. */
+export function useComputerOf({
+  environmentId,
+}: EnvironmentProject): { name: string; off: string | null } | null {
+  const cloud = usePrimaryEnvironmentId();
+  const { name } = usePlace(environmentId);
+  const phase = useEnvironments().environments.find((one) => one.environmentId === environmentId)
+    ?.connection.phase;
+  const other = useComputers(({ list }) => named(list, environmentId));
+  if (environmentId === cloud) return null;
+  const isOff = phase !== "connected" && other !== undefined && !other.this && !other.online;
+  return { name, off: isOff ? offlineSince(other.usedAt) : null };
+}
+
 /** Opens the main chat of a project. If someone deleted that one, the last it has, or a new one. */
 export function useOpenProject() {
   const navigate = useNavigate();
@@ -44,12 +67,13 @@ export function useOpenProject() {
     const own = chats.filter(
       (one) =>
         one.projectId === project.id &&
+        one.environmentId === project.environmentId &&
         one.archivedAt === null &&
         isListedThreadLineage(one.lineage),
     );
     const last = own.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
     const open = own.find(isMainOf) ?? last;
-    if (!open) return void chat(undefined, project.id).catch(failed);
+    if (!open) return void chat(undefined, project).catch(failed);
     const params = buildThreadRouteParams(scopeThreadRef(open.environmentId, open.id));
     void navigate({ to: "/$environmentId/$threadId", params });
   };

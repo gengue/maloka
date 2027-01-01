@@ -1428,6 +1428,17 @@ from (select 1) one left join projects p on p.account_id = $1 and p.id = $2;
 -- name: SaveProject :exec
 insert into projects (account_id, id, goal) values ($1, $2, $3) on conflict (account_id, id) do update set goal = excluded.goal;
 
+-- name: SaveComputerProject :execrows
+-- One in the cloud stays there.
+insert into projects (account_id, id, goal, environment, folder) values ($1, $2, $3, $4, $5)
+on conflict (account_id, id) do update set goal = excluded.goal, folder = excluded.folder where projects.environment = excluded.environment;
+
+-- name: ForgetComputerProject :exec
+delete from projects where account_id = $1 and id = $2 and environment <> '';
+
+-- name: GoalsOnComputer :many
+select folder, goal from projects where account_id = $1 and environment = $2 and environment <> '' and goal <> '' order by folder;
+
 -- name: SetArchived :exec
 insert into projects (account_id, id, archived, paused) values ($1, $2, $3, $4)
 on conflict (account_id, id) do update set archived = excluded.archived, paused = excluded.paused;

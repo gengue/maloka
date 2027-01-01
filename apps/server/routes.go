@@ -181,6 +181,8 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("POST /company/projects", a.account("editor", a.makeProject))
 	m.HandleFunc("GET /company/projects/repos", a.account("editor", a.findRepos))
 	m.HandleFunc("PATCH /company/projects/{id}", a.account("editor", a.changeProject))
+	m.HandleFunc("PUT /company/projects/{id}/computer", a.account("editor", a.saveComputerProject))
+	m.HandleFunc("DELETE /company/projects/{id}/computer", a.account("editor", a.forgetComputerProject))
 	m.HandleFunc("PUT /company/projects/{id}/archived", a.account("editor", a.archiveProject))
 	m.HandleFunc("GET /company/catalog/{id}/history", a.signedIn(a.history))
 	m.HandleFunc("DELETE /company/catalog/{id}", a.signedIn(a.withdraw))

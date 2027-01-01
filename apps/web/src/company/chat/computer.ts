@@ -51,17 +51,46 @@ export const useComputer = create<{
   problem: string;
 }>(() => ({ state: "none", problem: "" }));
 
+const ENVIRONMENT = "company:this-environment";
+
+/** What the assistant here needs, with the goals of the projects on this computer. */
+const setup = () =>
+  api<Setup>(`computer?environment=${encodeURIComponent(localStorage.getItem(ENVIRONMENT) ?? "")}`);
+
+export const isThisComputer = (environment: string) =>
+  shell !== undefined && environment === localStorage.getItem(ENVIRONMENT);
+
+/** Gives the assistant here its rules again, if this is that computer. Any other gets them when its app opens, also if this fails. */
+export async function tellRules(environment: string): Promise<void> {
+  if (!isThisComputer(environment)) return;
+  try {
+    await shell!.start(await setup());
+  } catch (error) {
+    console.error("rules", error);
+  }
+}
+
 /** Starts the assistant on this computer, if this page is inside a program that can. */
 export async function startComputer(): Promise<void> {
   if (!shell) return;
   useComputer.setState({ state: "starting" });
   try {
-    here = [await shell.start(await api<Setup>("computer"))];
+    here = [await shell.start(await setup())];
     useComputer.setState({ state: "ready" });
+    await learnEnvironment(here[0]!).catch((error) => console.error("computer", error));
   } catch (error) {
     useComputer.setState({ state: "failed", problem: error instanceof Error ? error.message : "" });
     throw error;
   }
+}
+
+/** T3 Code's name for this computer, which is known once it runs. */
+async function learnEnvironment({ httpBaseUrl }: DesktopEnvironmentBootstrap): Promise<void> {
+  if (!httpBaseUrl) return;
+  const { environmentId } = await ask(fetchRemoteEnvironmentDescriptor({ httpBaseUrl }));
+  if (environmentId === localStorage.getItem(ENVIRONMENT)) return;
+  localStorage.setItem(ENVIRONMENT, environmentId);
+  await tellRules(environmentId);
 }
 
 const ask = <A, E>(what: Effect.Effect<A, E, HttpClient.HttpClient>) =>

@@ -210,6 +210,11 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	files["RULES.md"] = strings.ReplaceAll(files["RULES.md"], botsGive, botsHere)
 	delete(files, filepath.Base(relayFile))
 	files["RULES.md"] += "\nYou run on the person's own computer, with their files and programs. Their usual folders are ~/Desktop, ~/Documents and ~/Downloads. Say what you are going to change before you change it.\n"
+	goals, err := a.q.GoalsOnComputer(ctx, db.GoalsOnComputerParams{AccountID: user.ID, Environment: r.URL.Query().Get("environment")})
+	if err != nil {
+		return err
+	}
+	files["RULES.md"] += goalRules(goals)
 	var policy struct {
 		Settings map[string]struct {
 			Value  json.RawMessage

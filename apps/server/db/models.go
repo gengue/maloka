@@ -349,11 +349,13 @@ type Program struct {
 }
 
 type Project struct {
-	AccountID int64    `json:"accountId"`
-	ID        string   `json:"id"`
-	Goal      string   `json:"goal"`
-	Archived  bool     `json:"archived"`
-	Paused    []string `json:"paused"`
+	AccountID   int64    `json:"accountId"`
+	ID          string   `json:"id"`
+	Goal        string   `json:"goal"`
+	Archived    bool     `json:"archived"`
+	Paused      []string `json:"paused"`
+	Environment string   `json:"environment"`
+	Folder      string   `json:"folder"`
 }
 
 type ProjectRepo struct {

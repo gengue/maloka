@@ -130,6 +130,42 @@ func TestComputer(t *testing.T) {
 	if _, there := got.Files[attachedList]; there {
 		t.Error("the app gets a list that is not for it")
 	}
+	// The goals of the projects on this computer, and of no other nor of anyone else.
+	save := func(session, project, environment, folder, goal string) int {
+		return call(routes, "PUT", "/company/projects/"+project+"/computer", session, "", a.AppURL, map[string]string{"Goal": goal, "Environment": environment, "Folder": folder}).Code
+	}
+	for what, code := range map[string][2]int{
+		"a project here":        {save(bruno, "project-1", "here", "/Users/bruno/site", "Sell tours"), 204},
+		"one elsewhere":         {save(bruno, "project-2", "there", "/Users/bruno/other", "Hire guides"), 204},
+		"one without a goal":    {save(bruno, "project-3", "here", "/Users/bruno/empty", " "), 204},
+		"one of someone else":   {save(ana, "project-4", "here", "/Users/ana/site", "Buy boats"), 204},
+		"no path":               {save(bruno, "project-5", "here", "site", "x"), 400},
+		"T3 Code's own project": {save(bruno, "work", "here", "/Users/bruno/site", "x"), 400},
+		"taking it to another":  {save(bruno, "project-1", "there", "/Users/bruno/site", "x"), 409},
+	} {
+		if code[0] != code[1] {
+			t.Errorf("%s: %d, not %d", what, code[0], code[1])
+		}
+	}
+	rulesAt := func(environment string) string {
+		var got struct{ Files map[string]string }
+		json.Unmarshal(call(routes, "GET", "/company/computer?environment="+environment, first, "", "", nil).Body.Bytes(), &got)
+		return got.Files["RULES.md"]
+	}
+	if text := rulesAt("here"); !strings.Contains(text, "## In /Users/bruno/site\n\nSell tours\n") || strings.Contains(text, "Hire guides") || strings.Contains(text, "Buy boats") || strings.Contains(text, "empty") {
+		t.Errorf("the goals of this computer: %q", text)
+	}
+	if text := rulesAt(""); strings.Contains(text, "Sell tours") {
+		t.Error("a computer that does not say which it is gets no goals")
+	}
+	save(bruno, "project-1", "here", "/Users/bruno/site", "Sell boats")
+	if text := rulesAt("here"); strings.Contains(text, "Sell tours") || !strings.Contains(text, "Sell boats") {
+		t.Error("a goal that was changed")
+	}
+	call(routes, "DELETE", "/company/projects/project-1/computer", bruno, "", a.AppURL, nil)
+	if text := rulesAt("here"); strings.Contains(text, "Sell boats") {
+		t.Error("a project that was not made after all")
+	}
 	want("a browser is not a computer", call(routes, "GET", "/company/computer", bruno, "", "", nil), 403)
 	a.Installers = t.TempDir()
 	os.WriteFile(filepath.Join(a.Installers, "App.dmg"), []byte("app"), 0o600)
