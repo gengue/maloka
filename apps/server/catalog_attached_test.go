@@ -104,3 +104,24 @@ func checkAttached(t *testing.T, a *App, ana, bruno *tester) {
 		t.Fatal(err)
 	}
 }
+
+// T3 Code reads its settings when it starts, so an assistant that an older Maloka started has to start again.
+func checkOldSettings(t *testing.T, a *App, bruno *tester) {
+	write := func() (again bool) {
+		t.Helper()
+		if err := a.envs.WriteCatalog(t.Context(), bruno.id); err != nil {
+			t.Fatal(err)
+		}
+		return a.envs.of(bruno.id).stale.Swap(false)
+	}
+	write()
+	if write() {
+		t.Error("it starts again with the same settings")
+	}
+	if err := os.WriteFile(filepath.Join(a.envs.shared(bruno.id, "catalog"), "t3/policy.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !write() {
+		t.Error("it goes on with the settings of before")
+	}
+}

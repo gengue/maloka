@@ -247,7 +247,9 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 		if err == nil && string(old) == string(content) && !linked(path) {
 			continue
 		}
-		if err == nil && (name == "opencode.json" || name == "environment") && !env.stale.Swap(true) {
+		// What is read only at the start. A new Maloka may also write T3 Code's settings otherwise.
+		atStart := name == "opencode.json" || name == "environment" || name == "t3/policy.json"
+		if err == nil && atStart && !env.stale.Swap(true) {
 			go e.lookAgain(context.WithoutCancel(ctx), id)
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

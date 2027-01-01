@@ -540,6 +540,7 @@ func TestChecks(t *testing.T) {
 		}
 	})
 	t.Run("27d files that are not texts", func(t *testing.T) { checkAttached(t, a, ana, bruno) })
+	t.Run("27e settings of an older Maloka", func(t *testing.T) { checkOldSettings(t, a, bruno) })
 	t.Run("27b who publishes for everyone, and what is verified", func(t *testing.T) {
 		checkMarket(t, a, ana, bruno, person("carla", "member"), person("dora", "content"), person)
 	})
