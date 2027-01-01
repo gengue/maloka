@@ -26,8 +26,9 @@ const t3 = path.join(process.resourcesPath, "t3", process.platform === "win32" ?
 const own = (...names: string[]) => path.join(app.getPath("userData"), "computer", new URL(company!).host.replace(/[^\w.-]/g, "_"), ...names);
 
 /** What the company's page sends: the person's own pass for the models, the files of the catalog (and the
- *  hashes of those that are not texts), T3 Code's settings, and whether this computer may be used from the person's others. */
-type Setup = { pass: string; files: Record<string, string>; attached?: Record<string, string>; settings: Record<string, unknown>; remote?: boolean };
+ *  hashes of those that are not texts), T3 Code's settings, those that the person may change, and whether this computer may be used
+ *  from the person's others. */
+type Setup = { pass: string; files: Record<string, string>; attached?: Record<string, string>; settings: Record<string, unknown>; defaults?: Record<string, boolean>; remote?: boolean };
 /** `ready` becomes what the page needs to reach it, and an access of the app's own. */
 let server: { child: ChildProcess; pass: string; said: string; ready: ReturnType<typeof opened> } | undefined;
 
@@ -52,7 +53,7 @@ async function stop() {
 }
 
 /** Writes what the company says and starts T3 Code with it. Asked again, it only renews the files. */
-async function start({ pass, files, attached = {}, settings }: Setup) {
+async function start({ pass, files, attached = {}, settings, defaults = {} }: Setup) {
   const catalog = own("catalog");
   fs.rmSync(path.join(catalog, "skills"), { recursive: true, force: true });
   fs.mkdirSync(work, { recursive: true });
@@ -65,13 +66,13 @@ async function start({ pass, files, attached = {}, settings }: Setup) {
   }
   await place(attached, catalog);
   fs.closeSync(fs.openSync(path.join(work, ".memory.md"), "a"));
-  const said = JSON.stringify(settings);
+  const said = JSON.stringify({ settings, defaults });
   const on = server?.pass === pass && runs(server.child) ? server : undefined;
   // T3 Code reads them again by itself. What the person changed there meanwhile stays, unless the company says something new.
-  if (on && on.said !== said) keep(own("t3/userdata/settings.json"), settings);
+  if (on && on.said !== said) keep(own("t3/userdata/settings.json"), settings, defaults);
   if (on) return Object.assign(on, { said });
   await stop();
-  keep(own("t3/userdata/settings.json"), settings);
+  keep(own("t3/userdata/settings.json"), settings, defaults);
 
   const port = await freePort();
   const token = randomBytes(32).toString("hex");
@@ -181,7 +182,7 @@ const makeFolder = (address: string, access: string) =>
   change(address, access, "projects/mutate", { type: "project.create", commandId: crypto.randomUUID(), projectId: "work", title: "Maloka", workspaceRoot: work }); // refused if it is there already
 
 /** Puts settings with names like "a.b" in T3 Code's file, and leaves the others as they are. */
-function keep(file: string, settings: Setup["settings"]) {
+function keep(file: string, settings: Setup["settings"], defaults: Record<string, boolean>) {
   const read = (from: string) => (fs.existsSync(from) ? JSON.parse(fs.readFileSync(from, "utf8")) : {});
   const all = read(file), before = `${file}.said`, said = read(before);
   for (const [name, value] of Object.entries(settings)) {
@@ -191,9 +192,11 @@ function keep(file: string, settings: Setup["settings"]) {
     const last = steps.pop()!;
     steps.reduce((at, step) => (at[step] ??= {}), all)[last] = value;
   }
+  // What the person changed since we said it stays. T3 Code leaves out of its file what is off.
+  for (const [name, value] of Object.entries(defaults)) if (name in said ? (all[name] ?? false) === said[name] : !(name in all)) all[name] = value;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(all, null, 2));
-  fs.writeFileSync(before, JSON.stringify(settings));
+  fs.writeFileSync(before, JSON.stringify({ ...settings, ...defaults }));
 }
 
 const freePort = () =>
@@ -560,7 +563,12 @@ function openWindow() {
   window = new BrowserWindow({ width: 1200, height: 800, title: app.name, autoHideMenuBar: true,
     ...(process.platform === "linux" && { icon: path.join(import.meta.dirname, "icons/icon.png") }),
     webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false } });
-  window.webContents.setWindowOpenHandler(({ url: link }) => (browse(link), { action: "deny" }));
+  window.webContents.setWindowOpenHandler(({ url: link, frameName }) => {
+    if (link === "about:blank" && allowed.delete(frameName)) return { action: "allow", overrideBrowserWindowOptions: { width: 1080, height: 800, autoHideMenuBar: true } };
+    browse(link);
+    return { action: "deny" };
+  });
+  watchPopouts(window);
   window.webContents.on("will-navigate", (event, link) => {
     if (new URL(link).origin === company) return;
     event.preventDefault();
@@ -577,6 +585,33 @@ function openWindow() {
     if (isMainFrame && code !== stopped) void askAddress("Could not reach it. Check your connection.");
   });
   void (company ? openCompany() : askAddress());
+}
+
+/** Chats in a window of their own, by the name that the page gives it. The page draws them, so they go when it does. */
+const popouts = new Map<string, BrowserWindow>();
+/** Each name opens one window. */
+const allowed = new Set<string>();
+answer("popout-allow", (name: string) => void allowed.add(name));
+answer("popout-show", (name: string) => popouts.get(name)?.show());
+answer("window-show", show);
+
+function watchPopouts(main: BrowserWindow) {
+  const close = () => popouts.forEach((one) => one.destroy());
+  main.on("closed", close);
+  main.webContents.on("did-navigate", close);
+  main.webContents.on("did-create-window", (popout, { frameName }) => {
+    popouts.set(frameName, popout);
+    main.webContents.setBackgroundThrottling(false); // or they stand still while the main window is covered
+    popout.on("closed", () => {
+      popouts.delete(frameName);
+      if (popouts.size === 0 && !main.isDestroyed()) main.webContents.setBackgroundThrottling(true);
+    });
+    popout.webContents.setWindowOpenHandler(({ url: link }) => (browse(link), { action: "deny" }));
+    popout.webContents.on("will-navigate", (event, link) => {
+      event.preventDefault();
+      browse(link);
+    });
+  });
 }
 app.on("will-quit", (event) => {
   line?.end();

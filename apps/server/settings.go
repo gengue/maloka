@@ -68,6 +68,29 @@ func setting[T any](ctx context.Context, q *db.Queries, key string) (value T, er
 	return value, json.Unmarshal(raw, &value)
 }
 
+// Lab is one of T3 Code's experiments as the company wants it. What a person chose stays, unless it is locked.
+type Lab struct {
+	On     bool `json:"on"`
+	Locked bool `json:"locked"`
+}
+
+// labNames are those that the company decides about, as T3 Code calls them. All are on until an administrator says otherwise. Its guest links
+// are not here: they need T3 Connect, which would bring people from outside around the company's sign-in.
+var labNames = []string{"threadGroupsEnabled", "backgroundCompactionEnabled", "deleteOldToolCalls"}
+
+func labs(ctx context.Context, q *db.Queries) (map[string]Lab, error) {
+	said, err := setting[map[string]Lab](ctx, q, "labs")
+	all := map[string]Lab{}
+	for _, name := range labNames {
+		lab, ok := said[name]
+		if !ok {
+			lab = Lab{On: true}
+		}
+		all[name] = lab
+	}
+	return all, err
+}
+
 // AllModels are those the company allows, the default first.
 func (e *Environments) AllModels(ctx context.Context) ([]string, error) {
 	p, err := e.modelProvider(ctx, e.q)
@@ -103,12 +126,13 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		Start        *Start
 		OwnComputers *bool              // people use their computers from their others
 		OpenMarket   *bool              // people publish for everyone without a review
+		Labs         map[string]Lab     // those not here stay
 		ModelNames   *map[string]string // what people see instead of the provider's name. Those not here stay
 	}
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	if (in.Company != nil || in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil || in.OpenMarket != nil || in.OwnComputers != nil) && !administers(user) {
+	if (in.Company != nil || in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil || in.OpenMarket != nil || in.OwnComputers != nil || in.Labs != nil) && !administers(user) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
 	save := func(q *db.Queries, key string, value any) error {
@@ -159,6 +183,27 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			return err
 		}
 		a.reached.look(ctx)
+	}
+	if in.Labs != nil {
+		all, err := labs(ctx, a.q)
+		if err != nil {
+			return err
+		}
+		for name, lab := range in.Labs {
+			if !slices.Contains(labNames, name) {
+				return problem{http.StatusBadRequest, "There is no setting " + name + "."}
+			}
+			all[name] = lab
+		}
+		if err := save(a.q, "labs", all); err != nil {
+			return err
+		}
+		if err := a.spread(ctx); err != nil {
+			return err
+		}
+		if err := a.envs.Again(ctx); err != nil { // T3 Code reads them when it starts
+			return err
+		}
 	}
 	if in.OpenMarket != nil {
 		if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
@@ -277,7 +322,11 @@ func (a *App) settings(w http.ResponseWriter, r *http.Request, _ db.User) error 
 		}
 		computers = &on
 	}
-	return reply(w, map[string]any{"ownComputers": computers})
+	all, err := labs(r.Context(), a.q)
+	if err != nil {
+		return err
+	}
+	return reply(w, map[string]any{"ownComputers": computers, "labs": all})
 }
 
 // offeredModels is what the provider has, for administrators to choose from.

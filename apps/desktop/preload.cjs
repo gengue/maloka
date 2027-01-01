@@ -23,6 +23,11 @@ contextBridge.exposeInMainWorld("maloka", {
   downloaded: () => ask("downloaded"),
   restart: () => ask("restart"),
   // With the names that T3 Code's web uses.
+  popouts: {
+    allowThreadPopout: (name) => ask("popout-allow", name),
+    revealThreadPopout: (name) => ask("popout-show", name),
+    revealWindow: () => ask("window-show"),
+  },
   ssh: {
     discoverSshHosts: () => ask("ssh-hosts"),
     resolveSshHost: (alias) => ask("ssh-resolve", alias),

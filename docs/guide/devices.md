@@ -36,6 +36,8 @@ so read what it asks before you agree.
 
 A chat stays where it started. Team spaces always work in the cloud.
 
+In the app's advanced view, the menu of a chat can open it in a window of its own, with **Pop out into window**.
+
 ## Your other computers
 
 You can ask from your phone, a browser or another computer, and the assistant works on the computer you choose. It has the same models, skills and connections there as in the cloud.

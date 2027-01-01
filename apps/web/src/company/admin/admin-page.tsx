@@ -23,6 +23,7 @@ const PARTS: Record<string, () => Promise<ComponentType>> = {
   programs: async () => (await import("./programs-tab")).ProgramsTab,
   "chat-apps": async () => (await import("./chat-apps-tab")).ChatAppsTab,
   models: async () => (await import("./models-tab")).ModelsTab,
+  chats: async () => (await import("./chats-tab")).ChatsTab,
   apps: async () => (await import("./apps-tab")).AppsTab,
   usage: async () => (await import("./spending-tab")).SpendingTab,
   server: async () => (await import("./server-tab")).ServerTab,

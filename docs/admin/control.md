@@ -1,4 +1,4 @@
-# Usage, apps, server and activity log
+# Usage, apps, chats, server and activity log
 
 ## Usage and limits
 
@@ -30,6 +30,20 @@ Apps are small programs that people made with their assistant and that keep runn
 When someone loses access, their apps stop and are marked **Owner left**. Give each one to someone or delete it.
 
 What an app spends on AI counts for its owner. Each app also has a limit of its own for a day, 1 dollar unless the [settings](../operate/settings.md) say otherwise.
+
+## Chats
+
+**Admin**, **Chats** has new abilities of T3 Code. All are on. The switch says what people start with, and each can choose otherwise in the advanced view, under **Settings**, **Labs**. Close the lock and it is the same for everyone. Changes reach each assistant when it finishes what it is doing, and what people chose comes back when you open the lock.
+
+| | |
+| --- | --- |
+| **Chat groups** | In the advanced view, related chats stay together. Chats that an assistant starts join the group of the one that started them |
+| **Background compaction** | Long chats are summarized while the assistant works, so nobody waits for it. A summary that is not used in the end costs tokens too |
+| **Delete old steps** | Only once the chats of one assistant take more than 1 GB: the details of steps are deleted **for good**, after 30 days without use, and those of its helpers after two. Long outputs from before a summary can go after two days. Messages stay |
+
+On people's own computers, a lock counts each time the app opens.
+
+T3 Code's guest links do not work here. They need T3's own service, T3 Connect, and whoever has the link would see a chat without the company's sign-in. People can [share a copy](../guide/files-and-sharing.md#share-a-file-or-a-chat) of a chat instead.
 
 ## Server
 

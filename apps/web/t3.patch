@@ -764,6 +764,36 @@ index 1e34bc2e..55b53064 100644
  }
  
  export function useSidebarStageBackdropVariant(
+diff --git a/apps/web/src/components/ThreadPopoutHost.tsx b/apps/web/src/components/ThreadPopoutHost.tsx
+index 74b453b9..d89b6f0f 100644
+--- a/apps/web/src/components/ThreadPopoutHost.tsx
++++ b/apps/web/src/components/ThreadPopoutHost.tsx
+@@ -9,6 +9,7 @@ import { T } from "gt-react";
+ import { type CSSProperties, useEffect, useRef, useState } from "react";
+ import { createPortal } from "react-dom";
+ 
++import { popoutBridge } from "../company/chat/popouts";
+ import { ComposerHandleContext } from "../composerHandleContext";
+ import { OwnerWindowContext } from "../lib/ownerWindow";
+ import { isBrowserSurfaceFocused } from "../lib/previewFocus";
+@@ -58,7 +59,7 @@ function createPopoutRouter(router: AppRouter): AppRouter {
+       .getState()
+       .popouts.find((popout) => isThreadRoutePathname(location.pathname, popout.threadRef));
+     if (target === undefined) {
+-      void window.desktopBridge?.revealWindow();
++      void popoutBridge?.revealWindow();
+       return router.navigate(options);
+     }
+     revealThreadPopout(target.threadRef);
+@@ -89,7 +90,7 @@ function startPopoutWindow(view: Window): () => void {
+   for (const command of MAIN_WINDOW_COMMANDS) {
+     commands[command] = (event) => {
+       if (!runMainWindowCommand(command, event)) return false;
+-      void window.desktopBridge?.revealWindow();
++      void popoutBridge?.revealWindow();
+     };
+   }
+   // Runs in place without revealing the main window; mirrored styles and toasts update this pop-out.
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
 index f26c396f..9e56cb90 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
@@ -2881,6 +2911,55 @@ index 45c5b4ab..296022d4 100644
      const dispatch = threadEnvironment.startTurn.run(registry, target);
      const { environmentId, input } = target;
      if (input.bootstrap) return dispatch;
+diff --git a/apps/web/src/threadPopoutStore.ts b/apps/web/src/threadPopoutStore.ts
+index e01a2e4c..49c5933b 100644
+--- a/apps/web/src/threadPopoutStore.ts
++++ b/apps/web/src/threadPopoutStore.ts
+@@ -4,7 +4,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import { isMacPlatform } from "@t3tools/shared/keybindings";
+ import { create } from "zustand";
+ 
+-import { isElectron } from "./env";
++import { popoutBridge } from "./company/chat/popouts";
+ import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
+ import { trackPenPresses } from "./lib/pressPointer";
+ 
+@@ -47,7 +47,7 @@ export interface ThreadPopoutCitation {
+   readonly activation: string;
+ }
+ 
+-export const threadPopoutsSupported = isElectron;
++export const threadPopoutsSupported = popoutBridge !== undefined;
+ 
+ // `window.open` reuses a window that has the same name, and a closing window keeps its name for a
+ // moment. A fresh name for each pop-out always makes a new window.
+@@ -164,7 +164,7 @@ export function focusedClipboard(): Clipboard {
+  */
+ export function revealThreadPopout(threadRef: ScopedThreadRef): boolean {
+   const popout = findThreadPopout(threadRef);
+-  if (popout) void window.desktopBridge?.revealThreadPopout(popout.name);
++  if (popout) void popoutBridge?.revealThreadPopout(popout.name);
+   return popout !== undefined;
+ }
+ 
+@@ -241,7 +241,7 @@ function mirrorDocumentStyles(child: Document): () => void {
+  * which `mirrorDocumentStyles` copies over.
+  */
+ function trackWindowButtons(child: Document, name: string): () => void {
+-  if (!isMacPlatform(navigator.platform)) return () => {};
++  if (!window.desktopBridge || !isMacPlatform(navigator.platform)) return () => {};
+   child.body.toggleAttribute("data-popout-window-buttons", true);
+   const onChange = window.desktopBridge?.onWindowFullscreenStateChange;
+   if (typeof onChange !== "function") return () => {};
+@@ -329,7 +329,7 @@ export async function openThreadPopout(
+   try {
+     openedPopouts += 1;
+     const name = `t3-thread-popout:${openedPopouts}`;
+-    await window.desktopBridge?.allowThreadPopout(name);
++    await popoutBridge?.allowThreadPopout(name);
+     if (cancelled) return true;
+     const child = window.open("about:blank", name, "popup");
+     if (child === null) return false;
 diff --git a/packages/client-runtime/src/state/assetUrlMinter.ts b/packages/client-runtime/src/state/assetUrlMinter.ts
 index b96f7465..9696cb92 100644
 --- a/packages/client-runtime/src/state/assetUrlMinter.ts

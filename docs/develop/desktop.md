@@ -19,6 +19,9 @@ The page hands the app the catalog as texts. For the other files of a skill (`ca
 older do not know them and work without those files.
 
 New chats start with **Ask when unsure**. What the person chooses in Settings stays when the app opens again; version 0.6.0 and older go back to the default.
+Those of **Admin**, **Chats** that are not locked come apart, as `defaults`, and stay too. Older versions do not know them.
+
+A chat can have a window of its own (`popouts` in `preload.cjs`). T3 Code's web draws it from the main window, so it closes with that one.
 
 ## Use it from other devices
 

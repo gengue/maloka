@@ -440,7 +440,7 @@ const admin = (await open("ana", "simple")).page;
 await admin.goto(`${APP}/admin`);
 const part = async (name: string) => { await admin.goto(`${APP}/admin`); await admin.getByRole("main").getByRole("link", { name, exact: true }).click(); };
 check("administration says what each part is for", await admin.getByText("Price lists, guides, policies.").waitFor().then(() => true));
-for (const [name, text] of [["People", "bruno@example.test"], ["Reviews", "Lantern"], ["Instructions", "For everyone"], ["Company files", "Nothing here yet"], ["Home screen", "Suggested prompts"], ["Connections", "Add connection"], ["Chat apps", "Connect one, and people can ask"], ["Models", "Prices are for"], ["Usage and limits", "Whole company"], ["Activity log", "Signed in"]]) {
+for (const [name, text] of [["People", "bruno@example.test"], ["Reviews", "Lantern"], ["Instructions", "For everyone"], ["Company files", "Nothing here yet"], ["Home screen", "Suggested prompts"], ["Connections", "Add connection"], ["Chat apps", "Connect one, and people can ask"], ["Models", "Prices are for"], ["Chats", "Background compaction"], ["Usage and limits", "Whole company"], ["Activity log", "Signed in"]]) {
   await part(name);
   check(`administration shows ${name.toLowerCase()}`, await admin.getByText(text).first().waitFor().then(() => true));
 }

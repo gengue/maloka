@@ -5,6 +5,7 @@ import {
   ChartColumnIcon,
   ClipboardCheckIcon,
   CpuIcon,
+  FlaskConicalIcon,
   FolderIcon,
   MegaphoneIcon,
   MessagesSquareIcon,
@@ -154,6 +155,13 @@ const ALL: { name: string; parts: AdminPart[] }[] = [
         about: "Small programs people made with the assistant, what they use and whose they are.",
         icon: AppWindowIcon,
         hue: 140,
+      },
+      {
+        id: "chats",
+        name: "Chats",
+        about: "New abilities of chats, for everyone.",
+        icon: FlaskConicalIcon,
+        hue: 285,
       },
       {
         id: "server",

@@ -46,7 +46,7 @@ const company = http.createServer(async (request, answer) => {
   }
   answer.setHeader("content-type", "text/html");
   answer.end(`<script>/* /desktop/session */
-    const start = (pass, settings) => maloka.start({ pass, attached: { "skills/x/logo.png": "${logo}" }, files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: { defaultRuntimeMode: "auto", ...settings }, remote: false });
+    const start = (pass, settings, defaults = { threadGroupsEnabled: true }) => maloka.start({ pass, attached: { "skills/x/logo.png": "${logo}" }, files: { "opencode.json": JSON.stringify({ instructions: ["{catalog}/RULES.md", "{work}/.memory.md"] }) }, settings: { defaultRuntimeMode: "auto", ...settings }, defaults, remote: false });
     // Twice, as when someone signs in again while the app is open.
     maloka.keep("its-key").then(() => (maloka.remote(true), start("before"))).then(() => start("check")).catch((error) => ({ error: String(error) }))
       .then((it) => fetch("/started", { method: "POST", body: JSON.stringify(it) }))</script>`);
@@ -116,6 +116,16 @@ try {
   await inPage(`start("check", { sidebarAutoSettleOnMerge: false }).then(() => "")`);
   assert.deepEqual([now().defaultRuntimeMode, now().sidebarAutoSettleOnMerge], ["full-access", false]);
   ok("what a person chose for new chats stays");
+  const groups = (on: boolean) => inPage(`start("check", {}, { threadGroupsEnabled: ${on} }).then(() => "")`).then(() => now().threadGroupsEnabled);
+  assert.equal(now().threadGroupsEnabled, true);
+  const { threadGroupsEnabled: _, ...without } = now();
+  fs.writeFileSync(settings, JSON.stringify(without)); // T3 Code leaves it out when a person turns it off
+  assert.equal(await groups(true), undefined);
+  fs.writeFileSync(settings, JSON.stringify({ ...now(), threadGroupsEnabled: true }));
+  assert.deepEqual([await groups(false), await groups(true)], [false, true]);
+  ok("what is on for everyone stays off for whoever turned it off");
+  assert.equal(await inPage("maloka.popouts.allowThreadPopout('one').then(() => { const all = [window.open('about:blank', 'one', 'popup'), window.open('about:blank', 'two', 'popup')]; all[0]?.close(); return all.map(Boolean).join(); })"), "true,false");
+  ok("a chat gets a window of its own, and nothing else does");
   assert.match(await inPage("maloka.ssh.discoverSshHosts().then(JSON.stringify, String)"), /"alias":"devbox"/);
   ok("it knows the devices of ssh's settings");
 

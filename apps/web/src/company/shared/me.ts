@@ -77,6 +77,11 @@ export async function start(): Promise<void> {
     };
     localStorage.setItem(SETTINGS, JSON.stringify(settings));
   }
+  // On until the person turns it off. It was not there for those who came earlier.
+  if (!localStorage.getItem("company:popouts")) {
+    saveSettings({ threadPopoutWindowsEnabled: true });
+    localStorage.setItem("company:popouts", "on");
+  }
   // Then the other tabs start again, so that none stays connected to the devices of whoever was here before.
   addEventListener("storage", ({ key, newValue }) => {
     if (key === "company:person" && newValue !== me.email) location.reload();
@@ -154,10 +159,14 @@ export function signed(text: string): string {
 /** Changing the interface loads the page again, because it is read once. */
 export async function chooseMode(mode: "simple" | "advanced"): Promise<void> {
   await api("me", "PATCH", { mode });
-  const settings: Partial<ClientSettings> = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}");
-  const toolCallVisibility = mode === "simple" ? "hideSuccessful" : "showAll";
-  localStorage.setItem(SETTINGS, JSON.stringify({ ...settings, toolCallVisibility }));
+  saveSettings({ toolCallVisibility: mode === "simple" ? "hideSuccessful" : "showAll" });
   location.assign("/");
+}
+
+/** Before T3 Code reads them, which it does once. */
+function saveSettings(some: Partial<ClientSettings>) {
+  const settings: Partial<ClientSettings> = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}");
+  localStorage.setItem(SETTINGS, JSON.stringify({ ...settings, ...some }));
 }
 
 /** Everyone starts with one project, so nobody has to know what a project is. */

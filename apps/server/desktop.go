@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -204,19 +205,28 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	}
 	files["RULES.md"] += "\nYou run on the person's own computer, with their files and programs. Their usual folders are ~/Desktop, ~/Documents and ~/Downloads. Say what you are going to change before you change it.\n"
 	var policy struct {
-		Settings map[string]struct{ Value json.RawMessage }
+		Settings map[string]struct {
+			Value  json.RawMessage
+			Locked bool
+		}
 	}
 	if err := json.Unmarshal([]byte(files["t3/policy.json"]), &policy); err != nil {
 		return err
 	}
 	// The app keeps what it is not told, and these may name a model that the company has no more.
 	settings := map[string]json.RawMessage{"defaultModelSelection": json.RawMessage("null"), "fallbackModelSelection": json.RawMessage("null")}
+	// Apart, because an app up to 0.6.0 would put them over what the person chose each time it opens. It does not know these.
+	defaults := map[string]json.RawMessage{}
 	for name, s := range policy.Settings {
-		settings[name] = s.Value
+		if slices.Contains(labNames, name) && !s.Locked {
+			defaults[name] = s.Value
+		} else {
+			settings[name] = s.Value
+		}
 	}
 	// These are the person's own files: until they say otherwise, it asks when it is not sure.
 	settings["defaultRuntimeMode"] = json.RawMessage(`"auto"`)
-	return reply(w, map[string]any{"pass": a.computerPass(session.Value, one.KeyHash), "files": files, "attached": attached, "settings": settings, "remote": one.Remote})
+	return reply(w, map[string]any{"pass": a.computerPass(session.Value, one.KeyHash), "files": files, "attached": attached, "settings": settings, "defaults": defaults, "remote": one.Remote})
 }
 
 var systems = map[string]string{".dmg": "Mac", ".pkg": "Mac", ".exe": "Windows", ".msi": "Windows", ".deb": "Linux", ".rpm": "Linux", ".AppImage": "Linux"}

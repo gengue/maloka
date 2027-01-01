@@ -201,7 +201,11 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	if err != nil {
 		return err
 	}
-	files["t3/policy.json"] = encode(e.policy(provider, first(provider.named(models)), start))
+	experiments, err := labs(ctx, e.q)
+	if err != nil {
+		return err
+	}
+	files["t3/policy.json"] = encode(e.policy(provider, first(provider.named(models)), start, experiments))
 
 	root := e.shared(id, "catalog")
 	keep := maps.Clone(files)
@@ -309,7 +313,7 @@ type Start struct {
 }
 
 // policy is T3 Code's own administrator policy. Without a model of the company's, T3 Code goes by the accounts that the person has.
-func (e *Environments) policy(provider Provider, model string, start Start) map[string]any {
+func (e *Environments) policy(provider Provider, model string, start Start, experiments map[string]Lab) map[string]any {
 	setting := func(value any, locked bool) map[string]any { return map[string]any{"value": value, "locked": locked} }
 	// OpenCode offers all the models of whatever it finds a key for, also one that a connection brought for a program. The company's
 	// assistant only has the company's.
@@ -317,6 +321,9 @@ func (e *Environments) policy(provider Provider, model string, start Start) map[
 	settings := map[string]any{
 		"providerInstances.opencode": setting(map[string]any{"driver": "opencode", "enabled": model != "", "config": map[string]any{},
 			"environment": []any{map[string]any{"name": "OPENCODE_CONFIG_CONTENT", "value": string(only), "sensitive": false}}}, true),
+	}
+	for name, lab := range experiments {
+		settings[name] = setting(lab.On, lab.Locked)
 	}
 	if model != "" {
 		company := map[string]any{"instanceId": "opencode", "model": model}

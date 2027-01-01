@@ -1,5 +1,5 @@
 // Working together: team spaces and their roles, links to files and chats, what administrators set for everyone, and leaving. Needs tests/compose.yaml, after 5-company.ts.
-import { APP, call, check, docker, environment, login, PREFIX, socket, sql, t3For, threads, type Person } from "./client.ts";
+import { APP, call, check, docker, environment, login, PREFIX, socket, sql, t3For, threads, wait, type Person } from "./client.ts";
 
 const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((n) => login(`${n}@example.test`)));
 const me = async (who: Person, space?: string | number) => (await who.api("me", "GET", undefined, space)).body;
@@ -141,6 +141,19 @@ const startsWith = async () => { const { settings } = await inCatalog(brunoId, "
 check("nor an administrator one that is not there", (await begin(ana, { harness: "no such", model: "x" })) === 400 && (await begin(ana, { harness: "claudeAgent", model: "" })) === 400);
 check("chats start with the chosen harness, and with the company's without an account there", (await begin(ana, { harness: "claudeAgent", model: "claude-opus-5-6" })) === 204 && (await startsWith()) === "claudeAgent,opencode,false", await startsWith());
 check("and with the company's again", (await begin(ana, { harness: "opencode", model: usual })) === 204 && (await startsWith()) === "opencode,opencode,false", await startsWith());
+
+// T3 Code's experiments: on for everyone, who can change them unless an administrator locks them.
+const labs = async () => (await call(bruno, "server.getSettings", {}))?.exit?.value;
+const turn = (patch) => call(bruno, "server.updateSettings", { patch });
+const usually = await labs();
+check("experiments are on for everyone", usually?.threadGroupsEnabled && usually.backgroundCompactionEnabled && usually.deleteOldToolCalls && !usually.guestSharingEnabled, usually);
+check("and one turns them off for oneself", (await turn({ backgroundCompactionEnabled: false }))?.exit?._tag === "Success" && (await labs()).backgroundCompactionEnabled === false);
+const lab = async (who: Person, labs) => (await who.api("admin/settings", "PUT", { labs })).status;
+check("a member decides none for the others, and nobody one that is not there", (await lab(bruno, { deleteOldToolCalls: { on: false, locked: true } })) === 403 && (await lab(ana, { guestSharingEnabled: { on: true, locked: false } })) === 400);
+check("an administrator decides one, and the rest stay", (await lab(ana, { threadGroupsEnabled: { on: false, locked: true } })) === 204 && JSON.stringify((await ana.api("admin/settings")).body.labs) === JSON.stringify({ backgroundCompactionEnabled: { on: true, locked: false }, deleteOldToolCalls: { on: true, locked: false }, threadGroupsEnabled: { on: false, locked: true } }));
+const later = await wait(async () => { const now = await labs().catch(() => undefined); return now?.threadGroupsEnabled === false && now; }, 90);
+check("it reaches assistants that are on, and what a person chose stays", later && later.backgroundCompactionEnabled === false && later.deleteOldToolCalls, later);
+check("nobody changes what is locked", (await turn({ threadGroupsEnabled: true }))?.exit?._tag === "Failure" && (await labs()).threadGroupsEnabled === false);
 
 // One's own.
 const files = await fetch(`${APP}/company/export?space=${space}`, { headers: { cookie: ana.cookie } });

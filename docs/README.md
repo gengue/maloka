@@ -19,7 +19,7 @@
 - [Knowledge](admin/knowledge.md): instructions, memory, company files and the home screen
 - [Tools](admin/tools.md): connections, chat apps, models and the screen
 - [Programs](admin/programs.md): give assistants your company's command-line programs
-- [Control](admin/control.md): usage, limits, apps, the server and the activity log
+- [Control](admin/control.md): usage, limits, apps, chats, the server and the activity log
 
 ## How it works
 
