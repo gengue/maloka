@@ -95,7 +95,7 @@ export function SimpleSidebar() {
   const newChat = useNewChat();
   useSettling();
   const all = useChats().toSorted((a, b) => lastUse(b) - lastUse(a));
-  useLearnBots(all.some((thread) => thread.environmentId === environmentId));
+  useLearnBots(all.filter((thread) => thread.environmentId === environmentId).length);
   const botOf = useBotOf();
   const mine = all.filter((thread) => !ofMain(thread) && isListedThreadLineage(thread.lineage));
   const lastWith = new Map<string, EnvironmentThreadShell>();
