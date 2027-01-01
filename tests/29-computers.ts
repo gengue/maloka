@@ -259,6 +259,7 @@ try {
 
   // ---- It goes away, comes back, and is turned off ----
   line!.end();
+  docker("pause", laptop); // on Linux the browser also finds the container without the line
   await wait(async () => !(await again.api("computers")).body.list.at(-1).online);
   await here.goto(APP);
   await places.getByRole("button", { name: /^Works in: / }).click();
@@ -272,6 +273,7 @@ try {
   check("and cannot be changed meanwhile", await here.getByRole("dialog", { name: "About this project" }).getByLabel("Goal").isDisabled());
   await shot(here, "computers-project-offline");
   await here.keyboard.press("Escape");
+  docker("unpause", laptop);
   await serve(true);
   check("it comes back", await wait(async () => (await again.api("computers")).body.list.at(-1).online));
 
