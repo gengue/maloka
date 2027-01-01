@@ -400,9 +400,9 @@ function AdminParts() {
         </p>
       ) : null}
       {groups.map(({ name, parts }) => (
-        <SidebarGroup key={name} className="py-1">
+        <SidebarGroup key={name}>
           <Heading>{name}</Heading>
-          <SidebarMenu>
+          <SidebarMenu className="gap-0">
             {parts.map(({ id, name: part, icon: Icon }) => (
               <SidebarMenuItem key={id}>
                 <SidebarMenuButton
