@@ -304,6 +304,7 @@ export function FormDialog({
           className="contents"
           onSubmit={(event) => {
             event.preventDefault();
+            event.stopPropagation(); // one can open from another, and React tells the other too
             setBusy(true);
             void onSubmit()
               .catch(failed)

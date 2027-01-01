@@ -1,5 +1,5 @@
 // Projects: a goal, a folder and repositories, a main chat, and everything that stops when one is archived.
-import { call, check, docker, environment, login, sleep, sql, t3For, until, type Person } from "./client.ts";
+import { call, check, docker, environment, login, sql, t3For, until, type Person } from "./client.ts";
 
 const [ana, bruno] = await Promise.all(["ana", "bruno"].map((n) => login(`${n}@example.test`)));
 const id = sql("select id from users where email = 'bruno@example.test'");
@@ -39,6 +39,10 @@ check("and what others wrote there stays", text.includes("Light both towers.") &
 const listed = async () => (await bruno.api("projects")).body.find((p) => p.id === one);
 check("repositories are added without touching the goal", (await bruno.api(`projects/${one}`, "PATCH", { repos: [`git@git.example.test:tides/${repo}.git`] })).status === 204 && (await listed()).goal === "Light both towers." && (await listed()).repos[0]?.url === `https://git.example.test/tides/${repo}`, await listed());
 check("its chats are told where they are", inside(`cat '/home/node/work/${folder}/AGENTS.md'`).includes(`/home/node/repos/git.example.test/tides/${repo}`) && inside("cat /catalog/repos").includes(`git.example.test/tides/${repo}`));
+await Promise.all(["Light one tower.", "Light three towers."].map((goal) => bruno.api(`projects/${one}`, "PATCH", { goal })));
+check("of two changes at once, assistants read the one that is shown", inside(`cat '/home/node/work/${folder}/AGENTS.md'`).includes((await listed()).goal));
+await bruno.api(`projects/${one}`, "PATCH", { goal: "Light both towers." });
+check("its main chat does not go to the finished ones by itself", !!(await shell(chat)).threads.find((t) => t.id === one).autoSettleDisabledAt);
 check("another person has none of it", (await ana.api("projects")).body.every((p) => p.id !== one) && (await ana.api(`projects/${one}`, "PATCH", { goal: "x" })).status === 404 && !inside("true") && (await ana.api(`projects/${one}/archived`, "PUT", { archived: true })).status === 404);
 
 // A chat that was outside goes in.
@@ -62,7 +66,8 @@ const tasks = async () => {
 await chat.client.send(one, 'CALL shell {"command":"sleep 50","description":"x"}', "deepseek/deepseek-v4.1-flash");
 await until(async () => (await read(one)).working);
 const archive = (archived: boolean) => bruno.api(`projects/${one}/archived`, "PUT", { archived });
-check("it is archived while it works", (await archive(true)).status === 204 && !!(await project(one)).archivedAt);
+const both = await Promise.all([archive(true), archive(true)]); // as two people do
+check("it is archived while it works", both.every(({ status }) => status === 204) && !!(await project(one)).archivedAt);
 check("its work stops", await until(async () => !(await read(one)).working, 20));
 const now = await tasks();
 check("and its routines, not those of others", now.on === false && now.off === false && now.other === true, now);

@@ -5,7 +5,7 @@ import { useDeferredValue, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
-import { api, type FoundRepos, type TeamRepo } from "../shared/api";
+import { api, type FoundRepos, type Repo } from "../shared/api";
 import { Ago, failed, FormDialog, Hint, Note, Search, Tile, useApi } from "../shared/parts";
 
 /** A repository of a team, and how one's own copy of it is. */
@@ -15,7 +15,7 @@ export function RepoRow({
   runs,
   reload,
 }: {
-  repo: TeamRepo;
+  repo: Repo;
   team: number;
   runs: boolean;
   reload: () => Promise<void>;
@@ -74,7 +74,7 @@ export function RepoRow({
   );
 }
 
-function State({ repo: { at, problem, connect } }: { repo: TeamRepo }) {
+function State({ repo: { at, problem, connect } }: { repo: Repo }) {
   if (problem && connect) {
     return (
       <Button size="sm" variant="outline" render={<Link to="/you" hash="connections" />}>
@@ -102,21 +102,26 @@ function State({ repo: { at, problem, connect } }: { repo: TeamRepo }) {
   );
 }
 
+type Found = FoundRepos["found"][number];
+
 /** Chooses repositories, among those that this person sees or by their address. */
 export function AddRepos({
-  team,
+  from,
   there,
+  onAdd,
   onClose,
 }: {
-  team: number;
+  /** Who is asked which ones there are. */
+  from: "repos" | "projects/repos";
   there: string[];
+  onAdd: (chosen: Found[]) => Promise<void>;
   onClose: () => void;
 }) {
   const [text, setText] = useState("");
-  const [chosen, setChosen] = useState<{ url: string; name: string }[]>([]);
+  const [chosen, setChosen] = useState<Found[]>([]);
   const words = useDeferredValue(text.trim());
   const isAddress = /[.:].*\//.test(words);
-  const [all] = useApi<FoundRepos>(`repos?find=${isAddress ? "" : encodeURIComponent(words)}`);
+  const [all] = useApi<FoundRepos>(`${from}?find=${isAddress ? "" : encodeURIComponent(words)}`);
   const found = isAddress ? [{ url: words, name: words }] : (all?.found ?? []);
   const offered = [
     ...chosen,
@@ -129,7 +134,7 @@ export function AddRepos({
       disabled={chosen.length === 0}
       onClose={onClose}
       onSubmit={async () => {
-        await api(`teams/${team}/repos`, "POST", { urls: chosen.map(({ url }) => url) });
+        await onAdd(chosen);
         onClose();
       }}
     >

@@ -47,6 +47,7 @@ import { useDeviceName, useDevices, useFolder, useHere, useOtherComputer } from 
 import { offlineSince } from "../shared/format";
 import { me } from "../shared/me";
 import { Dot, failed, useApi } from "../shared/parts";
+import { useProjectOf } from "./my-projects";
 
 // Where an assistant works: in the company's cloud, on the computer in front of the person, on another of theirs, or on a server.
 
@@ -107,9 +108,17 @@ export function PlaceHelp({
   );
 }
 
-/** Beside the title of an open chat. */
-export function PlaceSign({ environment }: { environment: EnvironmentId }) {
+/** Beside the title of an open chat. Projects are always in the cloud, so there it says nothing. */
+export function PlaceSign({
+  environment,
+  projectId,
+}: {
+  environment: EnvironmentId;
+  projectId: string | undefined;
+}) {
   const { name, icon: Icon } = usePlace(environment);
+  const project = useProjectOf(projectId ? { environmentId: environment, projectId } : null);
+  if (project) return null;
   return (
     <PlaceHelp
       environment={environment}
@@ -149,7 +158,7 @@ export function ChoosePlace({
   const chosen = activeProjectRef?.environmentId ?? primary;
   const now = usePlace(chosen);
   const { name, icon: Icon } = going === null ? now : { name: going, icon: LaptopIcon };
-  const cloud = projects.find((one) => one.environmentId === primary);
+  const cloud = projects.find((one) => one.id === "work" && one.environmentId === primary);
   const mine = projects.find((one) => one.environmentId === here);
   const goTo = async (project: EnvironmentProject) => {
     if (project.environmentId === chosen) return;

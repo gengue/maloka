@@ -5,7 +5,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
-import { api, type SharedNote, type TeamRepo } from "../shared/api";
+import { api, type SharedNote, type Repo } from "../shared/api";
 import { day } from "../shared/format";
 import { failed, List, Note, Row, Search, useApi, useSome, useUnsaved } from "../shared/parts";
 
@@ -18,7 +18,7 @@ export function Notes({ groupId, state }: { groupId: number | null; state?: stri
   const [adding, setAdding] = useState("");
   const [busy, setBusy] = useState(false);
   useUnsaved(() => adding !== "");
-  const [repos] = useApi<TeamRepo[]>(groupId === null ? undefined : `teams/${groupId}/repos`);
+  const [repos] = useApi<Repo[]>(groupId === null ? undefined : `teams/${groupId}/repos`);
   // Then there are no new ones: assistants write in that repository instead.
   const kept = repos?.find(({ decisions }) => decisions);
   const here = (all ?? []).filter((note) => note.groupId === groupId);

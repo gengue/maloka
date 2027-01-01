@@ -33,8 +33,9 @@ The sidebar has, from top to bottom:
 - Where you are: **Personal**, or one of your [team spaces](teams.md#switch). Select it to go to another. Until you have a team space, it shows your company's name or logo.
 - **Search**, for chats and pages.
 - **Assistant**, one chat that can give work to your bots. See [bots and skills](bots-and-skills.md#give-work-to-several-bots).
-- The bots you use, with those you pinned first. **More bots** opens the [Marketplace](bots-and-skills.md).
-- Your chats. Those under **Needs you** wait for your answer.
+- **[Projects](projects.md)**: what you work on for a while, with its goal, files and chats. An orange number says how many of its chats wait for you.
+- **Bots**: those you use, with those you pinned first. **+** opens the [Marketplace](bots-and-skills.md).
+- **Chats**: the others. Those that wait for your answer come first. Below the last ones, **more** shows the rest.
 - **Library**, with your [apps, pages and files](files-and-sharing.md), **[Automations](automations.md)**, and **Marketplace**, with [bots, skills, connections](bots-and-skills.md) and automations that people share.
 - Your name. Behind it are **Settings**, **Admin** if you have that role, **Send feedback**, **Advanced view** and **Sign out**. Administrators read the
   feedback, with your name and the page you were on. You can paste screenshots into it.
@@ -61,6 +62,6 @@ Point at a chat and select **✓** (**Done**) when you are finished with it. It 
 not use for seven days goes there by itself. Write in it again to bring it back.
 
 The **…** menu of a chat has the rest, such as **Pin**, **Rename**, **Remind me later**, [**Share a copy**](files-and-sharing.md),
-[**Make a skill**](bots-and-skills.md#make-one), **Archive** and **Delete**. Archived chats are in **Settings**, **Archived chats**.
+[**Make a skill**](bots-and-skills.md#make-one), **Archive** and **Delete**. Archived chats are in **Settings**, **Archived chats**. **Move to a project** puts it in one of your [projects](projects.md).
 
 To be told when a chat finishes or needs you, turn on **Settings**, **Notifications**. It works on that device while the page is open. **Notify me** there [writes to you](automations.md#know-when-it-is-done) instead.

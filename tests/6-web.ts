@@ -125,7 +125,7 @@ for (let n = 0; n < 20 && !(await button(page, "Undo").isVisible()); n++) {
 check("a chat marked as done leaves the list", (await lighthouse.count()) === 0);
 await button(page, "Undo").click();
 check("and comes back with Undo", await lighthouse.first().waitFor().then(() => true));
-await button(page, "Mark all as done: Today").click();
+await button(page, "Mark all as done").click();
 await lighthouse.first().waitFor({ state: "detached" });
 await button(page, "Done").click();
 check("a group is cleared at once, and its chats are under Done", await lighthouse.first().waitFor().then(() => true));
@@ -292,7 +292,7 @@ await chief.api("catalog", "POST", { groupId: null, kind: "bot", slug: "lagoon",
 const lagoon = (await who.api("catalog")).body.items.find((item) => item.slug === "lagoon");
 await who.api(`catalog/${lagoon.id}/mine`, "PUT");
 await page.reload();
-const lagoonRow = page.getByRole("button", { name: "Never asked" });
+const lagoonRow = page.locator("[data-app-sidebar]").getByRole("button", { name: /^Lagoon\b/ });
 check("a bot that was just added is in the sidebar", await lagoonRow.waitFor().then(() => true));
 sql(`update installs set at = now() - interval '15 days' where item_id = ${lagoon.id}`);
 await page.reload();

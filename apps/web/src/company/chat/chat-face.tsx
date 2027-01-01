@@ -1,13 +1,16 @@
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { useEffect } from "react";
 import { create } from "zustand";
 
 import { api } from "../shared/api";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { BotPopover } from "./bot-popover";
-import { type BriefItem, isMain, nameFor, useBots, useMyBots } from "./main-chat";
+import { type BriefItem, isLead, nameFor, useBots, useMyBots } from "./main-chat";
+import { useProjectOf } from "./my-projects";
+import { ProjectCrumb } from "./projects";
 import { isSimple } from "../shared/me";
 
-const SUBTHREAD = "thread:delegated-task:";
+export const SUBTHREAD = "thread:delegated-task:";
 const KEPT = "company:chat-bots";
 
 /** Which bot each chat was started with. A chat's title loses it, so it is kept on this device. The server knows it too. */
@@ -85,7 +88,7 @@ export function LearnBot({ chat, first }: { chat: string; first: string | undefi
 export function useFace(chat: string, title: string) {
   const bots = useMyBots();
   const slug = useChatBots((known) => known[chat]) ?? botIn(title);
-  if (isMain(chat)) return { icon: ASSISTANT, name: "", title: "Assistant" };
+  if (isLead(chat)) return { icon: ASSISTANT, name: "", title: "Assistant" };
   // Chats of bots are called like them.
   const named = chat.startsWith(SUBTHREAD) && bots.find((one) => one.title === title);
   const bot = named || bots.find((one) => one.slug === slug);
@@ -94,15 +97,28 @@ export function useFace(chat: string, title: string) {
   return { icon: undefined, name: slug, title: nameFor(`bot-${slug}`) };
 }
 
-/** Before the title of the open chat. That of a bot one has says more about it. */
-export function HeaderFace({ chat, title }: { chat: string; title: string }) {
+/** Before the title of the open chat: its project, and who it is with. That of a bot one has says more about it. */
+export function HeaderFace({
+  chat,
+  title,
+  project,
+}: {
+  chat: string;
+  title: string;
+  project: ScopedProjectRef | null;
+}) {
   const { title: known, icon, name, bot } = useFace(chat, title);
-  if (!known) return null;
+  const own = useProjectOf(project);
   const avatar = <Avatar icon={icon} name={name} className="size-7" />;
   return (
-    <span className="mr-1.5 flex shrink-0">
-      {bot ? <BotPopover bot={bot}>{avatar}</BotPopover> : avatar}
-    </span>
+    <>
+      {own ? <ProjectCrumb project={own} /> : null}
+      {known && own?.id !== chat ? (
+        <span className="mr-1.5 flex shrink-0">
+          {bot ? <BotPopover bot={bot}>{avatar}</BotPopover> : avatar}
+        </span>
+      ) : null}
+    </>
   );
 }
 

@@ -1,0 +1,502 @@
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { type EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectIconOverride } from "@t3tools/contracts/project";
+import { Link, useNavigate } from "@tanstack/react-router";
+import {
+  AlarmClockIcon,
+  ArchiveIcon,
+  CheckIcon,
+  FolderIcon,
+  FolderMinusIcon,
+  GitBranchIcon,
+  PauseIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+  UsersIcon,
+  XIcon,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { create } from "zustand";
+
+import { ProjectIconGlyph } from "../../components/ProjectFavicon";
+import { ProjectIconPickerDialog } from "../../components/settings/ProjectIconPickerDialog";
+import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
+import { Textarea } from "../../components/ui/textarea";
+import { cn } from "../../lib/utils";
+import { deriveProjectIdentity } from "../../projectIdentity";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { projectEnvironment } from "../../state/projects";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { automationsOf } from "../automations/schedule";
+import { AddRepos } from "../files/team-repos";
+import { api, type ProjectMore, type Repo } from "../shared/api";
+import { describe } from "../shared/format";
+import { me } from "../shared/me";
+import { differs, failed, FormDialog, Hint, Labeled, useApi } from "../shared/parts";
+import { useMyProjects, useOpenProject, useProjectOf } from "./my-projects";
+import { CONNECT_AI, useOwnModel } from "./own-model";
+
+/** The icon that was chosen, or the first letters on a color. */
+export const ProjectMark = ({
+  project,
+  className,
+}: {
+  project: Pick<EnvironmentProject, "title" | "projectIcon">;
+  className?: string;
+}) => {
+  const { monogram: text, color } = deriveProjectIdentity(project.title);
+  return (
+    <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center", className)}>
+      <ProjectIconGlyph
+        icon={project.projectIcon ?? { kind: "monogram", text, color }}
+        className="size-full"
+      />
+    </span>
+  );
+};
+
+type Asked =
+  | { kind: "new"; chat?: EnvironmentThreadShell }
+  | { kind: "move"; chat: EnvironmentThreadShell }
+  | { kind: "about" | "archive"; project: string };
+const useAsked = create<{ asked: Asked | null }>(() => ({ asked: null }));
+export const askProject = (asked: Asked | null) => useAsked.setState({ asked });
+const close = () => askProject(null);
+
+/** What the sidebar, an open chat and the menu of a chat ask for. */
+export function ProjectDialogs() {
+  const asked = useAsked((state) => state.asked);
+  const environmentId = usePrimaryEnvironmentId();
+  const projects = useMyProjects();
+  if (asked === null || environmentId === null) return null;
+  if (asked.kind === "new") return <New chat={asked.chat} environmentId={environmentId} />;
+  if (asked.kind === "move") return <Move chat={asked.chat} />;
+  const project = projects.find(({ id }) => id === asked.project);
+  if (!project) return null;
+  return asked.kind === "about" ? <About project={project} /> : <Archive project={project} />;
+}
+
+type Fields = {
+  name: string;
+  icon: ProjectIconOverride | null;
+  goal: string;
+  repos: (Pick<Repo, "url" | "name"> & { problem?: string })[];
+};
+
+function New({
+  chat,
+  environmentId,
+}: {
+  /** What goes into it. */
+  chat: EnvironmentThreadShell | undefined;
+  environmentId: EnvironmentId;
+}) {
+  const [first] = useState<Fields>({ name: "", icon: null, goal: "", repos: [] });
+  const [value, setValue] = useState(first);
+  const model = useOwnModel(environmentId);
+  const navigate = useNavigate();
+  const update = useAtomCommand(projectEnvironment.update, { reportFailure: false });
+  const move = useMove();
+  const make = async () => {
+    if (!me.ai && model === null) {
+      close();
+      return navigate(CONNECT_AI);
+    }
+    const { name, icon, goal, repos } = value;
+    const { id } = await api<{ id: string }>("projects", "POST", {
+      name,
+      goal,
+      repos: repos.map(({ url }) => url),
+      ...(me.ai ? {} : { model }),
+    });
+    close();
+    if (icon) {
+      const input = { projectId: ProjectId.make(id), projectIcon: icon };
+      const changed = await update({ environmentId, input });
+      if (changed._tag === "Failure") failed(squashAtomCommandFailure(changed));
+    }
+    const main = scopeThreadRef(environmentId, ThreadId.make(id));
+    if (chat) await move(chat, id);
+    else await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(main) });
+  };
+  return (
+    <FormDialog
+      title="New project"
+      submit="Create"
+      working="Creating…"
+      dirty={differs(value, first)}
+      disabled={!value.name.trim()}
+      onSubmit={make}
+      onClose={close}
+    >
+      <ProjectFields value={value} onChange={setValue} />
+    </FormDialog>
+  );
+}
+
+/** What a project is. Saved all at once. */
+function About({ project }: { project: EnvironmentProject }) {
+  const [projects] = useApi<ProjectMore[]>("projects");
+  const more = projects?.find(({ id }) => id === project.id);
+  return more ? <Edit project={project} more={more} /> : null;
+}
+
+function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMore }) {
+  const { environmentId } = project;
+  const [first] = useState<Fields>({
+    name: project.title,
+    icon: project.projectIcon?.kind ? (project.projectIcon as ProjectIconOverride) : null,
+    goal: more.goal,
+    repos: more.repos,
+  });
+  const [value, setValue] = useState(first);
+  const isDirty = differs(value, first);
+  const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
+  const updateChat = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
+  const save = async () => {
+    const title = value.name.trim();
+    // Only what changed: someone else in the team can have changed the rest meanwhile.
+    const goal = value.goal === first.goal ? undefined : value.goal;
+    const repos = differs(value.repos, first.repos) ? value.repos.map(({ url }) => url) : undefined;
+    if (goal !== undefined || repos) await api(`projects/${project.id}`, "PATCH", { goal, repos });
+    if (title !== first.name || differs({ icon: value.icon }, { icon: first.icon })) {
+      const input = { projectId: project.id, title, projectIcon: value.icon };
+      const changed = await updateProject({ environmentId, input });
+      if (changed._tag === "Failure") throw squashAtomCommandFailure(changed);
+    }
+    // Its main chat is called like it where T3 Code lists chats.
+    if (title !== first.name)
+      await updateChat({ environmentId, input: { threadId: ThreadId.make(project.id), title } });
+    close();
+  };
+  const readOnly = me.space?.role === "viewer";
+  return (
+    <FormDialog
+      title="About this project"
+      submit="Save"
+      dirty={isDirty}
+      disabled={!isDirty || !value.name.trim()}
+      onSubmit={save}
+      onClose={close}
+    >
+      <div className="flex flex-col gap-5">
+        <fieldset disabled={readOnly} className="contents">
+          <ProjectFields value={value} onChange={setValue} />
+        </fieldset>
+        <Part name="Starts by itself">
+          <Tasks project={project} readOnly={readOnly} />
+        </Part>
+        <Part name="People">
+          {me.space ? (
+            <Link to="/team" className="company-chip" onClick={close}>
+              <UsersIcon className="size-3.5" />
+              {me.space.name}
+            </Link>
+          ) : (
+            <span className="text-muted-foreground text-sm">Only you</span>
+          )}
+        </Part>
+        {readOnly ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-fit text-muted-foreground"
+            onClick={() => askProject({ kind: "archive", project: project.id })}
+          >
+            <ArchiveIcon /> Archive project
+          </Button>
+        )}
+      </div>
+    </FormDialog>
+  );
+}
+
+function ProjectFields({ value, onChange }: { value: Fields; onChange: (value: Fields) => void }) {
+  const [picking, setPicking] = useState<"icon" | "repos">();
+  const set = (part: Partial<Fields>) => onChange({ ...value, ...part });
+  const { name, icon, goal, repos } = value;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-end gap-2">
+        <Hint text="Icon">
+          <button
+            type="button"
+            aria-label="Icon"
+            className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border bg-card hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring sm:size-8"
+            onClick={() => setPicking("icon")}
+          >
+            {name.trim() || icon ? (
+              <ProjectMark
+                project={{ title: name.trim() || "?", projectIcon: icon }}
+                className="size-5"
+              />
+            ) : (
+              <FolderIcon className="size-4 text-muted-foreground" />
+            )}
+          </button>
+        </Hint>
+        <Labeled label="Name" className="flex-1">
+          <Input
+            autoFocus
+            required
+            maxLength={80}
+            value={name}
+            onChange={(event) => set({ name: event.target.value })}
+          />
+        </Labeled>
+      </div>
+      <Labeled label="Goal">
+        <Textarea
+          rows={3}
+          maxLength={5000}
+          placeholder="What should be true at the end?"
+          value={goal}
+          onChange={(event) => set({ goal: event.target.value })}
+        />
+      </Labeled>
+      <Part name="Repositories">
+        {repos.map((repo) => (
+          <span key={repo.url} className="company-chip max-w-full">
+            {repo.problem ? (
+              <Hint text={repo.problem}>
+                <TriangleAlertIcon
+                  role="img"
+                  aria-label={`Not up to date: ${repo.problem}`}
+                  className="size-3.5 shrink-0 text-warning"
+                />
+              </Hint>
+            ) : (
+              <GitBranchIcon className="size-3.5 shrink-0" />
+            )}
+            <span className="truncate">{repo.name}</span>
+            <button
+              type="button"
+              aria-label={`Remove: ${repo.name}`}
+              onClick={() => set({ repos: repos.filter((one) => one !== repo) })}
+            >
+              <XIcon className="size-3.5" />
+            </button>
+          </span>
+        ))}
+        <AddChip name="Add a repository" onClick={() => setPicking("repos")} />
+      </Part>
+      <ProjectIconPickerDialog
+        open={picking === "icon"}
+        current={icon}
+        projectName={name.trim() || "Project"}
+        onOpenChange={(open) => setPicking(open ? "icon" : undefined)}
+        onSelect={(next) => set({ icon: next })}
+      />
+      {picking === "repos" ? (
+        <AddRepos
+          from="projects/repos"
+          there={repos.map(({ url }) => url)}
+          onAdd={async (added) => set({ repos: [...repos, ...added] })}
+          onClose={() => setPicking(undefined)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const Part = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div className="flex flex-col gap-1.5">
+    <span className="font-medium text-sm">{name}</span>
+    <div className="flex flex-wrap items-center gap-1.5">{children}</div>
+  </div>
+);
+
+const AddChip = ({ name, onClick }: { name: string; onClick: () => void }) => (
+  <Hint text={name}>
+    <button type="button" aria-label={name} className="company-chip px-2" onClick={onClick}>
+      <PlusIcon className="size-3.5" />
+    </button>
+  </Hint>
+);
+
+/** The automations that work in this project. */
+function Tasks({ project, readOnly }: { project: EnvironmentProject; readOnly: boolean }) {
+  const navigate = useNavigate();
+  const { data } = useEnvironmentQuery(
+    serverEnvironment.scheduledTasksLive({ environmentId: project.environmentId, input: {} }),
+  );
+  const own = automationsOf(
+    (data?.tasks ?? []).filter(({ projectId }) => projectId === project.id),
+    data?.timeZone,
+  );
+  return (
+    <>
+      {own.map(({ id, tasks: [task], schedule }) => (
+        <Link key={id} to="/automations" className="company-chip max-w-full" onClick={close}>
+          <AlarmClockIcon className="size-3.5 shrink-0" />
+          <span className="truncate">{task.title}</span>
+          <span className="shrink-0 text-muted-foreground">{describe(schedule)}</span>
+        </Link>
+      ))}
+      {readOnly ? null : (
+        <AddChip
+          name="Add an automation"
+          onClick={() => {
+            close();
+            void navigate({ to: "/automations", hash: `in-${project.id}` });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function Archive({ project }: { project: EnvironmentProject }) {
+  const navigate = useNavigate();
+  const lines = [
+    { icon: PauseIcon, text: "What it does by itself stops" },
+    { icon: FolderIcon, text: "Its files stay, and you can restore it" },
+  ];
+  return (
+    <FormDialog
+      title={`Archive ${project.title}?`}
+      submit="Archive"
+      onSubmit={async () => {
+        await setArchived(project, true);
+        close();
+        await navigate({ to: "/" });
+      }}
+      onClose={close}
+    >
+      <ul className="flex flex-col gap-3 text-sm">
+        {lines.map(({ icon: Icon, text }) => (
+          <li key={text} className="flex items-center gap-3">
+            <Icon className="size-4 text-muted-foreground" />
+            {text}
+          </li>
+        ))}
+      </ul>
+    </FormDialog>
+  );
+}
+
+const setArchived = ({ id }: EnvironmentProject, archived: boolean) =>
+  api(`projects/${id}/archived`, "PUT", { archived });
+
+/** In place of the box to write, in a chat of a project that was put away. */
+export function PutAway({ project }: { project: EnvironmentProject }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="flex items-center justify-center gap-3 rounded-2xl border bg-card p-3 text-sm">
+      <ArchiveIcon className="size-4 text-muted-foreground" />
+      Archived
+      {me.space?.role === "viewer" ? null : (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void setArchived(project, false)
+              .catch(failed)
+              .finally(() => setBusy(false));
+          }}
+        >
+          Restore
+        </Button>
+      )}
+    </div>
+  );
+}
+
+const SAVING = /still saving/;
+
+/** Takes a chat to a project, or out of it. T3 Code refuses it for a moment after an answer, while it saves. */
+function useMove() {
+  const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
+  return async ({ environmentId, id: threadId }: EnvironmentThreadShell, to: string) => {
+    const target = { type: "project" as const, projectId: ProjectId.make(to) };
+    for (let tries = 0; ; tries++) {
+      const moved = await move({ environmentId, input: { threadId, target } });
+      if (moved._tag === "Success") return;
+      const error = squashAtomCommandFailure(moved);
+      if (tries === 8 || !SAVING.test(String(error))) return failed(error);
+      await new Promise((next) => setTimeout(next, 1000));
+    }
+  };
+}
+
+function Move({ chat }: { chat: EnvironmentThreadShell }) {
+  const projects = useMyProjects().filter(({ archivedAt }) => !archivedAt);
+  const now = useProjectOf(chat);
+  const move = useMove();
+  const moveTo = (id: string) => {
+    close();
+    if (id !== chat.projectId) void move(chat, id);
+  };
+  return (
+    <Dialog open onOpenChange={(open) => open || close()}>
+      <DialogPopup className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Move to a project</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="-mx-2 flex max-h-80 flex-col overflow-y-auto">
+            {projects.map((project) => (
+              <button
+                key={project.id}
+                type="button"
+                aria-pressed={project.id === now?.id}
+                className="company-foot"
+                onClick={() => moveTo(project.id)}
+              >
+                <ProjectMark project={project} />
+                <span className="min-w-0 flex-1 truncate">{project.title}</span>
+                {project.id === now?.id ? <CheckIcon className="size-4" /> : null}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="company-foot"
+              onClick={() => askProject({ kind: "new", chat })}
+            >
+              <PlusIcon className="mx-1 size-4" /> New project
+            </button>
+            {now ? (
+              <button type="button" className="company-foot" onClick={() => moveTo("work")}>
+                <FolderMinusIcon className="mx-1 size-4" /> Take out of {now.title}
+              </button>
+            ) : null}
+          </div>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+/** Before the title of a chat that is in a project: the way to its main chat. */
+export function ProjectCrumb({ project }: { project: EnvironmentProject }) {
+  const open = useOpenProject();
+  return (
+    <Hint text={project.title}>
+      <button
+        type="button"
+        aria-label={project.title}
+        className="mr-1.5 shrink-0 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-ring"
+        onClick={() => open(project)}
+      >
+        <ProjectMark project={project} />
+      </button>
+    </Hint>
+  );
+}

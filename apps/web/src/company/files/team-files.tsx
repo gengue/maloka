@@ -5,7 +5,7 @@ import { Button } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Spinner } from "../../components/ui/spinner";
 import { toastManager } from "../../components/ui/toast";
-import { api, type Group, type TeamFile, type TeamRepo, type WorkFile } from "../shared/api";
+import { api, type Group, type TeamFile, type Repo, type WorkFile } from "../shared/api";
 import { address } from "../shared/format";
 import { me } from "../shared/me";
 import {
@@ -36,7 +36,7 @@ export function TeamFiles({
   whose: ReactNode;
 }) {
   const [files, reloadFiles] = useApi<TeamFile[]>(`teams/${team.id}/files`);
-  const [repos, reloadRepos] = useApi<TeamRepo[]>(`teams/${team.id}/repos`);
+  const [repos, reloadRepos] = useApi<Repo[]>(`teams/${team.id}/repos`);
   const [folder, setFolder] = useState("");
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState<{ name: string; file: Blob }>();
@@ -194,7 +194,10 @@ export function TeamFiles({
       {more}
       {adding ? (
         <AddRepos
-          team={team.id}
+          from="repos"
+          onAdd={(chosen) =>
+            api(`teams/${team.id}/repos`, "POST", { urls: chosen.map(({ url }) => url) })
+          }
           there={(repos ?? []).map(({ url }) => url)}
           onClose={() => {
             setAdding(false);

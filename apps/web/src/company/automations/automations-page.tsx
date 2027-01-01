@@ -31,6 +31,8 @@ import {
   type Whole,
 } from "../shared/api";
 import { hueOf } from "../shared/avatar";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { isOurs as isOurProject } from "../chat/my-projects";
 import { BLANK, ItemEditor } from "../catalog/item-editor";
 import { ItemPeople } from "../catalog/item-people";
 import { ItemView } from "../catalog/item-view";
@@ -84,11 +86,15 @@ type Draft = {
   schedule: Automation["schedule"];
   /** What it is a copy of. */
   from?: Whole;
+  /** Where it works, if it is not among one's own chats. */
+  project?: string | null;
   /** It starts when an email arrives, and not by its schedule. */
   mail?: MailFilter & { id?: number };
 };
 
 const MORNING: Schedule = { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] };
+
+const NEW: Draft = { title: "", prompt: "", needs: [], schedule: MORNING };
 
 /** Work that repeats. T3 Code runs it; this page only makes it easy to set up and share. */
 export function AutomationsPage() {
@@ -111,9 +117,11 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const query = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
   );
-  const project = useProjects().find(
-    (one) => one.id === "work" && one.environmentId === environmentId,
-  );
+  const here = useProjects().filter((one) => one.environmentId === environmentId);
+  const project = here.find((one) => one.id === "work");
+  const ours = here.filter((one) => isOurProject(one, environmentId));
+  const projects = ours.filter(({ archivedAt }) => !archivedAt);
+  const away = new Set(ours.flatMap(({ id, archivedAt }) => (archivedAt ? [id] : [])));
   const settings = useEnvironmentSettings(environmentId);
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const managedPolicy = useManagedPolicy(environmentId);
@@ -130,7 +138,11 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const [shownId, setShown] = useState<number>();
 
   const zone = query.data?.timeZone;
-  const tasks = automationsOf(query.data?.tasks ?? [], zone);
+  // Those of a project that was put away wait with it.
+  const tasks = automationsOf(
+    (query.data?.tasks ?? []).filter(({ projectId }) => !projectId || !away.has(projectId)),
+    zone,
+  );
   const mails = mail?.automations ?? [];
   const whole = (catalog?.items ?? []).filter(isWhole);
   const itemOf = (id: number | undefined) => whole.find((item) => item.id === id);
@@ -152,8 +164,12 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   );
   // The Marketplace sends here with what to add.
   const adding = itemOf(Number(/^add-(\d+)$/.exec(hash)?.[1]));
+  // So does a project that wants one.
+  const inProject = projects.find(({ id }) => hash === `in-${id}`);
   const open =
-    draft ?? (adding?.kind === "routine" && adding.revision > 0 ? copy(adding) : undefined);
+    draft ??
+    (adding?.kind === "routine" && adding.revision > 0 ? copy(adding) : undefined) ??
+    (inProject && { ...NEW, project: inProject.id });
   const close = () => {
     setDraft(undefined);
     if (hash) void navigate({ to: "/automations", hash: "", replace: true });
@@ -229,7 +245,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
         prompt: withNeeds(next.prompt, next.needs),
         enabled: old?.enabled ?? (like ? before.some((task) => task.enabled) : true),
         schedule,
-        projectId: from?.projectId ?? project.id,
+        projectId: next.project ?? project.id,
         threadId: from?.threadId ?? null,
         threadMode: from?.threadMode ?? "new_thread",
         ...(from ? { sendMode: from.sendMode } : {}),
@@ -265,11 +281,14 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
       revision: item.revision,
     }).catch(failed);
 
+  const nameOf = ({ tasks: [task] }: Automation) =>
+    projects.find(({ id }) => id === task.projectId)?.title;
   const draftOf = (task: Automation): Draft => ({
     old: task,
     title: task.tasks[0].title,
     ...splitNeeds(task.tasks[0].prompt),
     schedule: task.schedule,
+    project: task.tasks[0].projectId,
   });
 
   const share = (task: Automation, again?: Item) => {
@@ -292,10 +311,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
       title="Automations"
       about="Tasks the assistant does on its own."
       actions={
-        <Button
-          size="sm"
-          onClick={() => setDraft({ title: "", prompt: "", needs: [], schedule: MORNING })}
-        >
+        <Button size="sm" onClick={() => setDraft(NEW)}>
           <PlusIcon /> New
         </Button>
       }
@@ -342,6 +358,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
                       ) : null}
                     </p>
                     <p className="text-muted-foreground text-xs">
+                      {nameOf(task) ? `${nameOf(task)} · ` : ""}
                       {describe(task.schedule)}
                       {!enabled ? ` · Paused` : task.next ? ` · Next: ${task.next}` : ""}
                     </p>
@@ -491,6 +508,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
           mail={open.mail ? mail : newMail}
           items={catalog.items.filter((item) => item.revision > 0)}
           zone={zone}
+          projects={projects}
           onClose={close}
           onSave={save}
           onKeep={(task, item) => {
@@ -623,6 +641,7 @@ function Editor({
   mail,
   items,
   zone,
+  projects,
   onClose,
   onSave,
   onKeep,
@@ -631,6 +650,7 @@ function Editor({
   mail: Mail | undefined;
   items: Item[];
   zone: string | undefined;
+  projects: EnvironmentProject[];
   onClose: () => void;
   onSave: (draft: Draft & Progress) => Promise<void>;
   /** Stays as it is although there is a newer version. */
@@ -679,7 +699,10 @@ function Editor({
       onClose={onClose}
     >
       {!task && value.title === "" && value.prompt === "" ? (
-        <Examples mail={mail} onPick={setValue} />
+        <Examples
+          mail={mail}
+          onPick={(example) => setValue({ ...example, project: value.project ?? null })}
+        />
       ) : null}
       <Labeled label="Name">
         <Input
@@ -705,6 +728,17 @@ function Editor({
         </details>
       ) : null}
       <Needs items={items} value={value.needs} onChange={(needs) => set({ needs })} />
+      {projects.length > 0 && !value.mail ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="font-medium text-sm">Project</span>
+          <Choice
+            label="Project"
+            value={projects.some(({ id }) => id === value.project) ? value.project! : ""}
+            options={[["", "None"], ...projects.map(({ id, title }) => [id, title] as const)]}
+            onChange={(project) => set({ project: project || null })}
+          />
+        </div>
+      ) : null}
       <div className="flex flex-col gap-1.5">
         <span className="font-medium text-sm">When</span>
         <div className="flex flex-wrap gap-2">

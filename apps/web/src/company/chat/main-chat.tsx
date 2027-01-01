@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { Button } from "../../components/ui/button";
-import { useVisibleThreadShells } from "../../state/entities";
+import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { Avatar } from "../shared/avatar";
 import { api, CHANGED, type Item } from "../shared/api";
@@ -19,7 +19,10 @@ export const nameFor = (skill: string) => useNamed.getState().get(skill)?.title;
 
 export const isMain = (thread: string) => thread.startsWith("main-");
 
-/** By the box of the main chat, while it is empty: what one could ask the bots. T3 Code shows in the chat which are working. */
+/** The assistant leads these: its own chat, and the main one of each project. */
+export const isLead = (thread: string) => isMain(thread) || thread.startsWith("project-");
+
+/** By the box of a chat that the assistant leads, while it is empty: what one could ask the bots. T3 Code shows in the chat which are working. */
 export function MainChat({ write }: { write: (text: string) => void }) {
   const ideas = useMyBots()
     .flatMap(({ slug, settings }) =>
@@ -47,11 +50,17 @@ export function MainChat({ write }: { write: (text: string) => void }) {
   );
 }
 
-/** The chats to show here. A team's space does not show those on one's own devices. */
-export function useChats(): EnvironmentThreadShell[] {
+/** The chats to show here: not those of a project that was put away. A team's space does not show those on one's own devices. */
+export function useChats(awayToo?: string): EnvironmentThreadShell[] {
   const cloud = usePrimaryEnvironmentId();
+  const away = new Set(
+    useProjects().flatMap(({ id, archivedAt }) => (archivedAt && id !== awayToo ? [id] : [])),
+  );
   return useVisibleThreadShells().filter(
-    (one) => one.archivedAt === null && (!me.space || one.environmentId === cloud),
+    (one) =>
+      one.archivedAt === null &&
+      !away.has(one.projectId) &&
+      (!me.space || one.environmentId === cloud),
   );
 }
 
@@ -131,9 +140,12 @@ export function useMyBots(): BriefItem[] {
   return useBots();
 }
 
-/** A chat where a bot does what the main chat asked. */
-export const askedByMain = (thread: EnvironmentThreadShell) =>
-  isMain(thread.lineage.parentThreadId ?? "");
+/** A chat where a bot does what the assistant asked. */
+export const askedByLead = (thread: EnvironmentThreadShell) =>
+  isLead(thread.lineage.parentThreadId ?? "");
 
 export const atWork = (thread: EnvironmentThreadShell) =>
-  askedByMain(thread) && WORKING.has(thread.latestRun?.status ?? "");
+  WORKING.has(thread.latestRun?.status ?? "");
+
+/** T3 Code calls it settled: by hand, or by itself after a week without use. A new message brings it back. */
+export const isDone = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";

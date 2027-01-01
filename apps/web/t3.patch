@@ -173,22 +173,23 @@ index a27a0ea4..99a3be09 100644
      case "preview":
        return surface.resourceId === null || typeof surface.resourceId === "string";
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index b601cf3f..6c5783e2 100644
+index b601cf3f..13c4dfc0 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
-@@ -46,6 +46,11 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+@@ -46,6 +46,12 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
  import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
  import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
  import ThreadSidebar from "./Sidebar";
 +import { isSimple } from "../company/shared/me";
 +import { SimpleSidebar } from "../company/chat/simple-sidebar";
++import { ProjectDialogs } from "../company/chat/projects";
 +import { MyComputers } from "../company/chat/my-computers";
 +import { MakeSkill } from "../company/catalog/make-skill";
 +import { ShareDialog } from "../company/files/share-dialog";
  import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
  import { isAppModalPage } from "./sidebar/mainAppLocation";
  import type { SidebarRouteReveal } from "./sidebar/routeReveal";
-@@ -484,7 +489,11 @@ export function AppSidebarLayout({
+@@ -484,7 +490,11 @@ export function AppSidebarLayout({
    } as CSSProperties;
    const threadsLabel = gt`Threads`;
    const sidebarArea = workspaceAreaProps("sidebar", 0, threadsLabel);
@@ -201,13 +202,14 @@ index b601cf3f..6c5783e2 100644
  
    return (
      <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
-@@ -524,6 +533,9 @@ export function AppSidebarLayout({
+@@ -524,6 +534,10 @@ export function AppSidebarLayout({
          ) : null}
          {children}
          <BackgroundThreadAnnouncer />
 +        <ShareDialog />
 +        <MakeSkill />
 +        <MyComputers />
++        <ProjectDialogs />
          <RecentThreadSwitcher />
          <SidebarControl showSidebar={showSidebar} />
          {isElectron ? <HistorySwipeNavigation /> : null}
@@ -230,21 +232,24 @@ index 23104ef9..222043f7 100644
      if (threadLink) {
        const written = hastPlainTextDeep(node);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 6c00c9a3..44ea52d1 100644
+index 6c00c9a3..5289dd8e 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -1,3 +1,10 @@
+@@ -1,3 +1,13 @@
 +import { isSimple } from "../company/shared/me";
 +import { useStartingModel } from "../company/chat/use-starting-model";
 +import { hasScreen } from "../company/chat/screen-tab";
 +import { chatTitle } from "../company/files/sharing";
 +import { LearnBot } from "../company/chat/chat-face";
-+import { isMain, MainChat } from "../company/chat/main-chat";
++import { isLead, isMain, MainChat } from "../company/chat/main-chat";
++import { isMainOf } from "../company/chat/my-projects";
++import { Jobs } from "../company/chat/jobs";
++import { PutAway } from "../company/chat/projects";
 +import { Starters } from "../company/chat/simple-headline";
  import {
    composerRequiresModifier,
    composerShortcutEmpty,
-@@ -1098,6 +1105,12 @@ export default function ChatView(props: ChatViewProps) {
+@@ -1098,6 +1108,12 @@ export default function ChatView(props: ChatViewProps) {
        })
      : null;
    const draftFallback = draftModelResolution?.fallback ? draftModelResolution : null;
@@ -257,7 +262,7 @@ index 6c00c9a3..44ea52d1 100644
    const localDraftThread = draftThread
      ? buildLocalDraftThread(
          threadId,
-@@ -2370,7 +2383,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2370,7 +2386,7 @@ export default function ChatView(props: ChatViewProps) {
        ? activePreviewMiniPlayer
        : null;
    const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
@@ -266,7 +271,7 @@ index 6c00c9a3..44ea52d1 100644
    const threadPanelInlineOpen = useRightPanelStore((state) =>
      selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
    );
-@@ -2755,6 +2768,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2755,6 +2771,7 @@ export default function ChatView(props: ChatViewProps) {
      tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
    });
    const showComposerContextStrip =
@@ -274,7 +279,7 @@ index 6c00c9a3..44ea52d1 100644
      !embedded &&
      shouldShowComposerContextStrip({
        isDraftHeroState,
-@@ -2928,6 +2942,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2928,6 +2945,7 @@ export default function ChatView(props: ChatViewProps) {
      toggleRightPanelMaximizedStable,
      toggleRightPanelStable,
      toggleThreadPanelStable,
@@ -282,7 +287,7 @@ index 6c00c9a3..44ea52d1 100644
      shortcuts: rightPanelShortcuts,
    } = useRightPanelActions({
      activeThreadRef,
-@@ -3247,6 +3262,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3247,6 +3265,7 @@ export default function ChatView(props: ChatViewProps) {
        multipleModelSelections === null &&
        !composerModelSelectionExplicit &&
        draftFallback?.fallback &&
@@ -290,10 +295,11 @@ index 6c00c9a3..44ea52d1 100644
        (!composerSelectedModelSelection ||
          (composerSelectedModelSelection.instanceId === fallbackSelection?.instanceId &&
            composerSelectedModelSelection.model === fallbackSelection?.model))
-@@ -4162,6 +4178,13 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4162,6 +4181,14 @@ export default function ChatView(props: ChatViewProps) {
        }}
      />
    ) : null;
++  const isPutAway = isSimple() && activeProject?.archivedAt != null;
 +  // Only the company's cloud has a screen for the assistant.
 +  const openScreen =
 +    hasScreen() && activeThreadRef?.environmentId === primaryEnvironment?.environmentId
@@ -304,7 +310,7 @@ index 6c00c9a3..44ea52d1 100644
    const panelToggleControlProps = {
      terminalAvailable: activeProject !== null,
      terminalOpen: terminalUiState.terminalOpen,
-@@ -4184,7 +4207,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4184,7 +4211,8 @@ export default function ChatView(props: ChatViewProps) {
    const panelToggleControls = (
      <PanelLayoutControls
        {...panelToggleControlProps}
@@ -314,7 +320,7 @@ index 6c00c9a3..44ea52d1 100644
      />
    );
    const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
-@@ -4264,12 +4288,30 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4264,12 +4292,32 @@ export default function ChatView(props: ChatViewProps) {
                />
              ) : null}
              {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
@@ -342,32 +348,40 @@ index 6c00c9a3..44ea52d1 100644
 +                  ? activeThread.title
 +                  : isMain(activeThread.id)
 +                    ? "Assistant"
-+                    : chatTitle(activeThread.title)
++                    : activeProject && isMainOf(activeThread)
++                      ? activeProject.title
++                      : chatTitle(activeThread.title)
 +              }
                activeThreadLinkOrigin={
                  activeThreadShell?.linkOrigin == null
                    ? null
-@@ -4529,7 +4571,12 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4528,8 +4576,15 @@ export default function ChatView(props: ChatViewProps) {
+                       threadRef={activeThreadRef}
                        onOpenThread={onOpenRelatedThreadStable}
                      />
-                     <div className="relative">
+-                    <div className="relative">
 -                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
++                    {isSimple() && isServerThread ? <Jobs chat={activeThreadRef} /> : null}
++                    {isPutAway && activeProject ? <PutAway project={activeProject} /> : null}
++                    <div className={isPutAway ? "hidden" : "relative"}>
 +                      <ComposerSurface.Shell
 +                        contextRow={
 +                          showComposerContextStrip ||
-+                          (isSimple() && (isDraftHeroState || isMain(activeThread.id)))
++                          (isSimple() && (isDraftHeroState || isLead(activeThread.id)))
 +                        }
 +                      >
                          <ComposerSurface.Host
                            inert={queuedRunEdit.isSaving}
                            aria-busy={queuedRunEdit.isSaving}
-@@ -4748,6 +4795,18 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4748,6 +4803,20 @@ export default function ChatView(props: ChatViewProps) {
                              data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                              className="relative z-0"
                            >
-+                            {isSimple() && isDraftHeroState ? <Starters /> : null}
++                            {isSimple() && isDraftHeroState ? (
++                              <Starters project={activeProjectRef} />
++                            ) : null}
 +                            {isSimple() &&
-+                            isMain(activeThread.id) &&
++                            isLead(activeThread.id) &&
 +                            timelineMessages.length === 0 &&
 +                            !threadDetailLoading ? (
 +                              <MainChat
@@ -380,7 +394,7 @@ index 6c00c9a3..44ea52d1 100644
                              {showComposerContextStrip && (
                                <div className="pointer-events-auto">
                                  <BranchToolbar
-@@ -4846,7 +4905,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4846,7 +4915,7 @@ export default function ChatView(props: ChatViewProps) {
                />
              ) : null}
  
@@ -389,7 +403,7 @@ index 6c00c9a3..44ea52d1 100644
                <>
                  <BranchRestoreConfirmHost
                    threadKey={activeThreadKey}
-@@ -4926,6 +4985,16 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4926,6 +4995,16 @@ export default function ChatView(props: ChatViewProps) {
                      contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
                    }}
                    taskList={detailsTaskList}
@@ -406,7 +420,7 @@ index 6c00c9a3..44ea52d1 100644
                  />
  
                  <PullRequestThreadDialogHost
-@@ -5026,6 +5095,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -5026,6 +5105,7 @@ export default function ChatView(props: ChatViewProps) {
            onAddPullRequests={addPullRequestsSurfaceStable}
            onAddDevice={addDeviceSurfaceStable}
            onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
@@ -795,16 +809,17 @@ index 74b453b9..d89b6f0f 100644
    }
    // Runs in place without revealing the main window; mirrored styles and toasts update this pop-out.
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index f26c396f..9e56cb90 100644
+index f26c396f..c715df20 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
 +import { useIsChoosing } from "../../company/chat/choosing";
++import { botText, placeholderFor } from "../../company/chat/mentions";
 +import { useSendOnceAwake } from "../../company/chat/send-once-awake";
  import { createStore } from "zustand";
  import { copySnapshot } from "./copySnapshot";
  import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
-@@ -395,6 +397,7 @@ import {
+@@ -395,6 +398,7 @@ import {
    readEnvironmentScope,
    readPreparedConnection,
    useEnvironmentScope,
@@ -812,7 +827,7 @@ index f26c396f..9e56cb90 100644
    usePreparedConnection,
  } from "../../state/session";
  import type { ReviewCommentContext } from "../../reviewCommentContext";
-@@ -1756,14 +1759,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -1756,14 +1760,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      !composerDraftHasUserContent(composerDraft) &&
      !messageHasPreparingImages &&
      !isEditingQueuedMessage;
@@ -840,7 +855,7 @@ index f26c396f..9e56cb90 100644
      (!hasMessageToSend && !showResumeAction);
    const collapsedComposerPrimaryActionLabel = composerSendHeld
      ? gt`Sending when ready`
-@@ -2602,11 +2615,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -2602,11 +2616,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    );
    // The pending Submit button follows the answer's own blockers, matching submitComposer.
    const primaryActionSendDisabledReason =
@@ -860,7 +875,21 @@ index f26c396f..9e56cb90 100644
    const composerSuggestionsVisible =
      composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
    const micDisabled = dictationDisabled && !speechInput.destinationDisconnected;
-@@ -3077,6 +3094,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -2901,7 +2919,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+         });
+         return;
+       }
+-      const replacement = `$${item.skill.name} `;
++      const replacement =
++        botText(
++          item.id,
++          snapshot.value.slice(0, trigger.rangeStart),
++          draftId === null ? activeThreadId : null,
++        ) ?? `$${item.skill.name} `;
+       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+         snapshot.value,
+         trigger.rangeEnd,
+@@ -3077,6 +3100,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        staysInThread: followsUp && (isFollowUpDraft(composerDraftTarget) || threadOwesWork()),
      };
    };
@@ -879,7 +908,7 @@ index f26c396f..9e56cb90 100644
    const submitComposer = (
      event?: { preventDefault: () => void },
      dispatchMode?: ComposerDispatchMode,
-@@ -3166,6 +3195,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3166,6 +3201,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        });
        return false;
      }
@@ -890,7 +919,26 @@ index f26c396f..9e56cb90 100644
      if (
        (activePendingProgress?.isLastQuestion && otherQuestionVoiceActive) ||
        submissionBlocked ||
-@@ -5664,7 +5697,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5331,7 +5370,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                       {offeredPromptSuggestion}
+                     </span>
+                   ) : (
+-                    gt`Ask anything...`
++                    placeholderFor(activeThreadId, gt`Ask anything...`)
+                   )}
+                 </button>
+                 {collapsedComposerImagePreviews}
+@@ -5530,7 +5569,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                             ? gt`Choose a project above to start a thread`
+                             : showProviderUnavailable
+                               ? gt`Enable a provider in Settings to send a message`
+-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
++                              : (offeredPromptSuggestion ??
++                                placeholderFor(activeThreadId, m(DEFAULT_COMPOSER_PLACEHOLDER)))
+                     }
+                     offerId={offer?.runId ?? null}
+                     placeholderSuffix={
+@@ -5664,7 +5704,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                      // Stop state belongs to one thread; the composer stays mounted across threads.
                      key={`${environmentId}:${activeThreadId ?? "new"}`}
                      compact={isComposerPrimaryActionsCompact}
@@ -900,17 +948,18 @@ index f26c396f..9e56cb90 100644
                      isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
                      canInterrupt={canInterrupt}
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index e11599c1..cac846de 100644
+index e11599c1..b90f83cc 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
-@@ -1,3 +1,6 @@
+@@ -1,3 +1,7 @@
 +import { HeaderFace } from "../../company/chat/chat-face";
 +import { isSimple } from "../../company/shared/me";
++import { JobsButtons } from "../../company/chat/jobs";
 +import { PlaceSign } from "../../company/chat/place";
  import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
  import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
  import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-@@ -330,7 +333,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -330,7 +334,7 @@ export const ChatHeader = memo(function ChatHeader({
          ariaLabel={gt`Thread breadcrumb`}
          className="flex-1 overflow-clip [overflow-clip-margin:2px]"
        >
@@ -919,7 +968,7 @@ index e11599c1..cac846de 100644
            <>
              <WorkspaceBreadcrumbItem className="shrink">
                {onNewThreadInProject === undefined ? (
-@@ -405,7 +408,13 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -405,7 +409,21 @@ export const ChatHeader = memo(function ChatHeader({
              </WorkspaceBreadcrumbSeparator>
            </>
          ) : null}
@@ -929,19 +978,61 @@ index e11599c1..cac846de 100644
 +          className={cn("min-w-10 flex-1", isSimple() && !isServerThread && "invisible")}
 +        >
 +          {isSimple() && isServerThread ? (
-+            <HeaderFace chat={activeThreadId} title={activeThreadTitle} />
++            <HeaderFace
++              chat={activeThreadId}
++              title={activeThreadTitle}
++              project={
++                activeProject
++                  ? { environmentId: activeProject.environmentId, projectId: activeProject.id }
++                  : null
++              }
++            />
 +          ) : null}
            {renamingTitle !== null ? (
              <input
                autoFocus
-@@ -485,6 +494,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -485,6 +503,12 @@ export const ChatHeader = memo(function ChatHeader({
            ) : null}
          </WorkspaceBreadcrumbItem>
        </WorkspaceBreadcrumb>
-+      {isSimple() && isServerThread ? <PlaceSign environment={activeThreadEnvironmentId} /> : null}
++      {isSimple() && isServerThread ? (
++        <>
++          <JobsButtons chat={activeThreadRef} />
++          <PlaceSign environment={activeThreadEnvironmentId} projectId={activeProject?.id} />
++        </>
++      ) : null}
        {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
      </div>
    );
+diff --git a/apps/web/src/components/chat/ComposerCommandMenu.tsx b/apps/web/src/components/chat/ComposerCommandMenu.tsx
+index 2b61cef1..c0428fda 100644
+--- a/apps/web/src/components/chat/ComposerCommandMenu.tsx
++++ b/apps/web/src/components/chat/ComposerCommandMenu.tsx
+@@ -8,6 +8,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import type { PullRequestContextMetadata } from "@t3tools/contracts/composerContext";
+ import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
+ import type { ProjectEntry } from "@t3tools/contracts/project";
++import { BotOption, isBotOption } from "../../company/chat/mentions";
+ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+ import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts/server";
+ import {
+@@ -440,6 +441,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
+           theme={props.resolvedTheme}
+         />
+       ) : null}
++      {props.item.type === "skill" ? <BotOption id={props.item.id} /> : null}
+       {props.item.type === "thread" ? (
+         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
+       ) : null}
+@@ -479,7 +481,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
+           )}
+         </span>
+         <ItemDescription item={props.item} isActive={props.isActive} />
+-        {skillSourceKind ? (
++        {skillSourceKind && !isBotOption(props.item.id) ? (
+           <SkillSourceBadge
+             kind={skillSourceKind}
+             showSkillSuffix={props.triggerKind === "skill"}
 diff --git a/apps/web/src/components/chat/ComposerModelEffort.tsx b/apps/web/src/components/chat/ComposerModelEffort.tsx
 index b6e0bb6a..050594c2 100644
 --- a/apps/web/src/components/chat/ComposerModelEffort.tsx
@@ -1488,6 +1579,26 @@ index 044ccd69..bb3e754f 100644
      provider === null ||
      !canManage ||
      !showsCodexCliNotice({ environmentId, provider, config, dismissals, now })
+diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
+index c5ed19bc..571bd993 100644
+--- a/apps/web/src/components/chat/useComposerMenuItems.ts
++++ b/apps/web/src/components/chat/useComposerMenuItems.ts
+@@ -16,6 +16,7 @@ import {
+ import { useAtomValue } from "@effect/atom-react";
+ import { useState } from "react";
+ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import { botsFor } from "../../company/chat/mentions";
+ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+ import type { PullRequestListInput } from "@t3tools/contracts/pullRequest";
+ import type { ServerProvider } from "@t3tools/contracts/server";
+@@ -230,6 +231,7 @@ export function useComposerMenuItems({
+     if (!composerTrigger) return [];
+     if (composerTrigger.kind === "path") {
+       return [
++        ...botsFor(pathTriggerQuery, selectedProvider),
+         ...matchComposerThreadItems(
+           {
+             shells: environmentThreadShells,
 diff --git a/apps/web/src/components/chat/useMultipleModelSend.ts b/apps/web/src/components/chat/useMultipleModelSend.ts
 index e35b640a..a8373a3c 100644
 --- a/apps/web/src/components/chat/useMultipleModelSend.ts

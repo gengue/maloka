@@ -12,9 +12,10 @@ Open **Automations** at the foot of the sidebar.
 2. Write what the assistant should do. Say where the information is and what the result should look like, so that it
    does not have to ask you.
 3. Choose the skills it needs.
-4. Under **When**, choose **Monday to Friday**, **Every day**, **Every week**, **Every month** or **Every hour**, and the time. **+** adds another time of the same day. If the server is in another time zone than
+4. If you have [projects](projects.md), choose in which one it works, or **None**.
+5. Under **When**, choose **Monday to Friday**, **Every day**, **Every week**, **Every month** or **Every hour**, and the time. **+** adds another time of the same day. If the server is in another time zone than
    you, the name of that zone is shown, and the time counts there.
-5. Select **Save**, or **Add** for a shared one.
+6. Select **Save**, or **Add** for a shared one.
 
 Try it with **Run now** in its **…** menu. Each run is a new chat in the sidebar, and spends from
 [your limits](privacy-and-limits.md) like any other.

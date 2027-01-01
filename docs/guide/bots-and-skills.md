@@ -14,7 +14,7 @@ Both are in **Marketplace**, at the foot of the sidebar, together with [connecti
 - **Bot**: select **Chat**. This adds the bot and starts a chat with it. The bots you use are also in the sidebar: a click
   continues your last chat with the bot, and **+** starts a new one.
 
-The sidebar has the bots you pinned and those you used or added in the last two weeks, six at most unless you pin more. The others are still yours, under **More bots**.
+The sidebar has the bots you pinned and those you used or added in the last two weeks, six at most unless you pin more. The others are still yours: **+** next to **Bots** opens the **Marketplace**.
 To pin a bot, use the pin on its card or its **…** menu in the sidebar.
 
 To take one out, open it and select **Remove**. Those that say **For everyone** came from your company, and those that say **For the team** from your team: you cannot remove them.
@@ -36,7 +36,9 @@ to that chat. Longer jobs arrive later as a message.
 ![Three bots at work for one message: one is done, and two are still working](../images/assistant.webp)
 
 A bot starts from what Assistant passes to it, not from the whole chat. It works with the same files and connections as your assistant. It remembers its earlier jobs from that chat until someone changes the bot.
-You can follow its work under **Asked by Assistant**.
+To follow its work, select the number at the top right of the chat.
+
+The assistant of a [project](projects.md) does the same there. To choose the bot yourself, write **@** and its name.
 
 ## Make one
 

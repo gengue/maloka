@@ -37,6 +37,8 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `33-team-files` | Files and repositories of a team, with the assistants of two people, in Chrome |
 | `34-edits` | What people type on the settings pages is not lost, and nobody undoes what someone else changed, in Chrome |
 | `35-details` | What the pages say is what is so, and nothing happens twice, in Chrome |
+| `36-projects` | A project on the server: its goal, folder, repositories and main chat, and what stops when it is archived |
+| `37-projects-web` | Projects, bots and chats in the sidebar, and calling a bot with @, in Chrome |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 
 By hand:

@@ -429,7 +429,7 @@ export type TeamFile = {
   /** The version before this one, or 0. */
   before: number;
 };
-export type TeamRepo = {
+export type Repo = {
   id: number;
   url: string;
   name: string;
@@ -441,6 +441,8 @@ export type TeamRepo = {
   /** One has not signed in there. */
   connect: boolean;
 };
+/** What T3 Code does not know of a project. */
+export type ProjectMore = { id: string; goal: string; repos: Repo[] };
 export type FoundRepos = { connected: boolean; found: { url: string; name: string }[] };
 export type CompanyFile = { path: string; size: number; updatedAt: string };
 

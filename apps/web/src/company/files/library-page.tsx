@@ -11,6 +11,7 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import { useMyProjects } from "../chat/my-projects";
 import { api, type Library, type Shares, type Team } from "../shared/api";
 import { address } from "../shared/format";
 import { me, WORK_FOLDER } from "../shared/me";
@@ -71,6 +72,7 @@ export function LibraryPage() {
   const [shown, setShown] = useState<{ name: string; file: Blob }>();
   const { read, download } = useWorkFiles();
   const { busy, upload } = useUpload(part === "Files" ? folder : "", reload);
+  const folders = new Set(useMyProjects().map(({ workspaceRoot }) => workspaceRoot));
   const mayChange = me.space?.role !== "viewer";
 
   const files = library?.files ?? [];
@@ -110,6 +112,7 @@ export function LibraryPage() {
     download: (path) => void download(path).catch(failed),
     share: (path) =>
       share({ kind: "file", source: path, title: nameIn(path), content: () => read(path) }),
+    isKept: (path) => folders.has(`${WORK_FOLDER}/${path}`), // a project is archived instead
     remove: (path) => {
       if (!confirm(`Delete ${nameIn(path)}? This cannot be undone.`)) return;
       void api(`work/${address(path)}`, "DELETE")

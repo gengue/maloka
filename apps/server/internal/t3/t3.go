@@ -312,16 +312,20 @@ func Settle(ctx context.Context, address, token, thread, message string) error {
 	return t.command(ctx, map[string]any{"type": "thread.settle", "threadId": thread, "expectedLatestRunId": run})
 }
 
-// Create makes an empty chat in a project.
+// Create makes an empty chat in a project, which T3 Code does not put among the finished ones after a week without use.
 func Create(ctx context.Context, address, token, project, id, title string, model map[string]any) error {
 	t, err := dial(ctx, address, token)
 	if err != nil {
 		return err
 	}
 	defer t.conn.CloseNow()
-	return t.command(ctx, map[string]any{"type": "thread.create", "threadId": id, "projectId": project, "title": title, "titleRenamed": true,
+	err = t.command(ctx, map[string]any{"type": "thread.create", "threadId": id, "projectId": project, "title": title, "titleRenamed": true,
 		"createdBy": "user", "creationSource": "web", "modelSelection": model,
 		"runtimeMode": "full-access", "interactionMode": "default", "branch": nil, "worktreePath": nil})
+	if err != nil {
+		return err
+	}
+	return t.command(ctx, map[string]any{"type": "thread.auto-settle.set", "threadId": id, "enabled": false})
 }
 
 func Read(ctx context.Context, address, token, id string) (Chat, error) {
@@ -723,16 +727,16 @@ func StopAll(ctx context.Context, address, token, project string) error {
 	defer t.conn.CloseNow()
 	var shell struct {
 		Snapshot struct {
-			Threads []struct{ ID, ProjectID, Status string }
+			Threads []struct{ ID, ProjectID string }
 		}
 	}
 	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
 		return err
 	}
 	for _, thread := range shell.Snapshot.Threads {
-		if thread.ProjectID == project && slices.Contains([]string{"preparing", "queued", "starting", "running", "waiting"}, thread.Status) {
+		if thread.ProjectID == project { // also one that looks finished: a program can still run behind it
 			err := t.command(ctx, map[string]any{"type": "thread.stop", "threadId": thread.ID})
-			var refused refusal // it ended a moment ago, or with the chat above it
+			var refused refusal // there was nothing to stop
 			if err != nil && !errors.As(err, &refused) {
 				return err
 			}

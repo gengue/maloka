@@ -21,8 +21,10 @@ import { ASSISTANT, Avatar } from "../shared/avatar";
 import { BotCard, Hover } from "./hover-card";
 import { Inbox } from "./inbox";
 import { useMyBots } from "./main-chat";
+import { useProjectOf } from "./my-projects";
 import { useNewChat } from "./new-chat";
 import { CONNECT_AI, useOwnModel } from "./own-model";
+import { ProjectMark } from "./projects";
 import { me } from "../shared/me";
 import { failed, Hint, Tile, useNow } from "../shared/parts";
 import { ChoosePlace } from "./place";
@@ -38,6 +40,14 @@ export function SimpleHeadline(draft: Draft) {
   const greeting =
     hour < 5 || hour >= 19 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon";
   const name = me.name.split(/[\s@]/)[0];
+  const project = useProjectOf(draft.activeProjectRef);
+  if (project)
+    return (
+      <div data-company-home className="flex flex-col items-center gap-3 pb-2">
+        <ProjectMark project={project} className="size-14" />
+        <h1 className="text-balance text-center font-semibold text-2xl">{project.title}</h1>
+      </div>
+    );
   return (
     <div data-company-home className="flex flex-col items-center gap-4 pb-2">
       <Announcement />
@@ -105,11 +115,13 @@ const EXAMPLES: { title: string; text: string; icon: LucideIcon }[] = [
 const HUES = [285, 52, 165, 232];
 
 /** Under the box of a new chat: what is new in one's chats, and what one could ask. Choosing one writes it, to be finished. */
-export function Starters() {
+export function Starters({ project }: { project: ScopedProjectRef | null }) {
   const chat = useNewChat();
+  const isInProject = useProjectOf(project) !== undefined;
   const prompts: { title: string; text: string; icon?: LucideIcon }[] = me.prompts?.length
     ? me.prompts
     : EXAMPLES;
+  if (isInProject) return null;
   // More than one row of tall cards does not fit on a small screen.
   const many = prompts.length > 4;
   return (

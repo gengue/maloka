@@ -19,6 +19,8 @@ import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useNow } from "../shared/parts";
 import { useFace } from "./chat-face";
 import { isMain, useChats } from "./main-chat";
+import { isMainOf, useProjectOf } from "./my-projects";
+import { ProjectMark } from "./projects";
 
 const RECENT = 2 * 24 * 60 * 60 * 1000;
 
@@ -72,6 +74,7 @@ function News({
   dot: string;
 }) {
   const face = useFace(thread.id, thread.title);
+  const project = useProjectOf(thread);
   const ref = scopeThreadRef(thread.environmentId, thread.id);
   return (
     <li>
@@ -82,8 +85,9 @@ function News({
       >
         <Avatar icon={face.title ? face.icon : ASSISTANT} name={face.name} />
         <span className="min-w-0 flex-1 truncate font-medium" dir="auto">
-          {isMain(thread.id) ? "Assistant" : chatTitle(thread.title)}
+          {titleOf(thread, project?.title)}
         </span>
+        {project ? <ProjectMark project={project} className="size-4" /> : null}
         <span className="flex shrink-0 items-center gap-2 text-muted-foreground text-xs">
           <span className={`size-2 rounded-full ${dot}`} />
           {text}
@@ -94,8 +98,14 @@ function News({
   );
 }
 
+/** What the chats that the assistant leads are called. */
+function titleOf(thread: EnvironmentThreadShell, project: string | undefined): string {
+  if (isMain(thread.id)) return "Assistant";
+  return (isMainOf(thread) && project) || chatTitle(thread.title);
+}
+
 /** What a chat waits for, if it waits for the person. */
-function asksFor(thread: EnvironmentThreadShell): string | undefined {
+export function asksFor(thread: EnvironmentThreadShell): string | undefined {
   const asks = resolveThreadRequest(thread);
   if (asks) return ASKS[asks];
   const planned =

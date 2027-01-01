@@ -6,7 +6,9 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -25,6 +27,7 @@ const (
 	projectMark     = ".project" // a file in the folder of each, with its id
 	maxProjectRepos = 10
 	maxGoal         = 5000
+	maxInstructions = 1_000_000 // of AGENTS.md, in bytes
 )
 
 type projectView struct {
@@ -138,7 +141,7 @@ func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.Use
 
 // changeProject changes the goal, the repositories or both. What is not given stays as it was.
 func (a *App) changeProject(w http.ResponseWriter, r *http.Request, account db.User) error {
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
 	defer cancel()
 	var in struct {
 		Goal  *string
@@ -148,6 +151,7 @@ func (a *App) changeProject(w http.ResponseWriter, r *http.Request, account db.U
 		return err
 	}
 	defer a.envs.Use(account.ID)()
+	defer oneAtATime(r.PathValue("id"))()
 	_, _, project, err := a.projectOf(ctx, account.ID, r.PathValue("id"))
 	if err != nil {
 		return err
@@ -181,13 +185,15 @@ func (a *App) changeProject(w http.ResponseWriter, r *http.Request, account db.U
 // archiveProject puts a project away with its chats, or brings it back. Its automations stop meanwhile, and only those that
 // it stopped go on afterwards. Everything can be done twice, so a try that failed halfway is finished by the next one.
 func (a *App) archiveProject(w http.ResponseWriter, r *http.Request, account db.User) error {
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	// Also when the person leaves the page meanwhile, or half of it would go on.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
 	defer cancel()
 	var in struct{ Archived bool }
 	if err := read(r, &in); err != nil {
 		return err
 	}
 	defer a.envs.Use(account.ID)()
+	defer oneAtATime(r.PathValue("id"))()
 	address, token, project, err := a.projectOf(ctx, account.ID, r.PathValue("id"))
 	if err != nil {
 		return err
@@ -238,6 +244,15 @@ func (a *App) archiveProject(w http.ResponseWriter, r *http.Request, account db.
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+var changing sync.Map
+
+// oneAtATime holds a project until the change is done. Two at once would mix what is in the database with what is in its folder.
+func oneAtATime(project string) (done func()) {
+	lock, _ := changing.LoadOrStore(project, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	return lock.(*sync.Mutex).Unlock
 }
 
 // projectOf finds a project that was made here in an account's T3 Code.
@@ -338,9 +353,12 @@ func goalText(old, goal string, repos []string) string {
 
 // writeGoal keeps it in the folder, where every harness looks by itself.
 func (a *App) writeGoal(ctx context.Context, account int64, folder, goal string, repos []string) error {
-	old, err := a.runIn(ctx, account, "sh", "-c", `[ ! -f "$1" ] || head -c 1000000 -- "$1"`, "sh", folder+"/AGENTS.md")
+	old, err := a.runIn(ctx, account, "sh", "-c", `[ ! -f "$1" ] || head -c "$2" -- "$1"`, "sh", folder+"/AGENTS.md", strconv.Itoa(maxInstructions))
 	if err != nil {
 		return err
+	}
+	if len(old) >= maxInstructions {
+		return problem{http.StatusConflict, "AGENTS.md in the folder of this project is too long. Make it shorter first."}
 	}
 	text := goalText(string(old), goal, repos)
 	if text == string(old) {

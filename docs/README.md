@@ -3,6 +3,7 @@
 ## Use it
 
 - [Start](guide/start.md): sign in, choose a view, ask, attach files and find your chats
+- [Projects](guide/projects.md): keep the goal, files and chats of a piece of work together
 - [Bots and skills](guide/bots-and-skills.md): add them from the Marketplace, make your own and share them
 - [Automations](guide/automations.md): tasks on a schedule or started by another app
 - [Files and sharing](guide/files-and-sharing.md): your files, pages and links for others

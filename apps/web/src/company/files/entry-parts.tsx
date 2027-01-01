@@ -38,6 +38,8 @@ export type Acts = {
   /** Goes back to the version before. */
   undo?: (entry: Entry) => void;
   remove: (path: string) => void;
+  /** What goes away in another place. */
+  isKept?: (path: string) => boolean;
 };
 type Shown = { entry: Entry; acts: Acts; needs: Shares["needs"]; teams: Team[] };
 
@@ -301,7 +303,7 @@ function More({ entry, acts }: { entry: Entry; acts: Acts }) {
             {shared?.kind === "app" ? "Share and settings" : "Share"}
           </MenuItem>
         ) : null}
-        {mayChange && path !== undefined ? (
+        {mayChange && path !== undefined && !acts.isKept?.(path) ? (
           <>
             {file ? <MenuSeparator /> : null}
             <MenuItem variant="destructive" onClick={() => acts.remove(path)}>
