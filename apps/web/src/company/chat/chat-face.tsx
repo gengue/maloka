@@ -23,26 +23,34 @@ function keep(bots: Record<string, string>) {
 }
 
 const MOST_TURNS = 5;
-let learned = false;
+let asking = false;
+let again = false;
 
-/** Once for each page: learns the bots of the chats that started elsewhere. The server reads many chats in turns, the latest first. */
-export function useLearnBots(ready: boolean) {
+/** Learns the bots of the chats that started elsewhere. The server reads many chats in turns, the latest first. */
+async function learnBots() {
+  again = asking;
+  if (asking) return;
+  asking = true;
+  try {
+    for (let turn = 0; turn < MOST_TURNS; turn++) {
+      const { bots, all } = await api<{ bots: Record<string, string>; all: boolean }>("chats/bots");
+      keep({ ...bots, ...useChatBots.getState() });
+      if (all && !again) return;
+      again = false;
+    }
+  } catch {
+    // The next chat asks again, and each says it when it opens.
+  } finally {
+    asking = false;
+  }
+}
+
+/** Asks again when there are more chats or fewer: another device may have started one. */
+export function useLearnBots(chats: number) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings what the server knows to what this device keeps, once there are chats
   useEffect(() => {
-    if (!ready || learned) return;
-    learned = true;
-    void (async () => {
-      for (let turn = 0; turn < MOST_TURNS; turn++) {
-        const { bots, all } = await api<{ bots: Record<string, string>; all: boolean }>(
-          "chats/bots",
-        );
-        keep({ ...bots, ...useChatBots.getState() });
-        if (all) return;
-      }
-    })().catch(() => {
-      learned = false; // a chat also says it when it opens
-    });
-  }, [ready]);
+    if (chats > 0) void learnBots();
+  }, [chats]);
 }
 
 /** Which bot a chat is with, if this device knows. */

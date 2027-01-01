@@ -251,6 +251,10 @@ await other.getByRole("link", { name: /Lighthouse/ }).first().waitFor();
 check("elsewhere, a chat with a bot is not in the list apart from it", await until(async () => (await other.locator(`a[href*="${talkId}"]`).count()) === 0, 20));
 await other.getByRole("button", { name: /^Harbor\b/ }).click();
 check("and the bot leads to it", await other.waitForURL(talk).then(() => true));
+// One that starts while it is open gets a name of its own, and is still known.
+const late = t3For(who.cookie); await late.online;
+const started = await late.ask("$bot-harbor how deep is it"); late.client.close();
+check("also one that starts elsewhere meanwhile", await until(async () => (await other.evaluate(() => localStorage.getItem("company:chat-bots")))?.includes(started.id), 20));
 await other.context().close();
 // Pointing at a bot or a chat tells about it, without opening it.
 const card = page.locator("[data-slot=tooltip-popup]");
