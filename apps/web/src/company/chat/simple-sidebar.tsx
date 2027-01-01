@@ -70,8 +70,6 @@ import {
 } from "./main-chat";
 import { useNewChat } from "./new-chat";
 import { usePlace } from "./place";
-import { groupOf as groupOfProject, projectsIn, useHere, useLook } from "./projects";
-import { OpenProjects, Rooms, RoomSwitcher } from "./try-sidebars";
 import { CONNECT_AI, useOwnModel } from "./own-model";
 import { UpdateButton } from "./update-button";
 import { me, useLimits } from "../shared/me";
@@ -95,8 +93,6 @@ export function SimpleSidebar() {
   const inSettings = useInSettings();
   const environmentId = usePrimaryEnvironmentId();
   const newChat = useNewChat();
-  const look = useLook();
-  const here = useHere(projectsIn(useChats()));
   useSettling();
   const all = useChats().toSorted((a, b) => lastUse(b) - lastUse(a));
   const botOf = useBotOf();
@@ -145,7 +141,7 @@ export function SimpleSidebar() {
     >
       <SidebarHeader className="h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 px-3">
         <div className="flex min-w-0 flex-1 pl-8">
-          {look === "rooms" ? <RoomSwitcher /> : <SpaceSwitcher />}
+          <SpaceSwitcher />
         </div>
         <Hint text="New chat">
           <button
@@ -153,9 +149,7 @@ export function SimpleSidebar() {
             data-goes
             aria-label="New chat"
             className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-primary-foreground focus-visible:-outline-offset-4"
-            onClick={() =>
-              void newChat(undefined, look === "rooms" && here ? groupOfProject(here) : null)
-            }
+            onClick={() => void newChat()}
           >
             <PlusIcon className="size-4.5" />
           </button>
@@ -177,10 +171,6 @@ export function SimpleSidebar() {
           <AdminParts />
         ) : inSettings ? (
           <SettingsParts />
-        ) : look === "rooms" ? (
-          <Rooms />
-        ) : look === "list" ? (
-          <OpenProjects />
         ) : (
           <>
             <SidebarGroup className="shrink-0">
@@ -304,17 +294,14 @@ const settle = (thread: EnvironmentThreadShell) =>
   settleAndAdvance(scopeThreadRef(thread.environmentId, thread.id));
 
 /** Chats that are finished with, closed until asked for. T3 Code sends the older ones in pages. */
-export function Done({
+function Done({
   threads,
   all,
   pathname,
-  only = false,
 }: {
   threads: EnvironmentThreadShell[];
   all: EnvironmentThreadShell[];
   pathname: string;
-  /** Just these, so the older ones of T3 Code do not count. */
-  only?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [most, setMost] = useState(SOME_DONE);
@@ -327,7 +314,7 @@ export function Done({
   const listed = threads.filter(shelf.isListed).toSorted((a, b) => doneAt(b) - doneAt(a));
   useOlderSettledShelfGrowth(shelf, listed);
   const older = shelf.unloadedCount(all);
-  if (threads.length + (only ? 0 : older) === 0) return null;
+  if (threads.length + older === 0) return null;
   return (
     <SidebarGroup>
       <button
@@ -626,7 +613,7 @@ function Rename({ thread, onEnd }: { thread: EnvironmentThreadShell; onEnd: () =
 }
 
 /** The chat that gives work to bots. */
-export function Main({
+function Main({
   main,
   pathname,
   environmentId,
@@ -682,7 +669,7 @@ export function Main({
 /** Made by the platform: the main chat and those of the bots it asks. */
 const ofMain = (thread: EnvironmentThreadShell) => isMain(thread.id) || askedByMain(thread);
 
-export function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: string }) {
+function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: string }) {
   const face = useFace(thread.id, thread.title);
   const { name: place, icon: Place, cloud } = usePlace(thread.environmentId);
   const ref = scopeThreadRef(thread.environmentId, thread.id);
@@ -760,9 +747,9 @@ export function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pat
 }
 
 /** T3 Code calls it settled: by hand, or by itself after a week without use. A new message brings it back. */
-export const isDone = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";
+const isDone = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";
 
 const doneAt = (thread: EnvironmentThreadShell) => Date.parse(thread.settledAt ?? thread.createdAt);
 
-export const lastUse = (thread: EnvironmentThreadShell) =>
+const lastUse = (thread: EnvironmentThreadShell) =>
   Date.parse(thread.latestUserMessageAt ?? thread.createdAt);

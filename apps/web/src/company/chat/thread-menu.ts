@@ -6,7 +6,6 @@ import { isSimple, me } from "../shared/me";
 import { botOf } from "./chat-face";
 import { isMain, mayEdit } from "./main-chat";
 import { ofCompany } from "./plain";
-import { askProject, hasProjects, isProjectMain } from "./projects";
 import { chatTitle, shareChat } from "../files/sharing";
 
 const SIMPLE: Record<string, string> = {
@@ -27,11 +26,8 @@ const SHARE = "company:share";
 const SKILL = "company:skill";
 const IMPROVE = "company:improve";
 const EDIT = "company:edit";
-const PROJECT = "company:project";
 /** The assistant's chat is always there, above the others. */
 const NOT_OF_MAIN = ["pin", "settle", "snooze"];
-/** Without it there is no project. Its name is that of the project. */
-const NOT_OF_PROJECT = [...NOT_OF_MAIN, "rename", "archive", "delete"];
 
 /** T3 Code's chat menu with ours in it, and without what only makes sense to someone who programs. */
 export function forMode<T extends string>(
@@ -45,9 +41,6 @@ export function forMode<T extends string>(
     me.space?.role === "viewer"
       ? []
       : [
-          ...(hasProjects() && !isMain(thread.id) && !isProjectMain(thread)
-            ? [{ id: PROJECT as T, label: "Move to a project", icon: "folder" as const }]
-            : []),
           { id: SHARE as T, label: "Share a copy", icon: "user-plus" },
           ...(me.ai
             ? [{ id: SKILL as T, label: `Make a skill${how}`, icon: "sparkles" as const }]
@@ -66,7 +59,6 @@ export function forMode<T extends string>(
     .flatMap((item) => (item.id in SIMPLE ? [item] : [item, ...(item.children ?? [])]))
     .filter((item) => item.id in SIMPLE && !item.disabled)
     .filter((item) => !isMain(thread.id) || !NOT_OF_MAIN.includes(item.id))
-    .filter((item) => !isProjectMain(thread) || !NOT_OF_PROJECT.includes(item.id))
     .map(({ separatorBefore: _, ...item }) => ({ ...item, label: SIMPLE[item.id]! }));
   return [...known.slice(0, -2), ...ours, ...known.slice(-2)];
 }
@@ -80,7 +72,6 @@ const used = ({ modelSelection, providerInstanceHistory }: EnvironmentThreadShel
 export function companyAction(action: string, thread: EnvironmentThreadShell): boolean {
   const bot = botOf(thread);
   if (action === SHARE) shareChat(thread, chatTitle(thread.title));
-  else if (action === PROJECT) askProject({ kind: "move", chat: thread });
   else if (action === SKILL) void makeSkill(thread);
   else if (action === IMPROVE) void improveBot(thread, bot?.id);
   else if (action === EDIT && bot) void editBot(bot.id);

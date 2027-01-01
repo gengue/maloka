@@ -18,7 +18,6 @@ import { Servers } from "./servers";
 import { AllSettings, mySettings, useSetting } from "./settings";
 import { Subscriptions } from "./subscriptions";
 import { UsageOf } from "./usage-of";
-import { chooseLook, type Look, LOOKS, useLook, useMayTry } from "../chat/projects";
 import { chooseMode, isSimple, me } from "../shared/me";
 import { YOU } from "../shared/pages";
 import { done, failed, List, Page, Row, Section, Tabs, useUnsaved } from "../shared/parts";
@@ -123,8 +122,6 @@ function About() {
 }
 
 function Developers() {
-  const look = useLook();
-  const mayTry = useMayTry();
   return (
     <>
       {me.space || !me.ai ? null : <Keys />}
@@ -142,20 +139,6 @@ function Developers() {
             }
           />
         </Row>
-        {mayTry ? (
-          <Row>
-            <div className="flex-1">
-              <p>Sidebar</p>
-              <p className="text-muted-foreground text-xs">A trial, on this device.</p>
-            </div>
-            <Tabs
-              value={look}
-              options={Object.keys(LOOKS) as Look[]}
-              labels={LOOKS}
-              onChange={chooseLook}
-            />
-          </Row>
-        ) : null}
         <Row>
           <div className="flex-1">
             <p>Version</p>

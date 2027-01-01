@@ -11,7 +11,7 @@ import {
 import { useState } from "react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
@@ -22,7 +22,6 @@ import { BotCard, Hover } from "./hover-card";
 import { Inbox } from "./inbox";
 import { useMyBots } from "./main-chat";
 import { useNewChat } from "./new-chat";
-import { draftGroup } from "./projects";
 import { CONNECT_AI, useOwnModel } from "./own-model";
 import { me } from "../shared/me";
 import { failed, Hint, Tile, useNow } from "../shared/parts";
@@ -39,17 +38,12 @@ export function SimpleHeadline(draft: Draft) {
   const greeting =
     hour < 5 || hour >= 19 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon";
   const name = me.name.split(/[\s@]/)[0];
-  const project = draftGroup(useLocation({ select: (location) => location.pathname }));
   return (
     <div data-company-home className="flex flex-col items-center gap-4 pb-2">
       <Announcement />
       <Crew />
       <h1 className="text-balance text-center font-semibold text-3xl text-foreground tracking-tight sm:text-4xl">
-        {project
-          ? project.name
-          : me.space
-            ? me.space.name
-            : `${greeting}${name ? `, ${name}` : ""}`}
+        {me.space ? me.space.name : `${greeting}${name ? `, ${name}` : ""}`}
       </h1>
       <p className="text-balance text-center text-muted-foreground">What can I help you with?</p>
       <ChoosePlace {...draft} />
