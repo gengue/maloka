@@ -206,7 +206,7 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	if err := withoutServer(files, botsServer); err != nil {
 		return err
 	}
-	files["codex.toml"] = strings.ReplaceAll(strings.ReplaceAll(files["codex.toml"], here.Replace(catalogPath.ReplaceAllString(codexBots, "${1}{catalog}/")), ""), botsGive, botsHere)
+	files["codex.toml"] = strings.ReplaceAll(strings.ReplaceAll(files["codex.toml"], here.Replace(catalogPath.ReplaceAllString(codexBots, "${1}{catalog}/")), ""), botsGive, quoted(botsHere))
 	files["codex.toml"] = strings.ReplaceAll(files["codex.toml"], botsNever, neverHere)
 	files["RULES.md"] = strings.ReplaceAll(files["RULES.md"], botsNever, neverHere)
 	files["RULES.md"] = strings.ReplaceAll(files["RULES.md"], botsGive, botsHere)
