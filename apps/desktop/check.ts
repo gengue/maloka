@@ -120,10 +120,11 @@ try {
   assert.equal(now().threadGroupsEnabled, true);
   const { threadGroupsEnabled: _, ...without } = now();
   fs.writeFileSync(settings, JSON.stringify(without)); // T3 Code leaves it out when a person turns it off
-  assert.equal(await groups(true), undefined);
-  fs.writeFileSync(settings, JSON.stringify({ ...now(), threadGroupsEnabled: true }));
-  assert.deepEqual([await groups(false), await groups(true)], [false, true]);
-  ok("what is on for everyone stays off for whoever turned it off");
+  assert.deepEqual([await groups(true), await groups(false), await groups(true)], [false, false, false]);
+  await inPage(`start("check", { threadGroupsEnabled: true }, {}).then(() => "")`);
+  assert.equal(now().threadGroupsEnabled, true); // locked
+  assert.equal(await groups(true), false);
+  ok("what is on for everyone stays off for whoever turned it off, also after a lock");
   assert.equal(await inPage("maloka.popouts.allowThreadPopout('one').then(() => { const all = [window.open('about:blank', 'one', 'popup'), window.open('about:blank', 'two', 'popup')]; all[0]?.close(); return all.map(Boolean).join(); })"), "true,false");
   ok("a chat gets a window of its own, and nothing else does");
   assert.match(await inPage("maloka.ssh.discoverSshHosts().then(JSON.stringify, String)"), /"alias":"devbox"/);

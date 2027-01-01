@@ -184,7 +184,10 @@ const makeFolder = (address: string, access: string) =>
 /** Puts settings with names like "a.b" in T3 Code's file, and leaves the others as they are. */
 function keep(file: string, settings: Setup["settings"], defaults: Record<string, boolean>) {
   const read = (from: string) => (fs.existsSync(from) ? JSON.parse(fs.readFileSync(from, "utf8")) : {});
-  const all = read(file), before = `${file}.said`, said = read(before);
+  const all = read(file), before = `${file}.said`, { own = {}, ...said } = read(before);
+  // What the person chose, kept apart: the company may change its mind, or lock it for a while. T3 Code leaves out of its file what is off.
+  for (const [name, value] of Object.entries({ ...settings, ...defaults }))
+    if (typeof value === "boolean" && (name in said ? (all[name] ?? false) !== said[name] : name in all)) own[name] = all[name] ?? false;
   for (const [name, value] of Object.entries(settings)) {
     // Told already, or never by us: what the person chose stays. Up to 0.6.0 the app did not note what it told, which was one of the other two.
     if (name === "defaultRuntimeMode" && (name in said ? said[name] === value : ["auto-accept-edits", "full-access"].includes(all[name]))) continue;
@@ -192,11 +195,11 @@ function keep(file: string, settings: Setup["settings"], defaults: Record<string
     const last = steps.pop()!;
     steps.reduce((at, step) => (at[step] ??= {}), all)[last] = value;
   }
-  // What the person changed since we said it stays. T3 Code leaves out of its file what is off.
-  for (const [name, value] of Object.entries(defaults)) if (name in said ? (all[name] ?? false) === said[name] : !(name in all)) all[name] = value;
+  const chosen = Object.fromEntries(Object.entries(defaults).map(([name, value]) => [name, own[name] ?? value]));
+  Object.assign(all, chosen);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(all, null, 2));
-  fs.writeFileSync(before, JSON.stringify({ ...settings, ...defaults }));
+  fs.writeFileSync(before, JSON.stringify({ ...settings, ...chosen, own }));
 }
 
 const freePort = () =>
