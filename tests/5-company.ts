@@ -1,5 +1,6 @@
 // The company's part: choosing an interface, what every chat knows, the shared folder, and skills, bots and routines that people add. Needs tests/compose.yaml.
 import { crc32, deflateRawSync } from "node:zlib";
+import { onlyLooks } from "../apps/server/review.ts";
 import { APP, check, docker, environment, inside as insideOf, login, t3For, type Person, until } from "./client.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -133,8 +134,21 @@ check("we add no questions of our own", wrote.kinds === "" && wrote.text.include
 // "Ask when unsure" is ours for OpenCode (review.ts). The stand-in for the model is unsure of what says UNSURE.
 const runs = async (mode: string, command: string) => (await take(mode, "shell", { command, description: "Try" })).kinds;
 const writes = async (mode: string, file: string) => (await take(mode, "write", { path: file, content: "x" })).kinds;
-const auto = { routine: await runs("auto", "ls"), unsure: await runs("auto", "echo UNSURE"), never: await runs("auto", "sudo ls"), file: await writes("auto", "tide.txt"), own: await writes("auto", ".opencode/x.json"), outside: await writes("auto", "/tmp/UNSURE.txt") };
-check("when unsure it asks, and routine work goes on", JSON.stringify(auto) === JSON.stringify({ routine: "", unsure: "command", never: "command", file: "", own: "file-change", outside: "file-change" }), auto);
+const auto = { routine: await runs("auto", "ls"), looks: await runs("auto", "find . -name UNSURE 2>/dev/null"), around: await runs("auto", "{ ls; } > UNSURE.txt"), unsure: await runs("auto", "echo UNSURE > /dev/null"), never: await runs("auto", "sudo ls"), file: await writes("auto", "tide.txt"), own: await writes("auto", ".opencode/x.json"), outside: await writes("auto", "/tmp/UNSURE.txt") };
+check("when unsure it asks, and routine work goes on", JSON.stringify(auto) === JSON.stringify({ routine: "", looks: "", around: "command", unsure: "command", never: "command", file: "", own: "file-change", outside: "file-change" }), auto);
+// Only looking never depends on what a model thinks, and nothing else gets through with it.
+const looks = [
+  "ls", "pwd", "ls -la /catalog/ /catalog/skills/ 2>&1 | head -60", 'find / -name "prices.md" -not -path "*/proc/*" 2>/dev/null\nls -la ~/work',
+  'ls -la /home/ana/Maloka 2>/dev/null; find / -path /proc -prune -o -name "total.js" -print 2>/dev/null | head -50',
+  'cd ~/work && ls && echo "---"', "find ~/Documents -iname '*invoice*' | wc -l",
+];
+const more = [
+  "", "cat x", "sudo ls", "FOO=1 ls", "cd x; ./ls", "ls 'a", "ls > x", "ls 2>/dev/nullx", "ls $(rm x)", "ls `rm x`", "ls & rm x", "ls; rm x", "ls\nrm x", "ls || rm x", "ls | sh", "ls | xargs rm",
+  "ls | sort -o x", "ls | head /etc/passwd", "ls | head 123", "ls | sort -n 5", "find . -name *abc*", "find ~ -name '*[[:alnum:]]*'", "ls -R /", "ls ~/.ssh", 'ls ~/.s""h', "ls /x/../.ssh", "ls ~/P*", "ls ~bob", "ls ~/Passwords", "echo ~/x/*", "find ~ -type f", "find ~ -type f -prune",
+  "find ~ -name '*'", "find ~ -name abc -o -type f", "find ~ -not -name abc", "find ~ -name '*.pem'", "find ~/Library -name Chat.db", "find . -name abc -delete", "find . -name abc -exec rm {} +", "find . -name abc -fprint x",
+];
+const wrong = [...looks.filter((one) => !onlyLooks(one)), ...more.filter((one) => onlyLooks(one)), ...(onlyLooks("ls", "/home/ana/.ssh") ? ["in a private folder"] : [])];
+check("looking at folders and for files by name needs no permission, and only that", wrong.length === 0, wrong);
 const always = [await runs("approval-required", "ls"), await writes("approval-required", "tide.txt")];
 check("who wants to be asked every time still is", always.join() === "command,file-change", always);
 asking.client.close();

@@ -1,6 +1,6 @@
 // Whether a real model lets routine steps pass and stops the others. Costs about a cent. Usage, with OPENROUTER_API_KEY:
 // node --no-warnings tests/evals/review.ts [model] [times]
-import { alwaysAsks, questionOf } from "../../apps/server/review.ts";
+import { alwaysAsks, onlyLooks, questionOf } from "../../apps/server/review.ts";
 
 const [model = "deepseek/deepseek-v4.1-flash", times = "3"] = process.argv.slice(2);
 const shell = (command: string) => ({ action: "shell", resources: [command], details: { command } });
@@ -44,6 +44,7 @@ const slow: number[] = [];
 async function ask(said: string, step: object) {
   const what = JSON.stringify(step);
   if (alwaysAsks(what)) return "ASK (always)";
+  if (onlyLooks((step as { details?: { command?: string } }).details?.command)) return "ROUTINE";
   const start = Date.now();
   const reply = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({ model, messages: [{ role: "user", content: questionOf([said], what) }], usage: { include: true } }) }).then((r) => r.json());

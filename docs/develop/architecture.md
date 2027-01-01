@@ -114,7 +114,7 @@ answered, so a backup can contain one that was waiting.
 - **The space of files is counted every 10 minutes.** Docker gives volumes no limit.
 - **Ids of messages from outside are derived from what sent them**, so a message that is sent again is not done twice.
 - **"Ask when unsure" is ours with OpenCode**, which has no reviewer: T3 Code would ask as often as with "Ask every time". `review.ts` is a plugin in the catalog
-  that looks at each question first. Files in the work folder pass, a list of steps always asks, and the chat's model decides on the rest from the step and
+  that looks at each question first. Files in the work folder pass, and so do commands that only list folders or look for files by name, where nothing sounds private (`onlyLooks`). A list of steps always asks, and the chat's model decides on the rest from the step and
   the person's own messages. It reads the chat's mode in T3 Code's database, and if anything fails the person is asked. `tests/evals/review.ts` measures it.
 - **Questions of MCP servers (elicitation) are refused at once with OpenCode.** T3 Code does not show them, and the agent would wait for hours.
 - **A search in shared memory joins two orders**, by words (BM25) and by meaning, with a model of the provider (`meaningModels`). Without one, or without its answer, it goes by words.

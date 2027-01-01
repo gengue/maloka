@@ -29,13 +29,13 @@ The laptop sign next to its name in the sidebar says that it is there. It works 
 
 Making, changing, archiving or restoring the project never changes the files in your folder. Only the assistant does, when you ask for work.
 
-Some things are only for projects in the cloud: **Repositories**, **Starts by itself**, bots that work in chats of their own, and teams. Each folder can have one project. If you use your own subscription there, a chat does not know the goal: write it in its first message.
+Some things are only for projects in the cloud: **Repositories**, **Starts by itself** and teams. Each folder can have one project. If you use your own subscription there, a chat does not know the goal: write it in its first message.
 
 ## Work in it
 
 ![A project with its main chat: one of its chats waits for an answer and another is working](../images/project.webp)
 
-Write in the main chat what you need next. To have a bot do a part, write **@** and choose it: it works in this project, knows its goal and answers there.
+Write in the main chat what you need next. To have a bot do a part, write **@** and choose it: it works in this project, in a chat of its own, and its answer arrives there. In a folder of your computer, the bot starts a new chat each time.
 
 For something apart, point at the project in the sidebar and select **+**. That chat works with the same files.
 
