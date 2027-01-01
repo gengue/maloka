@@ -547,6 +547,52 @@ func (c Chat) work(until time.Time) []Work {
 	return out
 }
 
+// Caller is the chat that uses a tool, by its id or by what its agent calls it. The chat of a helper is none: it answers to another chat.
+func Caller(ctx context.Context, address, token, name string) (Chat, error) {
+	if name == "" {
+		return Chat{}, ErrChatGone
+	}
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return Chat{}, err
+	}
+	defer t.conn.CloseNow()
+	var shell struct {
+		Snapshot struct {
+			Threads []struct {
+				ID, Status string
+				Lineage    struct{ RelationshipToParent string }
+			}
+		}
+	}
+	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
+		return Chat{}, err
+	}
+	for _, thread := range shell.Snapshot.Threads {
+		if thread.ID != name && !slices.Contains([]string{"running", "waiting"}, thread.Status) {
+			continue
+		}
+		chat, err := t.chat(ctx, thread.ID)
+		if errors.Is(err, ErrChatGone) {
+			continue
+		} else if err != nil {
+			return Chat{}, err
+		}
+		found := thread.ID == name
+		for _, agent := range chat.Agents {
+			found = found || agent.Name.ID == name
+		}
+		if !found {
+			continue
+		}
+		if thread.Lineage.RelationshipToParent == "subagent" {
+			break
+		}
+		return chat, nil
+	}
+	return Chat{}, ErrChatGone
+}
+
 // Named finds a chat by its id, or by what its agent calls it.
 func Named(ctx context.Context, address, token, name string) (id, title string, err error) {
 	t, err := dial(ctx, address, token)

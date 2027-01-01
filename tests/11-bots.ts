@@ -67,7 +67,17 @@ check("also when the bot ends while the main chat does something else", eight.le
 await chat.ask(give("start over", { fresh: true }), main);
 check("asked to forget, it starts another chat", job().chat !== one.chat, job());
 const other = await chat.ask(give("from elsewhere"));
-check("another chat does not give jobs", other.text.includes("Do it yourself in this chat"), other);
+check("another chat gives jobs too, as itself", other.text.includes("from elsewhere") && job().main === other.id, { other, job: job() });
+const sides = ["north", "east", "south", "west"];
+const many = await Promise.all(sides.map((side) => chat.ask(give(`look ${side}`))));
+check("several at once do not mix their answers", many.every((one, n) => one.text.includes("Porter answers:") && sides.every((side, m) => one.text.includes(`look ${side}`) === (m === n))), many);
+const same = await Promise.all([1, 2, 3].map(() => chat.ask(give("say the same"))));
+const mains = JSON.parse(sql(`select json_agg(main) from (select main from bot_jobs where account_id = ${id} order by id desc limit 3) j`));
+check("nor when they say the same", same.every((one) => one.text.includes("Porter answers:")) && same.every((one) => mains.includes(one.id)), { same, mains });
+await Promise.all(many.map((one, n) => chat.ask(give(`again ${sides[n]}`), one.id)));
+check("and each chat keeps its own bot", sql(`select count(*) from (select main from bot_jobs where account_id = ${id} and main in (${many.map((one) => `'${one.id}'`).join()}) group by main having count(*) = 2 and count(distinct chat) = 1) j`) === "4");
+const nested = await chat.ask(give(give("down the stairs")));
+check("a bot gives no jobs", nested.text.includes("Do it yourself in this chat") && sql(`select count(*) from bot_jobs where account_id = ${id} and main like 'thread:delegated-task:%'`) === "0", nested);
 chat.client.close();
 await bruno.api(`catalog/${porter.id}`, "DELETE");
 check("deleted, the assistant forgets it", !inside("cat /catalog/RULES.md").includes(porter.slug));

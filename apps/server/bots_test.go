@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"platform/db"
 	"platform/internal/t3"
 
 	"github.com/coder/websocket"
@@ -30,11 +29,7 @@ func TestAJobHasTheTextsOfItsBot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := a.q.SetMain(ctx, db.SetMainParams{UserID: ana.ID, Main: "main-1"}); err != nil {
-		t.Fatal(err)
-	}
-
-	// T3 Code, with the main chat at work. A job is done as soon as it is given.
+	// T3 Code, with a chat at work, and a helper of it. A job is done as soon as it is given.
 	var task, job atomic.Value
 	there := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
@@ -59,7 +54,9 @@ func TestAJobHasTheTextsOfItsBot(t *testing.T) {
 				chat["subagents"] = []any{map[string]any{"id": id, "status": "completed", "result": "Moored."}}
 			}
 			wsjson.Write(r.Context(), conn, map[string]any{"_tag": "Exit", "requestId": in.ID,
-				"exit": map[string]any{"_tag": "Success", "value": map[string]any{"kind": "snapshot", "projection": chat}}})
+				"exit": map[string]any{"_tag": "Success", "value": map[string]any{"kind": "snapshot", "projection": chat,
+					"snapshot": map[string]any{"threads": []any{map[string]any{"id": "main-1", "status": "running"},
+						map[string]any{"id": "helper-1", "status": "running", "lineage": map[string]any{"relationshipToParent": "subagent"}}}}}}})
 		}
 	}))
 	defer there.Close()
@@ -70,10 +67,13 @@ func TestAJobHasTheTextsOfItsBot(t *testing.T) {
 	}
 	a.envs.of(ana.ID).ready = true
 
+	from := "main-1"
 	ask := func(method, params string) string {
 		t.Helper()
 		w := httptest.NewRecorder()
-		if err := a.botsTool(w, httptest.NewRequest("POST", "/bots", strings.NewReader(`{"id":1,"method":"`+method+`","params":`+params+`}`)), ana); err != nil {
+		r := httptest.NewRequest("POST", "/bots", strings.NewReader(`{"id":1,"method":"`+method+`","params":`+params+`}`))
+		r.Header.Set("X-Chat", from)
+		if err := a.botsTool(w, r, ana); err != nil {
 			t.Fatal(err)
 		}
 		return w.Body.String()
@@ -81,6 +81,12 @@ func TestAJobHasTheTextsOfItsBot(t *testing.T) {
 	if list := ask("tools/list", "{}"); !strings.Contains(list, "- pilot: Brings ships in.") {
 		t.Error("the list does not say what the bot does:", list)
 	}
+	for _, from = range []string{"", "helper-1", "someone-else"} {
+		if out := ask("tools/call", `{"name":"ask_bots","arguments":{"jobs":[{"bot":"pilot","request":"Sink her."}]}}`); !strings.Contains(out, "Do it yourself") || task.Load() != nil {
+			t.Errorf("%q gives a job: %s", from, out)
+		}
+	}
+	from = "main-1"
 	if out := ask("tools/call", `{"name":"ask_bots","arguments":{"jobs":[{"bot":"pilot","request":"Bring her in."}]}}`); !strings.Contains(out, "Moored.") {
 		t.Error("no answer:", out)
 	}

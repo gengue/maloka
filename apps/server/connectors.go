@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log"
@@ -336,6 +337,12 @@ func (a *App) connectorsChanged(ctx context.Context, own bool, user db.User) err
 
 func ourServer(name string) bool { return name == botsServer || name == memoryServer }
 
+// relayFile is for the tools that need to know which chat uses them. Agents say it to a program of their own, never to an address.
+const relayFile = "/catalog/relay.py"
+
+//go:embed relay.py
+var relay []byte
+
 // connectorFiles gives the three harnesses the same connectors, each in its own form.
 func connectorFiles(list []db.ConnectorsForRow) (opencode map[string]any, codex string, claude map[string]any) {
 	opencode, claude = map[string]any{}, map[string]any{}
@@ -352,7 +359,10 @@ func connectorFiles(list []db.ConnectorsForRow) (opencode map[string]any, codex 
 		}
 	}
 	// Also for who has no bots yet: agents start again when this changes, and the first bot is no moment for that.
-	add(botsServer, "/"+botsServer)
+	args := []string{relayFile, ourAddress + "/" + botsServer}
+	opencode[botsServer] = map[string]any{"type": "local", "command": append([]string{"python3"}, args...)}
+	claude[botsServer] = map[string]any{"type": "stdio", "command": "python3", "args": args, "env": map[string]string{"OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"}}
+	fmt.Fprintf(&toml, "\n[mcp_servers.%s]\ncommand = \"python3\"\nargs = [%q, %q]\nenv_vars = [\"OPENROUTER_API_KEY\"]\ntool_timeout_sec = 120\n", botsServer, args[0], args[1])
 	add(memoryServer, "/"+memoryServer)
 	return opencode, toml.String(), claude
 }

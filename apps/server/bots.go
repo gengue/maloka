@@ -21,8 +21,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// An account has one main chat, which gives work to bots with one tool, ask_bots. The platform, not the model, starts
-// each bot with its exact definition, in a subthread of the main chat that it keeps. T3 Code brings late answers.
+// Any chat gives work to bots with one tool, ask_bots. The platform, not the model, starts
+// each bot with its exact definition, in a subthread of that chat that it keeps. T3 Code brings late answers.
 
 const (
 	botsServer  = "bots"           // the tool's name in the harnesses, so no integration may have it
@@ -92,7 +92,7 @@ func botRules(bots []db.CatalogForRow) string {
 	if len(bots) == 0 {
 		return ""
 	}
-	out := "Bots of this company, each with rules and knowledge that you do not have. In the chat called Assistant, give them every request that is their job with the tool ask_bots, instead of doing it yourself. In any other chat do the job yourself, without mentioning the bots. " +
+	out := "Bots of this company, each with rules and knowledge that you do not have. Give them every request that is their job with the tool ask_bots, instead of doing it yourself. " +
 		"If a message told you that you are one of them, you are that bot: do the job yourself and never use ask_bots.\n"
 	return out + listed(bots)
 }
@@ -121,7 +121,7 @@ func (a *App) botsTool(w http.ResponseWriter, r *http.Request, account db.User) 
 		if err != nil {
 			return "", err
 		}
-		return a.giveJobs(r.Context(), account, have, in.Jobs)
+		return a.giveJobs(r.Context(), account, r.Header.Get("X-Chat"), have, in.Jobs)
 	})
 }
 
@@ -179,7 +179,7 @@ func askBots(bots []db.CatalogForRow) map[string]any {
 	text := func(about string) map[string]any { return map[string]any{"type": "string", "description": about} }
 	return map[string]any{
 		"name": "ask_bots", "title": "Ask bots",
-		"description": "Only for the chat called Assistant: give jobs to the company's bots. Each has its own rules and knowledge that you do not have, so use the bot whenever a request is its job, " +
+		"description": "Give jobs to the company's bots. Each has its own rules and knowledge that you do not have, so use the bot whenever a request is its job, " +
 			"instead of doing it yourself. Put several jobs in one call: they run at the same time. A bot remembers what you asked it before, so send changes and answers to the same bot. " +
 			"Pass on its answer complete, with its exact wording. If it asks something, ask the person. If a bot is still working, say so and end your turn: its answer arrives as a message.\nBots:" + listed(bots),
 		"inputSchema": map[string]any{"type": "object", "required": []string{"jobs"}, "additionalProperties": false, "properties": map[string]any{
@@ -193,18 +193,18 @@ func askBots(bots []db.CatalogForRow) map[string]any {
 	}
 }
 
-func (a *App) giveJobs(ctx context.Context, account db.User, bots []db.CatalogForRow, jobs []botJob) (string, error) {
+func (a *App) giveJobs(ctx context.Context, account db.User, chat string, bots []db.CatalogForRow, jobs []botJob) (string, error) {
 	no := func(text string) error { return problem{http.StatusConflict, text} }
 	defer a.envs.Use(account.ID)()
 	address, token, err := a.envs.Start(ctx, account.ID, false)
 	if err != nil {
 		return "", err
 	}
-	main, err := a.mainChat(ctx, account, address, token)
-	if err != nil {
+	main, err := t3.Caller(ctx, address, token, chat) // only among this account's own chats, whatever the agent says
+	if err != nil && !errors.Is(err, t3.ErrChatGone) {
 		return "", err
 	}
-	if !main.Working() { // not an error, and without the name of the other chat: models went looking for it
+	if !main.Working() { // a helper, or nobody. Not an error: models went looking for another way
 		return "Do it yourself in this chat.", nil
 	}
 	seen := map[string]bool{}
@@ -281,23 +281,6 @@ func (a *App) giveJobs(ctx context.Context, account db.User, bots []db.CatalogFo
 		out = append(out, strings.Join(waiting, ", ")+": still working. The answer arrives here as a message. Say so and end your turn.")
 	}
 	return strings.Join(out, "\n\n---\n\n"), nil
-}
-
-// mainChat: only this chat gives jobs, while it answers. T3 Code does not say which chat a call comes from, and every
-// chat of an account has the same tools, so the others see this one too. If it is not working, the call is from another.
-func (a *App) mainChat(ctx context.Context, account db.User, address, token string) (t3.Chat, error) {
-	main, err := a.q.Main(ctx, account.ID)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && main == "" {
-		return t3.Chat{}, nil
-	}
-	if err != nil {
-		return t3.Chat{}, err
-	}
-	chat, err := t3.Read(ctx, address, token, main)
-	if errors.Is(err, t3.ErrChatGone) {
-		return t3.Chat{}, nil
-	}
-	return chat, err
 }
 
 // giveJob goes on in the bot's subthread, if it has one that finished its first job with the definition of now.

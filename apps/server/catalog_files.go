@@ -174,6 +174,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	}
 	files["profile.d/programs.sh"] = []byte("PATH=\"$PATH:/catalog/bin\"\n") // a login shell starts with a PATH of its own
 	opencode, codex, claude := connectorFiles(connectors)
+	files["relay.py"] = relay
 	if screen {
 		addScreen(opencode, &codex, claude)
 	}
