@@ -95,7 +95,7 @@ function News({
 }
 
 /** What a chat waits for, if it waits for the person. */
-function asksFor(thread: EnvironmentThreadShell): string | undefined {
+export function asksFor(thread: EnvironmentThreadShell): string | undefined {
   const asks = resolveThreadRequest(thread);
   if (asks) return ASKS[asks];
   const planned =

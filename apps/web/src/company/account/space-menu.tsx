@@ -107,14 +107,14 @@ function SpaceItems({ onCreate }: { onCreate: () => void }) {
   );
 }
 
-const PERSONAL: Place = { id: null, name: "Personal" };
+export const PERSONAL: Place = { id: null, name: "Personal" };
 
 const Label = ({ children }: { children: string }) => (
   <p className="px-2 pt-2 pb-1 font-medium text-muted-foreground text-xs">{children}</p>
 );
 
 /** The first letters of a team on a color of its own. For one's own chats, the company. */
-function PlaceMark({ place, className }: { place: Place; className?: string }) {
+export function PlaceMark({ place, className }: { place: Place; className?: string }) {
   if (place.id === null)
     return me.company.logo ? (
       <CompanyLogo className={cn("h-6 max-w-16", className)} />
@@ -167,6 +167,19 @@ export function SpaceSwitcher() {
     </>
   );
 }
+
+/** The teams, where the menu is about something else first. */
+export const TeamItems = () =>
+  me.spaces.map((space) => (
+    <MenuItem
+      key={space.id}
+      className="min-h-9 hover:bg-accent sm:min-h-9"
+      onClick={() => go(space.id)}
+    >
+      <PlaceMark place={space} />
+      <span className="flex-1 truncate">{space.name}</span>
+    </MenuItem>
+  ));
 
 /** With many, one can write to find one, and the arrows still go through them. */
 const Spaces = ({ children }: { children: ReactNode }) =>

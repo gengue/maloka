@@ -32,6 +32,8 @@ export type Me = {
   screen: boolean;
   /** Whether the company pays for a model that this account may use. Some things do not work with one's own subscription. */
   ai: boolean;
+  /** Whether this person tries the other sidebars. See chat/projects.tsx. */
+  trySidebars: boolean;
 };
 export type Channel = {
   id: number;

@@ -60,6 +60,7 @@ Apps are turned off after 20 minutes without use, or after `IDLE_MINUTES` if tha
 | `PROFILE_BODY` | None | A body to send, where `{email}` works too. With it the request is a POST instead of a GET |
 | `CONNECTIONS_DIR` | None | A folder in the container with definitions like those of [`apps/server/connectors`](../../apps/server/connectors). They come first, and one with the same name replaces ours |
 | `INSTALLERS_DIR` | None | A folder in the container with [installers of the desktop app](../develop/desktop.md), which people are then offered |
+| `TRY_SIDEBARS` | None | Emails, with commas. These people can choose another sidebar with projects, in **Settings**, **For developers**. A trial that will go away |
 | `SSL_CERT_DIR` | The usual ones | A folder in the container with more certificate authorities to trust |
 
 ## Email that Maloka sends

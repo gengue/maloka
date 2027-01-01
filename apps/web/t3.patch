@@ -173,22 +173,23 @@ index a27a0ea4..99a3be09 100644
      case "preview":
        return surface.resourceId === null || typeof surface.resourceId === "string";
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index b601cf3f..6c5783e2 100644
+index b601cf3f..94c982ba 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
-@@ -46,6 +46,11 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+@@ -46,6 +46,12 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
  import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
  import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
  import ThreadSidebar from "./Sidebar";
 +import { isSimple } from "../company/shared/me";
 +import { SimpleSidebar } from "../company/chat/simple-sidebar";
 +import { MyComputers } from "../company/chat/my-computers";
++import { ProjectDialogs } from "../company/chat/projects";
 +import { MakeSkill } from "../company/catalog/make-skill";
 +import { ShareDialog } from "../company/files/share-dialog";
  import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
  import { isAppModalPage } from "./sidebar/mainAppLocation";
  import type { SidebarRouteReveal } from "./sidebar/routeReveal";
-@@ -484,7 +489,11 @@ export function AppSidebarLayout({
+@@ -484,7 +490,11 @@ export function AppSidebarLayout({
    } as CSSProperties;
    const threadsLabel = gt`Threads`;
    const sidebarArea = workspaceAreaProps("sidebar", 0, threadsLabel);
@@ -201,13 +202,14 @@ index b601cf3f..6c5783e2 100644
  
    return (
      <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
-@@ -524,6 +533,9 @@ export function AppSidebarLayout({
+@@ -524,6 +534,10 @@ export function AppSidebarLayout({
          ) : null}
          {children}
          <BackgroundThreadAnnouncer />
 +        <ShareDialog />
 +        <MakeSkill />
 +        <MyComputers />
++        <ProjectDialogs />
          <RecentThreadSwitcher />
          <SidebarControl showSidebar={showSidebar} />
          {isElectron ? <HistorySwipeNavigation /> : null}

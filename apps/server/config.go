@@ -39,6 +39,7 @@ type Config struct {
 	ConnectionsDir                       string        // definition files of the integrations this company starts with
 	PublicLinks                          bool          // people may share with anyone who has the link
 	Installers                           string        // the folder with the app for people's own computers
+	TrySidebars                          []string      // who can choose between three sidebars, until one of them stays
 }
 
 func loadConfig() Config {
@@ -79,7 +80,8 @@ func loadConfig() Config {
 		Idle:    time.Duration(number("IDLE_MINUTES", "600", 1, 10_000)) * time.Minute,
 		SMTPURL: os.Getenv("SMTP_URL"), EmailFrom: os.Getenv("EMAIL_FROM"),
 		PublicLinks: os.Getenv("PUBLIC_LINKS") == "yes", Installers: os.Getenv("INSTALLERS_DIR"), ConnectionsDir: os.Getenv("CONNECTIONS_DIR"),
-		AppsURL: strings.TrimSuffix(os.Getenv("APPS_URL"), "/"),
+		AppsURL:     strings.TrimSuffix(os.Getenv("APPS_URL"), "/"),
+		TrySidebars: list(strings.ToLower(os.Getenv("TRY_SIDEBARS"))),
 	}
 	if len(c.Owners) == 0 { // someone has to be able to name administrators
 		c.Owners = c.Admins
