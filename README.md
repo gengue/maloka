@@ -17,6 +17,7 @@ OpenCode, Codex and Claude Code inside. It is not an official T3 Code product.
 
 - **Chats that do the work.** The assistant reads and writes files, runs programs and uses the internet. In the cloud it goes on when
   you close the page.
+- **[Projects](docs/guide/projects.md).** Work that takes weeks keeps its goal, files and chats together, and any bot can help in it.
 - **[Bots and skills](docs/guide/bots-and-skills.md).** A skill teaches a task, and a bot has one job. Add them from the Marketplace, describe
   the bot you need, or make a skill from a chat that went well.
 - **[Connections](docs/guide/connections.md).** Google Workspace, Microsoft 365, Slack, Notion, Atlassian, GitHub, Salesforce and

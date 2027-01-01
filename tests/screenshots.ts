@@ -51,6 +51,7 @@ const shot = async (name: string, who: Person, path: string, ready: (page: Page)
 const says = (text: string) => (page: Page) => page.getByText(text).last().waitFor();
 await shot("assistant", bruno, "/", async (page) => { await page.getByRole("button", { name: "Assistant" }).first().click(); await says("I will tell you when they finish")(page); });
 await shot("chat", bruno, "/", async (page) => { await page.getByRole("link", { name: /bookings this autumn/ }).first().click(); await says("carried the season")(page); await page.locator("iframe").waitFor(); });
+await shot("project", bruno, "/", async (page) => { await page.getByRole("button", { name: /^Evening tours/ }).first().click(); await says("I would start with the price")(page); await page.getByRole("list", { name: "Chats" }).getByText("Translate the page").waitFor(); });
 await shot("library", bruno, "/library#pages", says("Before the boat leaves"));
 await shot("marketplace", bruno, "/skills", says("Invoice check"));
 await shot("usage", ana, "/admin#usage", says("Monthly limits"));
@@ -152,6 +153,7 @@ async function company() {
   for (const text of OPEN) await mine.client.start(text, "deepseek/deepseek-v4.1-flash");
   answered(await mine.ask(PLAN, (await bruno.api("main", "POST")).body.id));
   if (sql("select count(*) from bot_jobs") !== "3") throw new Error("The bots got no work");
+  await projects(mine);
   mine.client.close();
   const hers = t3For(carla.cookie);
   await hers.online;
@@ -161,6 +163,23 @@ async function company() {
   answered(await hers.ask(CODE));
   inside("cd /home/node/work && node --test"); // what the answer says has to be true
   hers.client.close();
+}
+
+/** What takes weeks: one with work in it, and two more. */
+async function projects(mine: ReturnType<typeof t3For>) {
+  const model = { instanceId: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash" };
+  for (const [name, goal, icon, color] of [["Summer brochure", "", "book-open", "rose"], ["New website", "", "globe", "sky"], ["Evening tours", "Sell the first evening tours to the lighthouse by 1 April.", "moon-star", "violet"]] as const) {
+    const { body } = await bruno.api("projects", "POST", { name, goal, repos: [], model });
+    const said = await mine.fetch("/api/projects/mutate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "project.update", commandId: crypto.randomUUID(), projectId: body.id, projectIcon: { kind: "lucide", name: icon, color } }) });
+    if (!said.ok) throw new Error(`No icon: ${await said.text()}`);
+    if (!goal) continue;
+    for (const text of ["$bot-translator Translate the page of the evening tours", "$bot-travel-planner Choose between the two ferry offers"]) {
+      const threadId = crypto.randomUUID(), title = text.replace(/^\S+ /, "");
+      const made = await call(bruno, "orchestration.dispatchCommand", { type: "thread.create", commandId: crypto.randomUUID(), threadId, projectId: body.id, title, titleRenamed: true, createdBy: "user", creationSource: "web", modelSelection: model, runtimeMode: "full-access", interactionMode: "default", branch: null, worktreePath: null });
+      if (made.exit?._tag !== "Success") throw new Error(JSON.stringify(made));
+      await mine.client.send(threadId, text, "deepseek/deepseek-v4.1-flash");
+    }
+  }
 }
 
 function answered({ text, error }: { text: string; error?: string }) {

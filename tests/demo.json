@@ -165,5 +165,40 @@
     "**Where our guests come from** is ready. Only you can open it until you share it."
   ],
   "Ana Duarte: Is one guide enough for 60 kids?": "No: you need three. The safety rules ask for one guide for every 20 children, and Elif and Femi are free on Friday morning.",
-  "Bruno Keller: Good. Write to the school that we leave at 09:15": "The email is ready in your drafts. It says 09:15 from the old harbor, and to bring a jacket."
+  "Bruno Keller: Good. Write to the school that we leave at 09:15": "The email is ready in your drafts. It says 09:15 from the old harbor, and to bring a jacket.",
+  "Sell the first evening tours to the lighthouse by 1 April.": "Three things are left before we can sell:\n\n1. **Price**: two offers from the ferry company are in the folder.\n2. **Text**: the page is written in English. Spanish and German are missing.\n3. **Guides**: Elif and Femi can do Fridays. Saturdays are open.\n\nI would start with the price, because the page needs it.",
+  "Translate the page of the evening tours": [
+    {
+      "tool": "shell",
+      "input": {
+        "command": "sleep 600",
+        "description": "Translate the page"
+      }
+    },
+    "Both are ready."
+  ],
+  "Choose between the two ferry offers": [
+    {
+      "tool": "question",
+      "input": {
+        "questions": [
+          {
+            "header": "Ferry",
+            "question": "Which offer do you want?",
+            "options": [
+              {
+                "label": "Harbor Line",
+                "description": "€31 each, leaves at 19:30"
+              },
+              {
+                "label": "Bay Ferries",
+                "description": "€27 each, leaves at 18:45"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "Booked."
+  ]
 }

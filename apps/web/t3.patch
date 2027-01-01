@@ -2668,6 +2668,32 @@ index 3dfc7204..809157a7 100644
    "text-search": [
      { tag: "path", attrs: { d: "M21 5H3" } },
      { tag: "path", attrs: { d: "M10 12H3" } },
+diff --git a/apps/web/src/homeDraft.ts b/apps/web/src/homeDraft.ts
+index 1d4c5ddd..dc329018 100644
+--- a/apps/web/src/homeDraft.ts
++++ b/apps/web/src/homeDraft.ts
+@@ -10,6 +10,7 @@ import type {
+ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import type { AnyRouter } from "@tanstack/react-router";
+ 
++import { isSimple } from "./company/shared/me";
+ import { hasPendingKeys } from "./components/chat/pendingKeys";
+ import { countPreparingComposerImages } from "./components/chat/preparingComposerImages";
+ import { sortScopedProjectsForSidebar } from "./components/Sidebar.logic";
+@@ -33,7 +34,12 @@ export function pickHomeProject(input: {
+   } | null;
+ }): EnvironmentProject | null {
+   const recentProjects = sortScopedProjectsForSidebar(
+-    input.projects.filter((project) => project.archivedAt == null),
++    input.projects.filter(
++      (project) =>
++        project.archivedAt == null &&
++        // In the simple view a new chat is loose, also after working in a project.
++        !(isSimple() && project.id.startsWith("project-")),
++    ),
+     input.threads,
+     "updated_at",
+   );
 diff --git a/apps/web/src/hooks/useHandleNewThread.ts b/apps/web/src/hooks/useHandleNewThread.ts
 index 17e1a8b8..249ee166 100644
 --- a/apps/web/src/hooks/useHandleNewThread.ts

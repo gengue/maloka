@@ -69,6 +69,7 @@ const chat = t3For(who.cookie); await chat.online;
 const asks = await chat.client.start(`CALL shell {"command":"echo ${stamp} > asks.txt","description":"Write"}`, "deepseek/deepseek-v4.1-flash", "approval-required");
 await until(async () => { const r = await chat.fetch("/api/orchestration/shell", { headers: { "x-t3-orchestration-protocol": "2" } }); return (await r.json()).threads.some((t) => t.id === asks); });
 await page.goto(`${APP}/`);
+check("the first page is a loose chat, also after working in a project", await shown(page.getByText("What can I help you with?")));
 const asking = side.getByRole("link", { name: new RegExp(`echo ${stamp}`) }).first();
 check("a chat that waits is among the chats", await shown(asking));
 await asking.click();
