@@ -207,6 +207,8 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 		return err
 	}
 	files["codex.toml"] = strings.ReplaceAll(strings.ReplaceAll(files["codex.toml"], here.Replace(catalogPath.ReplaceAllString(codexBots, "${1}{catalog}/")), ""), botsGive, botsHere)
+	files["codex.toml"] = strings.ReplaceAll(files["codex.toml"], botsNever, neverHere)
+	files["RULES.md"] = strings.ReplaceAll(files["RULES.md"], botsNever, neverHere)
 	files["RULES.md"] = strings.ReplaceAll(files["RULES.md"], botsGive, botsHere)
 	delete(files, filepath.Base(relayFile))
 	files["RULES.md"] += "\nYou run on the person's own computer, with their files and programs. Their usual folders are ~/Desktop, ~/Documents and ~/Downloads. Say what you are going to change before you change it.\n"
@@ -239,6 +241,8 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 	settings["defaultRuntimeMode"] = json.RawMessage(`"auto"`)
 	return reply(w, map[string]any{"pass": a.computerPass(session.Value, one.KeyHash), "files": files, "attached": attached, "settings": settings, "defaults": defaults, "remote": one.Remote})
 }
+
+var neverHere = strings.ReplaceAll(botsNever, "ask_bots", "delegate_task")
 
 var systems = map[string]string{".dmg": "Mac", ".pkg": "Mac", ".exe": "Windows", ".msi": "Windows", ".deb": "Linux", ".rpm": "Linux", ".AppImage": "Linux"}
 

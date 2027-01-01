@@ -44,6 +44,7 @@ async function isRoutine(host: Host, { sessionID, action, resources, metadata }:
   // What is hidden may be settings, also the assistant's own.
   const plain = (file: string) => !path.isAbsolute(file) && !/(^|[\\/])(\.|opencode\.jsonc?$)/i.test(file);
   if (action === "edit" && resources.length > 0 && resources.every(plain)) return true;
+  if (action === "external_directory" && resources.length > 0 && resources.every((folder) => isSkill(folder))) return true;
 
   const what = JSON.stringify({ action, resources, details: metadata });
   if (alwaysAsks(what)) return false;
@@ -52,6 +53,10 @@ async function isRoutine(host: Host, { sessionID, action, resources, metadata }:
   const { text } = await host.generate.text({ model, prompt: questionOf(said, what) });
   return text.trim() === "ROUTINE";
 }
+
+/** The company's skills and bots, which the assistant is there to read. Only the folder is opened: a change in it is another step. */
+export const isSkill = (folder: string, skills = path.join(path.dirname(fileURLToPath(import.meta.url)), "../skills")) =>
+  path.resolve(folder).startsWith(path.resolve(skills) + path.sep);
 
 /** How much the person lets the chat do. OpenCode is not told, because T3 Code gives it the same rules in two of the modes. */
 function modeOf(session: string) {

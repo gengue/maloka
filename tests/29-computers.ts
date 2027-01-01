@@ -224,6 +224,20 @@ try {
   await side.getByRole("button", { name: /Boat: trips/ }).first().waitFor();
   check("in a new folder it starts by itself", await app.getByText("ECHO Plan the trips").waitFor().then(() => true));
   check("a new folder is next to one with the same name, which stays", inThere("ls -d Maloka/Boat*; cat 'Maloka/Boat trips/a.txt'; ls -A 'Maloka/Boat trips (3)'").trim() === "Maloka/Boat trips\nMaloka/Boat trips (2)\nMaloka/Boat trips (3)\nmine");
+  // ---- A bot works there in a chat of its own, without our server ----
+  await ana.api("catalog", "POST", { groupId: null, kind: "bot", slug: "porter", title: "Porter", description: "Opens gates", body: "Porter rules.", files: {}, private: true, publish: true });
+  await app.goto(APP);
+  await side.getByRole("button", { name: /Boat shop/ }).first().click();
+  await app.locator("[contenteditable=true]").first().click();
+  await app.keyboard.type(`CALL execute ${JSON.stringify({ code: 'return await tools[Object.keys(tools).find((name) => name.startsWith("t3-code"))].delegate_task({ title: "Porter", task: "You are Porter. open the gate" })' })}`);
+  await app.locator("button:enabled[aria-label='Submit message']").waitFor();
+  await app.keyboard.press("Enter");
+  check("its answer arrives in the chat that asked", await app.getByText("Finished").first().waitFor().then(() => true));
+  await app.getByRole("button", { name: /^Chats: / }).click();
+  await app.waitForTimeout(1500);
+  await shot(app, "computers-project-bot");
+  check("the bot has its own chat in the project", await app.getByText("Porter", { exact: true }).first().waitFor().then(() => true));
+  await app.getByRole("button", { name: /^Chats: / }).click();
   const archive = async () => {
     await side.getByRole("button", { name: /Boat shop/ }).first().click();
     await app.getByRole("button", { name: "About this project" }).click();

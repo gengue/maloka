@@ -92,18 +92,25 @@ func botsOf(items []db.CatalogForRow) (out []db.CatalogForRow) {
 	return out
 }
 
-// On someone's own computer there is no tool for it: the platform gives jobs to chats in the cloud.
+// On someone's own computer the platform cannot give jobs, so the assistant gives them with T3 Code's own tool. A chat that is
+// called like a bot has its face.
 const (
 	botsGive = "Give them every request that is their job with the tool ask_bots, instead of doing it yourself, and always when the person names one with an @."
-	botsHere = "Do what is their job yourself, without mentioning the bots."
+	botsHere = "Give them every request that is their job with T3 Code's tool delegate_task, instead of doing it yourself, and always when the person names one with an @. " +
+		"For the bot \"- tides-x1 (@Tide tables): ...\" the arguments are {\"title\": \"Tide tables\", \"task\": \"You are Tide tables. First read the whole file {catalog}/skills/" + botPrefix + "tides-x1/SKILL.md and do exactly what it says. Files it names are in that same folder.\\n\\nREQUEST\"}: " +
+		"the title is the bot's name and nothing more, and no role. REQUEST is in the person's own words, with the file names and facts from this chat that the bot needs, also what it answered before. It cannot see this chat. Add no rules. " +
+		"Give the job at once, without looking for files or answers first. With several jobs, start them all at once. Then say who is on it and end your turn: each answer arrives here as a message. Pass it on complete, with its exact wording. If a bot asks something, ask the person."
 )
+
+// botsNever keeps a bot from giving its job away.
+const botsNever = "If a message told you that you are one of them, you are that bot: do the job yourself and never use ask_bots."
 
 func botRules(bots []db.CatalogForRow) string {
 	if len(bots) == 0 {
 		return ""
 	}
 	out := "Bots of this company, each with rules and knowledge that you do not have. " + botsGive + " " +
-		"If a message told you that you are one of them, you are that bot: do the job yourself and never use ask_bots.\n"
+		botsNever + "\n"
 	return out + listed(bots)
 }
 
