@@ -1,6 +1,6 @@
 // The web in a real browser (Chrome has to be installed): choosing, the simple way and the advanced one. Needs tests/compose.yaml, after 5-company.ts. With OUT, screenshots go there.
 import { chromium } from "playwright-core";
-import { APP, call, check, docker, environment, login, pageFor, shot, sql, t3For } from "./client.ts";
+import { APP, call, check, docker, environment, login, pageFor, shot, sql, t3For, until } from "./client.ts";
 
 const browser = await chromium.launch({ channel: "chrome" });
 const troubles: string[] = [];
@@ -244,6 +244,14 @@ await page.getByRole("button", { name: /^Harbor\b/ }).click();
 check("and goes on from the list of bots", await page.waitForURL(talk).then(() => true));
 await page.getByRole("button", { name: "New chat with Harbor" }).click({ force: true });
 check("where a new one can start too", await page.waitForURL((url) => url.href !== talk).then(() => true) && await box(page).getByText("Harbor").waitFor().then(() => true));
+// A browser that never opened that chat knows whose it is as well.
+const other = await pageFor(browser, who); await other.goto(APP);
+const talkId = new URL(talk).pathname.split("/").at(-1);
+await other.getByRole("link", { name: /Lighthouse/ }).first().waitFor();
+check("elsewhere, a chat with a bot is not in the list apart from it", await until(async () => (await other.locator(`a[href*="${talkId}"]`).count()) === 0, 20));
+await other.getByRole("button", { name: /^Harbor\b/ }).click();
+check("and the bot leads to it", await other.waitForURL(talk).then(() => true));
+await other.context().close();
 // Pointing at a bot or a chat tells about it, without opening it.
 const card = page.locator("[data-slot=tooltip-popup]");
 await page.getByRole("button", { name: "Ask Harbor" }).hover();

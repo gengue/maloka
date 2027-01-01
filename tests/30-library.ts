@@ -25,6 +25,12 @@ await bruno.api("work/list-of-mine.txt", "DELETE"); await library();
 check("a deleted file leaves nothing behind", sql(`select count(*) from uploads where account_id = ${id} and path = 'list-of-mine.txt'`) === "0");
 check("another person sees none of it", !(await library(carla)).files.some((one) => one.path === "tides.csv"));
 
+// Another device of the same person, which opened none of these chats.
+const bots = async (who = bruno) => (await who.api("chats/bots")).body;
+const told = await bots();
+check("the server says which bot each chat is with", told.all && told.bots[made.id] === "tide-keeper", told);
+check("but not to others", !(await bots(carla)).bots[made.id]);
+
 // Pictures.
 execSync(`COPYFILE_DISABLE=1 tar -C tests/apps -cf - votes | docker exec -i ${environment(id)} tar -C /home/node/work -xf -`, { cwd: new URL("..", import.meta.url) });
 inside(id, `cd /home/node/work/votes && echo '{"start": "setsid -f sleep 987; node server.js"}' > app.json`);

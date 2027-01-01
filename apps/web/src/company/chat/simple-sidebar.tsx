@@ -54,7 +54,7 @@ import { myAdmin } from "../admin/admin";
 import { editBot } from "../catalog/make-skill";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { botsInUse } from "./bots-in-use";
-import { useBotOf, useFace } from "./chat-face";
+import { useBotOf, useFace, useLearnBots } from "./chat-face";
 import { BotCard, ChatCard, Hover } from "./hover-card";
 import { DOCK } from "../shared/pages";
 import {
@@ -95,6 +95,7 @@ export function SimpleSidebar() {
   const newChat = useNewChat();
   useSettling();
   const all = useChats().toSorted((a, b) => lastUse(b) - lastUse(a));
+  useLearnBots(all.some((thread) => thread.environmentId === environmentId));
   const botOf = useBotOf();
   const mine = all.filter((thread) => !ofMain(thread) && isListedThreadLineage(thread.lineage));
   const lastWith = new Map<string, EnvironmentThreadShell>();

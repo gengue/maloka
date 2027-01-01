@@ -101,6 +101,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("PUT /company/spaces/{id}/members", a.signedIn(a.setMember))
 
 	m.HandleFunc("GET /company/library", a.account("viewer", a.library))
+	m.HandleFunc("GET /company/chats/bots", a.account("viewer", a.chatBots))
 	m.HandleFunc("GET /company/shares", a.account("viewer", a.shares))
 	m.HandleFunc("POST /company/shares", a.account("editor", a.share))
 	m.HandleFunc("PATCH /company/shares/{id}", a.account("editor", a.changeShare))
