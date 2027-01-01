@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 
+import { api } from "../shared/api";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { BotPopover } from "./bot-popover";
 import { type BriefItem, isMain, nameFor, useBots, useMyBots } from "./main-chat";
@@ -9,12 +10,40 @@ import { isSimple } from "../shared/me";
 const SUBTHREAD = "thread:delegated-task:";
 const KEPT = "company:chat-bots";
 
-/** Which bot each chat was started with. A chat's title loses it, so it is kept on this device. */
+/** Which bot each chat was started with. A chat's title loses it, so it is kept on this device. The server knows it too. */
 const useChatBots = create<Record<string, string>>(
   () => JSON.parse(localStorage.getItem(KEPT) ?? "{}") as Record<string, string>,
 );
 
 const botIn = (text: string) => /^\s*\$bot-([\w-]+)/.exec(text)?.[1];
+
+function keep(bots: Record<string, string>) {
+  useChatBots.setState(bots, true);
+  localStorage.setItem(KEPT, JSON.stringify(bots));
+}
+
+const MOST_TURNS = 5;
+let learned = false;
+
+/** Once for each page: learns the bots of the chats that started elsewhere. The server reads many chats in turns, the latest first. */
+export function useLearnBots(ready: boolean) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings what the server knows to what this device keeps, once there are chats
+  useEffect(() => {
+    if (!ready || learned) return;
+    learned = true;
+    void (async () => {
+      for (let turn = 0; turn < MOST_TURNS; turn++) {
+        const { bots, all } = await api<{ bots: Record<string, string>; all: boolean }>(
+          "chats/bots",
+        );
+        keep({ ...bots, ...useChatBots.getState() });
+        if (all) return;
+      }
+    })().catch(() => {
+      learned = false; // a chat also says it when it opens
+    });
+  }, [ready]);
+}
 
 /** Which bot a chat is with, if this device knows. */
 export function useBotOf() {
@@ -39,8 +68,7 @@ export function LearnBot({ chat, first }: { chat: string; first: string | undefi
   useEffect(() => {
     const { [chat]: known, ...others } = useChatBots.getState();
     if (!loaded || known === slug) return;
-    useChatBots.setState(slug ? { ...others, [chat]: slug } : others, true);
-    localStorage.setItem(KEPT, JSON.stringify(useChatBots.getState()));
+    keep(slug ? { ...others, [chat]: slug } : others);
   }, [chat, slug, loaded]);
   return null;
 }

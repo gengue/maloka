@@ -101,6 +101,27 @@ func (a *App) library(w http.ResponseWriter, r *http.Request, account db.User) e
 	return reply(w, map[string]any{"files": listed, "published": published})
 }
 
+// chatBots says which bot each chat is with, for a device that did not see it start. Without "all", asking again reads the rest.
+func (a *App) chatBots(w http.ResponseWriter, r *http.Request, account db.User) error {
+	ctx := r.Context()
+	defer a.envs.Use(account.ID)()
+	address, token, err := a.startForAPI(ctx, account.ID)
+	if err != nil {
+		return err
+	}
+	chats, all, err := a.chatWork(ctx, account.ID, address, token)
+	if err != nil {
+		return err
+	}
+	bots := map[string]string{}
+	for id, one := range chats {
+		if one.bot != "" {
+			bots[id] = one.bot
+		}
+	}
+	return reply(w, map[string]any{"bots": bots, "all": all})
+}
+
 const chatPatience = 4 * time.Second // the next visit reads the rest
 
 // chatWork is when each chat was working, after asking T3 Code about those that went on, and whether they are all there.
