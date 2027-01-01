@@ -284,7 +284,9 @@ try {
   const audit = sql("select string_agg(action, ',') from audit where action like '%computer%'");
   check("all of it is in the record", ["sign-in on a computer", "use a computer from others", "connect to a computer", "sign out a computer"].every((one) => audit.includes(one)), audit);
 } catch (error) {
-  check("no error", false, error);
+  const list = await here.locator("[data-app-sidebar]").innerText().catch(() => "");
+  const known = await here.evaluate(() => localStorage.getItem("company:computers")).catch(() => "");
+  check("no error", false, { error: String(error).slice(0, 200), list: list.slice(-200), known });
   if (process.env.OUT) { await here.screenshot({ path: `${process.env.OUT}/failed-here.png` }); await app.screenshot({ path: `${process.env.OUT}/failed-there.png` }); }
 }
 await browser.close();
