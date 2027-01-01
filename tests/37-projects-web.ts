@@ -43,6 +43,35 @@ check("with the icon that was chosen", await until(async () => JSON.stringify((a
 check("its name is at the top, and the box tells of bots", await shown(page.getByRole("main").getByText(name).first()) && await shown(page.getByText("Ask, or call a bot with @")));
 check("it is not among the chats", (await side.getByRole("link", { name: new RegExp(name) }).count()) === 0);
 
+// In a folder that is there, or a new one in it.
+await chatFolder();
+async function chatFolder() {
+  const t3 = t3For(who.cookie); await t3.online;
+  const made = await t3.ask(`CALL shell ${JSON.stringify({ command: `mkdir -p plans-${stamp} && echo mine > plans-${stamp}/notes.txt`, description: "x" })}`);
+  await button("New project", side).click();
+  await button("Folder", dialog).click();
+  await button(`plans-${stamp}`, dialog).click();
+  check("in the cloud a folder that is there can be chosen", await shown(dialog.getByText(`/home/node/work/plans-${stamp}`)), made);
+  await shot(page, "project-folder-cloud");
+  await button("Up", dialog).click();
+  check("but none outside of the person's work", await shown(dialog.getByText("Chats without a project work here. Choose another.")) && await button("Up", dialog).isDisabled());
+  await button(`plans-${stamp}`, dialog).click();
+  await button("Use this folder", dialog).click();
+  check("the project is called like it", (await dialog.getByLabel("Name").inputValue()) === `plans-${stamp}`);
+  await dialog.getByLabel("Goal").fill("Sort the plans.");
+  await shot(page, "new-project-folder");
+  await button("Create", dialog).click();
+  await page.waitForURL((url) => /\/project-/.test(url.pathname) && !url.pathname.endsWith(project));
+  check("there its goal waits in the box", await shown(page.locator("[contenteditable=true]", { hasText: "Sort the plans." })) && (await page.getByText("ECHO Sort the plans.").count()) === 0);
+  const other = page.url().split("/").at(-1)!;
+  const root = (await (await t3.fetch("/api/projects")).json()).projects.find((p) => p.id === other)?.workspaceRoot;
+  check("and it works in that folder", root === `/home/node/work/plans-${stamp}`, root);
+  await who.api(`projects/${other}/archived`, "PUT", { archived: true });
+  await row.click();
+  await page.waitForURL((url) => url.pathname.endsWith(project));
+  t3.client.close();
+}
+
 // A bot in it.
 await box.click(); await page.keyboard.type("Hello @keep");
 const option = page.getByRole("option", { name: /Keeper/ }).first();

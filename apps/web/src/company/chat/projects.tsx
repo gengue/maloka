@@ -51,10 +51,14 @@ import { me } from "../shared/me";
 import { differs, failed, FormDialog, Hint, Labeled, useApi } from "../shared/parts";
 import {
   ChooseWhere,
+  isTheirs,
   lastOf,
+  leaveInBox,
   saveGoal,
   useArchiveThere,
+  useClone,
   useMakeThere,
+  workOf,
   type Where,
 } from "./computer-projects";
 import { useComputerOf, useMyProjects, useOpenProject, useProjectOf } from "./my-projects";
@@ -120,18 +124,19 @@ function New({
 }) {
   const [first] = useState<Fields>({ name: "", icon: null, goal: "", repos: [] });
   const [value, setValue] = useState(first);
-  const [where, setWhere] = useState<Where>(null);
+  const [where, setWhere] = useState<Where>({ environmentId, computer: null });
   const [newId] = useState(() => `project-${crypto.randomUUID()}`);
-  const makeThere = useMakeThere(where?.environmentId ?? environmentId);
-  const model = useOwnModel(where?.environmentId ?? environmentId);
+  const makeThere = useMakeThere(where.environmentId);
+  const model = useOwnModel(where.environmentId);
   const navigate = useNavigate();
   const update = useAtomCommand(projectEnvironment.update, { reportFailure: false });
   const move = useMove();
   const make = async () => {
     const { name, icon, goal, repos } = value;
-    if (where) {
+    const addresses = repos.map(({ url }) => url);
+    if (where.computer !== null) {
       if (model === null) throw new Error("That computer has no AI yet.");
-      await makeThere(newId, { folder: where.folder, name: name.trim(), goal }, model);
+      await makeThere(newId, where, { name: name.trim(), goal, repos: addresses }, model);
       return finish(where.environmentId, newId, icon);
     }
     if (!me.ai && model === null) {
@@ -141,9 +146,14 @@ function New({
     const { id } = await api<{ id: string }>("projects", "POST", {
       name,
       goal,
-      repos: repos.map(({ url }) => url),
+      repos: addresses,
+      ...(where.folder && {
+        folder: where.folder.path.slice(workOf(environmentId)!.length + 1),
+        isNew: where.folder.isNew,
+      }),
       ...(me.ai ? {} : { model }),
     });
+    if (isTheirs(where) && goal.trim()) leaveInBox(environmentId, id, goal);
     await finish(environmentId, id, icon);
   };
   const finish = async (environmentId: EnvironmentId, id: string, icon: Fields["icon"]) => {
@@ -167,15 +177,15 @@ function New({
       onSubmit={make}
       onClose={close}
     >
-      <ProjectFields value={value} onChange={setValue} hasRepos={where === null}>
+      <ProjectFields value={value} onChange={setValue} hasRepos>
         {/* A chat stays where it works. */}
         {chat ? null : (
           <ChooseWhere
             where={where}
             onChange={(next) => {
               setWhere(next);
-              if (next?.folder && !value.name.trim())
-                setValue({ ...value, name: lastOf(next.folder).slice(0, 80) });
+              if (next.folder && !value.name.trim())
+                setValue({ ...value, name: lastOf(next.folder.path).slice(0, 80) });
             }}
           />
         )}
@@ -239,17 +249,20 @@ function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMor
           <ProjectFields value={value} onChange={setValue} hasRepos={computer === null} />
         </fieldset>
         {computer ? (
-          <Part name="Where">
-            <span className="company-chip">
-              <LaptopIcon className="size-3.5" />
-              {computer.name}
-              {computer.off ? <span className="text-warning">{computer.off}</span> : null}
-            </span>
-            <span className="company-chip max-w-full">
-              <FolderIcon className="size-3.5 shrink-0" />
-              <span className="truncate">{project.workspaceRoot}</span>
-            </span>
-          </Part>
+          <>
+            <Cloned project={project} readOnly={readOnly} />
+            <Part name="Where">
+              <span className="company-chip">
+                <LaptopIcon className="size-3.5" />
+                {computer.name}
+                {computer.off ? <span className="text-warning">{computer.off}</span> : null}
+              </span>
+              <span className="company-chip max-w-full">
+                <FolderIcon className="size-3.5 shrink-0" />
+                <span className="truncate">{project.workspaceRoot}</span>
+              </span>
+            </Part>
+          </>
         ) : (
           <Part name="Starts by itself">
             <Tasks project={project} readOnly={readOnly} />
@@ -288,7 +301,7 @@ function ProjectFields({
 }: {
   value: Fields;
   onChange: (value: Fields) => void;
-  /** On a computer the folder can be one. */
+  /** Those of a project on a computer are in its folder, and not among these. */
   hasRepos: boolean;
   /** Where it goes, while that can be chosen. */
   children?: ReactNode;
@@ -335,6 +348,7 @@ function ProjectFields({
           onChange={(event) => set({ goal: event.target.value })}
         />
       </Labeled>
+      {children ? <Part name="Where">{children}</Part> : null}
       {hasRepos ? (
         <Part name="Repositories">
           {repos.map((repo) => (
@@ -363,7 +377,6 @@ function ProjectFields({
           <AddChip name="Add a repository" onClick={() => setPicking("repos")} />
         </Part>
       ) : null}
-      {children ? <div className="flex flex-wrap items-center gap-1.5">{children}</div> : null}
       <ProjectIconPickerDialog
         open={picking === "icon"}
         current={icon}
@@ -380,6 +393,39 @@ function ProjectFields({
         />
       ) : null}
     </div>
+  );
+}
+
+/** The repositories in the folder of a project on a computer, as T3 Code finds them there. */
+function Cloned({ project, readOnly }: { project: EnvironmentProject; readOnly: boolean }) {
+  const [isAdding, setAdding] = useState(false);
+  const clone = useClone(project.environmentId);
+  const repos = project.trackedFolders ?? [];
+  if (readOnly && repos.length === 0) return null;
+  return (
+    <Part name="Repositories">
+      {repos.map(({ path, name }) => (
+        <span key={path} className="company-chip max-w-full">
+          <GitBranchIcon className="size-3.5 shrink-0" />
+          <span className="truncate">{name}</span>
+        </span>
+      ))}
+      {readOnly ? null : <AddChip name="Add a repository" onClick={() => setAdding(true)} />}
+      {isAdding ? (
+        <AddRepos
+          from="projects/repos"
+          there={[]}
+          onAdd={(added) =>
+            clone(
+              project.id,
+              project.workspaceRoot,
+              added.map(({ url }) => url),
+            )
+          }
+          onClose={() => setAdding(false)}
+        />
+      ) : null}
+    </Part>
   );
 }
 

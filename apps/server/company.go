@@ -507,8 +507,8 @@ func (a *App) removeWork(w http.ResponseWriter, r *http.Request, user db.User) e
 	if _, _, err := a.envs.Start(r.Context(), user.ID, false); err != nil {
 		return err
 	}
-	if _, err := a.runIn(r.Context(), user.ID, "test", "-e", name+"/"+projectMark); err == nil {
-		return problem{http.StatusConflict, "This is the folder of a project. Archive the project instead."}
+	if found, err := a.runIn(r.Context(), user.ID, "find", "./"+name, "-name", projectMark, "-print", "-quit"); err == nil && len(found) > 0 {
+		return problem{http.StatusConflict, "This is the folder of a project, or has one in it. Archive the project instead."}
 	}
 	if _, err := a.runIn(r.Context(), user.ID, "rm", "-r", "--", name); err != nil {
 		log.Printf("files of user %d: %v", user.ID, err)

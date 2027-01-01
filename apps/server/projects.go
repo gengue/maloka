@@ -5,6 +5,8 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,7 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// A project is one of T3 Code's: a folder inside of the work folder, with a name and an icon, whose chats work there. Here is
+// A project is one of T3 Code's: a folder inside of the work folder, new or not, with a name and an icon, whose chats work there. Here is
 // what T3 Code does not have: its goal, its repositories, and a main chat, which has the same id as the project.
 
 const (
@@ -61,12 +63,17 @@ const freeFolder = `to=$1 n=1
 until mkdir -- "$to" 2> /dev/null; do [ -e "$to" ] || [ -L "$to" ] || exit 1; n=$((n + 1)) to="$1 ($n)"; done
 printf %s "$2" > "$to/` + projectMark + `" && printf %s "$to"`
 
+// useFolder takes the folder $1, which is there already. It fails if a project has it.
+const useFolder = `[ -d "$1" ] && [ ! -e "$1/` + projectMark + `" ] && printf %s "$2" > "$1/` + projectMark + `" && printf %s "$1"`
+
 // makeProject makes the folder, the project in T3 Code and its main chat, whose first message is the goal.
 func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.User) error {
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 	var in struct {
 		Name, Goal string
+		Folder     string // in the work folder. Without one it gets a new one with its name
+		IsNew      bool   // the folder has to be made
 		Repos      []string
 		Model      map[string]any // what the page starts chats with, for who only has an account of their own
 	}
@@ -74,7 +81,17 @@ func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.Use
 		return err
 	}
 	in.Name = strings.Join(strings.Fields(in.Name), " ")
-	folder := folderName(in.Name)
+	folder, take := in.Folder, freeFolder
+	if folder == "" {
+		folder = folderName(in.Name)
+	} else if !isWorkFolder(folder) {
+		return problem{http.StatusBadRequest, "That folder cannot be used."}
+	}
+	// What is in a folder is the person's. There nothing starts until they say so, and nothing of theirs goes away.
+	theirs := in.Folder != "" && !in.IsNew
+	if theirs {
+		take = useFolder
+	}
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > 80 {
 		return problem{http.StatusBadRequest, "It needs a name of up to 80 letters."}
 	}
@@ -94,7 +111,10 @@ func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.Use
 		return errNoAI
 	}
 	id := projectPrefix + uuid()
-	made, err := a.runIn(ctx, account.ID, "sh", "-c", freeFolder, "sh", folder, id)
+	made, err := a.runIn(ctx, account.ID, "sh", "-c", take, "sh", folder, id)
+	if err != nil && theirs {
+		return problem{http.StatusConflict, "That folder is not there, or a project has it already."}
+	}
 	if err != nil {
 		return err
 	}
@@ -107,13 +127,14 @@ func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.Use
 			log.Printf("project %s: %v", id, gone)
 		}
 		a.q.ForgetProject(ctx, db.ForgetProjectParams{AccountID: account.ID, ID: id})
+		if theirs {
+			a.runIn(ctx, account.ID, "rm", "-f", "--", folder+"/"+projectMark)
+			return err
+		}
 		a.runIn(ctx, account.ID, "sh", "-c", `rm -f -- "$1/AGENTS.md" "$1/CLAUDE.md" "$1/`+projectMark+`"; rmdir -- "$1"`, "sh", folder)
 		return err
 	}
 	if err := a.saveProject(ctx, account.ID, id, in.Goal, in.Repos); err != nil {
-		return undo(err)
-	}
-	if err := a.writeGoal(ctx, account.ID, folder, in.Goal, in.Repos); err != nil {
 		return undo(err)
 	}
 	if err := t3.MakeProject(ctx, address, token, id, in.Name, workFolder+"/"+folder); err != nil {
@@ -122,10 +143,13 @@ func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.Use
 	if err := t3.Create(ctx, address, token, id, id, in.Name, in.Model); err != nil {
 		return undo(err)
 	}
+	if err := a.writeGoal(ctx, account.ID, folder, in.Goal, in.Repos); err != nil { // last, because it can change a file of theirs
+		return undo(err)
+	}
 	if len(in.Repos) > 0 {
 		a.projectReposChanged(ctx, account.ID)
 	}
-	if in.Goal != "" {
+	if in.Goal != "" && !theirs {
 		text := in.Goal
 		if account.Space { // there every message says who wrote it
 			by := person(r, account)
@@ -308,6 +332,12 @@ func (a *App) projectReposChanged(ctx context.Context, account int64) {
 	go a.envs.syncRepos(context.WithoutCancel(ctx), account)
 }
 
+// isWorkFolder is whether it is the path of a folder in the work folder, and none that is hidden.
+func isWorkFolder(name string) bool {
+	return filepath.IsLocal(name) && path.Clean(name) == name && len(name) <= 1000 && !strings.ContainsFunc(name, unicode.IsControl) &&
+		!strings.HasPrefix(name, ".") && !strings.Contains(name, "/.")
+}
+
 // folderName is the name of a project as a folder that is easy to write in a command.
 func folderName(name string) string {
 	plain := strings.Map(func(c rune) rune {
@@ -364,10 +394,12 @@ func (a *App) writeGoal(ctx context.Context, account int64, folder, goal string,
 	if text == string(old) {
 		return nil
 	}
-	if err := a.put(ctx, account, folder+"/AGENTS.md", time.Now(), int64(len(text)), strings.NewReader(text)); err != nil {
+	// Beside it first, or one that arrives only in part would take the place of what the person wrote.
+	if err := a.put(ctx, account, folder+"/.AGENTS.md.new", time.Now(), int64(len(text)), strings.NewReader(text)); err != nil {
 		return err
 	}
-	_, err = a.runIn(ctx, account, "sh", "-c", `[ -e "$1" ] || printf '@AGENTS.md\n' > "$1"`, "sh", folder+"/CLAUDE.md") // Claude Code's name for it
+	// CLAUDE.md is Claude Code's name for it.
+	_, err = a.runIn(ctx, account, "sh", "-c", `mv -f -- "$1/.AGENTS.md.new" "$1/AGENTS.md" && { [ -e "$1/CLAUDE.md" ] || printf '@AGENTS.md\n' > "$1/CLAUDE.md"; }`, "sh", folder)
 	return err
 }
 

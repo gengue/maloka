@@ -31,6 +31,20 @@ check("a chat outside of it does not", loose.text === "KNOWN false", loose);
 const twin = (await make({ name })).body.id;
 check("a second one with the same name has another folder, and waits for the person", (await project(twin)).workspaceRoot.endsWith(`${folder} (2)`) && (await read(twin)).messages.length === 0);
 
+// In a folder of the person.
+const own = `own-${Date.now()}`;
+inside(`mkdir -p /home/node/work/${own}/deep && cd /home/node/work/${own} && echo mine > notes.txt && printf '# Ours\\n' > AGENTS.md`);
+const inOwn = await make({ name: "Own", goal: "Sort it.", folder: own });
+check("a folder that is there can be one, and nothing starts by itself", inOwn.status === 200 && (await project(inOwn.body.id)).workspaceRoot === `/home/node/work/${own}` && (await read(inOwn.body.id)).messages.length === 0, inOwn);
+check("what was in it stays", inside(`cd /home/node/work/${own} && cat notes.txt && tail -1 AGENTS.md && grep -c 'Sort it.' AGENTS.md`) === "mine\n# Ours\n1");
+check("it has one project", (await make({ name: "Own too", folder: own })).status === 409);
+check("nor is it deleted with the one around it", (await bruno.api(`work/${own}`, "DELETE")).status === 409);
+const nested = await make({ name: "Deep", goal: "Dig.", folder: `${own}/new`, isNew: true });
+check("or a new one in another", nested.status === 200 && (await project(nested.body.id)).workspaceRoot === `/home/node/work/${own}/new`, nested);
+check("only in the work folder", (await Promise.all(["..", "../repos", "/etc", ".ssh", `${own}/../..`, `${own}/.git`, "nowhere", "a\nb"].map((one) => make({ name: "Out", folder: one })))).every((r) => r.status === 400 || r.status === 409));
+await make({ name: "x", folder: `${own}/deep` });
+check("and a folder that has one in it stays too", (await bruno.api(`work/${own}`, "DELETE")).status === 409);
+
 // Changing it.
 inside(`printf '\\n# Notes\\n\\nUse blue.\\n' >> '/home/node/work/${folder}/AGENTS.md'`);
 check("the goal can change", (await bruno.api(`projects/${one}`, "PATCH", { goal: "Light both towers." })).status === 204);

@@ -18,18 +18,23 @@ Three things are easy to tell apart:
 
 Its main chat opens, and the assistant starts with the goal.
 
-## In a folder of your computer
+## In a folder that you have
+
+A new project gets a folder of its own. To use another one, select **Folder** in **New project**, open the one you want and select **Use this folder**. The button at the top right of the list makes a new one there. In a folder that already has files, the goal waits in the message box and nothing starts until you send it. Each folder can have one project.
+
+## On your computer
 
 A project can also be on [a computer of yours](devices.md#your-other-computers), for example in a folder that already has a repository.
 
 1. In **New project**, select **Cloud** and then the computer.
-2. It gets a new folder in `Maloka`, in your home folder there. To use one that you have, select **New folder**, open the one you want and select **Use this folder**. There, the goal waits in the message box and nothing starts until you send it.
+2. The rest is the same. Without choosing a **Folder**, it gets a new one in `Maloka`, in your home folder there.
+3. **Repositories** are copied into the folder of the project, with the access to git that the computer has. If it has none for a repository, the project is made without it and the page says why.
 
 The laptop sign next to its name in the sidebar says that it is there. It works while that computer is on, with your company's app open. Otherwise it says **Offline**: you can read its chats, but not go on.
 
-Making, changing, archiving or restoring the project never changes the files in your folder. Only the assistant does, when you ask for work.
+Making, changing, archiving or restoring the project never changes the files that are in your folder. Only the assistant does, when you ask for work.
 
-Some things are only for projects in the cloud: **Repositories**, **Starts by itself** and teams. Each folder can have one project. If you use your own subscription there, a chat does not know the goal: write it in its first message.
+Some things are only for projects in the cloud: **Starts by itself** and teams. To take a repository away, delete its folder there. If you use your own subscription there, a chat does not know the goal: write it in its first message.
 
 ## Work in it
 

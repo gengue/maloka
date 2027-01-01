@@ -114,7 +114,7 @@ export function AddRepos({
   /** Who is asked which ones there are. */
   from: "repos" | "projects/repos";
   there: string[];
-  onAdd: (chosen: Found[]) => Promise<void>;
+  onAdd: (chosen: Found[]) => Promise<unknown>;
   onClose: () => void;
 }) {
   const [text, setText] = useState("");
