@@ -26,13 +26,10 @@ func (a *App) saveComputerProject(w http.ResponseWriter, r *http.Request, accoun
 		return err
 	}
 	n, err := a.q.SaveComputerProject(r.Context(), db.SaveComputerProjectParams{AccountID: account.ID, ID: id, Goal: in.Goal, Environment: in.Environment, Folder: in.Folder})
-	if err != nil {
-		return err
+	if err == nil && n == 0 {
+		err = problem{http.StatusConflict, "This project is in another place."}
 	}
-	if n == 0 {
-		return problem{http.StatusConflict, "This project is in another place."}
-	}
-	return done(w, nil)
+	return done(w, err)
 }
 
 func (a *App) forgetComputerProject(w http.ResponseWriter, r *http.Request, account db.User) error {

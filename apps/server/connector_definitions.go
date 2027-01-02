@@ -72,6 +72,8 @@ type Part struct {
 
 func (p Part) validKind() bool { return p.Kind == "" || p.Kind == "mcp" || p.Kind == "api" }
 
+var connectorKinds = []string{"mcp", "api", "cli"}
+
 var signIns = []string{"open", "company", "key", "account", "shared"}
 
 //go:embed connectors/*.yaml
@@ -83,17 +85,17 @@ func readDefinition(raw []byte) (d Definition, err error) {
 	if err := in.Decode(&d); err != nil {
 		return d, err
 	}
-	at, err := url.Parse(d.Address)
+	at, ok := siteOf(d.Address)
 	filled := d.OAuth
 	filled.Tenant = "example"
 	switch {
 	case d.Command != "" || len(d.Hosts) > 0 || len(d.Settings) > 0 || len(d.Environments) > 0:
 		return d, errors.New("command, hosts, settings and environments are for a program.yaml")
-	case d.Name == "", !slices.Contains([]string{"mcp", "api", "cli"}, d.Kind), !slices.Contains(signIns, d.SignIn):
+	case d.Name == "", !slices.Contains(connectorKinds, d.Kind), !slices.Contains(signIns, d.SignIn):
 		return d, errors.New("name, kind or sign-in is missing or wrong")
 	case len(d.Category) > 40:
 		return d, errors.New("category is too long")
-	case err != nil || at.Host == "" || inBraces(d.Address) || at.Scheme != "https" && at.Scheme != "http" || at.User != nil:
+	case !ok:
 		return d, errors.New("address is wrong")
 	case filled.at(at).inBraces():
 		return d, errors.New("only {tenant} can be in braces, in the addresses of authorize, token, revoke and issuer")
@@ -176,22 +178,16 @@ func (a *App) definitions() ([]Definition, error) {
 				continue
 			}
 			d.Chosen = true
-			if !isNamed(out, d.Name) {
-				out = append(out, d)
-			}
-		}
-	}
-	all, err := included()
-	for _, d := range all {
-		if !isNamed(out, d.Name) {
 			out = append(out, d)
 		}
 	}
-	return out, err
-}
-
-func isNamed(all []Definition, name string) bool {
-	return slices.ContainsFunc(all, func(one Definition) bool { return one.Name == name })
+	all, err := included()
+	names := map[string]bool{}
+	return slices.DeleteFunc(append(out, all...), func(d Definition) bool { // the first of each name stays
+		again := names[d.Name]
+		names[d.Name] = true
+		return again
+	}), err
 }
 
 // included are the files that come with this server, which never change while it runs.

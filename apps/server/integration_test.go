@@ -1251,7 +1251,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	}
 	old, _ := a.q.Connector(t.Context(), first.ID)
 	old.Secret = append([]byte{}, old.Secret[1:]...)
-	if err := a.connect(httptest.NewRequest("GET", "/", nil), db.User{}, []joining{{old, "late"}}, nil); !errors.Is(err, errMoved) {
+	if err := a.connect(httptest.NewRequest("GET", "/", nil), db.User{}, []joining{{old, givenKey("late")}}, nil); !errors.Is(err, errMoved) {
 		t.Error("a sign-in from before the change is kept:", err)
 	}
 	ana.do(t, "DELETE", fmt.Sprintf("/company/admin/connectors/%d", first.ID), nil)

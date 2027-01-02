@@ -96,6 +96,14 @@ func (l *Listening) sourceOf(ctx context.Context, app chatApp, user int64) (chat
 	return app.read(l, key), nil
 }
 
+// groupAt looks at a group again each time, because who may join can change.
+func (l *Listening) groupAt(ctx context.Context, app chatApp, user int64, place string) (from chatSource, g chatGroup, err error) {
+	if from, err = l.sourceOf(ctx, app, user); err == nil {
+		g, err = from.group(ctx, place)
+	}
+	return from, g, err
+}
+
 // ---- Every night ----
 
 func (l *Listening) Watch(ctx context.Context) {
@@ -165,16 +173,11 @@ func (l *Listening) readGroup(ctx context.Context, g db.ListenedRow, zone *time.
 	if !ok {
 		return fmt.Errorf("no app has %s", g.Place)
 	}
-	from, err := l.sourceOf(ctx, app, user.ID)
-	var now chatGroup
-	if err == nil {
-		// Before every reading: who may join can change at any time.
-		now, err = from.group(ctx, g.Place)
-	}
-	if err == errNotConnected {
+	from, now, err := l.groupAt(ctx, app, user.ID, g.Place)
+	if errors.Is(err, errNotConnected) {
 		return problem{http.StatusConflict, g.Reader + " has to connect " + app.Title + " again."}
 	}
-	if err == errNotInGroup {
+	if errors.Is(err, errNotInGroup) {
 		return problem{http.StatusConflict, g.Reader + " is not in this group any more."}
 	}
 	if err != nil {
@@ -249,10 +252,10 @@ func (l *Listening) learn(ctx context.Context, from chatSource, g db.ListenedRow
 		}
 	}
 	about := map[string]any{"group": g.Name, "messages": said}
-	if err = l.askJSON(ctx, user, nightTask, about, &found); err == errNoJSON || errors.Is(err, context.DeadlineExceeded) {
+	if err = l.askJSON(ctx, user, nightTask, about, &found); errors.Is(err, errNoJSON) || errors.Is(err, context.DeadlineExceeded) {
 		err = l.askJSON(ctx, user, nightTask, about, &found)
 	}
-	if err == errNoJSON { // one strange day must not stop those after it
+	if errors.Is(err, errNoJSON) { // one strange day must not stop those after it
 		log.Printf("listening: %s: %s is left out: %v", g.Name, part[0].At.In(zone).Format(time.DateOnly), err)
 	} else if err != nil {
 		return err
@@ -388,10 +391,7 @@ func (l *Listening) lookOver(ctx context.Context, groups []db.ListenedRow) error
 
 func (l *Listening) list(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	groups, err := l.q.Listened(r.Context())
-	if err != nil {
-		return err
-	}
-	return reply(w, map[string]any{"working": l.working.Load(), "groups": groups})
+	return answer(w, map[string]any{"working": l.working.Load(), "groups": groups}, err)
 }
 
 // open are the apps, and of those that this administrator is connected to, the groups to choose from.
@@ -421,7 +421,7 @@ func (l *Listening) open(w http.ResponseWriter, r *http.Request, user db.User) e
 			if err == nil {
 				groups, err = app.read(l, key).groups(ctx)
 			}
-			if err == errNotConnected {
+			if errors.Is(err, errNotConnected) {
 				return nil
 			}
 			one.Connected = true
@@ -440,10 +440,7 @@ func (l *Listening) open(w http.ResponseWriter, r *http.Request, user db.User) e
 			return nil
 		})
 	}
-	if err := each.Wait(); err != nil {
-		return err
-	}
-	return reply(w, out)
+	return answer(w, out, each.Wait())
 }
 
 type chooseBody struct {
@@ -464,12 +461,8 @@ func (l *Listening) choose(w http.ResponseWriter, r *http.Request, user db.User,
 	if id := strings.TrimPrefix(in.Place, app.places); !ok || id == "" || strings.ContainsAny(id, "/?#%.") {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	from, err := l.sourceOf(ctx, app, user.ID)
-	var g chatGroup
-	if err == nil {
-		g, err = from.group(ctx, in.Place)
-	}
-	if err == errNotConnected {
+	_, g, err := l.groupAt(ctx, app, user.ID, in.Place)
+	if errors.Is(err, errNotConnected) {
 		return problem{http.StatusConflict, app.Title + " is not connected."}
 	}
 	if err != nil {

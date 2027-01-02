@@ -80,10 +80,7 @@ func (a *App) saveTeamFile(w http.ResponseWriter, r *http.Request, user db.User,
 func (a *App) removeTeamFile(w http.ResponseWriter, r *http.Request, user db.User, team db.UserGroupsRow) error {
 	id := version(r)
 	err := a.changeTeamFiles(r.Context(), team.ID, user.ID, func(q *db.Queries) error { return endTeamFile(r.Context(), q, team.ID, id) })
-	if err != nil {
-		return err
-	}
-	return a.teamFilesChanged(w, r, team.ID, id)
+	return a.teamFilesChanged(w, r, team.ID, id, err)
 }
 
 // restoreTeamFile brings back a version: one that was deleted, or the one before what is there now.
@@ -111,10 +108,7 @@ func (a *App) restoreTeamFile(w http.ResponseWriter, r *http.Request, user db.Us
 		}
 		return q.TeamFileGaveWay(ctx, db.TeamFileGaveWayParams{ID: *old.ReplacedBy, By: id})
 	})
-	if err != nil {
-		return err
-	}
-	return a.teamFilesChanged(w, r, team.ID, id)
+	return a.teamFilesChanged(w, r, team.ID, id, err)
 }
 
 // ---- For the assistant ----
@@ -185,10 +179,7 @@ func (a *App) keepTeamFile(w http.ResponseWriter, r *http.Request, user db.User,
 		}
 		return q.TeamFileGaveWay(ctx, db.TeamFileGaveWayParams{ID: old, By: id})
 	})
-	if err != nil {
-		return err
-	}
-	return a.teamFilesChanged(w, r, team.ID, id)
+	return a.teamFilesChanged(w, r, team.ID, id, err)
 }
 
 // changeTeamFiles lets one change at a time into a team's files, and only from who is still in the team.
@@ -235,7 +226,11 @@ func (a *App) fits(ctx context.Context, q *db.Queries, team int64, name string, 
 	return nil
 }
 
-func (a *App) teamFilesChanged(w http.ResponseWriter, r *http.Request, team, id int64) error {
+// teamFilesChanged answers, and tells the team if nothing failed.
+func (a *App) teamFilesChanged(w http.ResponseWriter, r *http.Request, team, id int64, err error) error {
+	if err != nil {
+		return err
+	}
 	if err := a.spreadTeam(r.Context(), team); err != nil {
 		log.Printf("files of team %d: %v", team, err) // it is saved, and they get it when they start again
 	}

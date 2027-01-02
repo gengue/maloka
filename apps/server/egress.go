@@ -58,12 +58,11 @@ func (e *Egress) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, pass, _ = strings.Cut(string(raw), ":")
 		if user, ok = e.envs.Holder(r.Context(), pass); !ok {
 			var row db.ProgramRow
-			if row, app = e.programBy(r.Context(), pass); app {
-				if ok = reaches(row, r); !ok {
-					http.Error(w, "This app is not allowed to reach "+r.URL.Hostname(), http.StatusForbidden)
-					return
-				}
+			if row, app = e.programBy(r.Context(), pass); app && !reaches(row, r) {
+				http.Error(w, "This app is not allowed to reach "+r.URL.Hostname(), http.StatusForbidden)
+				return
 			}
+			ok = app
 		}
 	} else {
 		user, ok = e.envs.At(r.Context(), r.RemoteAddr) // Chrome cannot be given a pass beforehand
@@ -87,26 +86,23 @@ func (e *Egress) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !app && !strings.HasPrefix(r.UserAgent(), "Mozilla/") {
 		list = e.cliFor(r.Context(), user, r.Host)
 	}
-	if len(list) > 0 {
-		w.WriteHeader(http.StatusOK)
-		in, buffered, err := http.NewResponseController(w).Hijack()
-		if err != nil {
-			log.Printf("egress of user %d: %v", user.ID, err)
+	var out net.Conn
+	if len(list) == 0 {
+		var err error
+		if out, err = publicOnly.DialContext(r.Context(), "tcp", r.Host); err != nil {
+			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		e.open(r.Context(), resumed{in, buffered}, user, r.Host, list)
-		return
+		defer out.Close()
 	}
-	out, err := publicOnly.DialContext(r.Context(), "tcp", r.Host)
-	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		return
-	}
-	defer out.Close()
 	w.WriteHeader(http.StatusOK)
 	in, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		log.Printf("egress of user %d: %v", user.ID, err)
+		return
+	}
+	if len(list) > 0 {
+		e.open(r.Context(), resumed{in, buffered}, user, r.Host, list)
 		return
 	}
 	defer in.Close()

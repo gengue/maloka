@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -100,11 +101,7 @@ If a folder is not there, "sh /catalog/repo sync" says why. Change what tells as
 // repoList is what the command reads: who they are, and then each repository with its folder.
 func repoList(user db.User, repos []db.ReposForRow) []byte {
 	plain := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	name := plain(user.Name)
-	if name == "" {
-		name = user.Email
-	}
-	out, seen := name+"\t"+plain(user.Email)+"\n", map[string]bool{}
+	out, seen := cmp.Or(plain(user.Name), user.Email)+"\t"+plain(user.Email)+"\n", map[string]bool{}
 	for _, r := range repos {
 		if !seen[r.Url] { // two teams can have the same one
 			out += r.Url + "\t" + repoPlace(r.Url) + "\n"
@@ -162,7 +159,7 @@ func gitAt(c db.ConnectorsForRow, at *url.URL) bool {
 	if at.Port() == "" {
 		host += ":443"
 	}
-	return c.Kind == "cli" && c.Command == "" && c.Env == gitLabToken && isAt(c.Url, host) || isGitHub(c) && isAt(gitHub, host)
+	return isGitLab(c) && isAt(c.Url, host) || isGitHub(c) && isAt(gitHub, host)
 }
 
 func (a *App) addTeamRepos(w http.ResponseWriter, r *http.Request, user db.User, team ledTeam) error {
@@ -197,10 +194,7 @@ func (a *App) addTeamRepos(w http.ResponseWriter, r *http.Request, user db.User,
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	return a.teamReposChanged(w, r, team.ID)
+	return a.teamReposChanged(w, r, team.ID, err)
 }
 
 func (a *App) removeTeamRepo(w http.ResponseWriter, r *http.Request, user db.User, team ledTeam) error {
@@ -208,10 +202,8 @@ func (a *App) removeTeamRepo(w http.ResponseWriter, r *http.Request, user db.Use
 	if err != nil {
 		return err
 	}
-	if err := a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &user.ID, Action: "remove repository", Target: team.Name + ": " + address}); err != nil {
-		return err
-	}
-	return a.teamReposChanged(w, r, team.ID)
+	err = a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &user.ID, Action: "remove repository", Target: team.Name + ": " + address})
+	return a.teamReposChanged(w, r, team.ID, err)
 }
 
 // markTeamRepo says in which one the team keeps what it decides. Its notes stay, and there are no new ones meanwhile.
@@ -238,13 +230,14 @@ func (a *App) markTeamRepo(w http.ResponseWriter, r *http.Request, user db.User,
 		}
 		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "keep decisions in", Target: target})
 	})
+	return a.teamReposChanged(w, r, team.ID, err)
+}
+
+// teamReposChanged answers, and brings the repositories to the team if nothing failed.
+func (a *App) teamReposChanged(w http.ResponseWriter, r *http.Request, team int64, err error) error {
 	if err != nil {
 		return err
 	}
-	return a.teamReposChanged(w, r, team.ID)
-}
-
-func (a *App) teamReposChanged(w http.ResponseWriter, r *http.Request, team int64) error {
 	ctx := r.Context()
 	if err := a.spreadTeam(ctx, team); err != nil {
 		log.Printf("repositories of team %d: %v", team, err)
@@ -287,7 +280,7 @@ func (a *App) findRepos(w http.ResponseWriter, r *http.Request, user db.User) er
 	}{Found: []foundRepo{}}
 	words := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("find")))
 	for _, c := range list {
-		gitLab := c.Kind == "cli" && c.Command == "" && c.Env == gitLabToken
+		gitLab := isGitLab(c)
 		if !c.Ready || !gitLab && !isGitHub(c) {
 			continue
 		}
@@ -335,11 +328,7 @@ func (a *App) askSite(ctx context.Context, c db.ConnectorsForRow, who int64, whe
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
-	client := http.DefaultClient
-	if c.OwnerID != nil {
-		client = outsideClient
-	}
-	res, err := direct(client).Do(req)
+	res, err := direct(siteClient(c.OwnerID)).Do(req)
 	if err != nil {
 		return err
 	}
