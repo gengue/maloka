@@ -72,19 +72,22 @@ func (a *App) changeGroup(w http.ResponseWriter, r *http.Request, actor db.User,
 	if err != nil {
 		return err
 	}
-	if at := slices.IndexFunc(groups, func(g db.Group) bool { return g.ID == pathID(r) }); at >= 0 && len(*in.Models) > 0 {
+	var had []string
+	if at := slices.IndexFunc(groups, func(g db.Group) bool { return g.ID == pathID(r) }); at >= 0 {
+		had = groups[at].Models
+	}
+	known, some := slices.Concat(allowed, more), len(*in.Models) > 0
+	for _, m := range had {
 		// Those of another provider are not shown. They stay for when the company goes back to it.
-		for _, m := range groups[at].Models {
-			if !slices.Contains(allowed, m) && !slices.Contains(more, m) && !slices.Contains(*in.Models, m) {
-				*in.Models = append(*in.Models, m)
-			}
+		if some && !slices.Contains(known, m) && !slices.Contains(*in.Models, m) {
+			*in.Models = append(*in.Models, m)
 		}
 	}
-	if len(*in.Models) > 0 && !slices.ContainsFunc(*in.Models, func(m string) bool { return slices.Contains(allowed, m) }) {
+	if some && !slices.ContainsFunc(*in.Models, func(m string) bool { return slices.Contains(allowed, m) }) {
 		return problem{http.StatusBadRequest, "Their assistants need a model too."}
 	}
 	for _, m := range *in.Models {
-		if !slices.Contains(allowed, m) && !slices.Contains(more, m) && !slices.ContainsFunc(groups, func(g db.Group) bool { return g.ID == pathID(r) && slices.Contains(g.Models, m) }) {
+		if !slices.Contains(known, m) && !slices.Contains(had, m) {
 			return problem{http.StatusBadRequest, "That model is not on the company's list."}
 		}
 	}
@@ -130,10 +133,8 @@ func (a *App) removeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 				return err
 			}
 		}
-		for _, leave := range []func(context.Context, *int64) error{q.LeaveItemsToMembers, q.LeaveSharedToMembers} {
-			if err := leave(r.Context(), &id); err != nil {
-				return err
-			}
+		if err := inTurn(r.Context(), &id, q.LeaveItemsToMembers, q.LeaveSharedToMembers); err != nil {
+			return err
 		}
 		if err := q.LeaveInstalls(r.Context(), id); err != nil {
 			return err
@@ -153,12 +154,7 @@ func (a *App) removeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 		if err := q.LeaveTeam(r.Context(), &id); err != nil {
 			return err
 		}
-		if n, err := q.DeleteGroup(r.Context(), id); err != nil {
-			return err
-		} else if n == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+		return orNone(pgx.ErrNoRows)(q.DeleteGroup(r.Context(), id))
 	})
 	if err != nil {
 		return err
@@ -194,15 +190,19 @@ type ledTeam struct {
 	Name string
 }
 
+// leads tells whether someone runs a team.
+func (a *App) leads(ctx context.Context, person, team int64) (bool, error) {
+	groups, err := a.q.UserGroups(ctx, person)
+	return slices.ContainsFunc(groups, func(g db.UserGroupsRow) bool { return g.ID == team && g.Editor }), err
+}
+
 // runsTeam finds the team if the person runs it, or the whole company.
 func (a *App) runsTeam(r *http.Request, user db.User) (team ledTeam, err error) {
 	team.ID = pathID(r)
 	if !administers(user) {
-		groups, err := a.q.UserGroups(r.Context(), user.ID)
-		if err != nil {
+		if runs, err := a.leads(r.Context(), user.ID, team.ID); err != nil {
 			return team, err
-		}
-		if !slices.ContainsFunc(groups, func(g db.UserGroupsRow) bool { return g.ID == team.ID && g.Editor }) {
+		} else if !runs {
 			return team, problem{http.StatusForbidden, "Only for who runs the team."}
 		}
 	}
@@ -247,16 +247,12 @@ func (a *App) setTeamMember(w http.ResponseWriter, r *http.Request, user db.User
 		err = a.q.EnterGroup(ctx, db.EnterGroupParams{GroupID: team.ID, UserID: who.ID})
 	} else {
 		what = "out of " + team.Name
-		groups, err := a.q.UserGroups(ctx, who.ID)
-		if err != nil {
+		if runs, err := a.leads(ctx, who.ID, team.ID); err != nil {
 			return err
-		}
-		if !administers(user) && slices.ContainsFunc(groups, func(g db.UserGroupsRow) bool { return g.ID == team.ID && g.Editor }) {
+		} else if runs && !administers(user) {
 			return problem{http.StatusForbidden, "Only an administrator takes out who runs the team."}
 		}
-		if err := a.q.LeaveGroup(ctx, db.LeaveGroupParams{GroupID: team.ID, UserID: who.ID}); err != nil {
-			return err
-		}
+		err = a.q.LeaveGroup(ctx, db.LeaveGroupParams{GroupID: team.ID, UserID: who.ID})
 	}
 	if err != nil {
 		return err

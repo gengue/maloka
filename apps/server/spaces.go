@@ -241,10 +241,7 @@ func (a *App) deleteSpace(w http.ResponseWriter, r *http.Request, user db.User) 
 
 // deleteRest removes the apps of an account, and the chat apps of a team space.
 func (a *App) deleteRest(ctx context.Context, account int64) error {
-	if err := a.q.ForgetWork(ctx, account); err != nil {
-		return err
-	}
-	if err := a.programs.DeleteOf(ctx, account); err != nil {
+	if err := inTurn(ctx, account, a.q.ForgetWork, a.programs.DeleteOf); err != nil {
 		return err
 	}
 	channels, err := a.q.ChannelsOf(ctx, &account)

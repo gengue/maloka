@@ -1592,3 +1592,99 @@ func pemFile(t *testing.T, cert *x509.Certificate) string {
 	os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), 0o600)
 	return path
 }
+
+// Changes that bring several things at once do each of them, in the same order, and write them down.
+func TestChangesAtOnce(t *testing.T) {
+	if sim == "" {
+		t.Skip("needs INTEG_DB and INTEG_SIM")
+	}
+	ctx := t.Context()
+	a := newApp(ctx, t.TempDir())
+	a.programs = &Programs{App: a, all: map[int64]*environment{}}
+	clean := "truncate users, groups, settings, audit, catalog_items, spend_limits restart identity cascade"
+	defer a.pool.Exec(context.Background(), clean)
+	for _, query := range []string{clean, "insert into groups (name) values ('Sales'), ('Legal')",
+		"insert into users (email, name, role) values ('olga@x.test', 'olga', 'owner'), ('ana@x.test', 'ana', 'admin'), ('bruno@x.test', 'bruno', 'member')"} {
+		if _, err := a.pool.Exec(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id := range int64(3) {
+		if err := a.q.CreateSession(ctx, db.CreateSessionParams{TokenHash: hash(fmt.Sprint(id + 1)), UserID: id + 1, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	routes := a.routes()
+	value := func(query string) (out string) {
+		t.Helper()
+		if err := a.pool.QueryRow(ctx, query).Scan(&out); err != nil {
+			t.Fatal(query, err)
+		}
+		return out
+	}
+	const olga, ana, bruno = 1, 2, 3
+	const people, settings, catalog = "/company/admin/people", "/company/admin/settings", "/company/catalog"
+	bot := `{"kind": "bot", "slug": "tides", "title": "Tides", "description": "d", "body": "b", "publish": true, `
+	for _, c := range []struct {
+		who                int
+		method, path, in   string
+		want               int
+		audit, then, after string // what is written down, and what a query says then
+	}{
+		{bruno, "PUT", settings, `{"prompts": []}`, 403, "", "", ""},
+		{ana, "PATCH", people + "/3", `{"role": "admin"}`, 403, "", "select role from users where id = 3", "member"},
+		{olga, "PATCH", people + "/1", `{"role": "member"}`, 409, "", "select role from users where id = 1", "owner"},
+		{olga, "PATCH", people + "/1", `{"disabled": true}`, 409, "", "select count(*)::text from sessions where user_id = 1", "1"},
+		{olga, "PATCH", people + "/3", `{"size": "huge"}`, 400, "", "", ""},
+		{olga, "PATCH", people + "/3", `{"role": "content", "size": "power", "join": 99}`, 400, "", "select role from users where id = 3", "member"},
+		{olga, "PATCH", people + "/3", `{"lead": {"id": 1, "on": true}}`, 409, "", "", ""},
+		{olga, "PATCH", people + "/3", `{"role": "content", "image": "x", "size": "power", "join": 1, "lead": {"id": 1, "on": true}, "disabled": true}`, 204,
+			"role content, version x, size power, groups, shut out",
+			"select concat_ws(' ', u.role, e.image, e.size, m.editor, u.disabled_at is not null, (select count(*) from sessions where user_id = 3)) from users u join environments e on e.user_id = u.id join group_members m on m.user_id = u.id where u.id = 3",
+			"content x power t t 0"},
+		{olga, "PATCH", people + "/3", `{"disabled": false, "image": "", "size": "", "leave": 1, "join": 2, "role": "member"}`, 204,
+			"role member, version , size automatic, groups, let in",
+			"select concat_ws(' ', u.role, coalesce(e.image, 'none'), coalesce(e.size, 'none'), m.group_id, u.disabled_at is null) from users u join environments e on e.user_id = u.id join group_members m on m.user_id = u.id where u.id = 3",
+			"member none none 2 t"},
+		{ana, "PATCH", people, `{"ids": [2, 3], "join": 1, "leave": 2, "size": "normal", "limit": {"usd": 5}}`, 204,
+			"change person ana@x.test: into Sales, out of Legal, monthly limit 5.00, size normal, change person bruno@x.test: into Sales, out of Legal, monthly limit 5.00, size normal",
+			"select string_agg(concat_ws(' ', m.user_id, m.group_id, l.usd), ', ' order by m.user_id) from group_members m join spend_limits l on l.ref_id = m.user_id", "2 1 5.00, 3 1 5.00"},
+		{ana, "PATCH", people, `{"ids": [3], "limit": {"usd": null}}`, 204, "change person bruno@x.test: monthly limit none", "select count(*)::text from spend_limits", "1"},
+		{ana, "PATCH", people, `{"ids": [3], "limit": {"usd": -1}}`, 400, "", "", ""},
+		{ana, "PATCH", "/company/admin/groups/1", `{"models": ["m/two"]}`, 400, "", "", ""},
+		{ana, "PATCH", "/company/admin/groups/1", `{"models": ["m/one"]}`, 204, "group models Sales: m/one", "", ""},
+
+		{ana, "PUT", settings, `{"announcement": " Hi ", "prompts": [{"title": " a ", "text": "b"}], "company": {"name": " Sea "}, "labs": {"deleteOldToolCalls": {"on": false}}, "start": {"harness": "opencode", "model": "x"}, "modelNames": {"m/one": " One ", "gone": "x"}, "ownComputers": true, "openMarket": true}`, 204,
+			"change prompts, change announcement, change company, change own-computers, change labs, change open-market, change start, change model-names",
+			"select string_agg(value::text, ' ' order by key) from settings where key in ('prompts', 'company', 'labs', 'start', 'model-names')",
+			`{"logo": "", "name": "Sea"} {"deleteOldToolCalls": {"on": false, "locked": false}, "threadGroupsEnabled": {"on": true, "locked": false}, "backgroundCompactionEnabled": {"on": true, "locked": false}} {"m/one": "One"} [{"text": "b", "title": "a"}] {"model": "", "harness": ""}`},
+		{ana, "PUT", settings, `{"prompts": [], "labs": {"other": {}}, "start": {"harness": "codex", "model": "x"}}`, 400, "change prompts", "select value::text from settings where key = 'prompts'", "[]"},
+		{ana, "PUT", settings, `{"modelNames": {"m/one": ""}}`, 204, "change model-names", "select value::text from settings where key = 'model-names'", "{}"},
+
+		{ana, "POST", catalog, bot + `"everyone": true}`, 204, "publish Tides", "select concat_ws(' ', everyone, verified) from catalog_items", "t t"},
+		{ana, "POST", catalog, bot + `"base": 0}`, 409, "", "", ""},
+		{ana, "POST", catalog, bot + `"files": {"a": "", "a/b": ""}}`, 400, "", "", ""},
+		{ana, "POST", catalog, bot + `"groupId": 1}`, 409, "", "", ""},
+		{ana, "PUT", catalog + "/1/people", `{"private": true, "people": []}`, 409, "", "", ""},
+		{ana, "PUT", catalog + "/1/people", `{"private": true, "people": [{"email": "ana@x.test", "role": "own"}]}`, 204, "share bot tides",
+			"select concat_ws(' ', private, everyone, verified) from catalog_items", "t f f"},
+		{ana, "DELETE", catalog + "/1", "", 204, "withdraw tides", "select count(*)::text from catalog_items", "0"},
+	} {
+		if _, err := a.pool.Exec(ctx, "delete from audit"); err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(c.method, "http://"+appAt+c.path, strings.NewReader(c.in))
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: fmt.Sprint(c.who)})
+		w := httptest.NewRecorder()
+		routes.ServeHTTP(w, r)
+		said := "select coalesce(string_agg(case when action like any (array['role%', 'version%', 'size%', 'groups', 'shut out', 'let in', 'change %']) and action <> 'change person' then action else action || ' ' || target end, ', ' order by id), '') from audit"
+		if audit := value(said); w.Code != c.want || audit != c.audit {
+			t.Errorf("%s %s %s: %d %s, and wrote down %q", c.method, c.path, c.in, w.Code, w.Body, audit)
+		}
+		if c.then != "" {
+			if got := value(c.then); got != c.after {
+				t.Errorf("after %s %s %s: %s", c.method, c.path, c.in, got)
+			}
+		}
+	}
+}
