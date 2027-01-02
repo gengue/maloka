@@ -111,7 +111,7 @@ export function ChooseFolder({
             ? folders.find((one) => found?.isComplete && one.name === found.name)
             : next;
         if (whole) into(whole.fullPath);
-        else if (found) write(text.slice(0, text.lastIndexOf(wanted)) + found.name);
+        else if (found) write(text.slice(0, text.lastIndexOf(wanted)).trimStart() + found.name);
         else return;
         break;
       }

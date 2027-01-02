@@ -802,7 +802,7 @@ function Main({
 }) {
   const navigate = useNavigate();
   const own = useOwnModel(environmentId);
-  const [opening, run] = useAction();
+  const [, run] = useAction();
   const open = async () => {
     if (!main && !me.ai && own === null) return navigate(CONNECT_AI);
     const { id } =
@@ -816,7 +816,7 @@ function Main({
       data-goes
       isActive={pathname.includes("/main-")}
       className="h-9 gap-2.5"
-      onClick={() => opening || void run(open)}
+      onClick={() => void run(open)}
     >
       <Avatar icon={ASSISTANT} name="" className="size-6" busy={status?.pulse ?? false} />
       <span className="min-w-0 flex-1 text-left">

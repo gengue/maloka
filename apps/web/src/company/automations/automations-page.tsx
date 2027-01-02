@@ -1,7 +1,3 @@
-import {
-  squashAtomCommandFailure,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   type EnvironmentId,
@@ -22,7 +18,7 @@ import { useProjects } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { runCommand } from "../chat/computers";
 import {
   api,
   type Catalog,
@@ -100,13 +96,6 @@ const MORNING: Schedule = { type: "fixed_time", timeOfDay: "09:00", weekdays: [1
 
 const NEW: Draft = { title: "", prompt: "", needs: [], when: MORNING };
 
-/** What T3 Code answered, or why it did not do it. */
-async function answer<A, E>(asked: Promise<AtomCommandResult<A, E>>): Promise<A> {
-  const result = await asked;
-  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-  return result.value;
-}
-
 /** Work that repeats. T3 Code runs it; this page only makes it easy to set up and share. */
 export function AutomationsPage() {
   const environmentId = usePrimaryEnvironmentId();
@@ -134,8 +123,6 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
   const projects = ours.filter(({ archivedAt }) => !archivedAt);
   const away = new Set(ours.flatMap(({ id, archivedAt }) => (archivedAt ? [id] : [])));
   const model = useOwnModel(environmentId);
-  const upsert = useAtomCommand(serverEnvironment.upsertScheduledTask, { reportFailure: false });
-  const remove = useAtomCommand(serverEnvironment.deleteScheduledTask, { reportFailure: false });
   const [chosen, setChosen] = useState<Opened>();
 
   const known = query.data?.tasks ?? [];
@@ -232,7 +219,9 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
         creationSource: "web",
         gateScript,
       };
-      there[part] = (await answer(upsert({ environmentId, input }))).task;
+      there[part] = (
+        await runCommand(serverEnvironment.upsertScheduledTask, { environmentId, input })
+      ).task;
     }
     // Also one that it tried to save before and may be there. T3 Code does not mind if it is not.
     const extra = [
@@ -240,7 +229,7 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
       ...ids.slice(parts.length),
     ];
     for (const id of extra) {
-      await answer(remove({ environmentId, input: { id } }));
+      await runCommand(serverEnvironment.deleteScheduledTask, { environmentId, input: { id } });
       const at = there.findIndex((task) => task.id === id);
       if (at >= 0) there.splice(at, 1);
     }
@@ -460,11 +449,6 @@ function TaskRow({
   onOpen: (next: Opened) => void;
   onChanged: () => void;
 }) {
-  const enable = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
-    reportFailure: false,
-  });
-  const remove = useAtomCommand(serverEnvironment.deleteScheduledTask, { reportFailure: false });
-  const run = useAtomCommand(serverEnvironment.runScheduledTaskNow, { reportFailure: false });
   const { schedule, tasks } = task;
   const { id, title, prompt, projectId } = tasks[0];
   const enabled = tasks.some((one) => one.enabled);
@@ -494,7 +478,11 @@ function TaskRow({
       },
     });
   const end = async () => {
-    await Promise.all(tasks.map(({ id }) => answer(remove({ environmentId, input: { id } }))));
+    await Promise.all(
+      tasks.map(({ id }) =>
+        runCommand(serverEnvironment.deleteScheduledTask, { environmentId, input: { id } }),
+      ),
+    );
     if (!from) return;
     await api(`automations/${encodeURIComponent(from.task)}`, "DELETE");
     onChanged();
@@ -548,7 +536,10 @@ function TaskRow({
         checked={enabled}
         onCheckedChange={(enabled) => {
           for (const { id } of tasks)
-            void answer(enable({ environmentId, input: { id, enabled } })).catch(failed);
+            void runCommand(serverEnvironment.setScheduledTaskEnabled, {
+              environmentId,
+              input: { id, enabled },
+            }).catch(failed);
         }}
       />
       <Menu>
@@ -559,7 +550,12 @@ function TaskRow({
         </MenuTrigger>
         <MenuPopup align="end">
           <MenuItem
-            onClick={() => void answer(run({ environmentId, input: { id } })).catch(failed)}
+            onClick={() =>
+              void runCommand(serverEnvironment.runScheduledTaskNow, {
+                environmentId,
+                input: { id },
+              }).catch(failed)
+            }
           >
             Run now
           </MenuItem>

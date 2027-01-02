@@ -337,6 +337,7 @@ const Fields = ({
       label="For"
       teams={groups}
       value={value.groupId}
+      disabled={disabled}
       onChange={(groupId) => onChange({ ...value, groupId })}
     />
     {children}

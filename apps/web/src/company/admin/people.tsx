@@ -29,10 +29,12 @@ export const TeamQuestion = ({
   none = "Everyone",
   teams,
   value,
+  disabled = false,
   onChange,
 }: {
   label: string;
   none?: string;
+  disabled?: boolean;
   teams: { id: number; name: string }[];
   value: number | null;
   onChange: (team: number | null) => void;
@@ -40,6 +42,7 @@ export const TeamQuestion = ({
   <Question
     label={label}
     value={String(value ?? "")}
+    disabled={disabled}
     options={[["", none], ...teams.map((team) => [String(team.id), team.name] as const)]}
     onChange={(id) => onChange(id === "" ? null : Number(id))}
   />

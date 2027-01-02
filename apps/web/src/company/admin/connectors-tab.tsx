@@ -481,6 +481,9 @@ export function NewConnector({
       />
     </Labeled>
   );
+  const { issuer, authorize, token, revoke } = value.entry;
+  /** Its addresses have a place for the company's tenant. */
+  const needsTenant = [issuer, authorize, token, revoke].some((one) => one?.includes("{tenant}"));
   const asksSite = ownAddress || selfHosted;
   const technical = (
     <Technical
@@ -523,8 +526,7 @@ export function NewConnector({
       )}
       {signsIn(value.access) ? (
         <>
-          {/* Its addresses have a place for the company's tenant. */}
-          {JSON.stringify(value.entry).includes("{tenant}") ? (
+          {needsTenant ? (
             <Labeled label="Tenant (ID or domain)">
               <Input
                 required

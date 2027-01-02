@@ -272,7 +272,10 @@ export function useAction(): [
   run: (work: () => Promise<unknown>) => Promise<boolean>,
 ] {
   const [busy, setBusy] = useState(false);
+  const active = useRef(false); // a second click can come before the page shows that it is busy
   const run = async (work: () => Promise<unknown>) => {
+    if (active.current) return false;
+    active.current = true;
     setBusy(true);
     try {
       await work();
@@ -281,6 +284,7 @@ export function useAction(): [
       failed(error);
       return false;
     } finally {
+      active.current = false;
       setBusy(false);
     }
   };
@@ -302,7 +306,6 @@ export function useDraft<T>(
     dirty,
     busy,
     set: (next: T) => setTyped({ value: next }),
-    reset: () => setTyped(undefined),
     /** `work` also brings what is saved up to date, or the old one shows for a moment. */
     save: (work: (value: T) => Promise<unknown>) =>
       run(async () => {
