@@ -15,7 +15,7 @@ import (
 const maxAPIAnswer = 1 << 20 // the agent is told when there was more
 
 // apiTool makes an API a tool, because the code that agents run in a chat has no pass to call it with.
-func (p *ModelProxy) apiTool(w http.ResponseWriter, r *http.Request, user db.User, app *db.ProgramRow, c db.ConnectorsForRow) error {
+func (p *ModelProxy) apiTool(w http.ResponseWriter, r *http.Request, user db.User, by caller, c db.ConnectorsForRow) error {
 	base := strings.TrimSuffix(c.Url, "/") + "/"
 	about := strings.TrimSpace(c.About + " (" + c.Title + "). Calls the API at " + base + ", with the person's own access.")
 	if c.Spec != "" {
@@ -48,7 +48,7 @@ func (p *ModelProxy) apiTool(w http.ResponseWriter, r *http.Request, user db.Use
 			call.Header.Set("Content-Type", "application/json")
 		}
 		got := &kept{header: http.Header{}, status: http.StatusOK}
-		p.connector(got, call, user, app, "api", c.Slug, strings.TrimPrefix(at.EscapedPath(), "./"))
+		p.connector(got, call, user, by, "api", c.Slug, strings.TrimPrefix(at.EscapedPath(), "./"))
 		answer := got.body.String()
 		if got.more {
 			answer += "\n(There is more. Ask for less at a time.)"

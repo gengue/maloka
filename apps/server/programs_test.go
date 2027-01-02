@@ -266,7 +266,7 @@ func withEngine(t *testing.T) (*App, *engine, func(name string) db.User) {
 	}
 	e := &engine{containers: map[string]bool{}, volumes: map[string]string{}, busy: map[string]bool{}}
 	a.AppsURL, a.AppsOn = "http://*.apps.test", 4
-	a.programs = &Programs{App: a, all: map[int64]*environment{}}
+	a.programs = &Programs{App: a}
 	a.envs.own.docker = &docker.Client{HTTP: &http.Client{Transport: e}}
 	return a, e, func(name string) db.User {
 		user, err := a.q.SignIn(ctx, db.SignInParams{Email: name + "@example.test", Name: name, Role: "member"})

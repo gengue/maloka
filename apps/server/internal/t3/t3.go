@@ -86,77 +86,90 @@ func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, 
 	if err := t.call(ctx, "scheduledTasks.subscribe", nil, &list); err != nil {
 		return false, nil, nil, nil, err
 	}
-	var shell struct {
-		Kind     string
-		Snapshot struct {
-			Threads []struct {
-				ID, Title, Status string
-				Model             Model `json:"modelSelection"`
-				ArchivedAt        *time.Time
-				Lineage           struct{ RelationshipToParent string }
-				Asks              *struct {
-					ID, Kind  string
-					CreatedAt time.Time
-					Blocking  *bool
-				} `json:"pendingRuntimeRequest"`
-			}
-		}
-	}
-	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
+	threads, _, err := t.shell(ctx)
+	if err != nil {
 		return false, nil, nil, nil, err
 	}
-	if shell.Kind != "snapshot" {
-		return false, nil, nil, nil, fmt.Errorf("unexpected %q", shell.Kind)
-	}
 	models = map[string]Model{}
-	for _, thread := range shell.Snapshot.Threads {
+	for _, thread := range threads {
 		models[thread.ID] = thread.Model
 		busy = busy || slices.Contains([]string{"preparing", "queued", "starting", "running"}, thread.Status)
 		// What a helper asks goes to the chat that gave it the work, and a sign-in is renewed without anyone.
 		if asks := thread.Asks; asks != nil && asks.Kind != "auth_refresh" && (asks.Blocking == nil || *asks.Blocking) &&
-			thread.ArchivedAt == nil && thread.Lineage.RelationshipToParent != "subagent" {
+			thread.ArchivedAt == nil && !thread.helper() {
 			waits = append(waits, Waiting{thread.ID, thread.Title, asks.ID, asks.CreatedAt})
 		}
 	}
 	return busy, list.Tasks, waits, models, nil
 }
 
+// thread is a chat in the list of all.
+type thread struct {
+	ID, ProjectID, Title, Status string
+	Model                        Model `json:"modelSelection"`
+	UpdatedAt                    time.Time
+	ArchivedAt                   *time.Time
+	Lineage                      struct{ ParentThreadID, RelationshipToParent string }
+	Quiet                        bool   `json:"latestRunQuiet"`
+	Run                          string `json:"latestRunId"`
+	Asks                         *struct {
+		ID, Kind  string
+		CreatedAt time.Time
+		Blocking  *bool
+	} `json:"pendingRuntimeRequest"`
+}
+
+// helper says whether another chat gave it its work.
+func (t thread) helper() bool { return t.Lineage.RelationshipToParent == "subagent" }
+
+func (t *connection) shell(ctx context.Context) ([]thread, []Project, error) {
+	var shell struct {
+		Kind     string
+		Snapshot struct {
+			Threads  []thread
+			Projects []Project
+		}
+	}
+	err := t.call(ctx, "orchestration.subscribeShell", nil, &shell)
+	if err == nil && shell.Kind != "snapshot" {
+		err = fmt.Errorf("unexpected %q", shell.Kind)
+	}
+	return shell.Snapshot.Threads, shell.Snapshot.Projects, err
+}
+
 // Change gives a routine another model, and the chat where it goes on as well, because that is the one such a routine uses. "Gone" says
 // whether a model has to change: the person may have chosen another one a moment ago.
 func Change(ctx context.Context, address, token string, task Task, to string, gone func(Model) bool) error {
-	t, err := dial(ctx, address, token)
-	if err != nil {
-		return err
-	}
-	defer t.conn.CloseNow()
-	if gone(task.Model) {
-		var all map[string]json.RawMessage
-		if err := json.Unmarshal(task.whole, &all); err != nil {
+	return talk(ctx, address, token, func(t *connection) error {
+		if gone(task.Model) {
+			var all map[string]json.RawMessage
+			if err := json.Unmarshal(task.whole, &all); err != nil {
+				return err
+			}
+			// Only what T3 Code takes when a person changes one. What is left out stays, also the secret of a webhook.
+			save := map[string]any{"requireExisting": true, "modelSelection": Selection(to)}
+			for _, name := range []string{"id", "title", "prompt", "enabled", "schedule", "projectId", "workspaceStrategy", "runtimeMode", "interactionMode"} {
+				save[name] = all[name]
+			}
+			if err := t.call(ctx, "scheduledTasks.upsert", save, nil); err != nil {
+				return err
+			}
+		}
+		if task.ThreadID == "" {
+			return nil
+		}
+		chat, err := t.chat(ctx, task.ThreadID)
+		if errors.Is(err, ErrChatGone) {
+			return nil
+		} else if err != nil {
 			return err
 		}
-		// Only what T3 Code takes when a person changes one. What is left out stays, also the secret of a webhook.
-		save := map[string]any{"requireExisting": true, "modelSelection": Selection(to)}
-		for _, name := range []string{"id", "title", "prompt", "enabled", "schedule", "projectId", "workspaceStrategy", "runtimeMode", "interactionMode"} {
-			save[name] = all[name]
+		var has Model
+		if json.Unmarshal(chat.Thread.ModelSelection, &has) != nil || !gone(has) {
+			return nil
 		}
-		if err := t.call(ctx, "scheduledTasks.upsert", save, nil); err != nil {
-			return err
-		}
-	}
-	if task.ThreadID == "" {
-		return nil
-	}
-	chat, err := t.chat(ctx, task.ThreadID)
-	if errors.Is(err, ErrChatGone) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	var has Model
-	if json.Unmarshal(chat.Thread.ModelSelection, &has) != nil || !gone(has) {
-		return nil
-	}
-	return t.command(ctx, map[string]any{"type": "thread.model-selection.set", "threadId": task.ThreadID, "modelSelection": Selection(to)})
+		return t.command(ctx, map[string]any{"type": "thread.model-selection.set", "threadId": task.ThreadID, "modelSelection": Selection(to)})
+	})
 }
 
 // Question is a message for a chat. Its numbers are chosen by whoever asks, so asking again after a failure does no harm.
@@ -208,12 +221,9 @@ func Ask(ctx context.Context, address, token string, first bool, ask Question) (
 
 // Tell puts a message in a chat and does not wait for the answer.
 func Tell(ctx context.Context, address, token string, ask Question) error {
-	t, err := dial(ctx, address, token)
-	if err != nil {
-		return err
-	}
-	defer t.conn.CloseNow()
-	return t.send(ctx, address, token, false, ask)
+	return talk(ctx, address, token, func(t *connection) error {
+		return t.send(ctx, address, token, false, ask)
+	})
 }
 
 // pause is how long to wait before a chat is read again. All of it comes each time, so a long one is read less often.
@@ -286,46 +296,37 @@ func Environment(ctx context.Context, address, token string) (string, error) {
 
 // Stop ends what a chat is doing, if anything, with the jobs it gave.
 func Stop(ctx context.Context, address, token, thread string) error {
-	t, err := dial(ctx, address, token)
-	if err != nil {
-		return err
-	}
-	defer t.conn.CloseNow()
-	if _, err := t.chat(ctx, thread); err != nil {
-		return err
-	}
-	return t.command(ctx, map[string]any{"type": "thread.stop", "threadId": thread})
+	return talk(ctx, address, token, func(t *connection) error {
+		if _, err := t.chat(ctx, thread); err != nil {
+			return err
+		}
+		return t.command(ctx, map[string]any{"type": "thread.stop", "threadId": thread})
+	})
 }
 
 // Settle puts a chat away, unless someone went on with it after this message.
 func Settle(ctx context.Context, address, token, thread, message string) error {
-	t, err := dial(ctx, address, token)
-	if err != nil {
-		return err
-	}
-	defer t.conn.CloseNow()
-	chat, err := t.chat(ctx, thread)
-	if err != nil {
-		return err
-	}
-	run, _ := chat.run(message)
-	return t.command(ctx, map[string]any{"type": "thread.settle", "threadId": thread, "expectedLatestRunId": run})
+	return talk(ctx, address, token, func(t *connection) error {
+		chat, err := t.chat(ctx, thread)
+		if err != nil {
+			return err
+		}
+		run, _ := chat.run(message)
+		return t.command(ctx, map[string]any{"type": "thread.settle", "threadId": thread, "expectedLatestRunId": run})
+	})
 }
 
 // Create makes an empty chat in a project, which T3 Code does not put among the finished ones after a week without use.
 func Create(ctx context.Context, address, token, project, id, title string, model map[string]any) error {
-	t, err := dial(ctx, address, token)
-	if err != nil {
-		return err
-	}
-	defer t.conn.CloseNow()
-	err = t.command(ctx, map[string]any{"type": "thread.create", "threadId": id, "projectId": project, "title": title, "titleRenamed": true,
-		"createdBy": "user", "creationSource": "web", "modelSelection": model,
-		"runtimeMode": "full-access", "interactionMode": "default", "branch": nil, "worktreePath": nil})
-	if err != nil {
-		return err
-	}
-	return t.command(ctx, map[string]any{"type": "thread.auto-settle.set", "threadId": id, "enabled": false})
+	return talk(ctx, address, token, func(t *connection) error {
+		err := t.command(ctx, map[string]any{"type": "thread.create", "threadId": id, "projectId": project, "title": title, "titleRenamed": true,
+			"createdBy": "user", "creationSource": "web", "modelSelection": model,
+			"runtimeMode": "full-access", "interactionMode": "default", "branch": nil, "worktreePath": nil})
+		if err != nil {
+			return err
+		}
+		return t.command(ctx, map[string]any{"type": "thread.auto-settle.set", "threadId": id, "enabled": false})
+	})
 }
 
 func Read(ctx context.Context, address, token, id string) (Chat, error) {
@@ -401,23 +402,17 @@ func (t *connection) wake(ctx context.Context, parent Chat, job, how string) err
 
 // Bring makes T3 Code bring the answer to a job as a message, also if it is there already.
 func Bring(ctx context.Context, address, token string, parent Chat, job string) error {
-	t, err := dial(ctx, address, token)
-	if err != nil {
-		return err
-	}
-	defer t.conn.CloseNow()
-	return t.wake(ctx, parent, job, comes)
+	return talk(ctx, address, token, func(t *connection) error {
+		return t.wake(ctx, parent, job, comes)
+	})
 }
 
 // Take tells T3 Code that a chat which is answering has the result of a job, so that it does not come again as a message.
 func Take(ctx context.Context, address, token string, parent Chat, job string) error {
-	t, err := dial(ctx, address, token)
-	if err != nil {
-		return err
-	}
-	defer t.conn.CloseNow()
-	run, _ := parent.atWork()
-	return t.command(ctx, map[string]any{"type": "delegated_task.completion-delivery.acknowledge", "parentThreadId": parent.Thread.ID, "taskId": job, "observedByRunId": run})
+	return talk(ctx, address, token, func(t *connection) error {
+		run, _ := parent.atWork()
+		return t.command(ctx, map[string]any{"type": "delegated_task.completion-delivery.acknowledge", "parentThreadId": parent.Thread.ID, "taskId": job, "observedByRunId": run})
+	})
 }
 
 // Last says how the last message of a chat went.
@@ -445,21 +440,12 @@ func Ran(ctx context.Context, address, token string, task Task) (answer string, 
 		return "", false, err
 	}
 	defer t.conn.CloseNow()
-	var shell struct {
-		Snapshot struct {
-			Threads []struct {
-				ID        string
-				UpdatedAt time.Time
-				Quiet     bool   `json:"latestRunQuiet"`
-				Run       string `json:"latestRunId"`
-			}
-		}
-	}
-	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
+	threads, _, err := t.shell(ctx)
+	if err != nil {
 		return "", false, err
 	}
 	latest := time.Time{}
-	for _, thread := range shell.Snapshot.Threads {
+	for _, thread := range threads {
 		if task.LastRunAt == nil || thread.UpdatedAt.Before(*task.LastRunAt) {
 			continue
 		}
@@ -494,60 +480,46 @@ type Worked struct {
 
 // WorkSince reads the chats that went on after we last read them, the latest first, and gives each one to "keep".
 func WorkSince(ctx context.Context, address, token string, read map[string]time.Time, keep func(Worked) error) error {
-	t, err := dial(ctx, address, token)
-	if err != nil {
-		return err
-	}
-	defer t.conn.CloseNow()
-	type listed struct {
-		ID, ProjectID string
-		UpdatedAt     time.Time
-		Lineage       struct{ ParentThreadID, RelationshipToParent string }
-	}
-	var shell struct {
-		Snapshot struct {
-			Threads  []listed
-			Projects []Project
-		}
-	}
-	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
-		return err
-	}
-	folders := map[string]string{}
-	for _, p := range shell.Snapshot.Projects {
-		folders[p.ID] = p.WorkspaceRoot
-	}
-	list := shell.Snapshot.Threads
-	slices.SortFunc(list, func(x, y listed) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
-	for _, thread := range list {
-		if last, ok := read[thread.ID]; ok && !thread.UpdatedAt.After(last) {
-			continue
-		}
-		chat, err := t.chat(ctx, thread.ID)
-		if errors.Is(err, ErrChatGone) {
-			continue
-		} else if err != nil {
+	return talk(ctx, address, token, func(t *connection) error {
+		list, projects, err := t.shell(ctx)
+		if err != nil {
 			return err
 		}
-		one := Worked{Chat: thread.ID, UpdatedAt: thread.UpdatedAt, Work: chat.work(thread.UpdatedAt)}
-		for _, work := range one.Work {
-			for i, name := range work.Files {
-				if folder := folders[thread.ProjectID]; folder != "" && !path.IsAbs(name) {
-					work.Files[i] = path.Join(folder, name)
+		folders := map[string]string{}
+		for _, p := range projects {
+			folders[p.ID] = p.WorkspaceRoot
+		}
+		slices.SortFunc(list, func(x, y thread) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
+		for _, thread := range list {
+			if last, ok := read[thread.ID]; ok && !thread.UpdatedAt.After(last) {
+				continue
+			}
+			chat, err := t.chat(ctx, thread.ID)
+			if errors.Is(err, ErrChatGone) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			one := Worked{Chat: thread.ID, UpdatedAt: thread.UpdatedAt, Work: chat.work(thread.UpdatedAt)}
+			for _, work := range one.Work {
+				for i, name := range work.Files {
+					if folder := folders[thread.ProjectID]; folder != "" && !path.IsAbs(name) {
+						work.Files[i] = path.Join(folder, name)
+					}
 				}
 			}
+			if thread.helper() {
+				one.Parent = thread.Lineage.ParentThreadID
+			}
+			if len(chat.Messages) > 0 {
+				one.First = chat.Messages[0].Text
+			}
+			if err := keep(one); err != nil {
+				return err
+			}
 		}
-		if thread.Lineage.RelationshipToParent == "subagent" {
-			one.Parent = thread.Lineage.ParentThreadID
-		}
-		if len(chat.Messages) > 0 {
-			one.First = chat.Messages[0].Text
-		}
-		if err := keep(one); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func (c Chat) work(until time.Time) []Work {
@@ -586,18 +558,11 @@ func Caller(ctx context.Context, address, token, name string) (Chat, error) {
 		return Chat{}, err
 	}
 	defer t.conn.CloseNow()
-	var shell struct {
-		Snapshot struct {
-			Threads []struct {
-				ID, Status string
-				Lineage    struct{ RelationshipToParent string }
-			}
-		}
-	}
-	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
+	threads, _, err := t.shell(ctx)
+	if err != nil {
 		return Chat{}, err
 	}
-	for _, thread := range shell.Snapshot.Threads {
+	for _, thread := range threads {
 		if thread.ID != name && !slices.Contains([]string{"running", "waiting"}, thread.Status) {
 			continue
 		}
@@ -614,7 +579,7 @@ func Caller(ctx context.Context, address, token, name string) (Chat, error) {
 		if !found {
 			continue
 		}
-		if thread.Lineage.RelationshipToParent == "subagent" {
+		if thread.helper() {
 			break
 		}
 		return chat, nil
@@ -629,22 +594,17 @@ func Named(ctx context.Context, address, token, name string) (id, title string, 
 		return "", "", err
 	}
 	defer t.conn.CloseNow()
-	type listed struct {
-		ID, Title string
-		UpdatedAt time.Time
-	}
-	var shell struct{ Snapshot struct{ Threads []listed } }
-	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
+	list, _, err := t.shell(ctx)
+	if err != nil {
 		return "", "", err
 	}
-	list := shell.Snapshot.Threads
 	for _, thread := range list {
 		if thread.ID == name {
 			return thread.ID, thread.Title, nil
 		}
 	}
 	// It is using the screen now, so it is one of the last.
-	slices.SortFunc(list, func(x, y listed) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
+	slices.SortFunc(list, func(x, y thread) int { return y.UpdatedAt.Compare(x.UpdatedAt) })
 	for _, thread := range list[:min(len(list), 20)] {
 		chat, err := t.chat(ctx, thread.ID)
 		if err != nil {
@@ -703,46 +663,36 @@ func changeProject(ctx context.Context, address, token, id string, change map[st
 
 // Enable turns routines on or off. One that T3 Code does not take stays as it is: it was deleted, or its only time has passed.
 func Enable(ctx context.Context, address, token string, tasks []string, on bool) error {
-	t, err := dial(ctx, address, token)
-	if err != nil {
-		return err
-	}
-	defer t.conn.CloseNow()
-	for _, id := range tasks {
-		err := t.call(ctx, "scheduledTasks.setEnabled", map[string]any{"id": id, "enabled": on}, nil)
-		var refused refusal
-		if err != nil && !errors.As(err, &refused) {
-			return err
-		}
-	}
-	return nil
-}
-
-// StopAll ends what the chats of a project are doing, with the jobs they gave.
-func StopAll(ctx context.Context, address, token, project string) error {
-	t, err := dial(ctx, address, token)
-	if err != nil {
-		return err
-	}
-	defer t.conn.CloseNow()
-	var shell struct {
-		Snapshot struct {
-			Threads []struct{ ID, ProjectID string }
-		}
-	}
-	if err := t.call(ctx, "orchestration.subscribeShell", nil, &shell); err != nil {
-		return err
-	}
-	for _, thread := range shell.Snapshot.Threads {
-		if thread.ProjectID == project { // also one that looks finished: a program can still run behind it
-			err := t.command(ctx, map[string]any{"type": "thread.stop", "threadId": thread.ID})
-			var refused refusal // there was nothing to stop
+	return talk(ctx, address, token, func(t *connection) error {
+		for _, id := range tasks {
+			err := t.call(ctx, "scheduledTasks.setEnabled", map[string]any{"id": id, "enabled": on}, nil)
+			var refused refusal
 			if err != nil && !errors.As(err, &refused) {
 				return err
 			}
 		}
-	}
-	return nil
+		return nil
+	})
+}
+
+// StopAll ends what the chats of a project are doing, with the jobs they gave.
+func StopAll(ctx context.Context, address, token, project string) error {
+	return talk(ctx, address, token, func(t *connection) error {
+		threads, _, err := t.shell(ctx)
+		if err != nil {
+			return err
+		}
+		for _, thread := range threads {
+			if thread.ProjectID == project { // also one that looks finished: a program can still run behind it
+				err := t.command(ctx, map[string]any{"type": "thread.stop", "threadId": thread.ID})
+				var refused refusal // there was nothing to stop
+				if err != nil && !errors.As(err, &refused) {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }
 
 // Pair gives a code with which one of T3 Code's own apps signs in, once.
@@ -931,6 +881,16 @@ func dial(ctx context.Context, address, token string) (*connection, error) {
 	}
 	conn.SetReadLimit(64 << 20)
 	return &connection{conn: conn}, nil
+}
+
+// talk is for what takes one conversation and gives nothing back.
+func talk(ctx context.Context, address, token string, say func(t *connection) error) error {
+	t, err := dial(ctx, address, token)
+	if err != nil {
+		return err
+	}
+	defer t.conn.CloseNow()
+	return say(t)
 }
 
 func (t *connection) command(ctx context.Context, command map[string]any) error {

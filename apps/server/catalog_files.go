@@ -40,7 +40,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	if err != nil {
 		return err
 	}
-	root := e.shared(id, "catalog")
+	root := e.catalog(id)
 	keep := maps.Clone(files)
 	for name := range links {
 		keep[name] = nil
@@ -242,7 +242,7 @@ func (e *Environments) catalogOf(ctx context.Context, user db.User) (files map[s
 
 // writeChanged writes a file of a catalog, unless it says the same already.
 func (e *Environments) writeChanged(ctx context.Context, id int64, name string, content []byte) error {
-	path := filepath.Join(e.shared(id, "catalog"), name)
+	path := filepath.Join(e.catalog(id), name)
 	old, err := os.ReadFile(path)
 	shares := err == nil && linked(path)
 	if err == nil && string(old) == string(content) && !shares {

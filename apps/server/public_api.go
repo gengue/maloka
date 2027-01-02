@@ -63,7 +63,7 @@ func (a *App) byKey(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		answering(w, r, func() error {
-			account, ok := a.keyHolder(r.Context(), key)
+			account, _, ok := a.keyHolder(r.Context(), key)
 			if !ok {
 				return problem{http.StatusUnauthorized, "This key is not valid."}
 			}
@@ -72,22 +72,22 @@ func (a *App) byKey(h handler) http.HandlerFunc {
 	}
 }
 
-func (a *App) keyHolder(ctx context.Context, key string) (db.User, bool) {
+func (a *App) keyHolder(ctx context.Context, key string) (db.User, caller, bool) {
 	used, err := a.q.KeyUsed(ctx, hash(key))
 	if err != nil {
-		return db.User{}, false
+		return db.User{}, nil, false
 	}
 	account, err := a.q.User(ctx, used.AccountID)
 	if err == nil && account.Space {
 		// Whoever made it may have left the team space since.
 		_, _, err = a.space(ctx, itoa(account.ID), db.User{ID: used.AuthorID}, "editor")
 	}
-	return account, err == nil
+	return account, keyUser{}, err == nil
 }
 
 // modelRoutes let a program call the company's models with a key, in the form that OpenAI made common.
 func (a *App) modelRoutes(m *http.ServeMux) {
-	proxy := &ModelProxy{App: a, holder: a.keyHolder, alone: true}
+	proxy := &ModelProxy{App: a, who: a.keyHolder}
 	toProvider := func(w http.ResponseWriter, r *http.Request) {
 		r.URL.Path, r.URL.RawPath = "/api"+r.URL.Path, ""
 		proxy.ServeHTTP(w, r)

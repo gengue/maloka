@@ -59,7 +59,7 @@ func TestSpending(t *testing.T) {
 	}))
 	defer provider.Close()
 	a.OpenRouterURL = provider.URL
-	proxy := &ModelProxy{App: a, alone: true, holder: func(context.Context, string) (db.User, bool) { return user, true }}
+	proxy := &ModelProxy{App: a, who: func(context.Context, string) (db.User, caller, bool) { return user, keyUser{}, true }}
 	call := func() int {
 		w := httptest.NewRecorder()
 		proxy.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/images", strings.NewReader(`{"model":"m/one","prompt":"x"}`)))

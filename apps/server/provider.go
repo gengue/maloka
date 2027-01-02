@@ -27,27 +27,29 @@ import (
 // Who answers the models that the company pays for: OpenRouter, a provider directly, any address that speaks as OpenAI does,
 // or nobody. One at a time: who wants several has OpenRouter, or a gateway such as LiteLLM.
 
+type providerKind string
+
 const (
-	openRouter = "openrouter"
-	openAI     = "openai"
-	anthropic  = "anthropic"
-	gemini     = "google" // as models.dev and OpenCode call it
-	custom     = "custom"
-	nobody     = "none" // each person uses an account of their own
+	openRouter providerKind = "openrouter"
+	openAI     providerKind = "openai"
+	anthropic  providerKind = "anthropic"
+	gemini     providerKind = "google" // as models.dev and OpenCode call it
+	custom     providerKind = "custom"
+	nobody     providerKind = "none" // each person uses an account of their own
 )
 
 // Provider is the one in use. A request keeps the one it began with.
 type Provider struct {
-	Kind string
+	Kind providerKind
 	URL  string // up to what comes before "/chat/completions"
 	key  string
 }
 
 // savedProvider is how the setting "provider" has it. Without one, the installation goes by OPENROUTER_API_KEY.
 type savedProvider struct {
-	Kind string `json:"kind"`
-	URL  string `json:"url,omitempty"`
-	Key  []byte `json:"key,omitempty"` // sealed
+	Kind providerKind `json:"kind"`
+	URL  string       `json:"url,omitempty"`
+	Key  []byte       `json:"key,omitempty"` // sealed
 }
 
 const aboutProvider = "provider"
@@ -117,7 +119,7 @@ func (c Config) modelProvider(ctx context.Context, q *db.Queries) (Provider, err
 	return c.providerOf(saved.Kind, saved.URL, key), nil
 }
 
-func (c Config) providerOf(kind, address, key string) Provider {
+func (c Config) providerOf(kind providerKind, address, key string) Provider {
 	switch kind {
 	case openRouter:
 		return Provider{kind, c.OpenRouterURL + "/api/v1", cmp.Or(key, c.OpenRouterKey)}
@@ -129,8 +131,9 @@ func (c Config) providerOf(kind, address, key string) Provider {
 		return Provider{kind, c.GeminiURL + "/v1beta", key}
 	case custom:
 		return Provider{kind, address, key}
+	default:
+		return Provider{Kind: nobody}
 	}
-	return Provider{Kind: nobody}
 }
 
 // prefix is what T3 Code and OpenCode call the provider: its models are "openrouter/..." or "company/...".
@@ -156,7 +159,7 @@ func paidByCompany(model string) bool {
 }
 
 // Changing any makes the numbers of the notes that have them useless: notes.meaning_by says whose they are.
-var meaningModels = map[string]string{openRouter: "qwen/qwen3-embedding-8b", openAI: "text-embedding-3-small", gemini: "gemini-embedding-001"}
+var meaningModels = map[providerKind]string{openRouter: "qwen/qwen3-embedding-8b", openAI: "text-embedding-3-small", gemini: "gemini-embedding-001"}
 
 // calls are the addresses of modelCalls that this provider has.
 func (p Provider) calls(what string) bool {
@@ -167,8 +170,9 @@ func (p Provider) calls(what string) bool {
 		return what == "chat/completions" || what == "embeddings"
 	case anthropic, custom:
 		return what == "chat/completions"
+	default:
+		return false
 	}
-	return false
 }
 
 // opencode is what OpenCode has to know of the provider: its own language, because in OpenAI's common form some lose the cache
@@ -201,13 +205,13 @@ func (p Provider) opencode(models []string, names map[string]string, sizes map[s
 	settings := map[string]string{"baseURL": at, "apiKey": "{env:OPENROUTER_API_KEY}"}
 	out := map[string]any{"name": "Company", "settings": settings, "models": list, "package": "@opencode/ai/providers/openai-compatible"}
 	if p.Kind != custom {
-		out["package"] = "@opencode/ai/providers/" + p.Kind
+		out["package"] = "@opencode/ai/providers/" + string(p.Kind)
 		out["canonical"] = p.Kind // so it knows how long each one's chats can be, and how it thinks
 	}
-	switch p.Kind {
-	case gemini:
+	if p.Kind == gemini {
 		settings["baseURL"] = ourAddress + "/api/v1beta"
-	case openAI:
+	}
+	if p.Kind == openAI {
 		settings["transport"] = "http"
 	}
 	return map[string]any{"company": out}
@@ -294,10 +298,10 @@ type customModel struct {
 func (c Config) read(ctx context.Context, p Provider) ([]model, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	switch p.Kind {
-	case openRouter:
+	if p.Kind == openRouter {
 		return readModels(ctx, p)
-	case nobody:
+	}
+	if p.Kind == nobody {
 		return nil, nil
 	}
 	has, err := p.list(ctx)
@@ -426,7 +430,7 @@ func (c listCost) rates() []rates {
 	return out
 }
 
-func (c Config) pricesOf(ctx context.Context, kind string) (map[string]pricedModel, error) {
+func (c Config) pricesOf(ctx context.Context, kind providerKind) (map[string]pricedModel, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", c.ModelsDevURL+"/api.json", nil)
 	if err != nil {
 		return nil, err
@@ -439,7 +443,7 @@ func (c Config) pricesOf(ctx context.Context, kind string) (map[string]pricedMod
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("models.dev answered %d", res.StatusCode)
 	}
-	var all map[string]json.RawMessage
+	var all map[providerKind]json.RawMessage
 	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<20)).Decode(&all); err != nil {
 		return nil, err
 	}
@@ -457,7 +461,7 @@ func (a *App) readOffers(ctx context.Context, p Provider) ([]model, error) {
 	if err != nil || p.Kind == openRouter || p.Kind == nobody {
 		return list, err
 	}
-	if err := a.q.SetSetting(ctx, db.SetSettingParams{Key: "offers:" + p.Kind, Value: encode(offers{p.URL, list})}); err != nil {
+	if err := a.q.SetSetting(ctx, db.SetSettingParams{Key: "offers:" + string(p.Kind), Value: encode(offers{p.URL, list})}); err != nil {
 		log.Println("models:", err)
 	}
 	return list, nil
@@ -473,7 +477,7 @@ func (a *App) lastOffers(ctx context.Context, p Provider) []model {
 	if p.Kind == openRouter || p.Kind == nobody {
 		return nil
 	}
-	saved, err := setting[offers](ctx, a.q, "offers:"+p.Kind)
+	saved, err := setting[offers](ctx, a.q, "offers:"+string(p.Kind))
 	if err != nil {
 		log.Println("models:", err)
 	}
@@ -587,7 +591,7 @@ func (a *App) lookAtModels(ctx context.Context) {
 }
 
 // chosenOf are the models chosen for a kind of provider, the default first. Each kind keeps its own, so going back finds them.
-func (e *Environments) chosenOf(ctx context.Context, kind string) ([]string, error) {
+func (e *Environments) chosenOf(ctx context.Context, kind providerKind) ([]string, error) {
 	if kind == nobody {
 		return nil, nil
 	}
@@ -598,23 +602,23 @@ func (e *Environments) chosenOf(ctx context.Context, kind string) ([]string, err
 	return models, err
 }
 
-func (e *Environments) moreModelsOf(ctx context.Context, kind string) ([]string, error) {
+func (e *Environments) moreModelsOf(ctx context.Context, kind providerKind) ([]string, error) {
 	if (Provider{Kind: kind}).calls("embeddings") {
 		return setting[[]string](ctx, e.q, "more-"+modelsKey(kind))
 	}
 	return nil, nil
 }
 
-func modelsKey(kind string) string {
+func modelsKey(kind providerKind) string {
 	if kind == openRouter {
 		return "models"
 	}
-	return "models:" + kind
+	return "models:" + string(kind)
 }
 
 // wantedProvider is what the page sends, to look at what a provider has and to change to it.
 type wantedProvider struct {
-	Kind   string
+	Kind   providerKind
 	URL    string
 	Key    string // empty: the one that is there
 	Models []string
@@ -627,7 +631,7 @@ func (a *App) wanted(r *http.Request) (in wantedProvider, p Provider, err error)
 		return in, p, err
 	}
 	in.Key, in.URL = strings.TrimSpace(in.Key), strings.TrimSuffix(strings.TrimSpace(in.URL), "/")
-	if !slices.Contains([]string{openRouter, openAI, anthropic, gemini, custom, nobody}, in.Kind) || len(in.Key) > 1000 || strings.ContainsFunc(in.Key, func(r rune) bool { return r <= ' ' || r > '~' }) {
+	if !slices.Contains([]providerKind{openRouter, openAI, anthropic, gemini, custom, nobody}, in.Kind) || len(in.Key) > 1000 || strings.ContainsFunc(in.Key, func(r rune) bool { return r <= ' ' || r > '~' }) {
 		return in, p, problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	if in.Kind != custom {
@@ -723,7 +727,7 @@ func (a *App) changeProvider(w http.ResponseWriter, r *http.Request, user db.Use
 				}
 			}
 			if p.Kind != openRouter {
-				if err := q.SetSetting(ctx, db.SetSettingParams{Key: "offers:" + p.Kind, Value: encode(offers{p.URL, list})}); err != nil {
+				if err := q.SetSetting(ctx, db.SetSettingParams{Key: "offers:" + string(p.Kind), Value: encode(offers{p.URL, list})}); err != nil {
 					return err
 				}
 			}
@@ -734,7 +738,7 @@ func (a *App) changeProvider(w http.ResponseWriter, r *http.Request, user db.Use
 		if err := q.SetSetting(ctx, db.SetSettingParams{Key: "provider", Value: encode(save)}); err != nil {
 			return err
 		}
-		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "change provider", Target: strings.TrimSpace(in.Kind + " " + in.URL)})
+		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "change provider", Target: strings.TrimSpace(string(in.Kind) + " " + in.URL)})
 	}); err != nil {
 		return err
 	}
@@ -799,7 +803,7 @@ type offer struct {
 }
 
 // offersFor are the models for assistants among those of a provider. An agent needs one that can use tools.
-func offersFor(kind string, list []model, chosen []string, prices map[string]customModel) []offer {
+func offersFor(kind providerKind, list []model, chosen []string, prices map[string]customModel) []offer {
 	out := []offer{}
 	for _, m := range list {
 		if !slices.Contains(m.Parameters, "tools") && !slices.Contains(chosen, m.ID) {

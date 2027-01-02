@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -182,7 +183,6 @@ func (a *App) showProgram(w http.ResponseWriter, r *http.Request, user db.User, 
 
 // changeProgram takes what the person decides: what the app may reach, whether it is on, its version or a copy of its data.
 func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User, row db.ProgramRow) error {
-	ctx := r.Context()
 	var in struct {
 		Allowed *manifest
 		Off     *bool
@@ -195,35 +195,40 @@ func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User
 	id := row.Program.ID
 	switch {
 	case in.Allowed != nil:
-		var allowed manifest
-		if err := a.programs.hold(ctx, id, user.ID, func(ctx context.Context, row db.ProgramRow) error {
-			allowed = manifestOf(row.Program.Manifest).both(*in.Allowed)
-			return a.programs.oneByOne(ctx, func(q *db.Queries) error {
-				if allowed.AlwaysOn && !row.Program.Off { // or it is asked when it is turned on
-					if err := a.programs.mayStayOn(ctx, q, id); err != nil {
-						return err
-					}
-				}
-				return q.AllowProgram(ctx, db.AllowProgramParams{ID: id, Allowed: encode(allowed)})
-			})
-		}); err != nil {
-			return err
-		}
-		return a.noted(w, r, user, "allow app", row.Title+": "+allowed.words())
+		return a.allowProgram(w, r, user, row, *in.Allowed)
 	case in.Off != nil:
 		return a.turnProgram(w, r, user, row, *in.Off)
 	case in.Version != nil:
-		if err := a.programs.use(ctx, id, user.ID, *in.Version, nil); err != nil {
+		if err := a.programs.use(r.Context(), id, user.ID, *in.Version, nil); err != nil {
 			return err
 		}
-		return a.noted(w, r, user, "change app version", row.Title+" ("+itoa(int64(*in.Version))+")")
+		return a.noted(w, r, user, "change app version", fmt.Sprintf("%s (%d)", row.Title, *in.Version))
 	case in.Copy != nil:
-		if err := a.programs.restore(ctx, id, user.ID, *in.Copy); err != nil {
+		if err := a.programs.restore(r.Context(), id, user.ID, *in.Copy); err != nil {
 			return err
 		}
 		return a.noted(w, r, user, "restore app data", row.Title+" ("+*in.Copy+")")
 	}
 	return problem{http.StatusBadRequest, "Nothing to change."}
+}
+
+func (a *App) allowProgram(w http.ResponseWriter, r *http.Request, user db.User, row db.ProgramRow, wanted manifest) error {
+	id := row.Program.ID
+	var allowed manifest
+	if err := a.programs.hold(r.Context(), id, user.ID, func(ctx context.Context, row db.ProgramRow) error {
+		allowed = manifestOf(row.Program.Manifest).both(wanted)
+		return a.programs.oneByOne(ctx, func(q *db.Queries) error {
+			if allowed.AlwaysOn && !row.Program.Off { // or it is asked when it is turned on
+				if err := a.programs.mayStayOn(ctx, q, id); err != nil {
+					return err
+				}
+			}
+			return q.AllowProgram(ctx, db.AllowProgramParams{ID: id, Allowed: encode(allowed)})
+		})
+	}); err != nil {
+		return err
+	}
+	return a.noted(w, r, user, "allow app", row.Title+": "+allowed.words())
 }
 
 // oneByOne changes which apps are always on.

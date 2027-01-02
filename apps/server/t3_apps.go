@@ -79,16 +79,20 @@ func (a *App) fromApp(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 		return
 	}
-	secure := strings.HasPrefix(a.AppsURL, "https:")
+	a.forwardApp(w, r.WithContext(ctx), t3.Transport, address, func() { a.envs.Lost(account.ID) })
+}
+
+// forwardApp passes a request on to the T3 Code of one of those addresses, which checks by itself who it is.
+func (a *App) forwardApp(w http.ResponseWriter, r *http.Request, by http.RoundTripper, host string, lost func()) {
 	forward(&httputil.ReverseProxy{
 		FlushInterval: -1,
-		Transport:     t3.Transport,
+		Transport:     by,
 		Rewrite: func(p *httputil.ProxyRequest) {
-			p.SetURL(&url.URL{Scheme: "http", Host: address})
+			p.SetURL(&url.URL{Scheme: "http", Host: host})
 			p.Out.Host = r.Host
 			p.Out.Header.Del("Cookie")
 			p.SetXForwarded()
-			if secure { // the apps sign the address they see
+			if strings.HasPrefix(a.AppsURL, "https:") { // the apps and the browser sign the address they see
 				p.Out.Header.Set("X-Forwarded-Proto", "https")
 			}
 		},
@@ -100,11 +104,11 @@ func (a *App) fromApp(w http.ResponseWriter, r *http.Request) {
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) {
 			if r.Context().Err() == nil { // or the app only stopped waiting
-				a.envs.Lost(account.ID)
+				lost()
 			}
 			w.WriteHeader(http.StatusBadGateway)
 		},
-	}, w, r.WithContext(ctx))
+	}, w, r)
 }
 
 // apps says whether the account's own address is on.
@@ -122,10 +126,10 @@ func (a *App) apps(w http.ResponseWriter, r *http.Request, user db.User) error {
 		if c.SpaceID != nil {
 			continue // another assistant answers there
 		}
-		if s, err := a.service(c); err != nil {
+		if b, err := a.mailbox(c); err != nil {
 			log.Printf("channel %d: %v", c.ID, err)
 		} else {
-			mail = append(mail, map[string]string{"title": c.Title, "address": s.(*mailbox).key.Address})
+			mail = append(mail, map[string]string{"title": c.Title, "address": b.key.Address})
 		}
 	}
 	return reply(w, map[string]any{"offered": a.AppsURL != "", "on": own != "", "mail": mail})

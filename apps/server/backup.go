@@ -426,8 +426,8 @@ func (b *Backups) copyHome(ctx context.Context, r *restic, one home) (bool, erro
 	if exists, err := r.s.volumeExists(ctx, one.volume); err != nil || !exists {
 		return false, err
 	}
-	var found struct{ State struct{ Running bool } }
-	if err := r.s.docker.Do(ctx, "GET", "/containers/"+one.container+"/json", nil, &found); err != nil && !docker.Missing(err) {
+	found, err := r.s.docker.Inspect(ctx, one.container)
+	if err != nil && !docker.Missing(err) {
 		return true, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, pausedFor)
@@ -438,7 +438,7 @@ func (b *Backups) copyHome(ctx context.Context, r *restic, one home) (bool, erro
 			return true, err
 		}
 	}
-	err := r.copy(ctx, one.volume, one.path, false)
+	err = r.copy(ctx, one.volume, one.path, false)
 	if ctx.Err() == context.DeadlineExceeded {
 		err = errors.New("too much changed while it was being copied")
 	}
@@ -456,7 +456,7 @@ func (s *Server) unpause(container string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		err := s.docker.Do(ctx, "POST", "/containers/"+container+"/unpause", nil, nil)
-		if refused, ok := err.(docker.Error); err == nil || ok && (refused.Status == http.StatusConflict || refused.Status == http.StatusNotFound) {
+		if err == nil || docker.Refused(err, http.StatusConflict, http.StatusNotFound) {
 			return true // or it was not paused, or it is gone
 		}
 		log.Printf("%s stays paused: %v", container, err)
@@ -675,11 +675,7 @@ func (s *Server) volumes(ctx context.Context, prefix, label string) ([]int64, er
 }
 
 func (s *Server) volumeExists(ctx context.Context, name string) (bool, error) {
-	err := s.docker.Do(ctx, "GET", "/volumes/"+name, nil, nil)
-	if docker.Missing(err) {
-		return false, nil
-	}
-	return err == nil, err
+	return s.docker.Exists(ctx, "/volumes/"+name)
 }
 
 func (s *Server) containers(ctx context.Context, filters map[string][]string) ([]string, error) {
@@ -696,7 +692,7 @@ func (s *Server) containers(ctx context.Context, filters map[string][]string) ([
 func (s *Server) removeAll(ctx context.Context, label string) error {
 	list, err := s.containers(ctx, map[string][]string{"label": {label}})
 	for _, id := range list {
-		if err := s.docker.Do(ctx, "DELETE", "/containers/"+id+"?force=1", nil, nil); err != nil && !docker.Missing(err) {
+		if err := s.docker.Remove(ctx, "/containers/"+id+"?force=1"); err != nil {
 			return err
 		}
 	}
@@ -715,8 +711,7 @@ type restic struct {
 
 // restic opens the copies of one server on another, or on itself.
 func (e *Environments) restic(ctx context.Context, on *Server, of int64) (*restic, error) {
-	var self struct{ Image string }
-	err := on.docker.Do(ctx, "GET", "/containers/"+on.self()+"/json", nil, &self)
+	self, err := on.docker.Inspect(ctx, on.self())
 	return &restic{e, on, copiesPlace(e.Restic, of), self.Image}, err
 }
 

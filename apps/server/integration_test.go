@@ -731,7 +731,7 @@ func checkSpread(t *testing.T, a *App, ana, bruno, carla *tester) {
 	files := func() map[string]string {
 		all := map[string]string{}
 		for _, p := range []*tester{ana, bruno, carla, space} {
-			root := a.envs.shared(p.id, "catalog")
+			root := a.envs.catalog(p.id)
 			filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 				if err == nil && !d.IsDir() {
 					raw, _ := os.ReadFile(path)
@@ -752,7 +752,7 @@ func checkSpread(t *testing.T, a *App, ana, bruno, carla *tester) {
 		{"PATCH", fmt.Sprintf("/company/admin/people/%d", bruno.id), map[string]any{"leave": team}, false},
 		{"PATCH", "/company/admin/people", map[string]any{"ids": []int64{bruno.id}, "join": team}, true},
 	} {
-		os.Remove(a.envs.shared(ana.id, "catalog") + "/RULES.md") // comes back only if ana's catalog is written
+		os.Remove(a.envs.catalog(ana.id) + "/RULES.md") // comes back only if ana's catalog is written
 		ana.must(t, 204, c.method, c.path, c.in)
 		now := files()
 		if _, has := now["bruno/skills/lamps/SKILL.md"]; has != c.has {
@@ -824,7 +824,7 @@ func checkSpreadTogether(t *testing.T, a *App) {
 		}
 	}
 	for _, id := range ids {
-		if _, err := os.Stat(a.envs.shared(id, "catalog") + "/t3/policy.json"); err != nil {
+		if _, err := os.Stat(a.envs.catalog(id) + "/t3/policy.json"); err != nil {
 			t.Error("not written when it returned:", err)
 		}
 	}
@@ -1043,7 +1043,7 @@ func checkTool(t *testing.T, a *App, ana, bruno *tester) {
 	}
 
 	// Without its catalog nobody has it. Before one signs in, it says what is missing.
-	root := func(p *tester) string { return a.envs.shared(p.id, "catalog") }
+	root := func(p *tester) string { return a.envs.catalog(p.id) }
 	run := func(p *tester, command string) string {
 		t.Helper()
 		if err := a.envs.WriteCatalog(ctx, p.id); err != nil {
@@ -1366,7 +1366,7 @@ func checkToolUpdates(t *testing.T, a *App, ana, bruno *tester) {
 		if err := a.envs.WriteCatalog(ctx, p.id); err != nil {
 			t.Fatal(err)
 		}
-		raw, _ := os.ReadFile(a.envs.shared(p.id, "catalog") + "/programs/wind")
+		raw, _ := os.ReadFile(a.envs.catalog(p.id) + "/programs/wind")
 		return strings.TrimSpace(strings.TrimPrefix(string(raw), "#!/bin/sh\necho "))
 	}
 	c := view()
@@ -1601,7 +1601,8 @@ func TestChangesAtOnce(t *testing.T) {
 	ctx := t.Context()
 	a := newApp(ctx, t.TempDir())
 	a.programs = &Programs{App: a, all: map[int64]*environment{}}
-	clean := "truncate users, groups, settings, audit, catalog_items, spend_limits restart identity cascade"
+	// Emptying groups with truncate would empty the servers too, which the other tests need.
+	clean := "truncate users, settings, audit, catalog_items, spend_limits restart identity cascade; delete from groups; alter sequence groups_id_seq restart"
 	defer a.pool.Exec(context.Background(), clean)
 	for _, query := range []string{clean, "insert into groups (name) values ('Sales'), ('Legal')",
 		"insert into users (email, name, role) values ('olga@x.test', 'olga', 'owner'), ('ana@x.test', 'ana', 'admin'), ('bruno@x.test', 'bruno', 'member')"} {

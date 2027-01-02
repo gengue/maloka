@@ -21,7 +21,7 @@ import (
 // The way from an environment to a connector.
 
 // connector passes a request on with the key. "rest" is only for APIs: what comes after their address.
-func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.User, app *db.ProgramRow, kind, slug, rest string) {
+func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.User, by caller, kind, slug, rest string) {
 	list, err := p.q.ConnectorsFor(r.Context(), user.ID)
 	if err != nil {
 		log.Println("connector:", err)
@@ -36,12 +36,12 @@ func (p *ModelProxy) connector(w http.ResponseWriter, r *http.Request, user db.U
 		return
 	}
 	c := list[at]
-	if app != nil && !mayUse(*app, c) {
+	if app, ok := by.(hosted); ok && !mayUse(app.ProgramRow, c) {
 		refuse(w, http.StatusForbidden, "This app is not allowed to use it")
 		return
 	}
 	if kind == "mcp" && c.Kind == "api" {
-		answering(w, r, func() error { return p.apiTool(w, r, user, app, c) })
+		answering(w, r, func() error { return p.apiTool(w, r, user, by, c) })
 		return
 	}
 	key, err := p.keyOf(r.Context(), c, user.ID)

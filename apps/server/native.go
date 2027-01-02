@@ -143,6 +143,7 @@ func (p Provider) clean(speaks dialect, raw []byte, body map[string]json.RawMess
 			}
 		}
 		return err
+	case common:
 	}
 	return errors.Join(tools(body["tools"]), each(body["messages"], func(m object) error {
 		if m["audio"] != nil && !isNull(m["audio"]) { // an answer kept at the provider
@@ -382,15 +383,15 @@ type taken struct {
 }
 
 func (t tokens) taken(speaks dialect) taken {
+	all, out, of := t.Prompt, t.Completion, t.PromptOf
 	switch speaks {
 	case messages: // what it counts as input has nothing of the cache
 		return taken{t.Input, t.Read, t.Wrote - min(t.Made.Hour, t.Wrote), min(t.Made.Hour, t.Wrote), t.Output, 2, 0, 0}
 	case contents:
 		read := t.CachedOf.audio()
 		return taken{fresh: max(0, t.Asked+t.Tools-t.Cached), read: t.Cached, output: t.Said + t.Thoughts, audio: max(0, t.AskedOf.audio()-read), audioRead: read}
-	}
-	all, out, of := t.Prompt, t.Completion, t.PromptOf
-	if speaks == responses {
+	case common:
+	case responses:
 		all, out, of = t.Input, t.Output, t.InputOf
 	}
 	if all == 0 { // embeddings may only say the total
