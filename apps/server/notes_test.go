@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"platform/db"
 )
@@ -57,5 +58,54 @@ func TestMayChange(t *testing.T) {
 	member, editor := db.User{ID: 1, Role: "member"}, db.User{ID: 2, Role: "content"}
 	if !mayChange(member, &team, 9) || !mayChange(member, nil, 1) || mayChange(member, nil, 9) || !mayChange(editor, nil, 9) {
 		t.Error("a team's notes belong to all of it, the company's to who wrote them and to editors")
+	}
+}
+
+func TestWhatANewNoteDoes(t *testing.T) {
+	group, now := int64(1), time.Now()
+	later := now.Add(time.Hour)
+	editor := db.User{ID: 9, Role: "content"}
+	all := noteVerdict{Old: []int64{1}, Past: []int64{2}, Unclear: []int64{3}, Repeated: []int64{4}}
+	for name, c := range map[string]struct {
+		byPerson, heard bool // who says the new one, and where the saved one is from
+		id              int64
+		said            time.Time
+		kept            *time.Time
+		open            bool
+		user            db.User
+		want            outcome
+	}{
+		"another thing":                           {byPerson: true, id: 5, want: bothStay},
+		"a person's news":                         {byPerson: true, id: 1, want: savedGoes},
+		"a person's, of what an editor wrote":     {byPerson: true, id: 1, user: db.User{ID: 2}, want: bothStay},
+		"a person's, of what a group said":        {byPerson: true, heard: true, id: 1, user: db.User{ID: 2}, want: savedGoes},
+		"a person's, unclear":                     {byPerson: true, id: 3, want: bothStay},
+		"a group's, of what a person wrote":       {id: 1, want: nobodyKnows},
+		"a group's, of what a group said":         {heard: true, id: 1, want: savedGoes},
+		"a group's, unclear":                      {heard: true, id: 3, want: nobodyKnows},
+		"a group's, that a person wrote":          {id: 4, want: newGoes},
+		"a group's, that a group said":            {heard: true, id: 4, want: savedGoes},
+		"a group's, over before a person wrote":   {id: 2, said: later, want: newGoes},
+		"a group's, over before a group said so":  {heard: true, id: 2, said: later, want: newIsOlder},
+		"a group's, not over":                     {heard: true, id: 2, want: bothStay},
+		"a group's, unclear, and chosen after it": {heard: true, id: 3, kept: &later, want: newGoes},
+		"a group's, unclear, and open again":      {heard: true, id: 3, kept: &later, open: true, want: nobodyKnows},
+	} {
+		note, saved := db.NotesForRow{ID: 10, SaidAt: now}, db.NotesForRow{ID: c.id, SaidAt: now.Add(-time.Hour), KeptAt: c.kept, Role: "content", AuthorID: 7}
+		if !c.byPerson {
+			note.ListenedID = &group
+		}
+		if c.heard {
+			saved.ListenedID = &group
+		}
+		if !c.said.IsZero() {
+			saved.SaidAt = c.said
+		}
+		if c.user.ID == 0 {
+			c.user = editor
+		}
+		if got := all.about(c.user, note, saved, c.open); got != c.want {
+			t.Errorf("%s: %d, not %d", name, got, c.want)
+		}
 	}
 }

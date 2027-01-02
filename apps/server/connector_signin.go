@@ -387,8 +387,8 @@ func (a *App) tokenOf(ctx context.Context, c db.ConnectorsForRow, who *int64, re
 			if now.AccessToken == refused && time.Since(now.At) < tooSoon {
 				return errors.New("it does not take a key that it has just given")
 			}
-			var door Door
-			if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
+			door, err := a.doorOf(c.ID, c.Secret)
+			if err != nil {
 				return err
 			}
 			next, err := door.renew(clientFor(ctx, c.OwnerID), &now.Token)
@@ -422,19 +422,17 @@ func (d Door) renew(ctx context.Context, old *oauth2.Token) (*oauth2.Token, erro
 	if old.RefreshToken == "" {
 		return nil, errNoRenewal
 	}
-	if d.Exchange != nil {
-		if d.Exchange.Renew == "" {
-			return nil, errNoRenewal
-		}
-		next, err := d.Exchange.ask(ctx, d.Exchange.Renew, "refresh_token", old.RefreshToken)
-		if err == nil && next.RefreshToken == "" {
-			next.RefreshToken = old.RefreshToken
-		}
-		return next, err
+	var next *oauth2.Token
+	var err error
+	if x := d.Exchange; x != nil && x.Renew == "" {
+		return nil, errNoRenewal
+	} else if x != nil {
+		next, err = x.ask(ctx, x.Renew, "refresh_token", old.RefreshToken)
+	} else {
+		config := d.config("")
+		config.RedirectURL = ""
+		next, err = config.Exchange(ctx, "", append(d.extra(), oauth2.SetAuthURLParam("grant_type", "refresh_token"), oauth2.SetAuthURLParam("refresh_token", old.RefreshToken))...)
 	}
-	config := d.config("")
-	config.RedirectURL = ""
-	next, err := config.Exchange(ctx, "", append(d.extra(), oauth2.SetAuthURLParam("grant_type", "refresh_token"), oauth2.SetAuthURLParam("refresh_token", old.RefreshToken))...)
 	if err == nil && next.RefreshToken == "" {
 		next.RefreshToken = old.RefreshToken
 	}
@@ -442,6 +440,14 @@ func (d Door) renew(ctx context.Context, old *oauth2.Token) (*oauth2.Token, erro
 }
 
 var errRefused = errors.New("it does not take the sign-in")
+
+// siteClient reaches the company's own network only for what the company set up.
+func siteClient(owner *int64) *http.Client {
+	if owner != nil {
+		return outsideClient
+	}
+	return http.DefaultClient
+}
 
 // direct does not go where an answer sends it: it would take the key along.
 func direct(client *http.Client) *http.Client {
@@ -508,8 +514,8 @@ func endOf(key string) time.Time {
 // leave ends a sign-in at the other system too (RFC 7009). If it does not answer, ours is gone all the same.
 func (a *App) leave(ctx context.Context, c db.Connector, who *int64, sealed []byte) {
 	var token signedInAs
-	var door Door
-	if a.unseal(sealed, ofHolder(c.ID, who), &token) != nil || a.unseal(c.Secret, ofCompany(c.ID), &door) != nil || door.RevokeURL == "" {
+	door, err := a.doorOf(c.ID, c.Secret)
+	if err != nil || a.unseal(sealed, ofHolder(c.ID, who), &token) != nil || door.RevokeURL == "" {
 		return
 	}
 	form := url.Values{"token": {cmp.Or(token.RefreshToken, token.AccessToken)}}
@@ -529,11 +535,7 @@ func (a *App) leave(ctx context.Context, c db.Connector, who *int64, sealed []by
 	if door.Style == oauth2.AuthStyleInHeader {
 		req.SetBasicAuth(url.QueryEscape(door.ClientID), url.QueryEscape(door.ClientSecret))
 	}
-	client := http.DefaultClient
-	if c.OwnerID != nil {
-		client = outsideClient
-	}
-	if res, err := direct(client).Do(req); err == nil {
+	if res, err := direct(siteClient(c.OwnerID)).Do(req); err == nil {
 		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
 		res.Body.Close()
 	}

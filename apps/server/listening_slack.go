@@ -144,26 +144,19 @@ func (s *slack) group(ctx context.Context, place string) (chatGroup, error) {
 
 func (s *slack) messages(ctx context.Context, place string, after, before time.Time) ([]chatMessage, error) {
 	channel := strings.TrimPrefix(place, slackPlaces)
-	var found []slackMessage
-	threads := []string{}
-	err := s.pages(ctx, "conversations.history", url.Values{"channel": {channel}, "oldest": {slackStamp(after.Add(-slackThreads))}, "latest": {slackStamp(before)}}, func(page slackPage) {
-		for _, m := range page.Messages {
-			found = append(found, m)
-			if m.LatestReply != "" && slackTime(m.LatestReply).After(after) {
-				threads = append(threads, m.TS)
-			}
-		}
-	})
+	found, err := s.written(ctx, "conversations.history", url.Values{"channel": {channel}, "oldest": {slackStamp(after.Add(-slackThreads))}, "latest": {slackStamp(before)}})
 	if err != nil {
 		return nil, err
 	}
-	for _, ts := range threads {
-		err := s.pages(ctx, "conversations.replies", url.Values{"channel": {channel}, "ts": {ts}, "oldest": {slackStamp(after)}, "latest": {slackStamp(before)}}, func(page slackPage) {
-			found = append(found, page.Messages...)
-		})
+	for _, m := range found {
+		if m.LatestReply == "" || !slackTime(m.LatestReply).After(after) {
+			continue
+		}
+		replies, err := s.written(ctx, "conversations.replies", url.Values{"channel": {channel}, "ts": {m.TS}, "oldest": {slackStamp(after)}, "latest": {slackStamp(before)}})
 		if err != nil {
 			return nil, err
 		}
+		found = append(found, replies...)
 	}
 	found = slices.DeleteFunc(found, func(m slackMessage) bool { return !slackTime(m.TS).After(after) || !slackTime(m.TS).Before(before) })
 	return s.clean(ctx, channel, found)
@@ -171,14 +164,16 @@ func (s *slack) messages(ctx context.Context, place string, after, before time.T
 
 func (s *slack) thread(ctx context.Context, place, thread string) ([]chatMessage, error) {
 	channel := strings.TrimPrefix(place, slackPlaces)
-	var found []slackMessage
-	err := s.pages(ctx, "conversations.replies", url.Values{"channel": {channel}, "ts": {thread}}, func(page slackPage) {
-		found = append(found, page.Messages...)
-	})
+	found, err := s.written(ctx, "conversations.replies", url.Values{"channel": {channel}, "ts": {thread}})
 	if err != nil {
 		return nil, err
 	}
 	return s.clean(ctx, channel, found)
+}
+
+func (s *slack) written(ctx context.Context, method string, with url.Values) (found []slackMessage, err error) {
+	err = s.pages(ctx, method, with, func(page slackPage) { found = append(found, page.Messages...) })
+	return found, err
 }
 
 // clean puts them in order, each once: Slack gives the first of a thread with every page of its answers.

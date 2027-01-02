@@ -8,9 +8,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"debug/elf"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"maps"
@@ -55,13 +55,10 @@ type upload struct {
 // readTool says what is in the files, so that the form only asks for the rest. It saves nothing.
 func (a *App) readTool(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	up, _, err := a.readUpload(w, r)
-	if err != nil {
-		return err
-	}
-	return reply(w, struct {
+	return answer(w, struct {
 		Definition
 		Seen string `json:"seen,omitempty"` // which file this was, if it came from an address
-	}{up.Definition, up.from.hash})
+	}{up.Definition, up.from.hash}, err)
 }
 
 func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -99,26 +96,24 @@ func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if err := checkRun(in.Access, in.Env, in.Hosts, up.Settings); err != nil {
 		return problem{http.StatusBadRequest, err.Error()}
 	}
-	var at, family string
+	var at string
 	if len(in.Hosts) > 0 {
 		at = in.Hosts[0]
 	}
-	if len(up.Environments) > 0 {
-		family = in.Title
-	}
-	places := append([]Environment{{Command: in.Command, Hosts: in.Hosts, Settings: up.Settings, Exchange: in.Entry.Exchange}}, up.Environments...)
-	secrets := make([]any, len(places))
-	for i, place := range places {
+	up.Command, up.Hosts = in.Command, in.Hosts
+	all := []newPlace{}
+	for _, place := range up.places() {
 		in.Entry.Exchange = place.Exchange
-		if secrets[i], err = a.secretOf(r.Context(), http.DefaultClient, name, in.Access, in.Key, at, in.Entry); err != nil {
+		secret, err := a.secretOf(r.Context(), http.DefaultClient, name, in.Access, in.Key, at, in.Entry)
+		if err != nil {
 			return err
 		}
+		all = append(all, newPlace{place, secret})
 	}
 	err = inTx(r.Context(), a.pool, func(q *db.Queries) error {
 		var first *int64
-		for i, place := range places {
-			id, err := a.addPlace(r.Context(), q, db.AddConnectorParams{GroupID: in.GroupID, Title: in.Title, Access: in.Access, Env: in.Env, About: in.About,
-				Family: family, PartOf: first}, place, secrets[i], up)
+		for _, one := range all {
+			id, err := a.addPlace(r.Context(), q, db.AddConnectorParams{GroupID: in.GroupID, Title: in.Title, Access: in.Access, Env: in.Env, About: in.About, PartOf: first}, one, up)
 			if err != nil {
 				return err
 			}
@@ -126,7 +121,7 @@ func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) erro
 				first = &id
 			}
 		}
-		if err := saveBuilds(r.Context(), q, *first, up); err != nil || up.from.Address == "" {
+		if err := saveBuilds(r.Context(), q, *first, in.Title, up); err != nil || up.from.Address == "" {
 			return err
 		}
 		return a.saveSource(r.Context(), q, *first, up.from)
@@ -137,24 +132,21 @@ func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if err != nil {
 		return err
 	}
-	if err := a.connectorsChanged(r.Context(), false, user); err != nil {
-		return err
-	}
-	return a.noted(w, r, user, "add program", in.Title)
+	return a.connectorsNoted(w, r, user, false, "add program", in.Title)
+}
+
+// places are all those where a program works. The first one has no name.
+func (up upload) places() []Environment {
+	return append([]Environment{{Command: up.Command, Hosts: up.Hosts, Settings: up.Settings, Exchange: up.OAuth.Exchange}}, up.Environments...)
 }
 
 // addPlace adds a program in one environment. about has what is the same in all of them.
-func (a *App) addPlace(ctx context.Context, q *db.Queries, about db.AddConnectorParams, place Environment, secret any, up upload) (int64, error) {
+func (a *App) addPlace(ctx context.Context, q *db.Queries, about db.AddConnectorParams, place newPlace, up upload) (int64, error) {
 	about.Title = strings.TrimSpace(about.Title + " " + place.Name)
 	about.Slug, about.Header, about.Kind, about.Hosts = slug(about.Title), "Authorization", "cli", place.Hosts
-	id, err := q.AddConnector(ctx, about)
+	id, err := a.insertConnector(ctx, q, newConnector{about, place.secret})
 	if err != nil {
 		return 0, err
-	}
-	if secret != nil {
-		if err := q.SetConnectorSecret(ctx, db.SetConnectorSecretParams{ID: id, Secret: a.seal(secret, ofCompany(id))}); err != nil {
-			return 0, err
-		}
 	}
 	return id, setTool(ctx, q, id, place.Command, up, encode(orEmpty(place.Settings)))
 }
@@ -175,7 +167,7 @@ func (a *App) changeTool(w http.ResponseWriter, r *http.Request, user db.User) e
 	if err != nil {
 		return err
 	}
-	if err := a.replaceTool(r.Context(), c, old, up, nil, in.Reconnect); err != nil {
+	if err := a.replaceTool(r.Context(), c, old, up, false, in.Reconnect); err != nil {
 		return err
 	}
 	return a.noted(w, r, user, "update program", c.Title)
@@ -192,10 +184,43 @@ func (a *App) tool(ctx context.Context, id int64) (c db.Connector, t db.Tool, er
 	return c, t, err
 }
 
+// placeChange is what a new version does to a program in one environment.
+//
+//sumtype:decl
+type placeChange interface {
+	breaks() bool // people have to connect again, or to something else
+}
+
+type (
+	// keepPlace has what the connector and the tool are from now on, as the next two do.
+	keepPlace struct{ db.ToolPartsRow }
+	// leaveElsewhere changes only the address to end a sign-in.
+	leaveElsewhere struct {
+		db.ToolPartsRow
+		door Door
+	}
+	// enterElsewhere changes how people sign in, so those who did have to do it again.
+	enterElsewhere struct {
+		db.ToolPartsRow
+		door Door
+	}
+	dropPlace struct{ id int64 }
+	newPlace  struct {
+		Environment
+		secret companySecret
+	}
+)
+
+func (keepPlace) breaks() bool      { return false }
+func (leaveElsewhere) breaks() bool { return false }
+func (enterElsewhere) breaks() bool { return true }
+func (dropPlace) breaks() bool      { return true }
+func (newPlace) breaks() bool       { return true }
+
 // replaceTool changes a program for another version of it, in all its environments or in none. One that came by itself, from an
 // address, may not take its key to more places than the administrator saw. One uploaded by hand may have other environments, or
 // exchange the sign-in elsewhere: the client is kept, and reconnect says that the administrator knows that people connect again.
-func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up upload, from *source, reconnect bool) error {
+func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up upload, byItself, reconnect bool) error {
 	if up.Command != old.Command {
 		return problem{http.StatusConflict, "This is another program: " + up.Command + ", not " + old.Command + "."}
 	}
@@ -203,122 +228,23 @@ func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up u
 	if err != nil {
 		return err
 	}
-	entry, mayMove := up.OAuth, false
-	if up.Defined && from == nil && whichSignsIn(c.Access) && up.SignIn == c.Access && up.Env == c.Env {
-		var door Door
-		if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
-			return err
-		}
-		entry.ClientID, entry.ClientSecret = door.ClientID, door.ClientSecret
-		mayMove = door.AuthURL == entry.AuthURL && door.TokenURL == entry.TokenURL && (entry.RevokeURL == "" || door.RevokeURL == entry.RevokeURL) // the client's secret goes nowhere else
+	plan, err := a.planTool(ctx, c, parts, up, byItself)
+	if err != nil {
+		return err
 	}
-	doorTo := func(place Environment) (any, error) {
-		entry.Exchange = place.Exchange
-		return a.secretOf(ctx, http.DefaultClient, c.Slug, c.Access, "", place.Hosts[0], entry)
-	}
-	places := append([]Environment{{Command: up.Command, Hosts: up.Hosts, Settings: up.Settings, Exchange: up.OAuth.Exchange}}, up.Environments...)
-	doors, fresh := map[int64]any{}, map[string]any{} // of those that change, and of those that are new
-	leaving := map[int64]Door{}                       // of those where only the address to end a sign-in changes
-	var kept, gone []db.ToolPartsRow
-	for _, part := range parts {
-		at := slices.IndexFunc(places, func(p Environment) bool { return p.Command == part.Tool.Command })
-		if up.Defined && at < 0 {
-			gone = append(gone, part)
-			continue
-		}
-		if up.Defined {
-			same, err := a.follow(&part, up, places[at], from != nil)
-			if err != nil {
-				return err
-			}
-			if !same && !mayMove {
-				if from != nil {
-					return problem{http.StatusConflict, "People connect to this version in another way. Upload it by hand, or remove the program and add it again."}
-				}
-				return problem{http.StatusConflict, "People connect to this version in another way. Remove the program and add it again."}
-			}
-			if !same {
-				if doors[part.Connector.ID], err = doorTo(places[at]); err != nil {
-					return err
-				}
-			} else if whichSignsIn(c.Access) && up.OAuth.RevokeURL != "" {
-				var door Door
-				if err := a.unseal(part.Connector.Secret, ofCompany(part.Connector.ID), &door); err != nil {
-					return err
-				}
-				if door.RevokeURL != up.OAuth.RevokeURL {
-					if !sameHost(up.OAuth.RevokeURL, door.TokenURL) { // the client's secret goes there too
-						return problem{http.StatusConflict, "This version ends sign-ins at another address. Remove the program and add it again."}
-					}
-					door.RevokeURL = up.OAuth.RevokeURL
-					leaving[part.Connector.ID] = door
-				}
-			}
-		}
-		kept = append(kept, part)
-	}
-	for _, place := range places {
-		if !up.Defined || slices.ContainsFunc(parts, func(p db.ToolPartsRow) bool { return p.Tool.Command == place.Command }) {
-			continue
-		}
-		if !mayMove {
-			return problem{http.StatusConflict, "This version has other environments. Upload it by hand, or remove the program and add it again."}
-		}
-		if fresh[place.Command], err = doorTo(place); err != nil {
-			return err
-		}
-	}
-	if len(gone) > 0 && !mayMove {
-		return problem{http.StatusConflict, "This version has other environments. Upload it by hand, or remove the program and add it again."}
-	}
-	if len(gone)+len(doors)+len(fresh) > 0 && !reconnect {
+	if !reconnect && slices.ContainsFunc(plan, placeChange.breaks) {
 		return problem{http.StatusPreconditionRequired, "This version works in other places, or asks for other permissions. People will have to connect again."}
 	}
 	err = inTx(ctx, a.pool, func(q *db.Queries) error {
-		for _, part := range gone {
-			if _, err := q.RemoveConnector(ctx, db.RemoveConnectorParams{ID: part.Connector.ID}); err != nil {
+		for _, one := range plan {
+			if err := a.changePlace(ctx, q, c, up, one); err != nil {
 				return err
 			}
 		}
-		for _, part := range kept {
-			id := part.Connector.ID
-			if err := q.SetConnectorHosts(ctx, db.SetConnectorHostsParams{ID: id, Hosts: append([]string{}, part.Connector.Hosts...)}); err != nil {
-				return err
-			}
-			if err := setTool(ctx, q, id, part.Tool.Command, up, part.Tool.Settings); err != nil {
-				return err
-			}
-			if door, ok := leaving[id]; ok {
-				if err := q.SetConnectorSecret(ctx, db.SetConnectorSecretParams{ID: id, Secret: a.seal(door, ofCompany(id))}); err != nil {
-					return err
-				}
-			}
-			if door := doors[id]; door != nil { // a key from the other place must not reach this one
-				if err := errors.Join(q.SetConnectorSecret(ctx, db.SetConnectorSecretParams{ID: id, Secret: a.seal(door, ofCompany(id))}), q.DisconnectAll(ctx, id)); err != nil {
-					return err
-				}
-			}
-		}
-		for _, place := range places {
-			if door := fresh[place.Command]; door != nil {
-				if _, err := a.addPlace(ctx, q, db.AddConnectorParams{GroupID: c.GroupID, Title: c.Title, Access: c.Access, Env: c.Env, About: c.About, PartOf: &c.ID}, place, door, up); err != nil {
-					return err
-				}
-			}
-		}
-		if up.Defined {
-			family := ""
-			if len(places) > 1 {
-				family = c.Title
-			}
-			if err := q.SetFamily(ctx, db.SetFamilyParams{ID: c.ID, Family: family}); err != nil {
-				return err
-			}
-		}
-		if err := saveBuilds(ctx, q, c.ID, up); err != nil || from == nil {
+		if err := saveBuilds(ctx, q, c.ID, c.Title, up); err != nil || !byItself {
 			return err
 		}
-		return a.saveSource(ctx, q, c.ID, *from)
+		return a.saveSource(ctx, q, c.ID, up.from)
 	})
 	if err != nil && strings.Contains(err.Error(), "23505") {
 		return problem{http.StatusConflict, "The name or command of an environment is already in use."}
@@ -329,53 +255,139 @@ func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up u
 	return a.connectorsChanged(ctx, false, db.User{})
 }
 
+// planTool says what a new version changes in each environment, and changes nothing yet. Those that go come first, so that
+// a new one can have their name.
+func (a *App) planTool(ctx context.Context, c db.Connector, parts []db.ToolPartsRow, up upload, byItself bool) (plan []placeChange, err error) {
+	if !up.Defined {
+		for _, part := range parts {
+			plan = append(plan, keepPlace{part})
+		}
+		return plan, nil
+	}
+	entry, mayMove := up.OAuth, false
+	if !byItself && whichSignsIn(c.Access) && up.SignIn == c.Access && up.Env == c.Env {
+		door, err := a.doorOf(c.ID, c.Secret)
+		if err != nil {
+			return nil, err
+		}
+		entry.ClientID, entry.ClientSecret = door.ClientID, door.ClientSecret
+		mayMove = door.AuthURL == entry.AuthURL && door.TokenURL == entry.TokenURL && (entry.RevokeURL == "" || door.RevokeURL == entry.RevokeURL) // the client's secret goes nowhere else
+	}
+	doorAt := func(place Environment) (Door, error) {
+		entry.Exchange = place.Exchange
+		return a.doorTo(ctx, http.DefaultClient, c.Slug, place.Hosts[0], entry)
+	}
+	stay, places := []placeChange{}, up.places()
+	for _, part := range parts {
+		at := slices.IndexFunc(places, func(p Environment) bool { return p.Command == part.Tool.Command })
+		if at < 0 {
+			plan = append(plan, dropPlace{part.Connector.ID})
+			continue
+		}
+		place := places[at]
+		places = slices.Delete(places, at, at+1)
+		door, same, err := a.follow(&part, up, place, byItself)
+		switch {
+		case err != nil:
+			return nil, err
+		case !same && byItself:
+			return nil, problem{http.StatusConflict, "People connect to this version in another way. Upload it by hand, or remove the program and add it again."}
+		case !same && !mayMove:
+			return nil, problem{http.StatusConflict, "People connect to this version in another way. Remove the program and add it again."}
+		case !same:
+			if door, err = doorAt(place); err != nil {
+				return nil, err
+			}
+			stay = append(stay, enterElsewhere{part, door})
+		case !whichSignsIn(c.Access) || up.OAuth.RevokeURL == "" || up.OAuth.RevokeURL == door.RevokeURL:
+			stay = append(stay, keepPlace{part})
+		case !sameHost(up.OAuth.RevokeURL, door.TokenURL): // the client's secret goes there too
+			return nil, problem{http.StatusConflict, "This version ends sign-ins at another address. Remove the program and add it again."}
+		default:
+			door.RevokeURL = up.OAuth.RevokeURL
+			stay = append(stay, leaveElsewhere{part, door})
+		}
+	}
+	if len(plan)+len(places) > 0 && !mayMove { // what is left of the places is new
+		return nil, problem{http.StatusConflict, "This version has other environments. Upload it by hand, or remove the program and add it again."}
+	}
+	plan = append(plan, stay...)
+	for _, place := range places {
+		door, err := doorAt(place)
+		if err != nil {
+			return nil, err
+		}
+		plan = append(plan, newPlace{place, door})
+	}
+	return plan, nil
+}
+
+func (a *App) changePlace(ctx context.Context, q *db.Queries, c db.Connector, up upload, change placeChange) error {
+	switch one := change.(type) {
+	case dropPlace:
+		_, err := q.RemoveConnector(ctx, db.RemoveConnectorParams{ID: one.id})
+		return err
+	case keepPlace:
+		return a.setPlace(ctx, q, one.ToolPartsRow, up, noSecret{})
+	case leaveElsewhere:
+		return a.setPlace(ctx, q, one.ToolPartsRow, up, one.door)
+	case enterElsewhere:
+		if err := a.setPlace(ctx, q, one.ToolPartsRow, up, one.door); err != nil {
+			return err
+		}
+		return q.DisconnectAll(ctx, one.Connector.ID) // a key from the other place must not reach this one
+	case newPlace:
+		_, err := a.addPlace(ctx, q, db.AddConnectorParams{GroupID: c.GroupID, Title: c.Title, Access: c.Access, Env: c.Env, About: c.About, PartOf: &c.ID}, one, up)
+		return err
+	}
+	return nil
+}
+
+func (a *App) setPlace(ctx context.Context, q *db.Queries, part db.ToolPartsRow, up upload, secret companySecret) error {
+	id := part.Connector.ID
+	if err := q.SetConnectorHosts(ctx, db.SetConnectorHostsParams{ID: id, Hosts: append([]string{}, part.Connector.Hosts...)}); err != nil {
+		return err
+	}
+	if err := setTool(ctx, q, id, part.Tool.Command, up, part.Tool.Settings); err != nil {
+		return err
+	}
+	return a.keepSecret(ctx, q, id, secret)
+}
+
 func sameHost(one, other string) bool {
 	a, err := url.Parse(one)
 	b, wrong := url.Parse(other)
 	return err == nil && wrong == nil && a.Scheme == b.Scheme && a.Host == b.Host
 }
 
-// follow changes what a program runs with in one environment for what the program.yaml of a new version says. same: people are
-// still connected to it.
-func (a *App) follow(part *db.ToolPartsRow, up upload, place Environment, byItself bool) (same bool, err error) {
-	c := &part.Connector
-	now := up.Definition
-	now.OAuth.Exchange = place.Exchange
-	if same, err = a.sameDoor(*c, now); err != nil {
-		return false, err
+// follow changes what a program runs with in one environment for what the program.yaml of a new version says. It may leave the
+// choice of sign-in to whoever filled in the form. same: what people connected with still works, through door if they sign in.
+func (a *App) follow(part *db.ToolPartsRow, up upload, place Environment, byItself bool) (door Door, same bool, err error) {
+	c, signsIn := &part.Connector, whichSignsIn(part.Connector.Access)
+	switch {
+	case up.SignIn != c.Access:
+		same = !whichSignsIn(up.SignIn) && !signsIn && up.SignIn != "open" && c.Access != "open"
+	case up.Env != c.Env || !signsIn:
+		same = up.Env == c.Env
+	default:
+		if door, err = a.doorOf(c.ID, c.Secret); err != nil {
+			return door, false, err
+		}
+		sorted := func(scopes []string) []string { return slices.Compact(slices.Sorted(slices.Values(scopes))) }
+		same = door.AuthURL == up.OAuth.AuthURL && door.TokenURL == up.OAuth.TokenURL && slices.Equal(sorted(door.Scopes), sorted(up.OAuth.Scopes)) && reflect.DeepEqual(door.Exchange, place.Exchange)
 	}
 	had := c.Hosts
 	if c.Access != "open" {
 		c.Hosts = place.Hosts
 	}
 	if byItself && slices.ContainsFunc(c.Hosts, func(one string) bool { return !slices.Contains(had, one) }) {
-		return false, problem{http.StatusConflict, "The new version sends its key to other addresses. If that is right, upload it by hand."}
+		return door, same, problem{http.StatusConflict, "The new version sends its key to other addresses. If that is right, upload it by hand."}
 	}
 	if err := checkRun(c.Access, c.Env, c.Hosts, place.Settings); err != nil {
-		return false, problem{http.StatusBadRequest, err.Error()}
+		return door, same, problem{http.StatusBadRequest, err.Error()}
 	}
 	part.Tool.Settings = encode(orEmpty(place.Settings))
-	return same, nil
-}
-
-// sameDoor: what people connected with still works if the program.yaml of a new version is followed. It may leave the choice
-// to whoever filled in the form.
-func (a *App) sameDoor(c db.Connector, now Definition) (bool, error) {
-	if now.SignIn != c.Access {
-		return !whichSignsIn(now.SignIn) && !whichSignsIn(c.Access) && now.SignIn != "open" && c.Access != "open", nil
-	}
-	if now.Env != c.Env {
-		return false, nil
-	}
-	if !whichSignsIn(c.Access) {
-		return true, nil
-	}
-	var door Door
-	if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
-		return false, err
-	}
-	sorted := func(scopes []string) []string { return slices.Compact(slices.Sorted(slices.Values(scopes))) }
-	return door.AuthURL == now.OAuth.AuthURL && door.TokenURL == now.OAuth.TokenURL && slices.Equal(sorted(door.Scopes), sorted(now.OAuth.Scopes)) && reflect.DeepEqual(door.Exchange, now.OAuth.Exchange), nil
+	return door, same, nil
 }
 
 func setTool(ctx context.Context, q *db.Queries, id int64, command string, up upload, settings []byte) error {
@@ -383,14 +395,21 @@ func setTool(ctx context.Context, q *db.Queries, id int64, command string, up up
 		Description: up.skill.Description, Body: up.skill.Body, Files: encode(orEmpty(up.skill.Files))})
 }
 
-// saveBuilds keeps the program itself, once for all its environments.
-func saveBuilds(ctx context.Context, q *db.Queries, id int64, up upload) error {
+// saveBuilds keeps the program itself, once for all its environments, and makes those a family.
+func saveBuilds(ctx context.Context, q *db.Queries, id int64, title string, up upload) error {
+	if up.Defined {
+		if len(up.Environments) == 0 {
+			title = ""
+		}
+		if err := q.SetFamily(ctx, db.SetFamilyParams{ID: id, Family: title}); err != nil {
+			return err
+		}
+	}
 	if err := q.ClearToolBuilds(ctx, id); err != nil {
 		return err
 	}
 	for arch, content := range up.builds {
-		sum := sha256.Sum256(content)
-		if err := q.AddToolBuild(ctx, db.AddToolBuildParams{ConnectorID: id, Arch: arch, Hash: hex.EncodeToString(sum[:]), Content: content}); err != nil {
+		if err := q.AddToolBuild(ctx, db.AddToolBuildParams{ConnectorID: id, Arch: arch, Hash: fmt.Sprintf("%x", sha256.Sum256(content)), Content: content}); err != nil {
 			return err
 		}
 	}
@@ -432,7 +451,7 @@ func (a *App) readUpload(w http.ResponseWriter, r *http.Request) (up upload, for
 	files, left := map[string][]byte{}, int64(2*maxTool)
 	for {
 		part, err := parts.NextPart()
-		if err == io.EOF {
+		if err == io.EOF { //nolint:errorlint // a wrapped one means that the files did not arrive whole
 			break
 		}
 		var raw []byte
@@ -598,8 +617,9 @@ func processor(content []byte) (arch string, is bool, err error) {
 			return "amd64", true, nil
 		case elf.EM_AARCH64:
 			return "arm64", true, nil
+		default:
+			return "", false, errors.New("is for a processor that servers do not use.")
 		}
-		return "", false, errors.New("is for a processor that servers do not use.")
 	case strings.HasPrefix(start, "MZ"):
 		return "", false, errors.New("is for Windows. Assistants use Linux.")
 	case start == "\xcf\xfa\xed\xfe", start == "\xca\xfe\xba\xbe":

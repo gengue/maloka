@@ -78,6 +78,11 @@ func cliEnv(list []db.ConnectorsForRow) []string {
 
 const gitLabToken, gitHubToken, gitHub = "GITLAB_TOKEN", "GH_TOKEN", "https://github.com"
 
+// isGitLab says whether a connector is glab's.
+func isGitLab(c db.ConnectorsForRow) bool {
+	return c.Kind == "cli" && c.Command == "" && c.Env == gitLabToken
+}
+
 // isGitHub says whether a connector is gh's. Git has another address there than programs.
 func isGitHub(c db.ConnectorsForRow) bool {
 	return c.Kind == "cli" && c.Command == "" && c.Env == gitHubToken && isAt(c.Url, "api.github.com:443")
@@ -106,7 +111,7 @@ func gitEnv(list []db.ConnectorsForRow) (out []string) {
 			continue
 		}
 		at, err := url.Parse(c.Url)
-		if err != nil || c.Kind != "cli" || !c.Ready || c.Command != "" || c.Env != gitLabToken {
+		if err != nil || !c.Ready || !isGitLab(c) {
 			continue
 		}
 		under := strings.Trim(at.Path, "/")

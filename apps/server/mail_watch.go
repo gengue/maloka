@@ -371,22 +371,16 @@ func (a *App) saveMailHook(w http.ResponseWriter, r *http.Request, account db.Us
 	if slices.ContainsFunc(filter.senders(), func(one string) bool { return !oneSender.MatchString(one) }) {
 		return problem{http.StatusBadRequest, "From takes addresses or domains, like ana@example.com or example.com."}
 	}
-	id, author := pathID(r), person(r, account).ID
+	author := person(r, account).ID
 	if r.Method == http.MethodPost {
-		var err error
-		if id, err = a.q.AddMailHook(r.Context(), db.AddMailHookParams{AccountID: account.ID, AuthorID: author, Title: in.Title, Text: in.Text, Mail: encode(filter)}); err != nil {
-			return err
-		}
-		return reply(w, map[string]int64{"id": id})
+		id, err := a.q.AddMailHook(r.Context(), db.AddMailHookParams{AccountID: account.ID, AuthorID: author, Title: in.Title, Text: in.Text, Mail: encode(filter)})
+		return answer(w, map[string]int64{"id": id}, err)
 	}
-	changed, err := a.q.ChangeMailHook(r.Context(), db.ChangeMailHookParams{ID: id, AccountID: account.ID, AuthorID: author, Title: in.Title, Text: in.Text, Mail: encode(filter)})
-	if err != nil {
-		return err
+	changed, err := a.q.ChangeMailHook(r.Context(), db.ChangeMailHookParams{ID: pathID(r), AccountID: account.ID, AuthorID: author, Title: in.Title, Text: in.Text, Mail: encode(filter)})
+	if err == nil && changed == 0 {
+		err = problem{http.StatusNotFound, "Not found."}
 	}
-	if changed == 0 {
-		return problem{http.StatusNotFound, "Not found."}
-	}
-	return done(w, nil)
+	return done(w, err)
 }
 
 // turnMailHook changes nothing else: what the page shows of it may be old.

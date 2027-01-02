@@ -47,10 +47,7 @@ func (a *App) addKey(w http.ResponseWriter, r *http.Request, user db.User, in st
 	if err := a.q.AddKey(r.Context(), db.AddKeyParams{AccountID: user.ID, AuthorID: author.ID, Name: in.Name, TokenHash: hash(key)}); err != nil {
 		return err
 	}
-	if err := a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &author.ID, Action: "create API key", Target: in.Name}); err != nil {
-		return err
-	}
-	return reply(w, map[string]string{"key": key})
+	return answer(w, map[string]string{"key": key}, a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &author.ID, Action: "create API key", Target: in.Name}))
 }
 
 func (a *App) removeKey(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -164,7 +161,8 @@ func (a *App) startForAPI(ctx context.Context, account int64) (address, token st
 	return address, token, err
 }
 
-func (a *App) readChat(w http.ResponseWriter, r *http.Request, account db.User) error {
+// inChat does something in the chat of the address, with the assistant on.
+func (a *App) inChat(r *http.Request, account db.User, do func(ctx context.Context, address, token, id string) error) error {
 	id := r.PathValue("id")
 	if !chatIDs.MatchString(id) {
 		return problem{http.StatusNotFound, "Not found."}
@@ -176,30 +174,29 @@ func (a *App) readChat(w http.ResponseWriter, r *http.Request, account db.User) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	done, answer, err := t3.Last(ctx, address, token, id)
-	return a.showChat(w, r, account, id, done, answer, err)
+	return do(ctx, address, token, id)
+}
+
+func (a *App) readChat(w http.ResponseWriter, r *http.Request, account db.User) error {
+	return a.inChat(r, account, func(ctx context.Context, address, token, id string) error {
+		done, answer, err := t3.Last(ctx, address, token, id)
+		return a.showChat(w, r, account, id, done, answer, err)
+	})
 }
 
 // stopChat ends what the assistant is doing in a chat.
 func (a *App) stopChat(w http.ResponseWriter, r *http.Request, account db.User) error {
-	id := r.PathValue("id")
-	if !chatIDs.MatchString(id) {
-		return problem{http.StatusNotFound, "Not found."}
-	}
-	defer a.envs.Use(account.ID)()
-	address, token, err := a.startForAPI(r.Context(), account.ID)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	if err := t3.Stop(ctx, address, token, id); errors.Is(err, t3.ErrChatGone) {
-		return problem{http.StatusNotFound, "Not found."}
-	} else if err != nil {
-		log.Println("api:", err)
-		return problem{http.StatusBadGateway, "The assistant did not answer. Try again."}
-	}
-	return done(w, nil)
+	return a.inChat(r, account, func(ctx context.Context, address, token, id string) error {
+		err := t3.Stop(ctx, address, token, id)
+		if errors.Is(err, t3.ErrChatGone) {
+			return problem{http.StatusNotFound, "Not found."}
+		}
+		if err != nil {
+			log.Println("api:", err)
+			return problem{http.StatusBadGateway, "The assistant did not answer. Try again."}
+		}
+		return done(w, nil)
+	})
 }
 
 // listBots are those that a message can go to.

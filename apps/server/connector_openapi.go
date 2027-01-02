@@ -99,12 +99,9 @@ func readDescription(raw []byte) (out []call, err error) {
 			about := strings.TrimSpace(word("operationId") + ". " + cmp.Or(word("summary"), word("description")))
 			shared, _ := one["parameters"].([]any)
 			own, _ := op["parameters"].([]any)
-			c := call{Method: strings.ToUpper(method), Path: path, About: about[:min(len(about), 300)]}
+			c := call{Method: strings.ToUpper(method), Path: path, About: about[:min(len(about), 300)], Body: follow(all, op["requestBody"], 6)}
 			if inputs := append(slices.Clone(shared), own...); len(inputs) > 0 {
 				c.Inputs = follow(all, inputs, 4)
-			}
-			if body := follow(all, op["requestBody"], 6); body != nil {
-				c.Body = body
 			}
 			out = append(out, c)
 		}
