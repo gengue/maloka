@@ -1,4 +1,4 @@
-// The tests' own client for T3 Code's internal protocol. Checked against 0.1.19-nightly.20261231.7071.
+// The tests' own client for T3 Code's internal protocol. Checked against 0.1.19-nightly.20270102.7185.
 
 const PROJECT = "work";
 const FOLDER = "/home/node/work";

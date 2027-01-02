@@ -122,6 +122,14 @@ export function HeaderFace({
   );
 }
 
+/** Who asks something over the box of another chat. */
+export function AskerFace({ chat, title }: { chat: string; title: string }) {
+  const face = useFace(chat, title);
+  return (
+    <Avatar icon={face.title ? face.icon : ASSISTANT} name={face.name} className="size-6" waits />
+  );
+}
+
 /** Under what one wrote: who answers. */
 export function Speaker({ chat }: { chat: string | undefined }) {
   const face = useFace(chat ?? "", "");

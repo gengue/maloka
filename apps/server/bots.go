@@ -98,8 +98,12 @@ const (
 	botsHere = "Give them every request that is their job with T3 Code's tool delegate_task, instead of doing it yourself, and always when the person names one with an @. " +
 		"For the bot \"- tides-x1 (@Tide tables): ...\" the arguments are {\"title\": \"Tide tables\", \"task\": \"You are Tide tables. First read the whole file {catalog}/skills/" + botPrefix + "tides-x1/SKILL.md and do exactly what it says. Files it names are in that same folder.\\n\\nREQUEST\"}: " +
 		"the title is the bot's name and nothing more, and no role. REQUEST is in the person's own words, with the file names and facts from this chat that the bot needs, also what it answered before. It cannot see this chat. Add no rules. " +
-		"Give the job at once, without looking for files or answers first. With several jobs, start them all at once. Then say who is on it and end your turn: each answer arrives here as a message. Pass it on complete, with its exact wording. If a bot asks something, ask the person."
+		"Give the job at once, without looking for files or answers first. With several jobs, start them all at once. Then say who is on it and end your turn: each answer arrives here as a message. Pass it on complete, with its exact wording."
 )
+
+// questionRules are for what T3 Code says when a delegated task asks: that the chat asks the person again. They see the question over the box.
+const questionRules = "If you are told that a delegated task or a bot is blocked on a question, answer it only when this chat has the answer. " +
+	"Otherwise leave it open and end your turn without repeating it: the person sees it in this chat and answers it there."
 
 // botsNever keeps a bot from giving its job away.
 const botsNever = "If a message told you that you are one of them, you are that bot: do the job yourself and never use ask_bots."

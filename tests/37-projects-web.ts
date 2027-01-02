@@ -129,6 +129,26 @@ await shot(page, "project");
 await button("Chats: 2").click();
 check("only when asked for", await gone(list));
 
+// What a bot asks is answered over the box of the chat that gave it the job, without opening another.
+const keeper = (await who.api("catalog")).body.items.find((i) => i.title === "Keeper").slug;
+const question = (pier: string) => `CALL question ${JSON.stringify({ questions: [{ question: `Which pier, ${pier}?`, header: "Pier", options: [{ label: "North", description: "" }, { label: "South", description: "" }] }] })}`;
+const card = page.getByRole("region", { name: "Keeper needs you" });
+const mine = t3For(who.cookie); await mine.online;
+void mine.client.send(project, `CALL execute ${JSON.stringify({ code: `return await tools.bots.ask_bots(${JSON.stringify({ jobs: [{ bot: keeper, request: question(stamp) }] })})` })}`, "deepseek/deepseek-v4.1-flash");
+check("while it works, the sidebar says who", await shown(row.getByText("Working · Keeper")) || await shown(row.getByText("Question · Keeper")));
+check("what a bot asks is over the box of the main chat", await card.getByText(`Which pier, ${stamp}?`).waitFor({ timeout: 60_000 }).then(() => true, () => false));
+check("and the sidebar says it in a line", await shown(row.getByText("Question · Keeper")));
+await shot(page, "question");
+await card.getByRole("button", { name: /North/ }).click();
+check("answered there, the bot goes on and its card leaves", await gone(card) && await shown(page.getByText(/North/).last()) && page.url().endsWith(project));
+check("and the line too, once there is nothing to say", await gone(row.getByText(/Keeper/)));
+await mine.client.send(project, question("own"), "deepseek/deepseek-v4.1-flash");
+check("what the chat itself asks is there once", await shown(page.getByText("Which pier, own?").first()) && (await page.getByRole("region", { name: /needs you$/ }).count()) === 0 && await shown(row.getByText("Question", { exact: true })));
+await shot(page, "question-own");
+await page.getByRole("main").getByRole("button", { name: /South/ }).first().click();
+check("and is answered as ever", await gone(row.getByText("Question", { exact: true })));
+mine.client.close();
+
 // T3 Code only sends the last 25 that are done by itself.
 const command = async (body: object) => { const said = await call(who, "orchestration.dispatchCommand", { commandId: crypto.randomUUID(), ...body }); if (said.exit?._tag !== "Success") throw new Error(JSON.stringify(said).slice(0, 400)); };
 for (let n = 0; n < 30; n++) {
@@ -138,10 +158,10 @@ for (let n = 0; n < 30; n++) {
 }
 const other = await pageFor(browser, who); // a browser that does not know them yet
 await other.goto(page.url());
-await button("Chats: 32", other).click();
+await button("Chats: 33", other).click();
 const all = other.getByRole("list", { name: "Chats" });
 await all.getByRole("button", { name: / more$/ }).click();
-check("the older ones are there when asked for", await until(async () => (await all.getByRole("link").count()) === 32, 20), await all.getByRole("link").count());
+check("the older ones are there when asked for", await until(async () => (await all.getByRole("link").count()) === 33, 20), await all.getByRole("link").count());
 await other.close();
 
 // What it is.

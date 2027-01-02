@@ -51,7 +51,7 @@ const shot = async (name: string, who: Person, path: string, ready: (page: Page)
 const says = (text: string) => (page: Page) => page.getByText(text).last().waitFor();
 await shot("assistant", bruno, "/", async (page) => { await page.getByRole("button", { name: "Assistant" }).first().click(); await says("I will tell you when they finish")(page); });
 await shot("chat", bruno, "/", async (page) => { await page.getByRole("link", { name: /bookings this autumn/ }).first().click(); await says("carried the season")(page); await page.locator("iframe").waitFor(); });
-await shot("project", bruno, "/", async (page) => { await page.getByRole("button", { name: /^Evening tours/ }).first().click(); await says("I would start with the price")(page); await page.getByRole("list", { name: "Chats" }).getByText("Translate the page").waitFor(); });
+await shot("project", bruno, "/", async (page) => { await page.getByRole("button", { name: /^Evening tours/ }).first().click(); await says("I would start with the price")(page); await page.getByRole("list", { name: "Chats" }).getByText("Translate the page").waitFor(); await page.getByRole("region", { name: "Travel planner needs you" }).waitFor(); });
 await shot("library", bruno, "/library#pages", says("Before the boat leaves"));
 await shot("marketplace", bruno, "/skills", says("Invoice check"));
 await shot("usage", ana, "/admin#usage", says("Monthly limits"));
@@ -183,7 +183,7 @@ async function projects(mine: ReturnType<typeof t3For>) {
     const said = await mine.fetch("/api/projects/mutate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "project.update", commandId: crypto.randomUUID(), projectId: body.id, projectIcon: { kind: "lucide", name: icon, color } }) });
     if (!said.ok) throw new Error(`No icon: ${await said.text()}`);
     if (!goal) continue;
-    for (const text of ["$bot-translator Translate the page of the evening tours", "$bot-travel-planner Choose between the two ferry offers"]) {
+    for (const text of ["$bot-translator Translate the page of the evening tours"]) {
       const threadId = crypto.randomUUID(), title = text.replace(/^\S+ /, "");
       const made = await call(bruno, "orchestration.dispatchCommand", { type: "thread.create", commandId: crypto.randomUUID(), threadId, projectId: body.id, title, titleRenamed: true, createdBy: "user", creationSource: "web", modelSelection: model, runtimeMode: "full-access", interactionMode: "default", branch: null, worktreePath: null });
       if (made.exit?._tag !== "Success") throw new Error(JSON.stringify(made));

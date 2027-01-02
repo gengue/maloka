@@ -106,24 +106,23 @@ index fad0979a..63327f0a 100644
        threadTitle: thread?.title ?? null,
        ...(getClientSettings().screenReaderWindowTitle && {
 diff --git a/apps/web/src/bootstrap.ts b/apps/web/src/bootstrap.ts
-index bb68a57a..8ceab232 100644
+index c682e936..d4fd2ae9 100644
 --- a/apps/web/src/bootstrap.ts
 +++ b/apps/web/src/bootstrap.ts
 @@ -1,3 +1,4 @@
 +import { start } from "./company/shared/me";
+ import { isGuestPage } from "./guestPage";
  import { showBootError } from "./lib/bootError";
- import { chunkLoadState, handleChunkLoadErrors } from "./lib/chunkReloadGuard";
- 
-@@ -11,7 +12,8 @@ for (const name of ["dispose", "asyncDispose"] as const) {
+ import {
+@@ -17,7 +18,7 @@ for (const name of ["dispose", "asyncDispose"] as const) {
  }
  
  // Shared dev chunks need the React refresh preamble first. Catch failures before React mounts.
--export const boot = import("./main")
-+export const boot = start()
-+  .then(() => import("./main"))
+-const main = trackRequiredChunkLoad(() => import("./main"));
++const main = start().then(() => trackRequiredChunkLoad(() => import("./main")));
+ export const boot = main
    .then(({ startup }) => startup)
    .catch((error: unknown) => {
-     if (!chunkLoadState.reloadScheduled) showBootError(error);
 diff --git a/apps/web/src/branding.ts b/apps/web/src/branding.ts
 index cc5fbedf..9cfa0509 100644
 --- a/apps/web/src/branding.ts
@@ -173,10 +172,10 @@ index a27a0ea4..99a3be09 100644
      case "preview":
        return surface.resourceId === null || typeof surface.resourceId === "string";
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index b601cf3f..13c4dfc0 100644
+index bc7740ed..d6ed7d71 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
-@@ -46,6 +46,12 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+@@ -47,6 +47,12 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
  import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
  import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
  import ThreadSidebar from "./Sidebar";
@@ -189,7 +188,7 @@ index b601cf3f..13c4dfc0 100644
  import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
  import { isAppModalPage } from "./sidebar/mainAppLocation";
  import type { SidebarRouteReveal } from "./sidebar/routeReveal";
-@@ -484,7 +490,11 @@ export function AppSidebarLayout({
+@@ -493,7 +499,11 @@ export function AppSidebarLayout({
    } as CSSProperties;
    const threadsLabel = gt`Threads`;
    const sidebarArea = workspaceAreaProps("sidebar", 0, threadsLabel);
@@ -202,7 +201,7 @@ index b601cf3f..13c4dfc0 100644
  
    return (
      <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
-@@ -524,6 +534,10 @@ export function AppSidebarLayout({
+@@ -533,6 +543,10 @@ export function AppSidebarLayout({
          ) : null}
          {children}
          <BackgroundThreadAnnouncer />
@@ -214,7 +213,7 @@ index b601cf3f..13c4dfc0 100644
          <SidebarControl showSidebar={showSidebar} />
          {isElectron ? <HistorySwipeNavigation /> : null}
 diff --git a/apps/web/src/components/ChatMarkdown.tsx b/apps/web/src/components/ChatMarkdown.tsx
-index 23104ef9..222043f7 100644
+index 47d8b56a..72234bd1 100644
 --- a/apps/web/src/components/ChatMarkdown.tsx
 +++ b/apps/web/src/components/ChatMarkdown.tsx
 @@ -1,3 +1,4 @@
@@ -222,8 +221,8 @@ index 23104ef9..222043f7 100644
  import { appLinkIcon } from "@t3tools/client-runtime/app-links";
  import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
  import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
-@@ -1678,6 +1679,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
-         <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
+@@ -1721,6 +1722,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
+         />
        );
      }
 +    const shared = sharedId(href);
@@ -232,7 +231,7 @@ index 23104ef9..222043f7 100644
      if (threadLink) {
        const written = hastPlainTextDeep(node);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 6c00c9a3..afefb863 100644
+index 9bfe206b..573664e4 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -1,3 +1,14 @@
@@ -250,7 +249,7 @@ index 6c00c9a3..afefb863 100644
  import {
    composerRequiresModifier,
    composerShortcutEmpty,
-@@ -1098,6 +1109,12 @@ export default function ChatView(props: ChatViewProps) {
+@@ -1127,6 +1138,12 @@ export default function ChatView(props: ChatViewProps) {
        })
      : null;
    const draftFallback = draftModelResolution?.fallback ? draftModelResolution : null;
@@ -263,7 +262,7 @@ index 6c00c9a3..afefb863 100644
    const localDraftThread = draftThread
      ? buildLocalDraftThread(
          threadId,
-@@ -2370,7 +2387,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2435,7 +2452,7 @@ export default function ChatView(props: ChatViewProps) {
        ? activePreviewMiniPlayer
        : null;
    const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
@@ -272,7 +271,7 @@ index 6c00c9a3..afefb863 100644
    const threadPanelInlineOpen = useRightPanelStore((state) =>
      selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
    );
-@@ -2755,6 +2772,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2824,6 +2841,7 @@ export default function ChatView(props: ChatViewProps) {
      tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
    });
    const showComposerContextStrip =
@@ -280,7 +279,7 @@ index 6c00c9a3..afefb863 100644
      !embedded &&
      shouldShowComposerContextStrip({
        isDraftHeroState,
-@@ -2928,6 +2946,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2997,6 +3015,7 @@ export default function ChatView(props: ChatViewProps) {
      toggleRightPanelMaximizedStable,
      toggleRightPanelStable,
      toggleThreadPanelStable,
@@ -288,7 +287,7 @@ index 6c00c9a3..afefb863 100644
      shortcuts: rightPanelShortcuts,
    } = useRightPanelActions({
      activeThreadRef,
-@@ -3247,6 +3266,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3370,6 +3389,7 @@ export default function ChatView(props: ChatViewProps) {
        multipleModelSelections === null &&
        !composerModelSelectionExplicit &&
        draftFallback?.fallback &&
@@ -296,7 +295,7 @@ index 6c00c9a3..afefb863 100644
        (!composerSelectedModelSelection ||
          (composerSelectedModelSelection.instanceId === fallbackSelection?.instanceId &&
            composerSelectedModelSelection.model === fallbackSelection?.model))
-@@ -4162,6 +4182,14 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4310,6 +4330,14 @@ export default function ChatView(props: ChatViewProps) {
        }}
      />
    ) : null;
@@ -311,7 +310,7 @@ index 6c00c9a3..afefb863 100644
    const panelToggleControlProps = {
      terminalAvailable: activeProject !== null,
      terminalOpen: terminalUiState.terminalOpen,
-@@ -4184,7 +4212,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4332,7 +4360,8 @@ export default function ChatView(props: ChatViewProps) {
    const panelToggleControls = (
      <PanelLayoutControls
        {...panelToggleControlProps}
@@ -321,7 +320,7 @@ index 6c00c9a3..afefb863 100644
      />
    );
    const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
-@@ -4240,6 +4269,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4388,6 +4417,7 @@ export default function ChatView(props: ChatViewProps) {
          inert={rightPanelMaximized}
          onMouseUp={preventMiddleClickPasteOutsideEditable}
        >
@@ -329,7 +328,7 @@ index 6c00c9a3..afefb863 100644
          {embedded ? null : (
            <header
              ref={threadPanelPopoverAnchorRef}
-@@ -4264,12 +4294,32 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4412,12 +4442,32 @@ export default function ChatView(props: ChatViewProps) {
                />
              ) : null}
              {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
@@ -364,10 +363,19 @@ index 6c00c9a3..afefb863 100644
                activeThreadLinkOrigin={
                  activeThreadShell?.linkOrigin == null
                    ? null
-@@ -4528,8 +4578,15 @@ export default function ChatView(props: ChatViewProps) {
-                       threadRef={activeThreadRef}
-                       onOpenThread={onOpenRelatedThreadStable}
-                     />
+@@ -4678,7 +4728,7 @@ export default function ChatView(props: ChatViewProps) {
+                         "in-data-[mobile-composer-route-transition=true]:[view-transition-name:t3-mobile-composer]",
+                     )}
+                   >
+-                    {activeCaptain !== null && activeThreadRef !== null ? (
++                    {activeThreadRef !== null ? (
+                       <CaptainRequests
+                         threadRef={activeThreadRef}
+                         onOpenThread={openCaptainThreadStable}
+@@ -4691,8 +4741,15 @@ export default function ChatView(props: ChatViewProps) {
+                         onOpenThread={onOpenRelatedThreadStable}
+                       />
+                     )}
 -                    <div className="relative">
 -                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
 +                    {isSimple() && isServerThread ? <Jobs chat={activeThreadRef} /> : null}
@@ -382,7 +390,7 @@ index 6c00c9a3..afefb863 100644
                          <ComposerSurface.Host
                            inert={queuedRunEdit.isSaving}
                            aria-busy={queuedRunEdit.isSaving}
-@@ -4748,6 +4805,20 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4939,6 +4996,20 @@ export default function ChatView(props: ChatViewProps) {
                              data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                              className="relative z-0"
                            >
@@ -403,33 +411,33 @@ index 6c00c9a3..afefb863 100644
                              {showComposerContextStrip && (
                                <div className="pointer-events-auto">
                                  <BranchToolbar
-@@ -4846,7 +4917,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -5037,7 +5108,7 @@ export default function ChatView(props: ChatViewProps) {
                />
              ) : null}
  
 -            {embedded ? null : (
 +            {embedded || (isSimple() && !isServerThread) ? null : (
                <>
-                 <BranchRestoreConfirmHost
-                   threadKey={activeThreadKey}
-@@ -4926,6 +4997,16 @@ export default function ChatView(props: ChatViewProps) {
-                     contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
-                   }}
-                   taskList={detailsTaskList}
-+                  openBeside={{
-+                    browser:
-+                      canOperatePreview && browserAvailable
-+                        ? () => {
-+                            if (!previewPanelOpen) togglePreviewPanelStable();
-+                          }
-+                        : undefined,
-+                    screen: openScreen,
-+                    files: activeProject === null ? undefined : addFilesSurfaceStable,
-+                  }}
-                 />
+                 {activeCaptain !== null && activeThreadRef !== null ? (
+                   <ThreadDetailsCard
+@@ -5130,6 +5201,16 @@ export default function ChatView(props: ChatViewProps) {
+                       contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
+                     }}
+                     taskList={detailsTaskList}
++                    openBeside={{
++                      browser:
++                        canOperatePreview && browserAvailable
++                          ? () => {
++                              if (!previewPanelOpen) togglePreviewPanelStable();
++                            }
++                          : undefined,
++                      screen: openScreen,
++                      files: activeProject === null ? undefined : addFilesSurfaceStable,
++                    }}
+                   />
+                 )}
  
-                 <PullRequestThreadDialogHost
-@@ -5026,6 +5107,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -5231,6 +5312,7 @@ export default function ChatView(props: ChatViewProps) {
            onAddPullRequests={addPullRequestsSurfaceStable}
            onAddDevice={addDeviceSurfaceStable}
            onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
@@ -438,7 +446,7 @@ index 6c00c9a3..afefb863 100644
            browserAvailable={canOperatePreview && browserAvailable}
            terminalAvailable={activeProject !== null && canOperateTerminal}
 diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
-index 0762eb43..bc117472 100644
+index 2a1b423a..dd0211bc 100644
 --- a/apps/web/src/components/CommandPalette.logic.ts
 +++ b/apps/web/src/components/CommandPalette.logic.ts
 @@ -1,3 +1,4 @@
@@ -446,7 +454,7 @@ index 0762eb43..bc117472 100644
  import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
  import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
  import {
-@@ -906,7 +907,7 @@ export function buildRootGroups(
+@@ -911,7 +912,7 @@ export function buildRootGroups(
    if (input.recentThreadItems.length > 0) {
      groups.push({
        value: "recent-threads",
@@ -455,7 +463,7 @@ index 0762eb43..bc117472 100644
        items: input.recentThreadItems,
      });
    }
-@@ -919,7 +920,9 @@ export function getCommandPaletteInputPlaceholder(
+@@ -924,7 +925,9 @@ export function getCommandPaletteInputPlaceholder(
  ): string {
    switch (mode) {
      case "root":
@@ -467,7 +475,7 @@ index 0762eb43..bc117472 100644
        return resolve(msg("Enter project path (e.g. ~/projects/my-app)"));
      case "submenu":
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 4c153757..04658d11 100644
+index 6a2b2915..16b32b82 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
 @@ -1,3 +1,6 @@
@@ -477,7 +485,7 @@ index 4c153757..04658d11 100644
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { msg, T, useGT, useMessages, Var } from "gt-react";
  import { type MessageResolver } from "../i18n/messages";
-@@ -1559,7 +1562,9 @@ function OpenCommandPaletteDialog(props: {
+@@ -1581,7 +1584,9 @@ function OpenCommandPaletteDialog(props: {
          kind: "action",
          value: "action:new-thread",
          searchTerms: ["new thread", "chat", "create", "draft"],
@@ -488,16 +496,16 @@ index 4c153757..04658d11 100644
            <T>
              New thread in{" "}
              <span className="font-semibold">
-@@ -1567,7 +1572,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -1589,7 +1594,7 @@ function OpenCommandPaletteDialog(props: {
              </span>
            </T>
          ),
 -        searchTitle: gt`New thread in ${{ project: activeProjectTitle }}`,
 +        searchTitle: isSimple() ? "New chat" : gt`New thread in ${{ project: activeProjectTitle }}`,
-         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
-         shortcutCommand: "chat.newLocal",
-         run: async () => {
-@@ -2170,7 +2175,14 @@ function OpenCommandPaletteDialog(props: {
+         titleTrailingContent: (preferredEntry?.targetProject ?? currentProject)?.offline ? (
+           <ProjectOfflineLabel />
+         ) : null,
+@@ -2224,7 +2229,14 @@ function OpenCommandPaletteDialog(props: {
      });
    }
  
@@ -513,7 +521,7 @@ index 4c153757..04658d11 100644
    const sourceSelectionViewValue =
      addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
    const activeGroups =
-@@ -2213,11 +2225,14 @@ function OpenCommandPaletteDialog(props: {
+@@ -2267,11 +2279,14 @@ function OpenCommandPaletteDialog(props: {
          ? {
              allOptions: {
                rootGroups,
@@ -531,7 +539,7 @@ index 4c153757..04658d11 100644
        threadSearchItems:
          isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
 diff --git a/apps/web/src/components/CommandPaletteSettingsItems.tsx b/apps/web/src/components/CommandPaletteSettingsItems.tsx
-index 6d2da7a6..b5424f84 100644
+index 941b888a..603263a2 100644
 --- a/apps/web/src/components/CommandPaletteSettingsItems.tsx
 +++ b/apps/web/src/components/CommandPaletteSettingsItems.tsx
 @@ -1,4 +1,5 @@
@@ -540,7 +548,7 @@ index 6d2da7a6..b5424f84 100644
  import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
  import { useAtomValue } from "@effect/atom-react";
  import { mSource, useMessages } from "gt-react";
-@@ -43,8 +44,8 @@ export function useCommandPaletteSettingsItems(
+@@ -44,8 +45,8 @@ export function useCommandPaletteSettingsItems(
        SETTINGS_SECTION_LABELS[item.to],
        SETTINGS_NAV_LABELS[item.to],
        ...(item.searchTerms ?? []),
@@ -552,7 +560,7 @@ index 6d2da7a6..b5424f84 100644
      description: messages(SETTINGS_SECTION_LABELS[item.to]),
      ...(item.secondary ? { secondary: true } : {}),
 diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
-index 4123b5d6..451b7b74 100644
+index b8b30a21..4f7f963e 100644
 --- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 +++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 @@ -8,6 +8,7 @@ import {
@@ -561,9 +569,9 @@ index 4123b5d6..451b7b74 100644
  import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 +import { nameFor } from "../company/chat/main-chat";
  import {
+   commands,
    Extension,
-   findChildren,
-@@ -555,7 +556,7 @@ function composerSkillMeta(
+@@ -558,7 +559,7 @@ function composerSkillMeta(
    if (!skill) return null;
    const shortDescription = skill.shortDescription?.trim();
    return {
@@ -572,7 +580,7 @@ index 4123b5d6..451b7b74 100644
      description: shortDescription || skill.description?.trim() || null,
    };
  }
-@@ -570,7 +571,7 @@ function ComposerSkillNodeView({ node }: NodeViewProps) {
+@@ -573,7 +574,7 @@ function ComposerSkillNodeView({ node }: NodeViewProps) {
    );
    // The node outlives a provider switch, so its stored label can be another provider's.
    const skillLabel = skill
@@ -582,7 +590,7 @@ index 4123b5d6..451b7b74 100644
    return (
      <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
 diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
-index 73e97249..224420b7 100644
+index c2012d22..0d034b93 100644
 --- a/apps/web/src/components/RightPanelTabs.tsx
 +++ b/apps/web/src/components/RightPanelTabs.tsx
 @@ -1,3 +1,6 @@
@@ -608,7 +616,7 @@ index 73e97249..224420b7 100644
    /** Absent where side chats are not offered. */
    onAddSideChat?: (() => void) | undefined;
    browserAvailable: boolean;
-@@ -370,6 +375,7 @@ function RightPanelEmptyState(props: {
+@@ -373,6 +378,7 @@ function RightPanelEmptyState(props: {
    onAddDevice: () => void;
    /** Absent where subagents are not offered. */
    onAddSubagents?: (() => void) | undefined;
@@ -616,7 +624,7 @@ index 73e97249..224420b7 100644
    /** Absent where side chats are not offered. */
    onAddSideChat?: (() => void) | undefined;
    browserAvailable: boolean;
-@@ -388,7 +394,7 @@ function RightPanelEmptyState(props: {
+@@ -391,7 +397,7 @@ function RightPanelEmptyState(props: {
    const [highlight, setHighlight] = useState<string | null>(null);
    const rows = useRef(new Map<string, HTMLElement>());
  
@@ -625,7 +633,7 @@ index 73e97249..224420b7 100644
      {
        label: msg("Browser"),
        icon: Globe2,
-@@ -448,6 +454,7 @@ function RightPanelEmptyState(props: {
+@@ -451,6 +457,7 @@ function RightPanelEmptyState(props: {
        disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
        onClick: props.onAddDevice,
      },
@@ -633,7 +641,7 @@ index 73e97249..224420b7 100644
      ...(props.onAddSubagents
        ? [
            {
-@@ -475,7 +482,7 @@ function RightPanelEmptyState(props: {
+@@ -478,7 +485,7 @@ function RightPanelEmptyState(props: {
            },
          ]
        : []),
@@ -642,7 +650,7 @@ index 73e97249..224420b7 100644
  
    type SurfaceAction = (typeof actions)[number];
  
-@@ -562,7 +569,7 @@ function RightPanelEmptyState(props: {
+@@ -565,7 +572,7 @@ function RightPanelEmptyState(props: {
      >
        <div className="w-full max-w-xs py-6">
          <h3 className="mb-3 text-center font-medium text-foreground text-sm">
@@ -651,7 +659,7 @@ index 73e97249..224420b7 100644
          </h3>
          <div className="flex flex-col gap-0.5">
            {actions.map((action) =>
-@@ -601,7 +608,7 @@ function RightPanelEmptyState(props: {
+@@ -604,7 +611,7 @@ function RightPanelEmptyState(props: {
                    >
                      {messages(action.label)}
                    </span>
@@ -660,7 +668,7 @@ index 73e97249..224420b7 100644
                  </button>
                  {action.label === "Browser" && props.browserProfiles.length > 1 ? (
                    <Menu>
-@@ -646,7 +653,7 @@ function RightPanelEmptyState(props: {
+@@ -649,7 +656,7 @@ function RightPanelEmptyState(props: {
                    >
                      {actionIcon(action, "size-4")}
                      <span className="min-w-0 flex-1 truncate">{messages(action.label)}</span>
@@ -669,7 +677,7 @@ index 73e97249..224420b7 100644
                    </div>
                  }
                />
-@@ -666,7 +673,7 @@ function surfaceTitle(
+@@ -669,7 +676,7 @@ function surfaceTitle(
  ): string {
    switch (surface.kind) {
      case "diff":
@@ -678,7 +686,7 @@ index 73e97249..224420b7 100644
      case "files":
        return resolve(msg("Files"));
      case "file":
-@@ -682,8 +689,10 @@ function surfaceTitle(
+@@ -685,8 +692,10 @@ function surfaceTitle(
        return `#${surface.number}`;
      case "pull-requests":
        return resolve(msg("Linked items"));
@@ -690,7 +698,7 @@ index 73e97249..224420b7 100644
      case "issue":
        // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
        return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
-@@ -786,6 +795,8 @@ function SurfaceIcon({
+@@ -789,6 +798,8 @@ function SurfaceIcon({
        );
      case "pull-requests":
        return <PullRequestGlyph.link className="size-3 shrink-0" />;
@@ -699,7 +707,7 @@ index 73e97249..224420b7 100644
      case "subagents":
        return (
          <>
-@@ -1381,7 +1392,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+@@ -1384,7 +1395,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
      });
    };
  
@@ -708,7 +716,7 @@ index 73e97249..224420b7 100644
      {
        label: msg("Browser"),
        icon: Globe2,
-@@ -1440,6 +1451,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+@@ -1443,6 +1454,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
        disabledReason: messages(SURFACE_DISABLED_REASONS.device),
        onClick: props.onAddDevice,
      },
@@ -716,7 +724,7 @@ index 73e97249..224420b7 100644
      ...(props.onAddSubagents
        ? [
            {
-@@ -1465,7 +1477,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+@@ -1468,7 +1480,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
            },
          ]
        : []),
@@ -725,7 +733,7 @@ index 73e97249..224420b7 100644
    const canAddSurface = addSurfaceActions.some((action) => action.available);
  
    if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
-@@ -2020,6 +2032,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+@@ -2023,6 +2035,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
              onAddPullRequests={props.onAddPullRequests}
              onAddDevice={props.onAddDevice}
              onAddSubagents={props.onAddSubagents}
@@ -734,10 +742,10 @@ index 73e97249..224420b7 100644
              browserAvailable={props.browserAvailable}
              terminalAvailable={props.terminalAvailable}
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 8889cead..70cba323 100644
+index b1d5826b..744469f4 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -284,7 +284,7 @@ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+@@ -305,7 +305,7 @@ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
  import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
  import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
  import {
@@ -746,7 +754,7 @@ index 8889cead..70cba323 100644
    DraftId,
    useComposerDraftStore,
    usePromotingDraftThreadKeys,
-@@ -2583,7 +2583,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2709,7 +2709,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            (scopedProjectKeys === null ||
              scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
            (draftTerminalLabel(session, draftTerminalLabels) !== null ||
@@ -817,8 +825,43 @@ index 74b453b9..d89b6f0f 100644
      };
    }
    // Runs in place without revealing the main window; mirrored styles and toasts update this pop-out.
+diff --git a/apps/web/src/components/chat/CaptainRequests.tsx b/apps/web/src/components/chat/CaptainRequests.tsx
+index eb77b630..a2f3c023 100644
+--- a/apps/web/src/components/chat/CaptainRequests.tsx
++++ b/apps/web/src/components/chat/CaptainRequests.tsx
+@@ -50,6 +50,8 @@ import { captainRequestsAtom, shownCaptainRequestAtom, threadEnvironment } from
+ import { useAtomCommand } from "~/state/use-atom-command";
+ import { textDirection } from "~/textDirection";
+ 
++import { AskerFace } from "../../company/chat/chat-face";
++import { isSimple } from "../../company/shared/me";
+ import ChatMarkdown from "../ChatMarkdown";
+ import { CircleHelpFilledIcon } from "../Icons";
+ import { Button, InlineButton } from "../ui/button";
+@@ -317,7 +319,7 @@ function RequestBody(props: {
+     <T>
+       Its session ended before you answered.{" "}
+       <InlineButton onClick={() => props.onAskCaptain(threadRef, thread.title)}>
+-        Ask the captain to pick it up again
++        Ask it to go on
+       </InlineButton>
+     </T>
+   );
+@@ -391,7 +393,11 @@ export function CaptainRequests(props: {
+       className="mb-2 flex max-h-96 flex-col overflow-y-auto rounded-xl border border-warning/40 bg-card"
+     >
+       <header className="flex min-h-9 items-center gap-1 ps-3.5 pe-2 py-1 text-xs">
+-        <CircleHelpFilledIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
++        {isSimple() ? (
++          <AskerFace chat={request.thread.id} title={request.thread.title} />
++        ) : (
++          <CircleHelpFilledIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
++        )}
+         <span className="flex min-w-0 flex-1 px-0.5">
+           {own ? (
+             <span className="truncate font-medium text-foreground">{title}</span>
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index f26c396f..c715df20 100644
+index 9bdc52ea..afb25438 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -1,3 +1,6 @@
@@ -828,15 +871,15 @@ index f26c396f..c715df20 100644
  import { createStore } from "zustand";
  import { copySnapshot } from "./copySnapshot";
  import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
-@@ -395,6 +398,7 @@ import {
-   readEnvironmentScope,
+@@ -399,6 +402,7 @@ import {
+   readEnvironmentScopeDenied,
    readPreparedConnection,
    useEnvironmentScope,
 +  useEnvironmentScopeDenied,
    usePreparedConnection,
  } from "../../state/session";
  import type { ReviewCommentContext } from "../../reviewCommentContext";
-@@ -1756,14 +1760,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -1764,14 +1768,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      !composerDraftHasUserContent(composerDraft) &&
      !messageHasPreparingImages &&
      !isEditingQueuedMessage;
@@ -864,7 +907,7 @@ index f26c396f..c715df20 100644
      (!hasMessageToSend && !showResumeAction);
    const collapsedComposerPrimaryActionLabel = composerSendHeld
      ? gt`Sending when ready`
-@@ -2602,11 +2616,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -2614,11 +2628,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    );
    // The pending Submit button follows the answer's own blockers, matching submitComposer.
    const primaryActionSendDisabledReason =
@@ -884,7 +927,7 @@ index f26c396f..c715df20 100644
    const composerSuggestionsVisible =
      composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
    const micDisabled = dictationDisabled && !speechInput.destinationDisconnected;
-@@ -2901,7 +2919,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -2916,7 +2934,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
          });
          return;
        }
@@ -898,7 +941,7 @@ index f26c396f..c715df20 100644
        const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
          snapshot.value,
          trigger.rangeEnd,
-@@ -3077,6 +3100,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3095,6 +3118,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        staysInThread: followsUp && (isFollowUpDraft(composerDraftTarget) || threadOwesWork()),
      };
    };
@@ -917,7 +960,7 @@ index f26c396f..c715df20 100644
    const submitComposer = (
      event?: { preventDefault: () => void },
      dispatchMode?: ComposerDispatchMode,
-@@ -3166,6 +3201,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3192,6 +3227,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        });
        return false;
      }
@@ -928,7 +971,7 @@ index f26c396f..c715df20 100644
      if (
        (activePendingProgress?.isLastQuestion && otherQuestionVoiceActive) ||
        submissionBlocked ||
-@@ -5331,7 +5370,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5375,7 +5414,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                        {offeredPromptSuggestion}
                      </span>
                    ) : (
@@ -937,7 +980,7 @@ index f26c396f..c715df20 100644
                    )}
                  </button>
                  {collapsedComposerImagePreviews}
-@@ -5530,7 +5569,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5577,7 +5616,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                              ? gt`Choose a project above to start a thread`
                              : showProviderUnavailable
                                ? gt`Enable a provider in Settings to send a message`
@@ -947,7 +990,7 @@ index f26c396f..c715df20 100644
                      }
                      offerId={offer?.runId ?? null}
                      placeholderSuffix={
-@@ -5664,7 +5704,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5724,7 +5764,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                      // Stop state belongs to one thread; the composer stays mounted across threads.
                      key={`${environmentId}:${activeThreadId ?? "new"}`}
                      compact={isComposerPrimaryActionsCompact}
@@ -1072,7 +1115,7 @@ index b6e0bb6a..050594c2 100644
                  ? gt({ context: "heading for model options" })`Options`
                  : gt({ context: "heading for reasoning effort levels" })`Effort`)}
 diff --git a/apps/web/src/components/chat/DraftHeroHeadline.tsx b/apps/web/src/components/chat/DraftHeroHeadline.tsx
-index 2d8e2d64..e1413a9e 100644
+index c49af06d..94ecfc67 100644
 --- a/apps/web/src/components/chat/DraftHeroHeadline.tsx
 +++ b/apps/web/src/components/chat/DraftHeroHeadline.tsx
 @@ -56,6 +56,8 @@ import {
@@ -1098,7 +1141,7 @@ index 2d8e2d64..e1413a9e 100644
    activeProjectRef,
    activeProjectTitle,
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index efa06c3a..b8a0978a 100644
+index ed5b78f1..235eb2fc 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
 @@ -1,3 +1,5 @@
@@ -1107,7 +1150,7 @@ index efa06c3a..b8a0978a 100644
  import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
  import { readAloudController } from "../../speech/readAloud";
  import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
-@@ -1918,15 +1920,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1998,15 +2000,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
            )}
            {hideEmptyPlaceholder ? null : (
              <Empty size="compact">
@@ -1197,7 +1240,7 @@ index 75c51d6a..3c7cf0e0 100644
              variant="ghost"
              size="sm"
 diff --git a/apps/web/src/components/chat/ProviderStatusBanner.tsx b/apps/web/src/components/chat/ProviderStatusBanner.tsx
-index ecbe4939..4f27892c 100644
+index e83a602a..a8654d18 100644
 --- a/apps/web/src/components/chat/ProviderStatusBanner.tsx
 +++ b/apps/web/src/components/chat/ProviderStatusBanner.tsx
 @@ -1,3 +1,4 @@
@@ -1205,7 +1248,7 @@ index ecbe4939..4f27892c 100644
  import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
  import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
  import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-@@ -203,7 +204,8 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
+@@ -208,7 +209,8 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
        appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? []
      ).filter((provider) => isManagedDriverAllowed(policy, provider.driver));
      const instanceId = status.instanceId;
@@ -1255,8 +1298,26 @@ index 6b75b818..ef5dfe90 100644
            description={skillPopoverDescription(skill)}
            copyMarkdown={rawText}
            onViewInstructions={skillInstructionsOpener(props.threadRef, skill)}
+diff --git a/apps/web/src/components/chat/ThreadActivityBanners.tsx b/apps/web/src/components/chat/ThreadActivityBanners.tsx
+index 92b7d8eb..e0505765 100644
+--- a/apps/web/src/components/chat/ThreadActivityBanners.tsx
++++ b/apps/web/src/components/chat/ThreadActivityBanners.tsx
+@@ -1,3 +1,4 @@
++import { isSimple } from "../../company/shared/me";
+ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type {
+   OrchestrationV2PendingBackgroundTask,
+@@ -71,7 +72,7 @@ export function childInputNowItem(
+ ): (ThreadNowItem & { readonly waitingLabel: string }) | null {
+   const { childThreadInputs, onOpenThread } = input;
+   const first = childThreadInputs[0];
+-  if (!first || input.parentAwaitingUser) return null;
++  if (!first || input.parentAwaitingUser || isSimple()) return null; // it is over the box
+   return {
+     id: `child-input:${first.id}`,
+     // The only line at the end of the timeline that needs you gets the info color.
 diff --git a/apps/web/src/components/chat/ThreadDetailsPanel.tsx b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
-index a284caab..44bac633 100644
+index 373f5010..f8fdd40e 100644
 --- a/apps/web/src/components/chat/ThreadDetailsPanel.tsx
 +++ b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
 @@ -1,3 +1,6 @@
@@ -1319,7 +1380,7 @@ index a284caab..44bac633 100644
              />
            ) : null,
 diff --git a/apps/web/src/components/chat/ThreadDetailsUsage.tsx b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
-index 510a3b98..c2786e69 100644
+index 79f997c2..8ef64173 100644
 --- a/apps/web/src/components/chat/ThreadDetailsUsage.tsx
 +++ b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
 @@ -1,3 +1,4 @@
@@ -1365,7 +1426,7 @@ index 510a3b98..c2786e69 100644
                  <span className="text-muted-foreground">
                    {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
 diff --git a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
-index 0c888895..9acd1e68 100644
+index 4e272f91..74046828 100644
 --- a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
 +++ b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
 @@ -1,3 +1,4 @@
@@ -1373,7 +1434,7 @@ index 0c888895..9acd1e68 100644
  import { useAtomValue } from "@effect/atom-react";
  import { threadKey } from "@t3tools/client-runtime/state/entities";
  import { ThreadDetailsControl } from "./ThreadDetailsControl";
-@@ -741,7 +742,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+@@ -757,7 +758,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
            threadTitles.error !== null))
      );
    });
@@ -1382,7 +1443,7 @@ index 0c888895..9acd1e68 100644
  
    const {
      related = [],
-@@ -809,7 +810,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+@@ -831,7 +832,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
      { id: "active", label: null, rows: [...active, ...remoteActive], expanded: true },
      {
        id: "previous",
@@ -1391,7 +1452,7 @@ index 0c888895..9acd1e68 100644
        rows: [...previous, ...remotePrevious],
        expanded: previousExpanded,
      },
-@@ -1225,7 +1226,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+@@ -1249,7 +1250,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
    // Previous rows include archived children, which the Subagents panel leaves out.
    const hasSubagents =
      subagentsOpen || active.length > 0 || remoteActive.length > 0 || threadHasSubagents;
@@ -1405,7 +1466,7 @@ index 0c888895..9acd1e68 100644
  
    return (
      <TooltipProvider>
-@@ -1233,9 +1239,13 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+@@ -1257,9 +1263,13 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
          <ThreadDetailsSection
            headingId="thread-details-lineage-heading"
            title={
@@ -1531,7 +1592,7 @@ index f0b7a9b8..d6116caf 100644
        </SharedTooltipTrigger>
        {expanded ? (
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-index ad95720f..8430affc 100644
+index 8e0738f0..d87bb017 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 +++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 @@ -1,3 +1,4 @@
@@ -1539,7 +1600,7 @@ index ad95720f..8430affc 100644
  import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
  import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
  import { InlineAudioPreview } from "../files/InlineAudioPreview";
-@@ -462,6 +463,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
+@@ -464,6 +465,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
        ) : (
          <UserTimelineRow row={row} note={note} />
        )}
@@ -1589,7 +1650,7 @@ index 044ccd69..bb3e754f 100644
      !canManage ||
      !showsCodexCliNotice({ environmentId, provider, config, dismissals, now })
 diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
-index c5ed19bc..571bd993 100644
+index 70e913ce..0043c94a 100644
 --- a/apps/web/src/components/chat/useComposerMenuItems.ts
 +++ b/apps/web/src/components/chat/useComposerMenuItems.ts
 @@ -16,6 +16,7 @@ import {
@@ -1600,7 +1661,7 @@ index c5ed19bc..571bd993 100644
  import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
  import type { PullRequestListInput } from "@t3tools/contracts/pullRequest";
  import type { ServerProvider } from "@t3tools/contracts/server";
-@@ -230,6 +231,7 @@ export function useComposerMenuItems({
+@@ -233,6 +234,7 @@ export function useComposerMenuItems({
      if (!composerTrigger) return [];
      if (composerTrigger.kind === "path") {
        return [
@@ -1609,10 +1670,10 @@ index c5ed19bc..571bd993 100644
            {
              shells: environmentThreadShells,
 diff --git a/apps/web/src/components/chat/useMultipleModelSend.ts b/apps/web/src/components/chat/useMultipleModelSend.ts
-index e35b640a..a8373a3c 100644
+index fa2fbc72..a070e80c 100644
 --- a/apps/web/src/components/chat/useMultipleModelSend.ts
 +++ b/apps/web/src/components/chat/useMultipleModelSend.ts
-@@ -20,7 +20,7 @@ import type { ComposerHandleRef } from "../../composerHandleContext";
+@@ -21,7 +21,7 @@ import type { ComposerHandleRef } from "../../composerHandleContext";
  import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
  import type { buildMessageContext } from "../../lib/composerContextRecords";
  import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -1621,7 +1682,7 @@ index e35b640a..a8373a3c 100644
  import { draftSendGroup } from "../../lib/draftThreadGroup";
  import { useOrchestrationCommand } from "../../state/use-orchestration-command";
  import { buildThreadRouteParams } from "../../threadRoutes";
-@@ -80,7 +80,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
+@@ -81,7 +81,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
      setThreadError,
    } = input;
    const navigate = useNavigate();
@@ -1747,10 +1808,10 @@ index 5efa4f3e..16a23a83 100644
        </Empty>
      );
 diff --git a/apps/web/src/components/settings/AddEnvironmentDialog.tsx b/apps/web/src/components/settings/AddEnvironmentDialog.tsx
-index c4bf9ba1..bdc0f703 100644
+index 56bc0026..4fbec46a 100644
 --- a/apps/web/src/components/settings/AddEnvironmentDialog.tsx
 +++ b/apps/web/src/components/settings/AddEnvironmentDialog.tsx
-@@ -15,6 +15,7 @@ import {
+@@ -16,6 +16,7 @@ import {
  } from "@t3tools/client-runtime/state/runtime";
  import * as Option from "effect/Option";
  
@@ -1758,7 +1819,7 @@ index c4bf9ba1..bdc0f703 100644
  import { cn } from "../../lib/utils";
  import { formatDesktopSshTarget } from "./EnvironmentRow";
  import { Input } from "../ui/input";
-@@ -92,7 +93,7 @@ export function AddEnvironmentDialog({
+@@ -93,7 +94,7 @@ export function AddEnvironmentDialog({
  }) {
    const m = useMessages();
    const gt = useGT();
@@ -2068,7 +2129,7 @@ index 95f13a27..af6a7652 100644
                  <Input
                    size="sm"
 diff --git a/apps/web/src/components/settings/ProviderInstanceDetail.tsx b/apps/web/src/components/settings/ProviderInstanceDetail.tsx
-index ae338df0..f5f95c03 100644
+index 3ddf9449..97532a6c 100644
 --- a/apps/web/src/components/settings/ProviderInstanceDetail.tsx
 +++ b/apps/web/src/components/settings/ProviderInstanceDetail.tsx
 @@ -1,3 +1,5 @@
@@ -2077,7 +2138,7 @@ index ae338df0..f5f95c03 100644
  import { usageAccessReadsSentence } from "@t3tools/client-runtime/state/usage-access";
  import {
    readInstanceCustomModels,
-@@ -280,6 +282,7 @@ export function ProviderInstanceDetail({
+@@ -282,6 +284,7 @@ export function ProviderInstanceDetail({
    const email = provider?.auth.email?.trim();
  
    const managedPolicy = useManagedPolicy(environmentId);
@@ -2085,7 +2146,7 @@ index ae338df0..f5f95c03 100644
    const instanceLocks = managedInstanceLocks(managedPolicy, instance.driver, m);
    const enableDenial = managedProviderEnableDenial(managedPolicy, instance.driver);
    const removalDenial =
-@@ -450,7 +453,7 @@ export function ProviderInstanceDetail({
+@@ -452,7 +455,7 @@ export function ProviderInstanceDetail({
              </T>
            </p>
          ) : null}
@@ -2094,7 +2155,7 @@ index ae338df0..f5f95c03 100644
  
          {projectOverride && accountRows && !resolveProviderInstanceEnabled(instance) ? (
            <Alert variant="info" role="note">
-@@ -616,7 +619,7 @@ export function ProviderInstanceDetail({
+@@ -618,7 +621,7 @@ export function ProviderInstanceDetail({
              />
            </div>
          ) : null}
@@ -2103,7 +2164,7 @@ index ae338df0..f5f95c03 100644
            <SettingsRow
              title={
                <>
-@@ -641,7 +644,7 @@ export function ProviderInstanceDetail({
+@@ -643,7 +646,7 @@ export function ProviderInstanceDetail({
          ) : null}
        </SettingsSection>
  
@@ -2112,7 +2173,7 @@ index ae338df0..f5f95c03 100644
          {managedRuntime ??
            (driverOption ? (
              <ProviderSettingsForm
-@@ -701,7 +704,7 @@ export function ProviderInstanceDetail({
+@@ -703,7 +706,7 @@ export function ProviderInstanceDetail({
          </div>
        </SettingsSection>
  
@@ -2272,7 +2333,7 @@ index 277e034b..1d007bd3 100644
  const isLocalEnvironment = (environmentId: EnvironmentId) =>
    isLocalConnection(readPreparedConnection(environmentId));
 diff --git a/apps/web/src/components/settings/settingsLayout.tsx b/apps/web/src/components/settings/settingsLayout.tsx
-index 9895b1db..0f6ebfae 100644
+index 385ee8d7..59af899e 100644
 --- a/apps/web/src/components/settings/settingsLayout.tsx
 +++ b/apps/web/src/components/settings/settingsLayout.tsx
 @@ -1,3 +1,8 @@
@@ -2347,7 +2408,7 @@ index 9895b1db..0f6ebfae 100644
        </div>
      </SettingsSearchTargetProvider>
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index 271f7fff..8d8380ba 100644
+index 5fa9236e..e06f0985 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
 @@ -1,3 +1,5 @@
@@ -2356,7 +2417,7 @@ index 271f7fff..8d8380ba 100644
  import { HOSTED_APP_CHANNEL } from "~/branding";
  import { isElectron } from "~/env";
  import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
-@@ -115,10 +117,10 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
+@@ -118,10 +120,10 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
    "/settings/appearance": msg("Appearance"),
    "/settings/chat": msg("Chat"),
    "/settings/diffs": msg("Diffs & pull requests"),
@@ -2370,7 +2431,7 @@ index 271f7fff..8d8380ba 100644
    "/settings/browser": msg("Browser"),
    "/settings/devices": msg("Devices"),
    "/settings/scheduled-tasks": msg("Scheduled tasks"),
-@@ -132,9 +134,11 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
+@@ -135,9 +137,11 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
    "/settings/labs": msg("Labs"),
    "/settings/about": msg("About"),
    "/settings/voice": msg("Voice"),
@@ -2385,7 +2446,7 @@ index 271f7fff..8d8380ba 100644
  };
  
  /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
-@@ -197,6 +201,18 @@ const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+@@ -200,6 +204,18 @@ const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
    paths: group.paths.filter((path) => path !== "/settings/secrets"),
  }));
  
@@ -2404,7 +2465,7 @@ index 271f7fff..8d8380ba 100644
  /** Sidebar groups. Secrets shows only when some environment's server enables secret providers. */
  export function settingsNavGroups(hasSecretProvidersEnvironment: boolean) {
    return hasSecretProvidersEnvironment ? ALL_SETTINGS_NAV_GROUPS : NAV_GROUPS_WITHOUT_SECRETS;
-@@ -2216,7 +2232,11 @@ export function useSearchableSetting() {
+@@ -2240,7 +2256,11 @@ export function useSearchableSetting() {
  export function filterAvailableSettingsSearchItems(
    availability: SettingsSearchAvailability,
  ): ReadonlyArray<SettingsSearchItem> {
@@ -2553,7 +2614,7 @@ index 987c4c09..bb3179b7 100644
        </div>
        <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
 diff --git a/apps/web/src/components/ui/toast.tsx b/apps/web/src/components/ui/toast.tsx
-index 579a3ff0..671b8070 100644
+index 627f1808..4cdb88af 100644
 --- a/apps/web/src/components/ui/toast.tsx
 +++ b/apps/web/src/components/ui/toast.tsx
 @@ -1,3 +1,4 @@
@@ -2561,7 +2622,7 @@ index 579a3ff0..671b8070 100644
  import { Spinner } from "~/components/ui/spinner";
  
  import { Toast } from "@base-ui/react/toast";
-@@ -628,7 +629,12 @@ const consumeToastEscape: NonNullable<Toast.Root.Props["onKeyDown"]> = (event) =
+@@ -629,7 +630,12 @@ const consumeToastEscape: NonNullable<Toast.Root.Props["onKeyDown"]> = (event) =
    event.nativeEvent.stopPropagation();
  };
  
@@ -2573,13 +2634,13 @@ index 579a3ff0..671b8070 100644
 +  ...props
 +}: ToastProviderProps) {
    return (
-     <Toast.Provider toastManager={toastManager} {...props}>
+     <Toast.Provider toastManager={toastManager} limit={TOAST_LIMIT} {...props}>
        {children}
 diff --git a/apps/web/src/composerDraftStore.ts b/apps/web/src/composerDraftStore.ts
-index 253401bf..a264eed3 100644
+index 38491850..a7c45e27 100644
 --- a/apps/web/src/composerDraftStore.ts
 +++ b/apps/web/src/composerDraftStore.ts
-@@ -615,6 +615,13 @@ export function composerDraftHasUserContent(
+@@ -632,6 +632,13 @@ export function composerDraftHasUserContent(
    return /\S/.test(draft.prompt) || composerDraftHasNonPromptContent(draft);
  }
  
@@ -2621,10 +2682,10 @@ index d074b443..b3f6702a 100644
 -} = createDesktopBootstrapsReader(() => window.desktopBridge);
 +} = createDesktopBootstrapsReader(() => window.desktopBridge ?? thisComputer);
 diff --git a/apps/web/src/connection/platform.ts b/apps/web/src/connection/platform.ts
-index 510639d0..2f856d24 100644
+index ceb99ffa..5d6797c8 100644
 --- a/apps/web/src/connection/platform.ts
 +++ b/apps/web/src/connection/platform.ts
-@@ -58,6 +58,7 @@ import {
+@@ -61,6 +61,7 @@ import {
    readPrimaryEnvironmentTarget,
    type PrimaryEnvironmentTarget,
  } from "../environments/primary/target";
@@ -2632,7 +2693,7 @@ index 510639d0..2f856d24 100644
  import { clearComposerDraftsEnvironment } from "../composerDraftStore";
  import { isHostedStaticApp } from "../hostedPairing";
  import { isLocalEnvironmentDisabled } from "../localEnvironment";
-@@ -500,7 +501,7 @@ const layerCapabilities = Layer.effectContext(
+@@ -503,7 +504,7 @@ const layerCapabilities = Layer.effectContext(
        provision: Effect.fn("web.connectionPlatform.ssh.provision")(
          function* (target, expectedEnvironmentId) {
            const m = yield* Effect.promise(() => getMessages());
@@ -2641,7 +2702,7 @@ index 510639d0..2f856d24 100644
            if (bridge === undefined) {
              return yield* new ConnectionBlockedError({
                reason: "unsupported",
-@@ -512,7 +513,7 @@ const layerCapabilities = Layer.effectContext(
+@@ -515,7 +516,7 @@ const layerCapabilities = Layer.effectContext(
        ),
        prepare: Effect.fn("web.connectionPlatform.ssh.prepare")(function* (input) {
          const m = yield* Effect.promise(() => getMessages());
@@ -2650,7 +2711,7 @@ index 510639d0..2f856d24 100644
          if (bridge === undefined) {
            return yield* new ConnectionBlockedError({
              reason: "unsupported",
-@@ -523,7 +524,7 @@ const layerCapabilities = Layer.effectContext(
+@@ -526,7 +527,7 @@ const layerCapabilities = Layer.effectContext(
        }),
        disconnect: Effect.fn("web.connectionPlatform.ssh.disconnect")(function* (target) {
          const m = yield* Effect.promise(() => getMessages());
@@ -2660,10 +2721,10 @@ index 510639d0..2f856d24 100644
            return;
          }
 diff --git a/apps/web/src/contextMenuFallback.ts b/apps/web/src/contextMenuFallback.ts
-index 3dfc7204..809157a7 100644
+index 4291f043..388baae5 100644
 --- a/apps/web/src/contextMenuFallback.ts
 +++ b/apps/web/src/contextMenuFallback.ts
-@@ -174,6 +174,14 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
+@@ -186,6 +186,14 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
      { tag: "path", attrs: { d: "M3 5a2 2 0 0 0 2 2h3" } },
      { tag: "path", attrs: { d: "M3 3v13a2 2 0 0 0 2 2h3" } },
    ],
@@ -2705,7 +2766,7 @@ index 1d4c5ddd..dc329018 100644
      "updated_at",
    );
 diff --git a/apps/web/src/hooks/useHandleNewThread.ts b/apps/web/src/hooks/useHandleNewThread.ts
-index 17e1a8b8..249ee166 100644
+index 77c6f90e..dd192925 100644
 --- a/apps/web/src/hooks/useHandleNewThread.ts
 +++ b/apps/web/src/hooks/useHandleNewThread.ts
 @@ -10,7 +10,7 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -2717,7 +2778,7 @@ index 17e1a8b8..249ee166 100644
    markPromotedDraftThreadByRef,
    type DraftId,
    type DraftThreadEnvMode,
-@@ -143,12 +143,12 @@ export function createNewThreadHandler(router: AnyRouter) {
+@@ -158,12 +158,12 @@ export function createNewThreadHandler(router: AnyRouter) {
      const hasContent = (id: DraftId) =>
        hasPendingKeys(id) ||
        countPreparingComposerImages(id) > 0 ||
@@ -2731,21 +2792,21 @@ index 17e1a8b8..249ee166 100644
 +      // Without a prompt this takes away the name of a bot that was opened and not asked.
 +      setPrompt(draftId, options?.prompt ?? "");
      };
-     const currentRouteTarget = getCurrentRouteTarget();
-     const carrySourceShell =
+     const seedCaptain = (draftId: DraftId, alreadyOpen: boolean) => {
+       if (alreadyOpen && options?.captain === undefined) return;
 diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
-index f5e89659..6f2adf43 100644
+index e56cb54c..cb18a95c 100644
 --- a/apps/web/src/hooks/useThreadActionMenu.ts
 +++ b/apps/web/src/hooks/useThreadActionMenu.ts
-@@ -65,6 +65,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
+@@ -70,6 +70,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
  import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
  import { useUiStateStore } from "../uiStateStore";
  import { useCopyToClipboard } from "./useCopyToClipboard";
 +import { companyAction, forMode } from "../company/chat/thread-menu";
  import { type NewThreadHandler, useNewThreadHandler } from "./useHandleNewThread";
- import { useClientSettings } from "./useSettings";
- import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
-@@ -211,6 +212,7 @@ export function useThreadActionMenu(input: {
+ import {
+   canRemoveFromCaptain,
+@@ -247,6 +248,7 @@ export function useThreadActionMenu(input: {
        m,
      );
      const run = async (action: ThreadActionMenuId) => {
@@ -2753,7 +2814,7 @@ index f5e89659..6f2adf43 100644
        const api = readLocalApi();
        if (!api) return;
        if (
-@@ -465,7 +467,7 @@ export function useThreadActionMenu(input: {
+@@ -526,7 +528,7 @@ export function useThreadActionMenu(input: {
            return;
        }
      };
@@ -2763,7 +2824,7 @@ index f5e89659..6f2adf43 100644
  
    const openMenu = (position: { x: number; y: number }, source?: ContextMenuSource) => {
 diff --git a/apps/web/src/hooks/useThreadActions.ts b/apps/web/src/hooks/useThreadActions.ts
-index 246afda8..5c2333e7 100644
+index bd777188..dbfe19b8 100644
 --- a/apps/web/src/hooks/useThreadActions.ts
 +++ b/apps/web/src/hooks/useThreadActions.ts
 @@ -30,6 +30,7 @@ import { useRouter } from "@tanstack/react-router";
@@ -2805,7 +2866,7 @@ index e0849180..bb6c59c4 100644
          // blocked pop-up, then navigate it through a `noreferrer` link to keep our origin private.
          const opened = window.open("", "_blank");
 diff --git a/apps/web/src/modelSelection.ts b/apps/web/src/modelSelection.ts
-index 02c44ba9..c7e47130 100644
+index 7597f286..673845c6 100644
 --- a/apps/web/src/modelSelection.ts
 +++ b/apps/web/src/modelSelection.ts
 @@ -23,6 +23,7 @@ import {
@@ -2816,7 +2877,7 @@ index 02c44ba9..c7e47130 100644
  import { getComposerProviderState } from "./components/chat/composerProviderState";
  import { resolveModelPreferences } from "@t3tools/shared/serverSettings";
  import * as Arr from "effect/Array";
-@@ -88,7 +89,8 @@ function appendUnavailableDynamicModelSelection(
+@@ -89,7 +90,8 @@ function appendUnavailableDynamicModelSelection(
    selectedModel: string | null | undefined,
    hiddenModels: ReadonlyArray<string>,
  ): AppModelOption[] {
@@ -2826,7 +2887,7 @@ index 02c44ba9..c7e47130 100644
    const slug = normalizeCustomModelSlug(selectedModel);
    if (!slug) return options;
    if (isRuntimeModelDefaultAlias(provider, slug)) return options;
-@@ -300,7 +302,12 @@ export function resolveAppModelSelectionForInstance(
+@@ -302,7 +304,12 @@ export function resolveAppModelSelectionForInstance(
    if (resolvedSelection) {
      return resolvedSelection;
    }
@@ -2840,7 +2901,7 @@ index 02c44ba9..c7e47130 100644
      const unavailableSelection = normalizeCustomModelSlug(selectedModel);
      const hiddenModels = readInstanceModelPreferences(settings, entry.instanceId).hiddenModels;
      if (
-@@ -312,6 +319,13 @@ export function resolveAppModelSelectionForInstance(
+@@ -314,6 +321,13 @@ export function resolveAppModelSelectionForInstance(
        return unavailableSelection;
      }
    }
@@ -2855,7 +2916,7 @@ index 02c44ba9..c7e47130 100644
  }
  
 diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
-index 07efd16e..c1602fb9 100644
+index f7b8cc99..82dd26af 100644
 --- a/apps/web/src/rightPanelStore.ts
 +++ b/apps/web/src/rightPanelStore.ts
 @@ -1,3 +1,4 @@
@@ -2899,7 +2960,7 @@ index 07efd16e..c1602fb9 100644
      case "device":
        return { id: "device", kind };
    }
-@@ -559,7 +566,7 @@ const updateThreadPanelVisibilityMap = (
+@@ -564,7 +571,7 @@ const updateThreadPanelVisibilityMap = (
  ): Record<string, ThreadPanelVisibility> => {
    const current = byThreadKey[threadKey] ?? DEFAULT_THREAD_PANEL_VISIBILITY;
    const next = updater(current);
@@ -2908,7 +2969,7 @@ index 07efd16e..c1602fb9 100644
      if (!(threadKey in byThreadKey)) return byThreadKey;
      const { [threadKey]: _removed, ...rest } = byThreadKey;
      return rest;
-@@ -1846,7 +1853,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+@@ -1851,7 +1858,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
          threadPanelVisibilityByThreadKey: Object.fromEntries(
            Object.entries(state.threadPanelVisibilityByThreadKey).flatMap(
              ([threadKey, visibility]) =>
@@ -2920,7 +2981,7 @@ index 07efd16e..c1602fb9 100644
          ),
          terminalObservationsByThreadKey: Object.fromEntries(
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
-index f2caa88f..d69f3ad9 100644
+index 43f225ca..698416a9 100644
 --- a/apps/web/src/routes/__root.tsx
 +++ b/apps/web/src/routes/__root.tsx
 @@ -18,6 +18,8 @@ import { CheckIcon, CopyIcon } from "lucide-react";
@@ -2932,19 +2993,19 @@ index f2caa88f..d69f3ad9 100644
  import { AppSidebarLayout } from "../components/AppSidebarLayout";
  import { CommandPalette } from "../components/CommandPaletteHost";
  import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
-@@ -110,7 +112,10 @@ export const Route = createRootRoute({
+@@ -111,7 +113,10 @@ export const Route = createRootRoute({
        };
      }
  
--    const authGateState = await resolveInitialServerAuthGateState();
+-    const authGateState = await resolveRootAuthGateState();
 +    const authGateState =
 +      withoutAssistant || (me.admin && location.pathname === "/admin")
 +        ? ({ status: "authenticated" } as const)
-+        : await resolveInitialServerAuthGateState();
++        : await resolveRootAuthGateState();
      if (authGateState.status === "authenticated") {
        // Idempotent, so every navigation can ask for it.
        void configureClientTracing();
-@@ -127,7 +132,7 @@ export const Route = createRootRoute({
+@@ -128,7 +133,7 @@ export const Route = createRootRoute({
        authGateState,
      };
    },
@@ -3002,7 +3063,7 @@ index c8914173..434a4459 100644
    return bootstrapped ? <NoProjectsHero /> : null;
  }
 diff --git a/apps/web/src/routes/_chat.settings.tsx b/apps/web/src/routes/_chat.settings.tsx
-index fcde31c4..ff476163 100644
+index a9b6d3e4..454c2176 100644
 --- a/apps/web/src/routes/_chat.settings.tsx
 +++ b/apps/web/src/routes/_chat.settings.tsx
 @@ -1,3 +1,5 @@
@@ -3054,10 +3115,10 @@ index 8a4f313c..b6a82b42 100644
  
  function createDesktopSshHostsStateAtom(getBridge: () => DesktopSshDiscoveryBridge | undefined) {
 diff --git a/apps/web/src/state/threads.ts b/apps/web/src/state/threads.ts
-index 45c5b4ab..296022d4 100644
+index a475dc26..a7f6c761 100644
 --- a/apps/web/src/state/threads.ts
 +++ b/apps/web/src/state/threads.ts
-@@ -28,6 +28,7 @@ import * as Atom from "effect/reactivity/Atom";
+@@ -34,6 +34,7 @@ import * as Atom from "effect/reactivity/Atom";
  import * as AtomRegistry from "effect/reactivity/AtomRegistry";
  import * as Stream from "effect/Stream";
  
@@ -3065,7 +3126,7 @@ index 45c5b4ab..296022d4 100644
  import { environmentCatalog } from "../connection/catalog";
  import { appAtomRegistry } from "../rpc/atomRegistry";
  import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
-@@ -59,7 +60,12 @@ export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
+@@ -99,7 +100,12 @@ export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
  // host took the message, so the send settles instead of holding the composer and the thread's queue.
  export const startComposerTurn: typeof threadEnvironment.startTurn = {
    label: threadEnvironment.startTurn.label,
@@ -3080,7 +3141,7 @@ index 45c5b4ab..296022d4 100644
      const { environmentId, input } = target;
      if (input.bootstrap) return dispatch;
 diff --git a/apps/web/src/threadPopoutStore.ts b/apps/web/src/threadPopoutStore.ts
-index e01a2e4c..49c5933b 100644
+index 9d8787d9..0e1b3808 100644
 --- a/apps/web/src/threadPopoutStore.ts
 +++ b/apps/web/src/threadPopoutStore.ts
 @@ -4,7 +4,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -3101,7 +3162,7 @@ index e01a2e4c..49c5933b 100644
  
  // `window.open` reuses a window that has the same name, and a closing window keeps its name for a
  // moment. A fresh name for each pop-out always makes a new window.
-@@ -164,7 +164,7 @@ export function focusedClipboard(): Clipboard {
+@@ -177,7 +177,7 @@ export function focusedClipboard(): Clipboard {
   */
  export function revealThreadPopout(threadRef: ScopedThreadRef): boolean {
    const popout = findThreadPopout(threadRef);
@@ -3110,7 +3171,7 @@ index e01a2e4c..49c5933b 100644
    return popout !== undefined;
  }
  
-@@ -241,7 +241,7 @@ function mirrorDocumentStyles(child: Document): () => void {
+@@ -254,7 +254,7 @@ function mirrorDocumentStyles(child: Document): () => void {
   * which `mirrorDocumentStyles` copies over.
   */
  function trackWindowButtons(child: Document, name: string): () => void {
@@ -3119,7 +3180,7 @@ index e01a2e4c..49c5933b 100644
    child.body.toggleAttribute("data-popout-window-buttons", true);
    const onChange = window.desktopBridge?.onWindowFullscreenStateChange;
    if (typeof onChange !== "function") return () => {};
-@@ -329,7 +329,7 @@ export async function openThreadPopout(
+@@ -342,7 +342,7 @@ export async function openThreadPopout(
    try {
      openedPopouts += 1;
      const name = `t3-thread-popout:${openedPopouts}`;
@@ -3144,11 +3205,52 @@ index b96f7465..9696cb92 100644
    } catch {
      return null;
    }
+diff --git a/packages/client-runtime/src/state/captain.ts b/packages/client-runtime/src/state/captain.ts
+index 7c87e60c..b1f62bab 100644
+--- a/packages/client-runtime/src/state/captain.ts
++++ b/packages/client-runtime/src/state/captain.ts
+@@ -596,7 +596,7 @@ export function createCaptainRequestAtoms(input: {
+       const captain = get(input.threadShellAtom(captainRef));
+       const captainRequests = get(input.pendingRequestsAtom(captainRef));
+       const own =
+-        captain === null
++        captain?.captain == null // other chats show theirs in the composer
+           ? []
+           : captainRequests === null
+             ? previous.filter((request) => isCaptainsOwn(request, captainRef))
+diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-runtime/src/state/threadShell.ts
+index d416437d..a11eba55 100644
+--- a/packages/client-runtime/src/state/threadShell.ts
++++ b/packages/client-runtime/src/state/threadShell.ts
+@@ -247,7 +247,7 @@ const wakeIsPending = (parent: OrchestrationV2ThreadShell, askedAt: DateTime.Utc
+ export const isAnsweringChildQuestion = (
+   parent: OrchestrationV2ThreadShell,
+   askedAt: DateTime.Utc,
+-): boolean => isChildRunLive(parent) || wakeIsPending(parent, askedAt);
++): boolean => parent.captain != null && (isChildRunLive(parent) || wakeIsPending(parent, askedAt));
+ 
+ const rolledUpRequest = (
+   thread: OrchestrationV2ThreadShell,
+@@ -317,12 +317,12 @@ export function pendingSubagentRequestsByThread(
+     const own = subagentRequest(child);
+     if (parentId === null || (own === null && !hasOpenQuestion(child))) continue;
+     const parent = threadOf(parentId);
+-    const request = rolledUpRequest(child, own ?? (parent?.captain ? "user_input" : null));
++    const request = rolledUpRequest(child, own ?? "user_input");
+     if (request === null) continue;
+     const askedAt = child.pendingRuntimeRequest?.createdAt;
+     if (
+       request === "user_input" &&
+-      parent !== undefined &&
++      parent?.captain != null && // the server does not always wake other chats for it
+       askedAt !== undefined &&
+       wakeIsPending(parent, askedAt)
+     ) {
 diff --git a/packages/client-runtime/src/work-log/presentation.ts b/packages/client-runtime/src/work-log/presentation.ts
-index ef285696..5797c217 100644
+index 0491c36d..3b12c727 100644
 --- a/packages/client-runtime/src/work-log/presentation.ts
 +++ b/packages/client-runtime/src/work-log/presentation.ts
-@@ -109,6 +109,10 @@ export function providerErrorPresentation(
+@@ -127,6 +127,10 @@ export function providerErrorPresentation(
    resolve: M = mSource,
    locale?: string,
  ): { readonly label: string; readonly detail: string } {
@@ -3428,10 +3530,10 @@ index d57ca1e6..6a6f0c75 100644
    GROVE_THEME,
    OCEAN_THEME,
 diff --git a/packages/shared/src/usageLimits.test.ts b/packages/shared/src/usageLimits.test.ts
-index 8759fb0e..07d006cc 100644
+index 6bd5d28a..58698706 100644
 --- a/packages/shared/src/usageLimits.test.ts
 +++ b/packages/shared/src/usageLimits.test.ts
-@@ -105,6 +105,29 @@ describe("new thread model fallback", () => {
+@@ -106,6 +106,29 @@ describe("new thread model fallback", () => {
        }).selection,
      ).toEqual(selection);
    });
@@ -3462,7 +3564,7 @@ index 8759fb0e..07d006cc 100644
      id: "monthly_spend",
      kind: "monthly",
 diff --git a/packages/shared/src/usageLimits.ts b/packages/shared/src/usageLimits.ts
-index 50bcb782..897640ed 100644
+index 5d3d09cb..f53792ca 100644
 --- a/packages/shared/src/usageLimits.ts
 +++ b/packages/shared/src/usageLimits.ts
 @@ -167,17 +167,24 @@ export function resolveNewThreadModelSelection(input: {

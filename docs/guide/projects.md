@@ -49,7 +49,7 @@ Some things are only for projects in the cloud: **Starts by itself** and teams. 
 
 ## Work in it
 
-![A project with its main chat: one of its chats waits for an answer and another is working](../images/project.webp)
+![A project with its main chat: a bot has a question over the message box, and another chat is working](../images/project.webp)
 
 Write in the main chat what you need next. To have a bot do a part, write **@** and choose it: it works in this project, in a chat of its own, and its answer arrives there. In a folder of your computer, the bot starts a new chat each time.
 
@@ -57,7 +57,9 @@ For something apart, point at the project in the sidebar and select **+**. That 
 
 At the top right, the number shows how many chats the project has. Select it to see them all. Those that are working, or wait for you, show over the message box by themselves.
 
-In the sidebar, an orange number says how many chats of the project wait for your answer. Select it to open the first.
+When a bot has a question or needs your OK, it shows over the message box of the chat that gave it the job. Answer it there: you do not have to open the bot's chat. Sometimes the assistant answers first, when that chat already has the answer.
+
+In the sidebar, a line under the project says how it is: who works, who has a question, or what finished while you were away. Without news there is no line. An orange number says how many chats of the project wait for your answer. Select it to open the first.
 
 To bring in a chat that you already have, open its **…** menu and select **Move to a project**. The same menu takes it out.
 

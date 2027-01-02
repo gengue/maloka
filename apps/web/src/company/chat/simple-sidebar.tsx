@@ -74,6 +74,7 @@ import { runCommand, valueOf } from "./computers";
 import { asksFor } from "./inbox";
 import { useComputerOf, useMyProjects, useOpenProject } from "./my-projects";
 import { useNewChat } from "./new-chat";
+import { type ProjectState, projectState } from "./project-state";
 import { askProject, ProjectMark } from "./projects";
 import { usePlace } from "./place";
 import { CONNECT_AI, useOwnModel } from "./own-model";
@@ -178,7 +179,7 @@ export function SimpleSidebar() {
                 </SidebarMenu>
               </SidebarGroup>
             )}
-            <Projects projects={projects} chats={listed} pathname={pathname} />
+            <Projects projects={projects} chats={all} pathname={pathname} />
             <SidebarGroup className="shrink-0">
               <Head name="Bots">
                 <Link to="/skills" hash="bots" data-goes aria-label="More bots" className={HEAD}>
@@ -318,7 +319,7 @@ const More = ({
   </button>
 );
 
-/** A project and how it is: how many of its chats wait for the person, or that it works. */
+/** A project, and how it is in a line under its name while there is something to say. */
 function Project({
   project,
   chats,
@@ -331,34 +332,35 @@ function Project({
   const open = useOpenProject();
   const navigate = useNavigate();
   const chat = useNewChat();
-  const now = new Date(useNow()).toISOString();
-  const waiting = chats.filter((thread) => asksFor(thread) && !effectiveSnoozed(thread, { now }));
+  const now = useNow();
   const isOpen = chats.some(({ id }) => pathname.endsWith(`/${id}`));
-  const isNews = chats.some((thread) => resolveThreadStatusPill({ thread }));
   const computer = useComputerOf(project);
   // Nobody can answer on a computer that is off.
-  const first = computer?.off ? undefined : waiting[0];
-  let state: ReactNode = null;
-  if (computer?.off) {
-    state = <span className="text-sidebar-muted-foreground text-xs">Offline</span>;
-  } else if (!first && chats.some(atWork)) {
-    state = <Spinner aria-label="Working" className="size-3.5" />;
-  } else if (!first && isNews && !isOpen) {
-    state = <span role="img" aria-label="Finished" className="size-2 rounded-full bg-success" />;
-  }
+  const state = computer?.off ? undefined : projectState(chats, now, isOpen);
+  const first = state?.waiting[0];
   return (
     <SidebarMenuItem className="group/project relative">
       <SidebarMenuButton
         data-goes
-        className={cn("h-9 gap-2.5", (project.archivedAt || computer?.off) && "opacity-60")}
+        className={cn(
+          "h-auto min-h-9 gap-2.5 py-1.5",
+          (project.archivedAt || computer?.off) && "opacity-60",
+        )}
         isActive={isOpen}
         onClick={() => open(project)}
       >
         <ProjectMark project={project} />
-        <span
-          className={`min-w-0 flex-1 truncate text-left text-sidebar-foreground ${first || state ? "font-semibold" : "font-medium"}`}
-        >
-          {project.title}
+        <span className="min-w-0 flex-1 text-left">
+          <span
+            className={`block truncate text-sidebar-foreground ${state ? "font-semibold" : "font-medium"}`}
+          >
+            {project.title}
+          </span>
+          {state ? (
+            <span className="block truncate text-sidebar-muted-foreground text-xs" dir="auto">
+              {state.text}
+            </span>
+          ) : null}
         </span>
         {computer ? (
           <LaptopIcon
@@ -368,19 +370,22 @@ function Project({
           />
         ) : null}
         <span className={cn("flex min-w-6 items-center justify-center", first && "invisible")}>
-          {state}
+          {computer?.off ? (
+            <span className="text-sidebar-muted-foreground text-xs">Offline</span>
+          ) : null}
+          {state ? STATE_MARK[state.kind] : null}
         </span>
       </SidebarMenuButton>
-      {first ? (
+      {state && first ? (
         <Hint text={asksFor(first)}>
           <button
             type="button"
             data-goes
-            aria-label={`${waiting.length} waiting for you: ${project.title}`}
+            aria-label={`${state.waiting.length} waiting for you: ${project.title}`}
             className="absolute top-2 right-1.5 flex h-5 min-w-5 cursor-pointer items-center justify-center rounded-full bg-warning px-1 font-semibold text-white text-xs tabular-nums focus-visible:outline-2 focus-visible:outline-ring"
             onClick={() => void navigate(wayTo(first))}
           >
-            {waiting.length}
+            {state.waiting.length}
           </button>
         </Hint>
       ) : null}
@@ -400,6 +405,14 @@ function Project({
     </SidebarMenuItem>
   );
 }
+
+/** What a project's line says, at its end. The number of those that wait is a button of its own. */
+const STATE_MARK: Record<ProjectState["kind"], ReactNode> = {
+  waits: null,
+  works: <Spinner aria-hidden className="size-3.5" />,
+  finished: <span className="size-2 rounded-full bg-success" />,
+  failed: <span className="size-2 rounded-full bg-destructive" />,
+};
 
 /** One's other chats: what waits for the person first, then what works, what is pinned, and the last ones. */
 function Chats({
@@ -548,6 +561,8 @@ const UNDO = {
   Unpinned: "Unpinned",
   Archived: "Archived",
   Discarded: "Discarded",
+  MovedToCaptain: "Moved",
+  RemovedFromCaptain: "Removed",
 };
 
 /** The way back from what was just done to a chat. */

@@ -143,7 +143,7 @@ func (e *Environments) catalogOf(ctx context.Context, user db.User) (files map[s
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, rules := range []string{apiRules(connectors), botRules(botsOf(items)), memoryRules(teams), pageRules, repoRules(repos)} {
+	for _, rules := range []string{apiRules(connectors), botRules(botsOf(items)), questionRules, memoryRules(teams), pageRules, repoRules(repos)} {
 		if rules != "" {
 			texts = append(texts, rules)
 		}

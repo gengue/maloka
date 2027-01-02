@@ -119,7 +119,7 @@ const endedAt = (thread: EnvironmentThreadShell) =>
   Date.parse(thread.latestRun?.completedAt ?? "") || 0;
 
 /** It ended and nobody has looked. */
-function isNew(thread: EnvironmentThreadShell, now: number): boolean {
+export function isNew(thread: EnvironmentThreadShell, now: number): boolean {
   if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks)) return false;
   if (thread.lastVisitedAt) return hasUnseenCompletion(thread) || hasUnseenRunFailure(thread);
   // What an automation started was never opened. Only the recent of those is news.

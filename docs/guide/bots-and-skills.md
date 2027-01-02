@@ -39,7 +39,7 @@ to that chat. Longer jobs arrive later as a message.
 ![Three bots at work for one message: one is done, and two are still working](../images/assistant.webp)
 
 A bot starts from what Assistant passes to it, not from the whole chat. It works with the same files and connections as your assistant. It remembers its earlier jobs from that chat until someone changes the bot.
-To follow its work, select the number at the top right of the chat.
+To follow its work, select the number at the top right of the chat. If it has a question, answer it over the message box of the chat you are in.
 
 The assistant of a [project](projects.md) does the same there. To choose the bot yourself, write **@** and its name.
 
