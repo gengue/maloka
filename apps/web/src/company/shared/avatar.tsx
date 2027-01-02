@@ -15,13 +15,15 @@ const around = (points: number, out: number, into: number) =>
     return `${(50 + far * Math.cos(angle)).toFixed(1)},${(52 + far * Math.sin(angle)).toFixed(1)}`;
   }).join(" ");
 
+type Shape = { body: ReactNode; eyes?: number };
 // Drawn in 100 × 100. A thick line of the same color rounds their corners.
-const SHAPES: Record<string, { body: ReactNode; eyes?: number }> = {
-  pebble: {
-    body: (
-      <path d="M50 15C74 13 88 30 86 53 84 77 69 87 48 86 26 85 13 71 15 48 17 28 29 17 50 15Z" />
-    ),
-  },
+const PEBBLE: Shape = {
+  body: (
+    <path d="M50 15C74 13 88 30 86 53 84 77 69 87 48 86 26 85 13 71 15 48 17 28 29 17 50 15Z" />
+  ),
+};
+const SHAPES: Record<string, Shape> = {
+  pebble: PEBBLE,
   star: { body: <polygon points={around(5, 36, 25)} />, eyes: 52 },
   bloom: {
     body: (
@@ -86,14 +88,10 @@ const COLORS: Record<string, number | null> = {
   rose: 352,
   slate: null,
 };
+const calm = (y: number): ReactNode =>
+  [40, 60].map((x) => <ellipse key={x} cx={x} cy={y} rx="3.6" ry="6" />);
 const EYES: Record<string, (y: number) => ReactNode> = {
-  calm: (y) => (
-    <>
-      {[40, 60].map((x) => (
-        <ellipse key={x} cx={x} cy={y} rx="3.6" ry="6" />
-      ))}
-    </>
-  ),
+  calm,
   happy: (y) => (
     <g className="line">
       {[40, 60].map((x) => (
@@ -188,7 +186,7 @@ export function Avatar({
     return <img src={icon} alt="" className={cn(box, "rounded-[28%] object-cover")} />;
   }
   const [, shape = "", color = "", eyes = ""] = (icon ?? faceOf(name)).split(":");
-  const { body, eyes: height = 50 } = SHAPES[shape] ?? SHAPES.pebble!;
+  const { body, eyes: height = 50 } = SHAPES[shape] ?? PEBBLE;
   const fill = paint(color, 0.77, 0.14);
   const deep = paint(color, 0.66, 0.17);
   return (
@@ -206,7 +204,7 @@ export function Avatar({
       <g fill={`url(#${id})`} stroke={`url(#${id})`} strokeWidth="12" strokeLinejoin="round">
         {body}
       </g>
-      <g className="eyes">{(EYES[eyes] ?? EYES.calm!)(height)}</g>
+      <g className="eyes">{(EYES[eyes] ?? calm)(height)}</g>
     </svg>
   );
 }
@@ -251,7 +249,12 @@ export function PickAvatar({
       {open ? (
         <div className="flex flex-col gap-2">
           <div className="flex gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => onChange(anyFace())}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onChange(faceOf(String(Math.random())))}
+            >
               <ShuffleIcon /> Surprise me
             </Button>
             <PickFiles
@@ -331,44 +334,41 @@ export const ChangeLook = ({
   </button>
 );
 
-const anyOf = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)]!;
+function blank(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const pen = canvas.getContext("2d");
+  if (!pen) throw new Error("This browser cannot change images.");
+  return { canvas, pen };
+}
 
-function anyFace(): string {
-  const shape = anyOf(names(SHAPES));
-  return `face:${shape}:${anyOf(names(COLORS))}:${anyOf(names(EYES))}`;
+/** A picture in another size. */
+export function scaled(picture: HTMLImageElement, scale: number, ground = "transparent") {
+  const { canvas, pen } = blank(
+    Math.max(1, Math.round(picture.width * scale)),
+    Math.max(1, Math.round(picture.height * scale)),
+  );
+  pen.fillStyle = ground;
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 /** A picture cut to a square and made small, because everyone's list carries it. */
 export async function small(file: File): Promise<string> {
   const picture = await opened(file);
   const side = Math.min(picture.width, picture.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 192;
-  canvas
-    .getContext("2d")!
-    .drawImage(
-      picture,
-      (picture.width - side) / 2,
-      (picture.height - side) / 2,
-      side,
-      side,
-      0,
-      0,
-      192,
-      192,
-    );
+  const { canvas, pen } = blank(192, 192);
+  const [left, top] = [(picture.width - side) / 2, (picture.height - side) / 2];
+  pen.drawImage(picture, left, top, side, side, 0, 0, 192, 192);
   return asText(canvas);
 }
 
 /** A logo made small, with its own proportions. */
 export async function smallLogo(file: File): Promise<string> {
   const picture = await opened(file);
-  const scale = Math.min(384 / picture.width, 96 / picture.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(picture.width * scale));
-  canvas.height = Math.max(1, Math.round(picture.height * scale));
-  canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  return asText(canvas);
+  return asText(scaled(picture, Math.min(384 / picture.width, 96 / picture.height)));
 }
 
 /** Through an element, because it also opens SVG. */

@@ -10,7 +10,8 @@ import { done, failed } from "../shared/parts";
 import { BLANK, type Edit, ItemEditor } from "./item-editor";
 
 type Ready = Pick<ComponentProps<typeof ItemEditor>, "draft" | "catalog" | "edits">;
-type Work = { title: string; ready?: Ready };
+/** The title says what is being written. */
+type Work = { kind: "writing"; title: string } | { kind: "ready"; editor: Ready };
 
 const useWork = create<{ work: Work | null }>(() => ({ work: null }));
 
@@ -30,7 +31,7 @@ async function write(
   chat: Chat,
   from: (chat: string, closed: () => boolean) => Promise<Omit<Ready, "catalog"> | undefined>,
 ) {
-  const work: Work = { title };
+  const work: Work = { kind: "writing", title };
   useWork.setState({ work });
   // Whoever closes it meanwhile wants nothing sent or opened.
   const closed = () => useWork.getState().work !== work;
@@ -39,7 +40,7 @@ async function write(
     if (closed()) return;
     const written = await from(short(text), closed);
     if (closed()) return;
-    useWork.setState({ work: written ? { title, ready: { ...written, catalog } } : null });
+    useWork.setState({ work: written ? { kind: "ready", editor: { ...written, catalog } } : null });
   } catch (error) {
     if (closed()) return;
     close(work);
@@ -82,7 +83,7 @@ export async function editBot(id: number) {
   try {
     const [catalog, draft] = await Promise.all([api<Catalog>("catalog"), botOf(id)]);
     if (edit !== lastEdit) return;
-    useWork.setState({ work: { title: "", ready: { draft, catalog } } });
+    useWork.setState({ work: { kind: "ready", editor: { draft, catalog } } });
   } catch (error) {
     failed(error);
   }
@@ -96,7 +97,7 @@ async function botOf(id: number | undefined) {
 export function MakeSkill() {
   const work = useWork((state) => state.work);
   if (work === null) return null;
-  if (work.ready) return <ItemEditor {...work.ready} onClose={() => close(work)} />;
+  if (work.kind === "ready") return <ItemEditor {...work.editor} onClose={() => close(work)} />;
   return (
     <Dialog open onOpenChange={(open) => open || close(work)}>
       <DialogPopup className="max-w-xs">

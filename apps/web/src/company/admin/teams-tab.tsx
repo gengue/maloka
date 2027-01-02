@@ -1,5 +1,5 @@
 import { UsersIcon, XIcon } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { DraftInput } from "../../components/ui/draft-input";
@@ -13,6 +13,7 @@ import { type Act, usePeople } from "./people";
 /** Groups of people to share with and to give models to. */
 export function TeamsTab() {
   const [data, act] = usePeople();
+  const [name, setName] = useState("");
   const [text, setText] = useState("");
   const words = text.trim().toLowerCase();
   const [some, more] = useSome(
@@ -27,18 +28,17 @@ export function TeamsTab() {
     <>
       <form
         className="flex gap-2"
-        onSubmit={(event: FormEvent<HTMLFormElement>) => {
+        onSubmit={(event) => {
           event.preventDefault();
-          const input = event.currentTarget.elements.namedItem("name") as HTMLInputElement;
-          const name = input.value;
-          void act("groups", "POST", { name }).then((worked) => {
-            if (worked && input.value === name) input.value = "";
-          });
+          void act("groups", "POST", { name }).then(
+            (worked) => worked && setName((now) => (now === name ? "" : now)),
+          );
         }}
       >
         <Input
           required
-          name="name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
           className="flex-1"
           maxLength={80}
           aria-label="Name"

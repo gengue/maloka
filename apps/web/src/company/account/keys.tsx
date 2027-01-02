@@ -4,14 +4,14 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { api, type Key } from "../shared/api";
 import { when } from "../shared/format";
-import { copy, failed, List, Row, Section, useApi } from "../shared/parts";
+import { copy, failed, List, Row, Section, useAction, useApi } from "../shared/parts";
 
 /** Keys with which other programs talk to this account's assistant and use its models. */
 export function Keys() {
   const [keys, reload] = useApi<Key[]>("keys");
   const [name, setName] = useState("");
   const [fresh, setFresh] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   if (!keys) return null;
   return (
     <Section title="API keys">
@@ -19,19 +19,19 @@ export function Keys() {
         For other programs, at <code>{location.origin}/v1</code>
       </p>
       {fresh === "" ? null : (
-        <div className="flex items-center gap-2">
-          <Input
-            readOnly
-            data-broadcast-field
-            aria-label="New key"
-            value={fresh}
-            onFocus={(event) => event.target.select()}
-          />
-          <Button onClick={() => void copy(fresh)}>Copy</Button>
-        </div>
-      )}
-      {fresh === "" ? null : (
-        <p className="text-muted-foreground text-xs">Copy it now. It is not shown again.</p>
+        <>
+          <div className="flex items-center gap-2">
+            <Input
+              readOnly
+              data-broadcast-field
+              aria-label="New key"
+              value={fresh}
+              onFocus={(event) => event.target.select()}
+            />
+            <Button onClick={() => void copy(fresh)}>Copy</Button>
+          </div>
+          <p className="text-muted-foreground text-xs">Copy it now. It is not shown again.</p>
+        </>
       )}
       {keys.length > 0 ? (
         <List>
@@ -62,14 +62,12 @@ export function Keys() {
         className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          setBusy(true);
-          void api<{ key: string }>("keys", "POST", { name })
-            .then(({ key }) => {
-              setFresh(key);
-              setName("");
-              return reload();
-            }, failed)
-            .finally(() => setBusy(false));
+          void run(async () => {
+            const { key } = await api<{ key: string }>("keys", "POST", { name });
+            setFresh(key);
+            setName("");
+            await reload();
+          });
         }}
       >
         <Input

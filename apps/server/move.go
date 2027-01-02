@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"platform/db"
-	"platform/internal/docker"
 )
 
 // Taking someone's assistant to another server. It waits until the assistant has nothing to do, turns it off, copies every
@@ -38,10 +37,18 @@ var (
 	tryAgain = 10 * time.Second // to see whether an assistant that was busy is not any more
 )
 
-// Move begins to take someone to another server. From is where their files come from: the server that they are on, or the
-// copies outside of it if it is lost. With "empty" they come from nowhere, because it is lost and there is no copy.
-func (e *Environments) Move(ctx context.Context, id, to int64, lost, empty bool) error {
-	env := e.of(id)
+// filesFrom is where the files of someone who moves come from.
+type filesFrom int
+
+const (
+	theirServer filesFrom = iota
+	lastCopies            // their server is lost
+	nowhere               // it is lost, and there is no copy
+)
+
+// Move begins to take someone to another server.
+func (e *Environments) Move(ctx context.Context, id, to int64, files filesFrom) error {
+	env, lost := e.of(id), files != theirServer
 	going, cancel := context.WithCancel(context.Background())
 	env.use.Lock()
 	if env.leave != nil {
@@ -62,27 +69,26 @@ func (e *Environments) Move(ctx context.Context, id, to int64, lost, empty bool)
 		env.leave = nil
 		env.use.Unlock()
 	}
-	if from == target {
-		over()
-		return problem{http.StatusConflict, "They are on that server already."}
+	var wrong error
+	var move int64
+	switch {
+	case from == target:
+		wrong = problem{http.StatusConflict, "They are on that server already."}
+	case !target.isReady() || !lost && !from.isReady():
+		wrong = problem{http.StatusConflict, "The server does not answer."}
+	case lost && !stayAway:
+		wrong = problem{http.StatusConflict, "This server answers. Move its people instead."}
+	default:
+		move, wrong = e.q.StartMove(ctx, db.StartMoveParams{UserID: id, FromServer: from.id, ToServer: &to})
 	}
-	if !target.isReady() || !lost && !from.isReady() {
+	if wrong != nil {
 		over()
-		return problem{http.StatusConflict, "The server does not answer."}
-	}
-	if lost && !stayAway {
-		over()
-		return problem{http.StatusConflict, "This server answers. Move its people instead."}
-	}
-	move, err := e.q.StartMove(ctx, db.StartMoveParams{UserID: id, FromServer: from.id, ToServer: &to})
-	if err != nil {
-		over()
-		return err
+		return wrong
 	}
 	go func() {
 		defer over()
 		began := time.Now()
-		err := e.carry(going, move, env, from, target, lost, empty)
+		err := e.carry(going, move, env, from, target, files)
 		if err == nil {
 			log.Printf("environment %d went from server %d to %d in %d s", id, from.id, to, int(time.Since(began).Seconds()))
 			return
@@ -106,18 +112,20 @@ func (e *Environments) Move(ctx context.Context, id, to int64, lost, empty bool)
 	return nil
 }
 
-func (e *Environments) carry(ctx context.Context, move int64, env *environment, from, to *Server, lost, empty bool) error {
+func (e *Environments) carry(ctx context.Context, move int64, env *environment, from, to *Server, files filesFrom) error {
+	lost := files != theirServer
 	open, err := e.close(ctx, env, from, lost)
 	if err != nil {
 		return err
 	}
 	defer open()
-	if empty {
-		err = e.startEmpty(ctx, env.id, from, to)
-	} else if lost {
-		err = e.fromCopies(ctx, env.id, from, to)
-	} else {
+	switch files {
+	case theirServer:
 		err = e.copyFiles(ctx, env.id, from, e.volume(env.id), to)
+	case lastCopies:
+		err = e.fromCopies(ctx, env.id, from, to)
+	case nowhere:
+		err = e.startEmpty(ctx, env.id, from, to)
 	}
 	if err == nil {
 		err = ctx.Err()
@@ -126,7 +134,7 @@ func (e *Environments) carry(ctx context.Context, move int64, env *environment, 
 		return err
 	}
 	// Asked until there is an answer: it may be written down or not, and nobody can use it until we know.
-	end := db.EndMoveParams{ID: move, Keep: empty}
+	end := db.EndMoveParams{ID: move, Keep: files == nowhere}
 	done, err := e.q.EndMove(context.Background(), end)
 	for tries := 1; err != nil; tries++ {
 		log.Printf("environment %d: %v", env.id, err)
@@ -387,10 +395,7 @@ func (s *Server) makeVolume(ctx context.Context, name string, labels map[string]
 }
 
 func (s *Server) removeVolume(ctx context.Context, name string) error {
-	if err := s.docker.Do(ctx, "DELETE", "/volumes/"+name, nil, nil); err != nil && !docker.Missing(err) {
-		return err
-	}
-	return nil
+	return s.docker.Remove(ctx, "/volumes/"+name)
 }
 
 // mover is a container that does nothing but hold someone's files while they are copied.
@@ -404,7 +409,7 @@ func (e *Environments) mover(id int64) mover {
 }
 
 func (m mover) start(ctx context.Context, on *Server, volume string, readOnly bool) error {
-	if err := on.docker.Do(ctx, "DELETE", "/containers/"+m.name+"?force=1", nil, nil); err != nil && !docker.Missing(err) {
+	if err := on.docker.Remove(ctx, "/containers/"+m.name+"?force=1"); err != nil {
 		return err
 	}
 	if err := on.docker.Do(ctx, "POST", "/containers/create?name="+m.name, map[string]any{
@@ -421,7 +426,7 @@ func (m mover) away(from ...*Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for _, s := range from {
-		if err := s.docker.Do(ctx, "DELETE", "/containers/"+m.name+"?force=1", nil, nil); err != nil && !docker.Missing(err) {
+		if err := s.docker.Remove(ctx, "/containers/"+m.name+"?force=1"); err != nil {
 			log.Printf("%s stays on server %d: %v", m.name, s.id, err)
 		}
 	}
@@ -473,22 +478,21 @@ func (e *Environments) tidyMoves(ctx context.Context) {
 
 // ---- For administrators ----
 
-func (a *App) movePerson(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	var in struct {
-		Server int64
-		Empty  bool // their server is lost and there is no copy: any other server, without files
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
+type movePersonBody struct {
+	Server int64
+	Empty  bool // their server is lost and there is no copy: any other server, without files
+}
+
+func (a *App) movePerson(w http.ResponseWriter, r *http.Request, actor db.User, in movePersonBody) error {
 	person, err := a.q.User(r.Context(), pathID(r))
 	if err != nil {
 		return err
 	}
-	env := a.envs.of(person.ID)
+	env, files, action, where := a.envs.of(person.ID), theirServer, "move", " to "
 	a.envs.placing.Lock()
 	defer a.envs.placing.Unlock()
 	if in.Empty {
+		files, action, where = nowhere, "start empty", " on "
 		if in.Server, err = a.envs.roomiest(r.Context(), person.ID, env.server.Load()); err != nil {
 			return err
 		}
@@ -497,22 +501,16 @@ func (a *App) movePerson(w http.ResponseWriter, r *http.Request, actor db.User) 
 	if err != nil {
 		return err
 	}
-	if in.Empty {
-		if err := a.envs.Move(r.Context(), person.ID, in.Server, true, true); err != nil {
-			return err
-		}
-		return a.noted(w, r, actor, "start empty", person.Email+" on "+name)
-	}
-	if env.server.Load() == 0 { // there is nothing to move
+	if !in.Empty && env.server.Load() == 0 { // there is nothing to move
 		at, err := a.q.PlaceEnvironment(r.Context(), db.PlaceEnvironmentParams{UserID: person.ID, ServerID: &in.Server})
 		if err != nil {
 			return err
 		}
 		env.server.Store(at)
-	} else if err := a.envs.Move(r.Context(), person.ID, in.Server, false, false); err != nil {
+	} else if err := a.envs.Move(r.Context(), person.ID, in.Server, files); err != nil {
 		return err
 	}
-	return a.noted(w, r, actor, "move", person.Email+" to "+name)
+	return a.noted(w, r, actor, action, person.Email+where+name)
 }
 
 // stayPerson stops a move, if their files are not on the other server yet.
@@ -532,7 +530,7 @@ func (a *App) stayPerson(w http.ResponseWriter, r *http.Request, actor db.User) 
 
 // emptyServer moves everyone on a server to the others, and has it take nobody else.
 func (a *App) emptyServer(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	return a.moveEveryone(w, r, actor, "empty server", false)
+	return a.moveEveryone(w, r, actor, "empty server", theirServer)
 }
 
 // recoverServer brings everyone on a server that is lost to the others, with their files from the last copy.
@@ -543,10 +541,10 @@ func (a *App) recoverServer(w http.ResponseWriter, r *http.Request, actor db.Use
 	if id := pathID(r); id == ownServer || a.envs.server(id).isReady() {
 		return problem{http.StatusConflict, "This server answers. Move its people instead."}
 	}
-	return a.moveEveryone(w, r, actor, "recover server", true)
+	return a.moveEveryone(w, r, actor, "recover server", lastCopies)
 }
 
-func (a *App) moveEveryone(w http.ResponseWriter, r *http.Request, actor db.User, action string, lost bool) error {
+func (a *App) moveEveryone(w http.ResponseWriter, r *http.Request, actor db.User, action string, files filesFrom) error {
 	ctx, id := r.Context(), pathID(r)
 	name, err := a.serverName(ctx, id)
 	if err != nil {
@@ -569,7 +567,7 @@ func (a *App) moveEveryone(w http.ResponseWriter, r *http.Request, actor db.User
 		if err != nil {
 			return err
 		}
-		if err := a.envs.Move(ctx, person, to, lost, false); err != nil {
+		if err := a.envs.Move(ctx, person, to, files); err != nil {
 			return err
 		}
 	}

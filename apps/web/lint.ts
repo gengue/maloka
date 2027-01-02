@@ -22,6 +22,17 @@ export default {
           "shadcn/no-unknown-classes": ["error", { allow: ["company-*", "maloka-logo", "busy", "eyes", "lids", "white"] }],
           // The dark ink on the color of a person, which is the same in every theme, and the corners of a picture.
           "shadcn/no-arbitrary-values": ["error", { allow: ["layout", "transition", "text-[#17181c]", "rounded-[28%]"] }],
+          // What people and agents write to get past the types. A union with every case named needs none of it.
+          "typescript/no-explicit-any": "error",
+          "typescript/no-non-null-assertion": "error",
+          "typescript/no-unsafe-type-assertion": "error",
+          "typescript/no-unnecessary-type-assertion": "error",
+          "typescript/no-unnecessary-condition": "error",
+          "typescript/switch-exhaustiveness-check": "error",
+          "typescript/no-misused-promises": "error",
+          "typescript/no-floating-promises": "error",
+          "eslint/complexity": ["error", { max: 26 }],
+          "eslint/max-depth": ["error", 3],
         },
       },
     ],

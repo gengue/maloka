@@ -1,13 +1,6 @@
-import {
-  AppWindowIcon,
-  FileTextIcon,
-  MessageCircleIcon,
-  PanelsTopLeftIcon,
-  Share2Icon,
-} from "lucide-react";
+import { Share2Icon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
@@ -33,6 +26,8 @@ import {
   Tile,
   useApi,
 } from "../shared/parts";
+import { Need } from "./entry-parts";
+import { SHARED } from "./kinds";
 import { Audiences } from "./share-dialog";
 import { AUDIENCE, shareLink } from "./sharing";
 
@@ -58,14 +53,13 @@ export function SharedList() {
           <List>
             {mine.map((one) => (
               <Row key={one.id}>
-                <Tile icon={KINDS[one.kind][0]} hue={KINDS[one.kind][1]} />
+                <Mark kind={one.kind} />
                 <Title id={one.id} title={one.title}>
                   {one.access === "people"
                     ? one.people.map((who) => nameOf(who, teams ?? [])).join(", ")
                     : AUDIENCE[one.access]}
                 </Title>
-                {needs[one.id] === "off" ? <Badge variant="secondary">Off</Badge> : null}
-                {needs[one.id] === "allow" ? <Badge variant="warning">Needs your OK</Badge> : null}
+                <Need need={needs[one.id]} />
                 <Button size="sm" variant="ghost" onClick={() => void copy(shareLink(one.id))}>
                   Copy link
                 </Button>
@@ -89,7 +83,7 @@ export function SharedList() {
           <List>
             {others.map((one) => (
               <Row key={one.id}>
-                <Tile icon={KINDS[one.kind][0]} hue={KINDS[one.kind][1]} />
+                <Mark kind={one.kind} />
                 <Title id={one.id} title={one.title}>
                   {one.author}, {when(one.updatedAt)}
                 </Title>
@@ -111,12 +105,10 @@ export function SharedList() {
   );
 }
 
-const KINDS = {
-  page: [PanelsTopLeftIcon, 180],
-  app: [AppWindowIcon, 140],
-  file: [FileTextIcon, 232],
-  chat: [MessageCircleIcon, 285],
-} as const;
+const Mark = ({ kind }: { kind: Shared["kind"] }) => {
+  const [icon, hue] = SHARED[kind];
+  return <Tile icon={icon} hue={hue} />;
+};
 
 const Title = ({ id, title, children }: { id: string; title: string; children: ReactNode }) => (
   <a className="min-w-0 flex-1" href={shareLink(id)} target="_blank" rel="noreferrer">
@@ -131,16 +123,16 @@ export function ChangeShare({ shared, onClose }: { shared: Shared; onClose: () =
   const [people, setPeople] = useState(shared.people);
   // Pages and apps live behind their link; of files and chats only a copy does.
   const only = shared.kind === "page" || shared.kind === "app";
-  const act = (method: string, body?: object) =>
-    (method !== "DELETE" ||
-      !only ||
-      confirm(
-        `Delete ${shared.title}${shared.kind === "app" ? " and its data" : ""}? This cannot be undone.`,
-      )) &&
+  const send = (said: string, method: string, body?: object) =>
     void api(`shares/${shared.id}`, method, body).then(() => {
-      done(method === "DELETE" ? (only ? "Deleted" : "No longer shared") : "Saved");
+      done(said);
       onClose();
     }, failed);
+  const remove = () => {
+    if (!only) return send("No longer shared", "DELETE");
+    const what = `${shared.title}${shared.kind === "app" ? " and its data" : ""}`;
+    if (confirm(`Delete ${what}? This cannot be undone.`)) send("Deleted", "DELETE");
+  };
   return (
     <Dialog open onOpenChange={(open) => open || onClose()}>
       <DialogPopup>
@@ -159,7 +151,7 @@ export function ChangeShare({ shared, onClose }: { shared: Shared; onClose: () =
           {shared.kind === "app" ? <AppSettings id={shared.id} access={shared.access} /> : null}
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost-destructive" onClick={() => act("DELETE")}>
+          <Button variant="ghost-destructive" onClick={remove}>
             {only ? `Delete ${shared.kind}` : "Stop sharing"}
           </Button>
           <Button variant="outline" onClick={() => void copy(shareLink(shared.id))}>
@@ -167,7 +159,7 @@ export function ChangeShare({ shared, onClose }: { shared: Shared; onClose: () =
           </Button>
           <Button
             disabled={access === "people" && people.length === 0}
-            onClick={() => act("PATCH", { access, people })}
+            onClick={() => send("Saved", "PATCH", { access, people })}
           >
             Save
           </Button>

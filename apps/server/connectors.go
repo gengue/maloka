@@ -83,9 +83,9 @@ func (a *App) connectors(w http.ResponseWriter, r *http.Request, _ db.User) erro
 	}
 	out := []connectorView{}
 	for _, c := range list {
-		one := connectorView{ID: c.ID, Slug: c.Slug, GroupID: c.GroupID, Kind: c.Kind, Title: c.Title, URL: c.Url, Access: c.Access, People: c.People, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Title, c.Family), Category: categoryOf(known, c.Url, c.Family, c.Title), Command: c.Command}
+		one := connectorView{ID: c.ID, Slug: c.Slug, GroupID: c.GroupID, Kind: c.Kind, Title: c.Title, URL: c.Url, Access: c.Access, People: c.People, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Title, c.Family), Category: categoryOf(known, c.Url, c.Family, c.Title), Command: c.Command, Source: c.Source, Trouble: c.Trouble, PartOf: c.PartOf}
 		if c.Command != "" {
-			one.UpdatedAt, one.Source, one.Trouble, one.PartOf = &c.UpdatedAt, c.Source, c.Trouble, c.PartOf
+			one.UpdatedAt = &c.UpdatedAt
 		}
 		out = append(out, one)
 	}
@@ -115,102 +115,30 @@ func validKey(key string) bool {
 
 const maxOwnConnectors = 20
 
+type connectorBody struct {
+	Kind, Title, URL, Access, Header, Key, Env, Spec string
+	GroupID                                          *int64
+	Entry                                            Entry
+	About, Family                                    string
+	Parts                                            []Part // instead of one address
+}
+
+// newConnector is one to add, with what it keeps for the company.
+type newConnector struct {
+	db.AddConnectorParams
+	secret companySecret
+}
+
 // addConnector is for the company or, with own, for the person or the team space that asks.
 func (a *App) addConnector(own bool) handler {
-	return func(w http.ResponseWriter, r *http.Request, user db.User) error {
-		var in struct {
-			Kind, Title, URL, Access, Header, Key, Env, Spec string
-			GroupID                                          *int64
-			Entry                                            Entry
-			About, Family                                    string
-			Parts                                            []Part // instead of one address
-		}
-		if err := read(r, &in); err != nil {
+	return body(func(w http.ResponseWriter, r *http.Request, user db.User, in connectorBody) error {
+		all, err := a.newConnectors(r.Context(), user, own, in)
+		if err != nil {
 			return err
 		}
-		in.Title, in.URL, in.Key, in.Header = strings.TrimSpace(in.Title), strings.TrimSpace(in.URL), strings.TrimSpace(in.Key), cmp.Or(strings.TrimSpace(in.Header), "Authorization")
-		if len(in.Parts) > 0 {
-			if own || in.Kind != "mcp" || !whichSignsIn(in.Access) || in.Entry.AuthURL == "" || in.Entry.TokenURL == "" || len(in.Parts) > 20 {
-				return problem{http.StatusBadRequest, "The request is not valid."}
-			}
-			in.URL, in.Family = in.Parts[0].Address, in.Title
-		} else {
-			in.Family = ""
-		}
-		if len(in.About) > 300 {
-			return problem{http.StatusBadRequest, "The description is too long."}
-		}
-		name := slug(in.Title)
-		target, err := url.Parse(in.URL)
-		if name == "" || ourServer(name) || len(name) > 40 || err != nil || target.Host == "" || inBraces(in.URL) || target.User != nil || (target.Scheme != "https" && target.Scheme != "http") || !headerNames.MatchString(in.Header) {
-			return problem{http.StatusBadRequest, "The name or the address is not valid."}
-		}
-		in.Entry = in.Entry.at(target)
-		row := db.AddConnectorParams{GroupID: in.GroupID, Slug: name, Title: in.Title, Url: in.URL, Access: in.Access, Header: in.Header, Kind: cmp.Or(in.Kind, "mcp"), Env: in.Env, Spec: in.Spec, About: in.About, Family: in.Family}
-		client := companyClient(r.Context(), target.Hostname())
-		if own {
-			list, err := a.q.ConnectorsFor(r.Context(), user.ID)
-			if err != nil {
-				return err
-			}
-			mine := 0
-			for _, c := range list {
-				if c.OwnerID != nil {
-					mine++
-				}
-			}
-			if mine >= maxOwnConnectors {
-				return problem{http.StatusConflict, "Remove a connection first."}
-			}
-			// Names are shared by everyone, so someone's own carries their number.
-			row.GroupID, row.OwnerID, row.Slug, client = nil, &user.ID, name+"-"+itoa(user.ID), outsideClient
-		}
-		switch {
-		case row.Kind != "mcp" && row.Kind != "api" && row.Kind != "cli", own && (in.Access == "key" || in.Access == "shared"),
-			row.Kind != "mcp" && whichSignsIn(in.Access) && in.Entry.Issuer == "" && in.Entry.AuthURL == "",
-			row.Kind == "cli" && (!envNames.MatchString(in.Env) || slices.Contains(reservedEnv, in.Env) || target.Scheme != "https" || in.Access == "open"),
-			row.Kind != "cli" && in.Env != "", in.Spec != "" && !strings.HasPrefix(in.Spec, "https://") && !strings.HasPrefix(in.Spec, "http://"):
-			return problem{http.StatusBadRequest, "The request is not valid."}
-		}
-		var secret any
-		if len(in.Parts) > 0 && in.Entry.ClientID == "" {
-			// More of a family that is there: with the same application, for the same people.
-			first, door, err := a.familyDoor(r.Context(), in.Family, in.Parts)
-			if err != nil {
-				return err
-			}
-			row.Access, row.GroupID, secret = first.Access, first.GroupID, door
-		} else if secret, err = a.secretOf(r.Context(), client, name, in.Access, in.Key, in.URL, in.Entry); err != nil {
-			return err
-		}
-		type one struct {
-			row    db.AddConnectorParams
-			secret any
-		}
-		all := []one{{row, secret}}
-		if len(in.Parts) > 0 {
-			all = nil
-			for _, part := range in.Parts {
-				at, err := url.Parse(part.Address)
-				if slug(part.Name) == "" || ourServer(slug(part.Name)) || !part.validKind() || len(part.Name) > 40 || len(part.About) > 300 || err != nil || at.Host == "" || inBraces(part.Address) || at.User != nil || at.Scheme != "https" && at.Scheme != "http" || len(part.Scopes) == 0 {
-					return problem{http.StatusBadRequest, "The name or the address is not valid."}
-				}
-				mine, door := row, secret.(Door)
-				mine.Slug, mine.Title, mine.Url, mine.About, mine.Kind, door.Scopes = slug(part.Name), part.Name, part.Address, part.About, cmp.Or(part.Kind, "mcp"), part.Scopes
-				all = append(all, one{mine, door})
-			}
-		}
-		err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-			q := a.q.WithTx(tx)
+		err = inTx(r.Context(), a.pool, func(q *db.Queries) error {
 			for _, one := range all {
-				id, err := q.AddConnector(r.Context(), one.row)
-				if err != nil {
-					return err
-				}
-				if one.secret == nil {
-					continue
-				}
-				if err := q.SetConnectorSecret(r.Context(), db.SetConnectorSecretParams{ID: id, Secret: a.seal(one.secret, ofCompany(id))}); err != nil {
+				if _, err := a.insertConnector(r.Context(), q, one); err != nil {
 					return err
 				}
 			}
@@ -219,42 +147,152 @@ func (a *App) addConnector(own bool) handler {
 		if err != nil {
 			return nameTaken(err)
 		}
-		if err := a.connectorsChanged(r.Context(), own, user); err != nil {
-			return err
-		}
-		return a.noted(w, r, user, "add connector", row.Title)
-	}
+		return a.connectorsNoted(w, r, user, own, "add connector", strings.TrimSpace(in.Title))
+	})
 }
 
-// secretOf is what a connector keeps for the company: its key, or how people sign in.
-func (a *App) secretOf(ctx context.Context, client *http.Client, name, access, key, address string, entry Entry) (any, error) {
+func (a *App) insertConnector(ctx context.Context, q *db.Queries, one newConnector) (int64, error) {
+	id, err := q.AddConnector(ctx, one.AddConnectorParams)
+	if err != nil {
+		return 0, err
+	}
+	return id, a.keepSecret(ctx, q, id, one.secret)
+}
+
+// newConnectors checks what was asked for. It is one connector, or one for each part.
+func (a *App) newConnectors(ctx context.Context, user db.User, own bool, in connectorBody) ([]newConnector, error) {
+	wrong, noPlace := problem{http.StatusBadRequest, "The request is not valid."}, problem{http.StatusBadRequest, "The name or the address is not valid."}
+	in.Title, in.URL, in.Key, in.Header = strings.TrimSpace(in.Title), strings.TrimSpace(in.URL), strings.TrimSpace(in.Key), cmp.Or(strings.TrimSpace(in.Header), "Authorization")
+	in.Family = ""
+	if len(in.Parts) > 0 {
+		if own || in.Kind != "mcp" || !whichSignsIn(in.Access) || in.Entry.AuthURL == "" || in.Entry.TokenURL == "" || len(in.Parts) > 20 {
+			return nil, wrong
+		}
+		in.URL, in.Family = in.Parts[0].Address, in.Title
+	}
+	if len(in.About) > 300 {
+		return nil, problem{http.StatusBadRequest, "The description is too long."}
+	}
+	in.Kind = cmp.Or(in.Kind, "mcp")
+	name := slug(in.Title)
+	target, ok := siteOf(in.URL)
+	if name == "" || ourServer(name) || len(name) > 40 || !ok || !headerNames.MatchString(in.Header) {
+		return nil, noPlace
+	}
+	in.Entry = in.Entry.at(target)
+	row := db.AddConnectorParams{GroupID: in.GroupID, Slug: name, Title: in.Title, Url: in.URL, Access: in.Access, Header: in.Header, Kind: in.Kind, Env: in.Env, Spec: in.Spec, About: in.About, Family: in.Family}
+	client := companyClient(ctx, target.Hostname())
+	if own {
+		list, err := a.q.ConnectorsFor(ctx, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		if mine := slices.DeleteFunc(list, func(c db.ConnectorsForRow) bool { return c.OwnerID == nil }); len(mine) >= maxOwnConnectors {
+			return nil, problem{http.StatusConflict, "Remove a connection first."}
+		}
+		// Names are shared by everyone, so someone's own carries their number.
+		row.GroupID, row.OwnerID, row.Slug, client = nil, &user.ID, name+"-"+itoa(user.ID), outsideClient
+	}
+	switch {
+	case !slices.Contains(connectorKinds, in.Kind), own && (in.Access == "key" || in.Access == "shared"),
+		in.Kind != "mcp" && whichSignsIn(in.Access) && in.Entry.Issuer == "" && in.Entry.AuthURL == "",
+		in.Kind == "cli" && (!envNames.MatchString(in.Env) || slices.Contains(reservedEnv, in.Env) || target.Scheme != "https" || in.Access == "open"),
+		in.Kind != "cli" && in.Env != "", in.Spec != "" && !strings.HasPrefix(in.Spec, "https://") && !strings.HasPrefix(in.Spec, "http://"):
+		return nil, wrong
+	}
+	if len(in.Parts) == 0 {
+		secret, err := a.secretOf(ctx, client, name, in.Access, in.Key, in.URL, in.Entry)
+		return []newConnector{{row, secret}}, err
+	}
+	var door Door
+	var err error
+	if in.Entry.ClientID != "" {
+		door, err = a.doorTo(ctx, client, name, in.URL, in.Entry)
+	} else { // More of a family that is there: with the same application, for the same people.
+		var first db.ConnectorsRow
+		first, door, err = a.familyDoor(ctx, in.Family, in.Parts)
+		row.Access, row.GroupID = first.Access, first.GroupID
+	}
+	if err != nil {
+		return nil, err
+	}
+	all := []newConnector{}
+	for _, part := range in.Parts {
+		if _, ok := siteOf(part.Address); !ok || slug(part.Name) == "" || ourServer(slug(part.Name)) || !part.validKind() || len(part.Name) > 40 || len(part.About) > 300 || len(part.Scopes) == 0 {
+			return nil, noPlace
+		}
+		row.Slug, row.Title, row.Url, row.About, row.Kind, door.Scopes = slug(part.Name), part.Name, part.Address, part.About, cmp.Or(part.Kind, "mcp"), part.Scopes
+		all = append(all, newConnector{row, door})
+	}
+	return all, nil
+}
+
+// siteOf reads the address of a connector, which has nothing left to fill in and nobody's name.
+func siteOf(address string) (*url.URL, bool) {
+	at, err := url.Parse(address)
+	return at, err == nil && at.Host != "" && !inBraces(address) && at.User == nil && (at.Scheme == "https" || at.Scheme == "http")
+}
+
+// companySecret is what a connector keeps for the company: nothing, its key, or how people sign in.
+//
+//sumtype:decl
+type companySecret interface{ companySecret() }
+
+type (
+	noSecret struct{}
+	givenKey string
+)
+
+func (noSecret) companySecret() {}
+func (givenKey) companySecret() {}
+func (Door) companySecret()     {}
+
+func (a *App) keepSecret(ctx context.Context, q *db.Queries, id int64, secret companySecret) error {
+	switch secret.(type) {
+	case noSecret:
+		return nil
+	case givenKey, Door:
+	}
+	return q.SetConnectorSecret(ctx, db.SetConnectorSecretParams{ID: id, Secret: a.seal(secret, ofCompany(id))})
+}
+
+func (a *App) secretOf(ctx context.Context, client *http.Client, name, access, key, address string, entry Entry) (companySecret, error) {
 	switch {
 	case access == "open", access == "key":
-		return nil, nil
+		return noSecret{}, nil
+	case access == "company" && !validKey(key):
+		return nil, problem{http.StatusBadRequest, "The key is not valid."}
 	case access == "company":
-		if !validKey(key) {
-			return nil, problem{http.StatusBadRequest, "The key is not valid."}
-		}
-		return key, nil
+		return givenKey(key), nil
 	case whichSignsIn(access):
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		door, err := findDoor(ctx, client, address, a.AppURL, a.Product, entry)
-		if errors.Is(err, errNeedsApplication) {
-			log.Printf("connector %s: %v", name, err)
-			// The web then asks for the application's number and secret, and shows the address to write there.
-			return nil, problem{http.StatusUnprocessableEntity, "Make an application there with the address " + a.AppURL + "/connected"}
-		}
-		if errors.Is(err, errTenant) {
-			return nil, problem{http.StatusBadRequest, "Write the ID or a domain of your company's own tenant."}
-		}
-		if err != nil {
-			log.Printf("connector %s: %v", name, err)
-			return nil, problem{http.StatusBadGateway, "People cannot sign in there from here. Use a key instead."}
-		}
-		return door, nil
+		return a.doorTo(ctx, client, name, address, entry)
 	}
 	return nil, problem{http.StatusBadRequest, "The request is not valid."}
+}
+
+// doorTo finds out how people sign in, and says what the administrator can do if that fails.
+func (a *App) doorTo(ctx context.Context, client *http.Client, name, address string, entry Entry) (Door, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	door, err := findDoor(ctx, client, address, a.AppURL, a.Product, entry)
+	switch {
+	case err == nil:
+		return door, nil
+	case errors.Is(err, errTenant):
+		return door, problem{http.StatusBadRequest, "Write the ID or a domain of your company's own tenant."}
+	}
+	log.Printf("connector %s: %v", name, err)
+	if errors.Is(err, errNeedsApplication) {
+		// The web then asks for the application's number and secret, and shows the address to write there.
+		return door, problem{http.StatusUnprocessableEntity, "Make an application there with the address " + a.AppURL + "/connected"}
+	}
+	return door, problem{http.StatusBadGateway, "People cannot sign in there from here. Use a key instead."}
+}
+
+// doorOf is how people sign in to a connector that is there.
+func (a *App) doorOf(id int64, secret []byte) (door Door, err error) {
+	err = a.unseal(secret, ofCompany(id), &door)
+	return door, err
 }
 
 // familyDoor finds one that the company already has of a family, and where people sign in to it. Only parts from the files on this
@@ -281,7 +319,8 @@ func (a *App) familyDoor(ctx context.Context, family string, parts []Part) (c db
 			return c, door, missing
 		}
 	}
-	return list[at], door, a.unseal(list[at].Secret, ofCompany(list[at].ID), &door)
+	door, err = a.doorOf(list[at].ID, list[at].Secret)
+	return list[at], door, err
 }
 
 func (a *App) removeConnector(own bool) handler {
@@ -317,11 +356,15 @@ func (a *App) removeConnector(own bool) handler {
 				}
 			}()
 		}
-		if err := a.connectorsChanged(r.Context(), own, user); err != nil {
-			return err
-		}
-		return a.noted(w, r, user, "remove connector", c.Title)
+		return a.connectorsNoted(w, r, user, own, "remove connector", c.Title)
 	}
+}
+
+func (a *App) connectorsNoted(w http.ResponseWriter, r *http.Request, user db.User, own bool, action, title string) error {
+	if err := a.connectorsChanged(r.Context(), own, user); err != nil {
+		return err
+	}
+	return a.noted(w, r, user, action, title)
 }
 
 func (a *App) connectorsChanged(ctx context.Context, own bool, user db.User) error {

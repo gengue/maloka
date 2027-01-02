@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -43,8 +44,7 @@ func (a *App) publishProgram(w http.ResponseWriter, r *http.Request, user db.Use
 	}
 	var page db.PublishAppRow
 	var row db.ProgramRow
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) (err error) {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) (err error) {
 		if page, err = q.PublishApp(ctx, in); err != nil {
 			return err
 		}
@@ -158,11 +158,7 @@ func (a *App) ownProgram(r *http.Request, user db.User) (db.ProgramRow, error) {
 	return row, err
 }
 
-func (a *App) showProgram(w http.ResponseWriter, r *http.Request, user db.User) error {
-	row, err := a.ownProgram(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) showProgram(w http.ResponseWriter, r *http.Request, user db.User, row db.ProgramRow) error {
 	asks, has := manifestOf(row.Program.Manifest), mayHave(row.Program)
 	list, err := a.q.ConnectorsFor(r.Context(), user.ID)
 	if err != nil {
@@ -186,12 +182,7 @@ func (a *App) showProgram(w http.ResponseWriter, r *http.Request, user db.User) 
 }
 
 // changeProgram takes what the person decides: what the app may reach, whether it is on, its version or a copy of its data.
-func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User) error {
-	ctx := r.Context()
-	row, err := a.ownProgram(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User, row db.ProgramRow) error {
 	var in struct {
 		Allowed *manifest
 		Off     *bool
@@ -204,30 +195,16 @@ func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User
 	id := row.Program.ID
 	switch {
 	case in.Allowed != nil:
-		var allowed manifest
-		if err := a.programs.hold(ctx, id, user.ID, func(ctx context.Context, row db.ProgramRow) error {
-			allowed = manifestOf(row.Program.Manifest).both(*in.Allowed)
-			return a.programs.oneByOne(ctx, func(q *db.Queries) error {
-				if allowed.AlwaysOn && !row.Program.Off { // or it is asked when it is turned on
-					if err := a.programs.mayStayOn(ctx, q, id); err != nil {
-						return err
-					}
-				}
-				return q.AllowProgram(ctx, db.AllowProgramParams{ID: id, Allowed: encode(allowed)})
-			})
-		}); err != nil {
-			return err
-		}
-		return a.noted(w, r, user, "allow app", row.Title+": "+allowed.words())
+		return a.allowProgram(w, r, user, row, *in.Allowed)
 	case in.Off != nil:
 		return a.turnProgram(w, r, user, row, *in.Off)
 	case in.Version != nil:
-		if err := a.programs.use(ctx, id, user.ID, *in.Version, nil); err != nil {
+		if err := a.programs.use(r.Context(), id, user.ID, *in.Version, nil); err != nil {
 			return err
 		}
-		return a.noted(w, r, user, "change app version", row.Title+" ("+itoa(int64(*in.Version))+")")
+		return a.noted(w, r, user, "change app version", fmt.Sprintf("%s (%d)", row.Title, *in.Version))
 	case in.Copy != nil:
-		if err := a.programs.restore(ctx, id, user.ID, *in.Copy); err != nil {
+		if err := a.programs.restore(r.Context(), id, user.ID, *in.Copy); err != nil {
 			return err
 		}
 		return a.noted(w, r, user, "restore app data", row.Title+" ("+*in.Copy+")")
@@ -235,10 +212,28 @@ func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User
 	return problem{http.StatusBadRequest, "Nothing to change."}
 }
 
+func (a *App) allowProgram(w http.ResponseWriter, r *http.Request, user db.User, row db.ProgramRow, wanted manifest) error {
+	id := row.Program.ID
+	var allowed manifest
+	if err := a.programs.hold(r.Context(), id, user.ID, func(ctx context.Context, row db.ProgramRow) error {
+		allowed = manifestOf(row.Program.Manifest).both(wanted)
+		return a.programs.oneByOne(ctx, func(q *db.Queries) error {
+			if allowed.AlwaysOn && !row.Program.Off { // or it is asked when it is turned on
+				if err := a.programs.mayStayOn(ctx, q, id); err != nil {
+					return err
+				}
+			}
+			return q.AllowProgram(ctx, db.AllowProgramParams{ID: id, Allowed: encode(allowed)})
+		})
+	}); err != nil {
+		return err
+	}
+	return a.noted(w, r, user, "allow app", row.Title+": "+allowed.words())
+}
+
 // oneByOne changes which apps are always on.
 func (p *Programs) oneByOne(ctx context.Context, change func(q *db.Queries) error) error {
-	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
-		q := p.q.WithTx(tx)
+	return inTx(ctx, p.pool, func(q *db.Queries) error {
 		if err := q.LockAlwaysOn(ctx); err != nil {
 			return err
 		}

@@ -4,6 +4,7 @@ import {
   getFilesystemBrowsePath,
   getFilesystemBrowseTabCompletion,
 } from "@t3tools/client-runtime/state/filesystem";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { findProjectByPath, isFilesystemBrowseQuery } from "@t3tools/client-runtime/state/projects";
 import {
   ArrowLeftIcon,
@@ -47,62 +48,35 @@ export function ChooseFolder({
   onChoose,
   onBack,
 }: Where & { onChoose: (folder: Folder) => void; onBack: () => void }) {
-  // In the cloud, only the work folder is the person's.
   const work = workOf(environmentId);
-  const top = computer === null ? work : undefined;
-  const home = top ?? (work && parentOf(work));
   const [at, setAt] = useState(() => withEnd(startIn({ environmentId, computer, folder }, work)));
   const [text, setText] = useState("");
   const [marked, setMarked] = useState<number>();
   const [name, setName] = useState<string>();
-
-  const os = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment.platform
-    .os;
-  const platform = getEnvironmentBrowsePlatform(os);
-  const written = asPath(text, platform);
-  const typed = getFilesystemBrowsePath(written, platform);
-  const isRelative = /^\.{1,2}[\\/]/.test(written);
-  const listed = typed.isBrowsing ? `${isRelative ? at : ""}${typed.directoryPath}` : at;
-  const wanted = typed.isBrowsing ? typed.filterQuery : text.trim();
-  const { data, error, isPending } = useEnvironmentQuery(
-    filesystemEnvironment.browse({ environmentId, input: { partialPath: listed } }),
+  const { path, steps, wanted, entries, isOpen, isPending, problem } = useListing(
+    { environmentId, computer },
+    work,
+    at,
+    text,
   );
-  const path = data?.parentPath ?? listed.replace(/^~(?=[\\/])/, home ?? "~");
-  // The server takes no hidden ones either.
-  const isOutside =
-    top !== undefined && (!isIn(path, top) || /[\\/]\./.test(path.slice(top.length)));
-  const { visibleEntries: folders, exactEntry } = filterFilesystemBrowseEntries(
-    isOutside || !data
-      ? []
-      : data.entries.filter((one) => top === undefined || !one.name.startsWith(".")),
-    wanted,
-  );
-  const isTop = (one: string) => top !== undefined && withEnd(one) === withEnd(top);
-  const mark = marked ?? (wanted ? 0 : undefined);
+  const { visibleEntries: folders, exactEntry } = filterFilesystemBrowseEntries(entries, wanted);
+  const mark = marked ?? (wanted ? 0 : -1);
 
   // What Enter opens and the button takes, which says its name. Without one, the button takes the open folder.
-  const next = (marked === undefined && exactEntry) || folders[mark ?? -1];
+  const next = (marked === undefined && exactEntry) || folders[mark];
+  // In the cloud, the work folder itself is not for a project.
+  const isTop = (one: string) => computer === null && withEnd(one) === withEnd(work ?? "");
+  const chosen = next?.fullPath ?? (wanted || !isOpen || isTop(path) ? "" : path);
   const isNew = name !== undefined;
-  const chosen = !data || isOutside ? undefined : (next?.fullPath ?? (wanted ? undefined : path));
-  const isThere = isNew && data?.entries.some((one) => isSame(one.name, folderName(name)));
+  const taken = isNew ? name.trim() && inside(path, folderName(name)) : chosen;
   const inUse = findProjectByPath(
     useProjects().filter((one) => one.environmentId === environmentId),
-    chosen ?? "",
+    chosen,
   );
-  const target = isNew
-    ? name.trim() && folderName(name)
-    : chosen && !isTop(chosen) && lastOf(chosen);
-  const problem = error
-    ? "There is no folder here."
-    : isOutside
-      ? "Only your files can be chosen."
-      : isThere
-        ? "There is a folder with this name."
-        : isNew || !inUse || isTop(inUse.workspaceRoot)
-          ? undefined
-          : inUse.id === "work"
-            ? "Chats without a project work here. Choose another."
-            : `${inUse.title} is in this folder${inUse.archivedAt ? ", archived" : ""}.`;
+  const conflict = isNew
+    ? entries.some((one) => isSame(one.name, folderName(name))) &&
+      "There is a folder with this name."
+    : inUse && conflictWith(inUse);
 
   const write = (next: string) => {
     setText(next);
@@ -115,39 +89,45 @@ export function ChooseFolder({
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
-    const took = () => event.preventDefault();
-    const last = folders.length - 1;
-    if (event.key === "ArrowDown" && last >= 0) {
-      took();
-      setMarked(mark === undefined || mark >= last ? 0 : mark + 1);
-    } else if (event.key === "ArrowUp" && last >= 0) {
-      took();
-      setMarked(mark ? mark - 1 : last);
-    } else if (event.key === "Enter") {
-      // Without a folder to open, it is the button's.
-      if (next || wanted) took();
-      if (next) into(next.fullPath);
-      else if (text && !wanted && data && !isOutside) {
-        took();
-        into(path);
+    switch (event.key) {
+      case "ArrowDown":
+        if (folders.length === 0) return;
+        setMarked((mark + 1) % folders.length);
+        break;
+      case "ArrowUp":
+        if (folders.length === 0) return;
+        setMarked((mark > 0 ? mark : folders.length) - 1);
+        break;
+      case "Enter":
+        if (!next && !text) return; // without a folder to open, it is the button's
+        if (next) into(next.fullPath);
+        else if (isOpen && !wanted) into(path);
+        break;
+      case "Tab": {
+        if (event.shiftKey || !wanted) return;
+        const found = getFilesystemBrowseTabCompletion(folders, wanted);
+        const whole =
+          marked === undefined
+            ? folders.find((one) => found?.isComplete && one.name === found.name)
+            : next;
+        if (whole) into(whole.fullPath);
+        else if (found) write(text.slice(0, text.lastIndexOf(wanted)).trimStart() + found.name);
+        else return;
+        break;
       }
-    } else if (event.key === "Tab" && !event.shiftKey && wanted) {
-      const pick = marked === undefined ? undefined : folders[marked];
-      const found = pick
-        ? { name: pick.name, isComplete: true }
-        : getFilesystemBrowseTabCompletion(folders, wanted);
-      if (!found) return;
-      took();
-      const whole = found.isComplete && folders.find((one) => one.name === found.name);
-      if (whole) into(whole.fullPath);
-      else write(`${typed.isBrowsing ? text.slice(0, -wanted.length) : ""}${found.name}`);
-    } else if (event.key === "Backspace" && !text && !isTop(path)) {
-      took();
-      into(parentOf(path));
-    } else if (event.key === "Escape" && text) {
-      event.stopPropagation(); // the next one goes back
-      write("");
+      case "Backspace":
+        if (text || isTop(path)) return;
+        into(parentOf(path));
+        break;
+      case "Escape":
+        if (!text) return;
+        event.stopPropagation(); // the next one goes back
+        write("");
+        return;
+      default:
+        return;
     }
+    event.preventDefault();
   };
 
   return (
@@ -156,8 +136,7 @@ export function ChooseFolder({
       onSubmit={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (isNew) onChoose({ path: inside(path, folderName(name)), isNew });
-        else if (chosen) onChoose({ path: chosen, isNew });
+        if (taken) onChoose({ path: taken, isNew });
       }}
     >
       <DialogHeader>
@@ -187,7 +166,7 @@ export function ChooseFolder({
               role="combobox"
               aria-expanded
               aria-controls="folders"
-              aria-activedescendant={folders[mark ?? -1] ? `folder-${mark}` : undefined}
+              aria-activedescendant={folders[mark] ? `folder-${mark}` : undefined}
               aria-label="Find a folder"
               placeholder="Find, or paste a path"
               autoComplete="off"
@@ -203,7 +182,7 @@ export function ChooseFolder({
             aria-label="Open folder"
             className="flex min-h-6 flex-wrap items-center gap-0.5 text-muted-foreground text-sm"
           >
-            {(isOutside ? [] : stepsTo(path, top, home)).map((step, n, all) => (
+            {steps.map((step, n, all) => (
               <Fragment key={step.path}>
                 {n ? <ChevronRightIcon className="size-3.5 shrink-0" /> : null}
                 <button
@@ -261,12 +240,12 @@ export function ChooseFolder({
                 <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
               </div>
             ))}
-            {data && wanted && !isOutside && folders.length === 0 ? (
+            {isOpen && wanted && folders.length === 0 ? (
               <p className="px-2 py-1.5 text-muted-foreground text-sm">Nothing found</p>
             ) : null}
           </div>
           <p role="status" className="min-h-5 text-muted-foreground text-sm">
-            {problem}
+            {problem ?? conflict}
           </p>
         </div>
       </DialogPanel>
@@ -275,21 +254,17 @@ export function ChooseFolder({
           type="button"
           variant="ghost"
           aria-pressed={isNew}
-          disabled={!data || isOutside}
-          onClick={() => setName(isNew ? undefined : folders.length || !wanted ? "" : wanted)}
+          disabled={!isOpen}
+          onClick={() => setName(isNew ? undefined : folders.length > 0 ? "" : wanted)}
         >
           <FolderPlusIcon /> New folder
         </Button>
         <Button
           type="submit"
           className="min-w-0 max-w-full"
-          disabled={
-            !data ||
-            isOutside ||
-            (isNew ? !name.trim() || isThere : !chosen || isTop(chosen) || !!inUse)
-          }
+          disabled={!isOpen || !taken || Boolean(conflict)}
         >
-          <span className="truncate">{target ? `Use “${target}”` : "Use folder"}</span>
+          <span className="truncate">{taken ? `Use “${lastOf(taken)}”` : "Use folder"}</span>
         </Button>
       </DialogFooter>
     </form>
@@ -310,6 +285,62 @@ function startIn({ environmentId, computer, folder }: Where, work: string | unde
     .toSorted((one, other) => other.createdAt.localeCompare(one.createdAt))[0];
   return last ? parentOf(last.workspaceRoot) : "~";
 }
+
+/** What the open folder has, or the one whose path is being written, and which name is looked for in it. */
+function useListing(
+  { environmentId, computer }: Pick<Where, "environmentId" | "computer">,
+  work: string | undefined,
+  at: string,
+  text: string,
+) {
+  // In the cloud, only the work folder is the person's.
+  const top = computer === null ? work : undefined;
+  const home = top ?? (work && parentOf(work));
+  const server = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const { folder, wanted } = read(
+    text,
+    at,
+    getEnvironmentBrowsePlatform(server?.environment.platform.os),
+  );
+  const { data, error, isPending } = useEnvironmentQuery(
+    filesystemEnvironment.browse({ environmentId, input: { partialPath: folder } }),
+  );
+  const path = data?.parentPath ?? folder.replace(/^~(?=[\\/])/, home ?? "~");
+  // The server takes no hidden ones either.
+  const isOutside =
+    top !== undefined && (!isIn(path, top) || /[\\/]\./.test(path.slice(top.length)));
+  const isOpen = data !== null && !isOutside;
+  return {
+    path,
+    wanted,
+    isOpen,
+    isPending,
+    steps: isOutside ? [] : stepsTo(path, top, home),
+    entries: isOpen
+      ? data.entries.filter((one) => top === undefined || !one.name.startsWith("."))
+      : [],
+    problem: error
+      ? "There is no folder here."
+      : isOutside
+        ? "Only your files can be chosen."
+        : undefined,
+  };
+}
+
+/** What was written, as the folder to list and the name to find there. */
+function read(text: string, at: string, platform: string) {
+  const path = asPath(text, platform);
+  const { isBrowsing, directoryPath, filterQuery } = getFilesystemBrowsePath(path, platform);
+  if (!isBrowsing) return { folder: at, wanted: text.trim() };
+  const isRelative = /^\.{1,2}[\\/]/.test(path);
+  return { folder: isRelative ? at + directoryPath : directoryPath, wanted: filterQuery };
+}
+
+/** Why a folder that has a project cannot have another. */
+const conflictWith = ({ id, title, archivedAt }: EnvironmentProject) =>
+  id === "work"
+    ? "Chats without a project work here. Choose another."
+    : `${title} is in this folder${archivedAt ? ", archived" : ""}.`;
 
 /** What was written as T3 Code knows a path: also "..", "one/two" from the open folder, and a share of Windows without its end. */
 function asPath(text: string, platform: string) {

@@ -1,4 +1,3 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { resolveOlderSettledScopes } from "@t3tools/client-runtime/state/thread-list";
@@ -18,23 +17,19 @@ import {
   useOlderSettledShelf,
   useOlderSettledShelfGrowth,
 } from "../../state/olderSettledShelf";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { chatTitle } from "../files/sharing";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { me } from "../shared/me";
 import { Ago, failed, Hint } from "../shared/parts";
 import { useBotOf, useFace } from "./chat-face";
 import { asksFor } from "./inbox";
-import { askedByLead, atWork, isDone, isMain, useChats } from "./main-chat";
+import { askedByLead, atWork, isDone, isMain, lastUse, useChats, wayTo } from "./main-chat";
 import { isMainOf, useMyProjects, useProjectOf } from "./my-projects";
 import { useNewChat } from "./new-chat";
 import { askProject, ProjectMark } from "./projects";
 
 /** Which list is open: that of a project, of the assistant or of a bot. */
 const useShown = create<{ of: string | null }>(() => ({ of: null }));
-
-const lastUse = (chat: EnvironmentThreadShell) =>
-  Date.parse(chat.latestUserMessageAt ?? chat.createdAt);
 
 /** Those that wait for the person go first, then those at work. */
 const rank = (chat: EnvironmentThreadShell) => {
@@ -74,7 +69,7 @@ function useJobs(chat: ScopedThreadRef | null) {
 export function JobsButtons({ chat }: { chat: ScopedThreadRef }) {
   const { of, project, jobs } = useJobs(chat);
   const isOpen = useShown((state) => state.of === of);
-  const isAlone = jobs.length === 0 || (jobs.length === 1 && jobs[0]!.id === chat.threadId);
+  const isAlone = jobs.every(({ id }) => id === chat.threadId);
   const count = jobs.length + (project ? readUnloadedThreadCount([project], jobs) : 0);
   return (
     <span className="flex shrink-0 items-center">
@@ -192,15 +187,9 @@ function Job({
   const project = useMyProjects().find(({ id }) => id === job.projectId);
   const pill = resolveThreadStatusPill({ thread: job });
   const said = asksFor(job) ?? (pill ? m(pill.label) : undefined);
-  const ref = scopeThreadRef(job.environmentId, job.id);
   return (
     <li>
-      <Link
-        to="/$environmentId/$threadId"
-        params={buildThreadRouteParams(ref)}
-        aria-current={isHere ? "page" : undefined}
-        className="company-foot"
-      >
+      <Link {...wayTo(job)} aria-current={isHere ? "page" : undefined} className="company-foot">
         <Avatar
           icon={face.title ? face.icon : ASSISTANT}
           name={face.name}

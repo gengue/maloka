@@ -272,7 +272,7 @@ func compare(root string, list []paper) ([]string, error) {
 func unwrap(root string, from io.Reader) error {
 	for t := tar.NewReader(from); ; {
 		head, err := t.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {

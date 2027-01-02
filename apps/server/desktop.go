@@ -49,7 +49,7 @@ func (a *App) desktopRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /desktop/allow/{id}", a.signedIn(a.allowDesktop))
 	m.HandleFunc("POST /desktop/session", a.desktopSession)
 	m.HandleFunc("GET /company/computer", a.signedIn(a.computer))
-	m.Handle("/computer/", http.StripPrefix("/computer", &ModelProxy{App: a, holder: a.computerHolder}))
+	m.Handle("/computer/", http.StripPrefix("/computer", &ModelProxy{App: a, who: a.computerHolder}))
 	m.HandleFunc("GET /company/installers", a.signedIn(a.installers))
 	m.HandleFunc("GET /company/installers/{name}", a.signedIn(a.installer))
 	m.HandleFunc("GET /get", a.getPage)
@@ -106,8 +106,7 @@ func (a *App) allowDesktop(w http.ResponseWriter, r *http.Request, user db.User)
 		return problem{http.StatusNotFound, "This link is no longer valid."}
 	}
 	one.user = user.ID
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w, nil)
 }
 
 func (a *App) desktopSession(w http.ResponseWriter, r *http.Request) {
@@ -173,7 +172,7 @@ func (a *App) computer(w http.ResponseWriter, r *http.Request, user db.User) err
 		return err
 	}
 	here := strings.NewReplacer(ourAddress, a.AppURL+"/computer", workFolder, "{work}")
-	root, files := a.envs.shared(user.ID, "catalog"), map[string]string{}
+	root, files := a.envs.catalog(user.ID), map[string]string{}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -268,10 +267,7 @@ func (a *App) offeredInstallers() ([]installer, error) {
 
 func (a *App) installers(w http.ResponseWriter, _ *http.Request, _ db.User) error {
 	list, err := a.offeredInstallers()
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }
 
 func (a *App) installer(w http.ResponseWriter, r *http.Request, _ db.User) error {

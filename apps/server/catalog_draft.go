@@ -34,11 +34,7 @@ type botDraft struct {
 }
 
 // draftBot writes a bot from a sentence. Nothing is saved: the person sees it first.
-func (a *App) draftBot(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct{ Text string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) draftBot(w http.ResponseWriter, r *http.Request, user db.User, in struct{ Text string }) error {
 	if in.Text = strings.TrimSpace(in.Text); in.Text == "" || utf8.RuneCountInString(in.Text) > 5_000 {
 		return problem{http.StatusBadRequest, "Say in a few words what the bot should do."}
 	}
@@ -64,11 +60,7 @@ func (a *App) draftBot(w http.ResponseWriter, r *http.Request, user db.User) err
 }
 
 // draftSkill writes a skill from a chat that went well, with the models and the limit of where the chat is. Nothing is saved here either.
-func (a *App) draftSkill(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct{ Chat string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) draftSkill(w http.ResponseWriter, r *http.Request, user db.User, in struct{ Chat string }) error {
 	if in.Chat = strings.TrimSpace(in.Chat); in.Chat == "" || utf8.RuneCountInString(in.Chat) > 100_000 { // the web sends less
 		return problem{http.StatusBadRequest, "This chat is empty or too long."}
 	}
@@ -91,11 +83,7 @@ type edit struct {
 }
 
 // improveBot says what to change in a bot's instructions after a chat with it. The person sees it before it is saved.
-func (a *App) improveBot(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct{ Body, Chat string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) improveBot(w http.ResponseWriter, r *http.Request, user db.User, in struct{ Body, Chat string }) error {
 	if in.Chat = strings.TrimSpace(in.Chat); in.Chat == "" || utf8.RuneCountInString(in.Chat)+utf8.RuneCountInString(in.Body) > 200_000 { // the web sends less
 		return problem{http.StatusBadRequest, "This chat is empty or too long."}
 	}

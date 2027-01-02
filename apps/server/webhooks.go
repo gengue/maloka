@@ -35,8 +35,7 @@ func ofHook(id int64) string { return fmt.Sprintf("hook:%d", id) }
 // GitHub's, which many copy. GitLab also sends the secret as it is, and then a number without a signature. With GitHub's, only the body is signed, so the body is what tells two deliveries apart.
 func signed(h http.Header, body []byte, secret string, now time.Time) (delivery string, ok bool) {
 	if given := h.Get("X-Gitlab-Token"); given != "" && h.Get("Webhook-Signature") == "" {
-		sum := sha256.Sum256(body)
-		id := cmp.Or(h.Get("Idempotency-Key"), h.Get("Webhook-Id"), hex.EncodeToString(sum[:]))
+		id := cmp.Or(h.Get("Idempotency-Key"), h.Get("Webhook-Id"), fmt.Sprintf("%x", sha256.Sum256(body)))
 		return id[:min(len(id), 200)], hmac.Equal([]byte(given), []byte(secret))
 	}
 	if id := h.Get("Webhook-Id"); id != "" {
@@ -61,8 +60,7 @@ func signed(h http.Header, body []byte, secret string, now time.Time) (delivery 
 	given, err := hex.DecodeString(strings.TrimPrefix(h.Get("X-Hub-Signature-256"), "sha256="))
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), err == nil && hmac.Equal(given, mac.Sum(nil))
+	return fmt.Sprintf("%x", sha256.Sum256(body)), err == nil && hmac.Equal(given, mac.Sum(nil))
 }
 
 func (a *App) called(w http.ResponseWriter, r *http.Request) {
@@ -188,18 +186,11 @@ func hookText(asked string, body []byte) string {
 
 func (a *App) hooks(w http.ResponseWriter, r *http.Request, user db.User) error {
 	list, err := a.q.Hooks(r.Context(), user.ID)
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }
 
 // addHook shows the address and the secret this once.
-func (a *App) addHook(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct{ Title, Text, Secret string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) addHook(w http.ResponseWriter, r *http.Request, user db.User, in struct{ Title, Text, Secret string }) error {
 	in.Title, in.Text = title(in.Title), strings.TrimSpace(in.Text)
 	if in.Title == "" || in.Text == "" || utf8.RuneCountInString(in.Text) > 20_000 || in.Secret != "" && len(in.Secret) < 16 || len(in.Secret) > 500 {
 		return problem{http.StatusBadRequest, "The request is not valid."}
@@ -211,16 +202,10 @@ func (a *App) addHook(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if err == nil {
 		err = a.q.SetHookSecret(r.Context(), db.SetHookSecretParams{ID: id, Secret: a.seal(secret, ofHook(id))})
 	}
-	if err != nil {
-		return err
-	}
-	return reply(w, map[string]any{"id": id, "address": a.AppURL + "/hooks/" + address, "secret": secret})
+	return answer(w, map[string]any{"id": id, "address": a.AppURL + "/hooks/" + address, "secret": secret}, err)
 }
 
 func (a *App) removeHook(w http.ResponseWriter, r *http.Request, user db.User) error {
-	if _, err := a.q.RemoveHook(r.Context(), db.RemoveHookParams{ID: pathID(r), AccountID: user.ID}); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	_, err := a.q.RemoveHook(r.Context(), db.RemoveHookParams{ID: pathID(r), AccountID: user.ID})
+	return done(w, err)
 }

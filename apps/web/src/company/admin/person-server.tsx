@@ -1,9 +1,8 @@
 import { LoaderCircleIcon, XIcon } from "lucide-react";
-import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import type { Person, Server } from "../shared/api";
-import { Choice, useApi, useEvery } from "../shared/parts";
+import { Choice, useAction, useApi, useEvery } from "../shared/parts";
 import type { Act } from "./people";
 
 export function PersonServer({
@@ -16,17 +15,15 @@ export function PersonServer({
   reload: () => Promise<void>;
 }) {
   const [servers, reloadServers] = useApi<Server[]>("admin/servers");
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   const refresh = async () => {
     if (!servers || servers.length < 2) return; // there is no move to follow
     await Promise.all([reloadServers(), reload()]);
   };
   useEvery(3, refresh);
   if (!servers || servers.length < 2) return null;
-  const send = (method: "POST" | "DELETE", body?: object) => {
-    setBusy(true);
-    void act(`people/${person.id}/move`, method, body).finally(() => setBusy(false));
-  };
+  const send = (method: "POST" | "DELETE", body?: object) =>
+    void run(() => act(`people/${person.id}/move`, method, body));
   const move = (server: number) =>
     server !== person.serverId &&
     confirm(

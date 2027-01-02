@@ -14,7 +14,9 @@ import { Textarea } from "../../components/ui/textarea";
 import { api, type Content } from "../shared/api";
 import { failed, Labeled } from "../shared/parts";
 
-type Draft = Pick<Content, "title" | "description" | "body" | "needs"> & { starters: string[] };
+type Draft = Partial<Pick<Content, "title" | "description" | "body" | "needs">> & {
+  starters: string[];
+};
 
 /** The start of a new bot: one says what it should do, and the rest is written for them. */
 export function DescribeBot({
@@ -22,7 +24,7 @@ export function DescribeBot({
   onDraft,
 }: {
   onClose: () => void;
-  onDraft: (draft?: Draft) => void;
+  onDraft: (draft: Draft) => void;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -74,7 +76,7 @@ export function DescribeBot({
             </Labeled>
           </DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onDraft()}>
+            <Button type="button" variant="ghost" onClick={() => onDraft({ starters: [] })}>
               Fill it in myself
             </Button>
             <Button type="submit" disabled={busy}>

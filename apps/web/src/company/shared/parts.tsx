@@ -90,18 +90,21 @@ export const Tile = ({
   icon: LucideIcon;
   hue?: number;
   className?: string;
-}) => (
-  <span
-    aria-hidden
-    className={cn(
-      "company-tile flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-1/2",
-      className,
-    )}
-    style={{ "--hue": hue } as CSSProperties}
-  >
-    <Icon />
-  </span>
-);
+}) => {
+  const style: CSSProperties & Record<"--hue", number> = { "--hue": hue };
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "company-tile flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-1/2",
+        className,
+      )}
+      style={style}
+    >
+      <Icon />
+    </span>
+  );
+};
 
 /** The name of the page: the part of it that has the same one does not repeat it. */
 export const PageTitle = createContext("");
@@ -237,7 +240,6 @@ export function Labeled({
   );
 }
 
-/** A dialog that asks for something and sends it. What fails is shown, and it stays open with what was written. */
 /** Whether a form says something else than at first. */
 export const differs = (now: object, first: object) =>
   now !== first && JSON.stringify(now) !== JSON.stringify(first);
@@ -264,6 +266,56 @@ export function useLeave(dirty: boolean, busy: boolean) {
   };
 }
 
+/** Does something once at a time and shows what fails. Its answer says whether it worked. */
+export function useAction(): [
+  busy: boolean,
+  run: (work: () => Promise<unknown>) => Promise<boolean>,
+] {
+  const [busy, setBusy] = useState(false);
+  const active = useRef(false); // a second click can come before the page shows that it is busy
+  const run = async (work: () => Promise<unknown>) => {
+    if (active.current) return false;
+    active.current = true;
+    setBusy(true);
+    try {
+      await work();
+      return true;
+    } catch (error) {
+      failed(error);
+      return false;
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
+  };
+  return [busy, run];
+}
+
+/** What is typed over something saved. What is typed while it is being saved stays. */
+export function useDraft<T>(
+  saved: T,
+  same: (now: T, saved: T) => boolean = (now, saved) => now === saved,
+) {
+  const [typed, setTyped] = useState<{ value: T }>();
+  const [busy, run] = useAction();
+  const value = typed ? typed.value : saved;
+  const dirty = !same(value, saved);
+  useUnsaved(() => dirty);
+  return {
+    value,
+    dirty,
+    busy,
+    set: (next: T) => setTyped({ value: next }),
+    /** `work` also brings what is saved up to date, or the old one shows for a moment. */
+    save: (work: (value: T) => Promise<unknown>) =>
+      run(async () => {
+        await work(value);
+        setTyped((now) => (now === typed ? undefined : now));
+      }),
+  };
+}
+
+/** A dialog that asks for something and sends it. What fails is shown, and it stays open with what was written. */
 export function FormDialog({
   title,
   about,
@@ -287,8 +339,8 @@ export function FormDialog({
   working?: string;
   disabled?: boolean;
   className?: string;
-  /** What the other button says, and does if that is not closing it. */
-  instead?: string;
+  /** What the other button says, and does if that is not closing it. Without one if it is null. */
+  instead?: string | null;
   onInstead?: () => void;
   /** Something was typed, so closing it asks first. */
   dirty?: boolean;
@@ -330,9 +382,11 @@ export function FormDialog({
             </DialogHeader>
             <DialogPanel inert={busy}>{children}</DialogPanel>
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => leave(onInstead ?? onClose)}>
-                {instead}
-              </Button>
+              {instead === null ? null : (
+                <Button type="button" variant="ghost" onClick={() => leave(onInstead ?? onClose)}>
+                  {instead}
+                </Button>
+              )}
               <Button type="submit" disabled={busy || disabled}>
                 {busy ? working : submit}
               </Button>
@@ -359,7 +413,10 @@ export function Tabs<T extends string>({
     <ToggleGroup
       className="max-w-full overflow-x-auto"
       value={[value]}
-      onValueChange={(next) => next[0] && onChange(next[0] as T)}
+      onValueChange={([next]) => {
+        const chosen = options.find((option) => option === next);
+        if (chosen) onChange(chosen);
+      }}
     >
       {options.map((option) => (
         <Toggle key={option} value={option} className="h-7 shrink-0 px-2.5 text-sm sm:px-3">
@@ -370,19 +427,21 @@ export function Tabs<T extends string>({
   );
 }
 
-export function Choice({
+type Choosing<T extends string> = {
+  label: string;
+  value: T;
+  options: readonly (readonly [value: T, label: string, disabled?: boolean])[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+};
+
+export function Choice<T extends string>({
   label,
   value,
   options,
   onChange,
   disabled = false,
-}: {
-  label: string;
-  value: string;
-  options: readonly (readonly [value: string, label: string, disabled?: boolean])[];
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}) {
+}: Choosing<T>) {
   return (
     <Select
       disabled={disabled}
@@ -404,7 +463,7 @@ export function Choice({
 }
 
 /** A choice with its label above it. */
-export const Question = (props: Parameters<typeof Choice>[0]) => (
+export const Question = <T extends string>(props: Choosing<T>) => (
   <div className="flex flex-col gap-1.5 text-sm">
     <span className="font-medium">{props.label}</span>
     <Choice {...props} />
@@ -527,6 +586,7 @@ export function useApi<T>(
   keep = false,
 ): [T | undefined, () => Promise<void>] {
   const [data, setData] = useState(() =>
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what was kept for a path is what that path answered
     keep && path !== undefined ? (kept.get(path) as T | undefined) : undefined,
   );
   const asked = useRef(0);

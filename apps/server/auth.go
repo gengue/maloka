@@ -307,6 +307,44 @@ func reply(w http.ResponseWriter, value any) error {
 	return json.NewEncoder(w).Encode(value)
 }
 
+// body reads what was sent before the handler gets it, which so says in its type what it takes.
+func body[T any](h func(w http.ResponseWriter, r *http.Request, user db.User, in T) error) handler {
+	return func(w http.ResponseWriter, r *http.Request, user db.User) error {
+		var in T
+		if err := read(r, &in); err != nil {
+			return err
+		}
+		return h(w, r, user, in)
+	}
+}
+
+// with finds what the address names, if this person may, before the handler gets it.
+func with[T any](find func(r *http.Request, user db.User) (T, error), h func(w http.ResponseWriter, r *http.Request, user db.User, found T) error) handler {
+	return func(w http.ResponseWriter, r *http.Request, user db.User) error {
+		found, err := find(r, user)
+		if err != nil {
+			return err
+		}
+		return h(w, r, user, found)
+	}
+}
+
+// done answers without a body, if nothing failed.
+func done(w http.ResponseWriter, err error) error {
+	if err == nil {
+		w.WriteHeader(http.StatusNoContent)
+	}
+	return err
+}
+
+// answer is reply for what may have failed.
+func answer(w http.ResponseWriter, value any, err error) error {
+	if err != nil {
+		return err
+	}
+	return reply(w, value)
+}
+
 func read(r *http.Request, into any) error {
 	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<20))
 	d.DisallowUnknownFields()

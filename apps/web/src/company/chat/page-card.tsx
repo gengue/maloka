@@ -13,28 +13,21 @@ export function PageCard({ id, label }: { id: string; label: string }) {
   const [shares, reload] = useApi<Shares>("shares");
   const [changing, setChanging] = useState(false);
   const own = shares?.mine.find((one) => one.id === id);
-  const shared = own ?? shares?.others.find((one) => one.id === id);
-  const title = shared?.title ?? label;
+  const other = shares?.others.find((one) => one.id === id);
+  const title = (own ?? other)?.title ?? label;
+  const asks = shares?.needs[id] === "allow";
   return (
     <span className="my-1 flex w-full max-w-md items-center gap-3 rounded-xl border bg-card px-4 py-3">
       <GlobeIcon className="size-5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{title}</span>
         <span className="block truncate text-muted-foreground text-xs">
-          {own && shares?.needs[id] === "allow"
-            ? "Needs your OK"
-            : own
-              ? AUDIENCE[own.access]
-              : (shared as { author?: string } | undefined)?.author}
+          {own ? (asks ? "Needs your OK" : AUDIENCE[own.access]) : other?.author}
         </span>
       </span>
       {own && me.space?.role !== "viewer" ? (
-        <Button
-          size="sm"
-          variant={shares?.needs[id] === "allow" ? "default" : "ghost"}
-          onClick={() => setChanging(true)}
-        >
-          {shares?.needs[id] === "allow" ? "Allow" : "Share"}
+        <Button size="sm" variant={asks ? "default" : "ghost"} onClick={() => setChanging(true)}>
+          {asks ? "Allow" : "Share"}
         </Button>
       ) : null}
       <Button

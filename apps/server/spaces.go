@@ -76,19 +76,14 @@ func (a *App) account(needed string, h handler) http.HandlerFunc {
 	})
 }
 
-func (a *App) createSpace(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) createSpace(w http.ResponseWriter, r *http.Request, user db.User, in struct{ Name string }) error {
 	ctx := r.Context()
-	var in struct{ Name string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	name, err := spaceName(in.Name)
 	if err != nil {
 		return err
 	}
 	var space db.User
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockUser(ctx, user.ID); err != nil {
 			return err
 		}
@@ -193,8 +188,7 @@ func (a *App) setMember(w http.ResponseWriter, r *http.Request, user db.User) er
 	if in.Role != "" && !slices.Contains(ranks, in.Role) {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockUser(ctx, space.ID); err != nil {
 			return err
 		}
@@ -219,11 +213,7 @@ func (a *App) setMember(w http.ResponseWriter, r *http.Request, user db.User) er
 		return err
 	}
 	a.envs.PartWith(space.ID, who.ID)
-	if err := a.envs.WriteCatalog(ctx, space.ID); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w, a.envs.WriteCatalog(ctx, space.ID))
 }
 
 func (a *App) deleteSpace(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -251,10 +241,7 @@ func (a *App) deleteSpace(w http.ResponseWriter, r *http.Request, user db.User) 
 
 // deleteRest removes the apps of an account, and the chat apps of a team space.
 func (a *App) deleteRest(ctx context.Context, account int64) error {
-	if err := a.q.ForgetWork(ctx, account); err != nil {
-		return err
-	}
-	if err := a.programs.DeleteOf(ctx, account); err != nil {
+	if err := inTurn(ctx, account, a.q.ForgetWork, a.programs.DeleteOf); err != nil {
 		return err
 	}
 	channels, err := a.q.ChannelsOf(ctx, &account)
@@ -272,17 +259,11 @@ func (a *App) deleteRest(ctx context.Context, account int64) error {
 // colleagues is who a space or a file can be shared with.
 func (a *App) colleagues(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	list, err := a.q.Colleagues(r.Context())
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }
 
 // teams are the company's groups, for whoever shares something with one.
 func (a *App) teams(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	list, err := a.q.Teams(r.Context())
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }

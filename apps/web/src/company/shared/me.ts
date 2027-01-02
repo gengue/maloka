@@ -88,21 +88,20 @@ export async function start(): Promise<void> {
   });
   // Admin does not need the assistant, so it does not wait for it to start.
   withoutAssistant = starting = me.admin && location.pathname === "/admin";
-  const ready = folder
-    .finally(() => {
+  const wait = async () => {
+    try {
+      await folder;
+      withoutAssistant = false;
+    } catch (error) {
+      if (!me.admin) throw error;
+      console.error("assistant", error);
+      withoutAssistant = true;
+    } finally {
       starting = false;
-    })
-    .then(
-      () => {
-        withoutAssistant = false;
-      },
-      (error) => {
-        if (!me.admin) throw error;
-        console.error("assistant", error);
-        withoutAssistant = true;
-      },
-    )
-    .finally(changed);
+      changed();
+    }
+  };
+  const ready = wait();
   if (!withoutAssistant) await ready;
   // The page does not wait for it: without this computer everything else works.
   if (currentSpace() === null) startComputer().catch((error) => console.error("computer", error));
@@ -113,9 +112,9 @@ async function forgetDatabases() {
   const all = await indexedDB.databases();
   await Promise.all(
     all.map(
-      ({ name }) =>
+      ({ name = "" }) =>
         new Promise((done, failed) => {
-          const request = indexedDB.deleteDatabase(name!);
+          const request = indexedDB.deleteDatabase(name);
           request.onsuccess = request.onblocked = done;
           request.onerror = failed;
         }),
@@ -175,7 +174,7 @@ async function prepareFolder() {
   const isThere = async () => {
     const listed = await fetch("/api/projects");
     if (!listed.ok) throw wrong();
-    const { projects } = (await listed.json()) as { projects?: { id: string }[] };
+    const { projects }: { projects?: { id: string }[] } = await listed.json();
     return projects?.some((project) => project.id === "work") ?? false;
   };
   if (await isThere()) return;

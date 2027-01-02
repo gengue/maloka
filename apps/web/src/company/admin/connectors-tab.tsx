@@ -1,5 +1,5 @@
 import { PlugIcon } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -7,7 +7,7 @@ import { Input } from "../../components/ui/input";
 import {
   api,
   type Access,
-  type Connector,
+  type CompanyConnector,
   type Group,
   type Known,
   Refused,
@@ -15,6 +15,7 @@ import {
   type Team,
 } from "../shared/api";
 import { Look } from "../shared/look";
+import { TeamQuestion } from "./people";
 import {
   Categories,
   Choice,
@@ -35,26 +36,46 @@ import {
   NotConnected,
 } from "../shared/parts";
 
-export const ACCESS: Record<Access, string> = {
-  account: "Each person signs in",
-  key: "Each person adds their own key",
-  company: "One key for the whole company",
-  shared: "I sign in once, for everyone",
-  open: "No key needed",
-};
-const KINDS: Record<Connector["kind"], string> = { mcp: "", api: "API", cli: "Program" };
+/** How people connect. */
+export const WAYS: [Access, string][] = [
+  ["account", "Each person signs in"],
+  ["key", "Each person adds their own key"],
+  ["company", "One key for the whole company"],
+  ["shared", "I sign in once, for everyone"],
+  ["open", "No key needed"],
+];
+export const ACCESS = new Map(WAYS);
 // Someone's own: "company" is a key given once, here theirs.
-const OWN_ACCESS: [Access, string][] = [
+const OWN_WAYS: [Access, string][] = [
   ["account", "By signing in"],
   ["company", "With a key"],
   ["open", "No key needed"],
 ];
+export const signsIn = (access: Access) => access === "account" || access === "shared";
+
+/** What the lists call each kind, how people connect to a new one, and how its address looks. */
+const KINDS: Record<
+  Known["kind"],
+  Record<"name" | "address" | "example", string> & { access: Access }
+> = {
+  mcp: { name: "", access: "account", address: "Address", example: "https://…/mcp" },
+  api: { name: "API", access: "company", address: "Address", example: "https://api…/v1" },
+  cli: {
+    name: "Program",
+    access: "key",
+    address: "Site it connects to",
+    example: "https://api…/v1",
+  },
+};
+type Part = NonNullable<Known["parts"]>[number];
+/** One that nothing is known about yet. */
+const NEW: Known = { title: "", about: "", kind: "mcp", url: "", access: "account", entry: {} };
 
 export function ConnectorsTab() {
-  const [all, reload] = useApi<Connector[]>("admin/connectors");
+  const [all, reload] = useApi<CompanyConnector[]>("admin/connectors");
   const [teams] = useApi<Team[]>("teams");
   const [known] = useApi<Known[]>("admin/connectors/known");
-  const [adding, setAdding] = useState<Known | true>();
+  const [adding, setAdding] = useState<Known>();
   const [text, setText] = useState("");
   if (!all) return null;
   const connectors = all.filter((one) => !one.command); // those have a page of their own
@@ -89,13 +110,9 @@ export function ConnectorsTab() {
     );
   const chosen = offers.filter((one) => one.chosen);
   const others = offers.filter((one) => !one.chosen);
-  const readFile = async ([file]: File[]) => {
-    if (!file) return;
-    try {
-      setAdding(await api<Known>("admin/connectors/read", "POST", { text: await file.text() }));
-    } catch (error) {
-      failed(error);
-    }
+  const close = () => {
+    setAdding(undefined);
+    void reload();
   };
   return (
     <>
@@ -115,9 +132,10 @@ export function ConnectorsTab() {
                           <p className="truncate font-medium">{one.title}</p>
                           <p className="truncate text-muted-foreground text-xs">
                             {[
-                              KINDS[one.kind],
-                              one.family && `One sign-in for all of ${one.family}`,
-                              one.family ? "" : ACCESS[one.access],
+                              KINDS[one.kind].name,
+                              one.family
+                                ? `One sign-in for all of ${one.family}`
+                                : ACCESS.get(one.access),
                               one.groupId === null
                                 ? ""
                                 : `Only ${teams?.find((team) => team.id === one.groupId)?.name ?? "one team"}`,
@@ -131,16 +149,9 @@ export function ConnectorsTab() {
                               .join(" · ")}
                           </p>
                         </div>
-                        {one.access === "shared" && one.people === 0 ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            render={<a href={`/company/connectors/${one.id}/sign-in`} />}
-                          >
-                            Connect
-                          </Button>
-                        ) : null}
-                        {one.access === "shared" && one.people > 0 ? (
+                        {one.access !== "shared" ? null : one.people === 0 ? (
+                          <SignIn id={one.id} />
+                        ) : (
                           <Button
                             size="sm"
                             variant="outline"
@@ -153,18 +164,8 @@ export function ConnectorsTab() {
                           >
                             Disconnect
                           </Button>
-                        ) : null}
-                        <Button
-                          size="sm"
-                          variant="ghost-destructive"
-                          aria-label={`Remove: ${one.title}`}
-                          onClick={() =>
-                            confirm(`Remove ${one.title} for everyone?`) &&
-                            void api(`admin/connectors/${one.id}`, "DELETE").then(reload, failed)
-                          }
-                        >
-                          Remove
-                        </Button>
+                        )}
+                        <Remove one={one} reload={reload} />
                       </Row>
                     ))}
                   </Fragment>
@@ -176,16 +177,12 @@ export function ConnectorsTab() {
       ) : null}
       {chosen.length > 0 ? (
         <Section title="Chosen for your company" about="Ready to set up.">
-          <Categories all={chosen} of={(one) => one.category}>
-            {(some) => <Offers list={some} onPick={setAdding} />}
-          </Categories>
+          <Offers all={chosen} onPick={setAdding} />
         </Section>
       ) : null}
       {others.length > 0 ? (
         <Section title={chosen.length > 0 || there.length > 0 ? "More" : "Ready to set up"}>
-          <Categories all={others} of={(one) => one.category}>
-            {(some) => <Offers list={some} onPick={setAdding} />}
-          </Categories>
+          <Offers all={others} onPick={setAdding} />
         </Section>
       ) : null}
       {words && there.length + offers.length === 0 ? <Note>Nothing found.</Note> : null}
@@ -194,122 +191,194 @@ export function ConnectorsTab() {
         about="Any MCP server, API or command-line program. If someone gave you a file for it, open the file."
       >
         <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+          <Button size="sm" variant="outline" onClick={() => setAdding(NEW)}>
             Add connection
           </Button>
           <PickFiles
             accept=".yaml,.yml"
             label="From a file"
-            onPick={(list) => void readFile(list)}
+            onPick={([file]) =>
+              void file
+                ?.text()
+                .then((text) => api<Known>("admin/connectors/read", "POST", { text }))
+                .then(setAdding, failed)
+            }
           />
         </div>
       </Section>
-      {adding ? (
-        <NewConnector
-          groups={teams ?? []}
-          {...(adding === true ? {} : { known: adding })}
-          onClose={() => {
-            setAdding(undefined);
-            void reload();
-          }}
-        />
-      ) : null}
+      {!adding ? null : adding.more ? (
+        <MoreParts known={adding} onClose={close} />
+      ) : (
+        <NewConnector groups={teams ?? []} known={adding} onClose={close} />
+      )}
     </>
   );
 }
 
-const Offers = ({ list, onPick }: { list: Known[]; onPick: (one: Known) => void }) => (
-  <ul className="grid gap-3 sm:grid-cols-2">
-    {list.map((one) => (
-      <li key={one.title}>
-        <button
-          type="button"
-          className="company-lift flex h-full w-full cursor-pointer items-start gap-3.5 rounded-2xl border bg-card p-4 text-left focus-visible:outline-2 focus-visible:outline-ring"
-          onClick={() => onPick(one)}
-        >
-          <Look icon={one.icon} name={one.title} fallback={PlugIcon} className="size-10" />
-          <span className="min-w-0">
-            <span className="block font-semibold text-sm">{one.title}</span>
-            <span className="block text-muted-foreground text-sm">{one.about}</span>
-          </span>
-        </button>
-      </li>
-    ))}
-  </ul>
+/** For the one sign-in that everyone uses. */
+export const SignIn = ({ id }: { id: number }) => (
+  <Button size="sm" variant="outline" render={<a href={`/company/connectors/${id}/sign-in`} />}>
+    Connect
+  </Button>
 );
 
-/** For the company or, with own, for whoever adds it. */
-export function NewConnector({
-  own = false,
-  groups = [],
-  known,
-  onClose,
+export const Remove = ({ one, reload }: { one: CompanyConnector; reload: () => Promise<void> }) => (
+  <Button
+    size="sm"
+    variant="ghost-destructive"
+    aria-label={`Remove: ${one.title}`}
+    onClick={() =>
+      confirm(`Remove ${one.title} for everyone?`) &&
+      void api(`admin/connectors/${one.id}`, "DELETE").then(reload, failed)
+    }
+  >
+    Remove
+  </Button>
+);
+
+const Offers = ({ all, onPick }: { all: Known[]; onPick: (one: Known) => void }) => (
+  <Categories all={all} of={(one) => one.category}>
+    {(list) => (
+      <ul className="grid gap-3 sm:grid-cols-2">
+        {list.map((one) => (
+          <li key={one.title}>
+            <button
+              type="button"
+              className="company-lift flex h-full w-full cursor-pointer items-start gap-3.5 rounded-2xl border bg-card p-4 text-left focus-visible:outline-2 focus-visible:outline-ring"
+              onClick={() => onPick(one)}
+            >
+              <Look icon={one.icon} name={one.title} fallback={PlugIcon} className="size-10" />
+              <span className="min-w-0">
+                <span className="block font-semibold text-sm">{one.title}</span>
+                <span className="block text-muted-foreground text-sm">{one.about}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    )}
+  </Categories>
+);
+
+/** What is sent, with what is known already. */
+const formOf = ({
+  title,
+  about,
+  kind,
+  url,
+  access,
+  header = "Authorization",
+  env = "",
+  spec = "",
+  entry,
+}: Known) => ({
+  title,
+  about,
+  kind,
+  url,
+  access,
+  header,
+  env,
+  spec,
+  entry,
+  key: "",
+  groupId: null as number | null,
+});
+
+/** The parts that a system still has. They share its sign-in, so nothing else is asked. */
+function MoreParts({ known, onClose }: { known: Known; onClose: () => void }) {
+  const [parts, setParts] = useState<Part[]>([]);
+  return (
+    <FormDialog
+      title={known.title}
+      about={known.about}
+      submit="Add"
+      disabled={parts.length === 0}
+      onSubmit={() => api("admin/connectors", "POST", { ...formOf(known), parts }).then(onClose)}
+      onClose={onClose}
+    >
+      <PickParts all={known.parts ?? []} value={parts} onChange={setParts} />
+      <p className="text-muted-foreground text-sm">
+        People then connect again on their own page, to allow what is new.
+      </p>
+    </FormDialog>
+  );
+}
+
+const PickParts = ({
+  all,
+  value,
+  onChange,
 }: {
-  own?: boolean;
-  groups?: Pick<Group, "id" | "name">[];
-  /** What is already known about it. Only the rest is asked. */
-  known?: Known;
-  onClose: () => void;
+  all: Part[];
+  value: Part[];
+  onChange: (parts: Part[]) => void;
+}) =>
+  all.length === 0 ? null : (
+    <fieldset className="flex flex-col gap-2 text-sm">
+      <legend className="mb-1.5 font-medium">What to connect</legend>
+      {all.map((part) => (
+        <div key={part.title}>
+          <label className="flex cursor-pointer items-center gap-3">
+            <Checkbox
+              checked={value.includes(part)}
+              onCheckedChange={(yes) =>
+                onChange(all.filter((one) => (one === part ? yes : value.includes(one))))
+              }
+            />
+            <span>
+              {part.title}
+              <span className="text-muted-foreground"> · {part.about}</span>
+            </span>
+          </label>
+          {value.includes(part) && part.steps ? (
+            <ul className="list-disc space-y-1 py-1 pl-11 text-muted-foreground">
+              {part.steps.map((step) => (
+                <li key={step}>
+                  <Step text={step} />
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ))}
+    </fieldset>
+  );
+
+/** Of one that can be on a company's own site only that is asked: what comes after it is always the same. */
+const pathOf = ({ selfHosted, url }: Known) =>
+  selfHosted ? new URL(url).pathname.replace(/\/$/, "") : "";
+const siteOf = (known: Known, url: string) => {
+  if (!known.selfHosted) return url;
+  const site = url.trim().replace(/\/+$/, "");
+  const path = pathOf(known);
+  return path && site.endsWith(path) ? site.slice(0, -path.length) : site;
+};
+
+type Form = ReturnType<typeof formOf>;
+
+/** What most people need not know of one that is known already. */
+function Technical({
+  own,
+  known,
+  value,
+  address,
+  onChange,
+}: {
+  own: boolean;
+  known: Known;
+  value: Form;
+  address: ReactNode;
+  onChange: (part: Partial<Form>) => void;
 }) {
-  const {
-    about = "",
-    help,
-    steps = [],
-    parts = [],
-    ownAddress,
-    selfHosted,
-    more = false,
-    chosen: _,
-    category: _category,
-    icon: _icon,
-    ...rest
-  }: Partial<Known> = known ?? {};
-  const { access = "account", env = "", entry = {} } = rest;
-  // Only the site is asked, and what comes after it is always the same.
-  const path = selfHosted && rest.url ? new URL(rest.url).pathname.replace(/\/$/, "") : "";
-  const siteOf = (url: string) => {
-    if (!selfHosted) return url;
-    const site = url.trim().replace(/\/+$/, "");
-    return path && site.endsWith(path) ? site.slice(0, -path.length) : site;
-  };
-  const [value, setValue] = useState({
-    ...BLANK,
-    ...rest,
-    about,
-    url: ownAddress ? "" : siteOf(rest.url ?? ""),
+  const blank = known === NEW;
+  const first = formOf(known);
+  const ways = (own ? OWN_WAYS : WAYS).filter(([access]) => {
+    if (value.kind === "mcp") return true;
+    if (signsIn(access)) return !blank && known.access === access;
+    return value.kind !== "cli" || access !== "open";
   });
-  const [on, setOn] = useState(parts.filter((one) => !one.off && !more).map((one) => one.title));
-  /** The other system wants an application made by hand, so it knows who asks. */
-  const [application, setApplication] = useState(
-    (parts.length > 0 || steps.some((step) => step.includes("{callback}"))) && !more,
-  );
-  const question = own ? "How do you connect?" : "How do people connect?";
-  const possible = ([access]: [Access, string]) =>
-    value.kind === "mcp" ||
-    (((access !== "account" && access !== "shared") || rest.access === access) &&
-      (value.kind !== "cli" || access !== "open"));
-  const accesses = (own ? OWN_ACCESS : (Object.entries(ACCESS) as [Access, string][])).filter(
-    possible,
-  );
-  const set = (part: Partial<typeof value>) => setValue({ ...value, ...part });
-  const { issuer, authorize, token, revoke } = value.entry;
-  /** Its addresses have a place for the company's tenant. */
-  const needsTenant =
-    !more && [issuer, authorize, token, revoke].some((one) => one?.includes("{tenant}"));
-  const address = (
-    <Labeled label={value.kind === "cli" && !selfHosted ? "Site it connects to" : "Address"}>
-      <Input
-        required
-        type="url"
-        placeholder={
-          ownAddress ? rest.url : value.kind === "mcp" ? "https://…/mcp" : "https://api…/v1"
-        }
-        value={value.url}
-        onChange={(event) => set({ url: event.target.value })}
-      />
-    </Labeled>
-  );
-  const technical = (
+  return (
     <>
       <Choice
         label="Type"
@@ -320,33 +389,31 @@ export function NewConnector({
           ...(own ? [] : [["cli", "Command-line program"] as const]),
         ]}
         onChange={(kind) =>
-          set({
-            kind: kind as Connector["kind"],
-            access: kind === "mcp" ? "account" : kind === "api" ? "company" : "key",
-            env: "",
-            entry: {},
-            // Back at its own type, what is known about it counts again.
-            ...(kind === rest.kind ? { access, env, entry } : {}),
-          })
+          // Back at its own type, what is known about it counts again.
+          onChange(
+            kind === first.kind
+              ? { kind, access: first.access, env: first.env, entry: first.entry }
+              : { kind, access: KINDS[kind].access, env: "", entry: {} },
+          )
         }
       />
       <Labeled label="Name">
         <Input
-          autoFocus={!known}
+          autoFocus={blank}
           required
           maxLength={40}
           value={value.title}
-          onChange={(event) => set({ title: event.target.value })}
+          onChange={(event) => onChange({ title: event.target.value })}
         />
       </Labeled>
-      {ownAddress || selfHosted ? null : address}
+      {address}
       {value.kind === "cli" ? (
         <Labeled label="Variable it reads its key from">
           <Input
             required
             placeholder="GH_TOKEN"
             value={value.env}
-            onChange={(event) => set({ env: event.target.value })}
+            onChange={(event) => onChange({ env: event.target.value })}
           />
         </Labeled>
       ) : null}
@@ -356,38 +423,88 @@ export function NewConnector({
             type="url"
             placeholder="https://…/openapi.json"
             value={value.spec}
-            onChange={(event) => set({ spec: event.target.value })}
+            onChange={(event) => onChange({ spec: event.target.value })}
           />
         </Labeled>
       ) : null}
       <Question
-        label={question}
+        label={own ? "How do you connect?" : "How do people connect?"}
         value={value.access}
-        options={accesses}
-        onChange={(access) => set({ access: access as Access })}
+        options={ways}
+        onChange={(access) => onChange({ access })}
       />
       {value.kind !== "cli" && (value.access === "company" || value.access === "key") ? (
         <Labeled label="Header name">
           <Input
             required
             value={value.header}
-            onChange={(event) => set({ header: event.target.value })}
+            onChange={(event) => onChange({ header: event.target.value })}
           />
         </Labeled>
       ) : null}
     </>
   );
+}
+
+/** For the company or, with own, for whoever adds it. */
+export function NewConnector({
+  own = false,
+  groups = [],
+  known = NEW,
+  onClose,
+}: {
+  own?: boolean;
+  groups?: Pick<Group, "id" | "name">[];
+  /** What is already known about it. Only the rest is asked. */
+  known?: Known;
+  onClose: () => void;
+}) {
+  const { help, steps = [], parts = [], ownAddress, selfHosted } = known;
+  const blank = known === NEW;
+  const [value, setValue] = useState({
+    ...formOf(known),
+    url: ownAddress ? "" : siteOf(known, known.url),
+  });
+  const [chosen, setChosen] = useState(parts.filter((one) => !one.off));
+  const explained = steps.some((step) => step.includes("{callback}"));
+  /** The other system wants an application made by hand, so it knows who asks. */
+  const [application, setApplication] = useState(parts.length > 0 || explained);
+  const set = (part: Partial<typeof value>) => setValue({ ...value, ...part });
+  const address = (
+    <Labeled label={selfHosted ? "Address" : KINDS[value.kind].address}>
+      <Input
+        required
+        type="url"
+        placeholder={ownAddress ? known.url : KINDS[value.kind].example}
+        value={value.url}
+        onChange={(event) => set({ url: event.target.value })}
+      />
+    </Labeled>
+  );
+  const { issuer, authorize, token, revoke } = value.entry;
+  /** Its addresses have a place for the company's tenant. */
+  const needsTenant = [issuer, authorize, token, revoke].some((one) => one?.includes("{tenant}"));
+  const asksSite = ownAddress || selfHosted;
+  const technical = (
+    <Technical
+      own={own}
+      known={known}
+      value={value}
+      address={asksSite ? null : address}
+      onChange={set}
+    />
+  );
   return (
     <FormDialog
-      title={known ? known.title : "New connection"}
-      about={about}
+      title={blank ? "New connection" : known.title}
+      about={known.about}
       submit="Add"
-      disabled={parts.length > 0 && on.length === 0}
+      disabled={parts.length > 0 && chosen.length === 0}
       onSubmit={() =>
         api(own ? "connectors" : "admin/connectors", "POST", {
           ...value,
-          url: siteOf(value.url) + path,
-          parts: parts.filter((one) => on.includes(one.title)),
+          url: siteOf(known, value.url) + pathOf(known),
+          parts: chosen,
         }).then(onClose, (error) => {
           if (error instanceof Refused && error.status === 422 && !application)
             setApplication(true);
@@ -396,70 +513,42 @@ export function NewConnector({
       }
       onClose={onClose}
     >
-      {steps.length > 0 ? <Steps steps={steps} /> : null}
-      {parts.length > 0 ? (
-        <fieldset className="flex flex-col gap-2 text-sm">
-          <legend className="mb-1.5 font-medium">What to connect</legend>
-          {parts.map((part) => (
-            <div key={part.title}>
-              <label className="flex cursor-pointer items-center gap-3">
-                <Checkbox
-                  checked={on.includes(part.title)}
-                  onCheckedChange={(yes) =>
-                    setOn(yes ? [...on, part.title] : on.filter((title) => title !== part.title))
-                  }
-                />
-                <span>
-                  {part.title}
-                  <span className="text-muted-foreground"> · {part.about}</span>
-                </span>
-              </label>
-              {on.includes(part.title) && part.steps ? (
-                <ul className="list-disc space-y-1 py-1 pl-11 text-muted-foreground">
-                  {part.steps.map((step) => (
-                    <li key={step}>
-                      <Step text={step} />
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          ))}
-        </fieldset>
-      ) : null}
-      {ownAddress || selfHosted ? address : null}
-      {known ? (
+      <Steps steps={steps} />
+      <PickParts all={parts} value={chosen} onChange={setChosen} />
+      {asksSite ? address : null}
+      {blank ? (
+        technical
+      ) : (
         <details className="text-sm" hidden={parts.length > 0}>
           <summary className="cursor-pointer text-muted-foreground">Details</summary>
           <div className="flex flex-col gap-4 pt-3">{technical}</div>
         </details>
-      ) : (
-        technical
       )}
-      {needsTenant && (value.access === "account" || value.access === "shared") ? (
-        <Labeled label="Tenant (ID or domain)">
-          <Input
-            required
-            value={value.entry.tenant ?? ""}
-            onChange={(event) => set({ entry: { ...value.entry, tenant: event.target.value } })}
-          />
-        </Labeled>
-      ) : null}
-      {application && (value.access === "account" || value.access === "shared") ? (
+      {signsIn(value.access) ? (
         <>
-          {steps.some((step) => step.includes("{callback}")) ? null : (
-            <>
-              <p className="text-sm">
-                This service needs an app. Create one there with this redirect address, then paste
-                its ID and secret.
-              </p>
-              <Callback />
-            </>
-          )}
-          <SignInApp entry={value.entry} onChange={(entry) => set({ entry })} />
+          {needsTenant ? (
+            <Labeled label="Tenant (ID or domain)">
+              <Input
+                required
+                value={value.entry.tenant ?? ""}
+                onChange={(event) => set({ entry: { ...value.entry, tenant: event.target.value } })}
+              />
+            </Labeled>
+          ) : null}
+          {application ? (
+            <SignInApp
+              how={
+                explained
+                  ? ""
+                  : "This service needs an app. Create one there with this redirect address, then paste its ID and secret."
+              }
+              entry={value.entry}
+              onChange={(entry) => set({ entry })}
+            />
+          ) : null}
         </>
       ) : null}
-      {help && !more ? (
+      {help ? (
         <a className="self-start text-sm underline" href={help} target="_blank" rel="noreferrer">
           {steps.length > 0 ? "More help" : "Where to get it"}
         </a>
@@ -475,27 +564,19 @@ export function NewConnector({
           />
         </Labeled>
       ) : null}
-      {more ? (
-        <p className="text-muted-foreground text-sm">
-          People then connect again on their own page, to allow what is new.
-        </p>
-      ) : null}
-      {groups.length > 0 && !more ? (
-        <Question
+      {groups.length > 0 ? (
+        <TeamQuestion
           label="Who can see it?"
-          value={String(value.groupId ?? "")}
-          options={[
-            ["", "Everyone"],
-            ...groups.map((group) => [String(group.id), group.name] as const),
-          ]}
-          onChange={(id) => set({ groupId: id === "" ? null : Number(id) })}
+          teams={groups}
+          value={value.groupId}
+          onChange={(groupId) => set({ groupId })}
         />
       ) : null}
     </FormDialog>
   );
 }
 
-export const Callback = () => (
+const Callback = () => (
   <span className="my-1.5 flex gap-2">
     <Input readOnly aria-label="Redirect address" value={CALLBACK} />
     <Button type="button" variant="outline" onClick={() => void copy(CALLBACK)}>
@@ -524,25 +605,35 @@ const Step = ({ text }: { text: string }) =>
     ),
   );
 
-export const Steps = ({ steps }: { steps: string[] }) => (
-  <ol className="list-decimal space-y-2 pl-5 text-sm">
-    {steps.map((step) => (
-      <li key={step}>
-        <Step text={step} />
-      </li>
-    ))}
-  </ol>
-);
+export const Steps = ({ steps }: { steps: string[] }) =>
+  steps.length === 0 ? null : (
+    <ol className="list-decimal space-y-2 pl-5 text-sm">
+      {steps.map((step) => (
+        <li key={step}>
+          <Step text={step} />
+        </li>
+      ))}
+    </ol>
+  );
 
 /** What the other system gave for the application made there. */
 export const SignInApp = ({
+  how,
   entry,
   onChange,
 }: {
+  /** How to make it, with our address. Empty if its steps say so. */
+  how: string;
   entry: SignInAt;
   onChange: (entry: SignInAt) => void;
 }) => (
   <>
+    {how ? (
+      <>
+        <p className="text-sm">{how}</p>
+        <Callback />
+      </>
+    ) : null}
     <Labeled label="Client ID">
       <Input
         required
@@ -562,16 +653,3 @@ export const SignInApp = ({
 );
 
 const CALLBACK = `${location.origin}/connected`;
-
-const BLANK = {
-  kind: "mcp" as Connector["kind"],
-  title: "",
-  url: "",
-  access: "account" as Access,
-  header: "Authorization",
-  key: "",
-  env: "",
-  spec: "",
-  entry: {} as Known["entry"],
-  groupId: null as number | null,
-};

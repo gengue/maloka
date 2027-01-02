@@ -23,7 +23,7 @@ export function changedFiles(
   for (const item of items) {
     if (item.type !== "file_change" || !item.fileName || item.status !== "completed") continue;
     const changes = item.changes ?? [{ operation: item.operation ?? "edit", path: item.fileName }];
-    for (const { operation, path, oldPath } of changes as NonNullable<FileChange["changes"]>) {
+    for (const { operation, path, oldPath } of changes) {
       if (oldPath) last.delete(from(oldPath, root));
       if (operation === "delete") last.delete(from(path, root));
       else write(from(path, root));

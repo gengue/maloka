@@ -17,8 +17,6 @@ import (
 
 	"platform/db"
 	"platform/internal/t3"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // A project is one of T3 Code's: a folder inside of the work folder, new or not, with a name and an icon, whose chats work there. Here is
@@ -66,20 +64,18 @@ printf %s "$2" > "$to/` + projectMark + `" && printf %s "$to"`
 // useFolder takes the folder $1, which is there already. It fails if a project has it.
 const useFolder = `[ -d "$1" ] && [ ! -e "$1/` + projectMark + `" ] && printf %s "$2" > "$1/` + projectMark + `" && printf %s "$1"`
 
+type projectBody struct {
+	Name, Goal string
+	Folder     string // in the work folder. Without one it gets a new one with its name
+	IsNew      bool   // the folder has to be made
+	Repos      []string
+	Model      map[string]any // what the page starts chats with, for who only has an account of their own
+}
+
 // makeProject makes the folder, the project in T3 Code and its main chat, whose first message is the goal.
-func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.User) error {
+func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.User, in projectBody) error {
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	var in struct {
-		Name, Goal string
-		Folder     string // in the work folder. Without one it gets a new one with its name
-		IsNew      bool   // the folder has to be made
-		Repos      []string
-		Model      map[string]any // what the page starts chats with, for who only has an account of their own
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	in.Name = strings.Join(strings.Fields(in.Name), " ")
 	folder, take := in.Folder, freeFolder
 	if folder == "" {
@@ -119,8 +115,19 @@ func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.Use
 		return err
 	}
 	folder = string(made)
-	// What was made so far goes away again if the rest fails, or the person would find half a project.
-	undo := func(err error) error {
+	err = func() error {
+		if err := a.saveProject(ctx, account.ID, id, in.Goal, in.Repos); err != nil {
+			return err
+		}
+		if err := t3.MakeProject(ctx, address, token, id, in.Name, workFolder+"/"+folder); err != nil {
+			return err
+		}
+		if err := t3.Create(ctx, address, token, id, id, in.Name, in.Model); err != nil {
+			return err
+		}
+		return a.writeGoal(ctx, account.ID, folder, in.Goal, in.Repos) // last, because it can change a file of theirs
+	}()
+	if err != nil { // what was made so far goes away again, or the person would find half a project
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 		defer cancel()
 		if gone := t3.DeleteProject(ctx, address, token, id); gone != nil {
@@ -133,18 +140,6 @@ func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.Use
 		}
 		a.runIn(ctx, account.ID, "sh", "-c", `rm -f -- "$1/AGENTS.md" "$1/CLAUDE.md" "$1/`+projectMark+`"; rmdir -- "$1"`, "sh", folder)
 		return err
-	}
-	if err := a.saveProject(ctx, account.ID, id, in.Goal, in.Repos); err != nil {
-		return undo(err)
-	}
-	if err := t3.MakeProject(ctx, address, token, id, in.Name, workFolder+"/"+folder); err != nil {
-		return undo(err)
-	}
-	if err := t3.Create(ctx, address, token, id, id, in.Name, in.Model); err != nil {
-		return undo(err)
-	}
-	if err := a.writeGoal(ctx, account.ID, folder, in.Goal, in.Repos); err != nil { // last, because it can change a file of theirs
-		return undo(err)
 	}
 	if len(in.Repos) > 0 {
 		a.projectReposChanged(ctx, account.ID)
@@ -164,135 +159,124 @@ func (a *App) makeProject(w http.ResponseWriter, r *http.Request, account db.Use
 }
 
 // changeProject changes the goal, the repositories or both. What is not given stays as it was.
-func (a *App) changeProject(w http.ResponseWriter, r *http.Request, account db.User) error {
+func (a *App) changeProject(w http.ResponseWriter, r *http.Request, account db.User, in struct {
+	Goal  *string
+	Repos *[]string
+}) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
 	defer cancel()
-	var in struct {
-		Goal  *string
-		Repos *[]string
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
-	defer a.envs.Use(account.ID)()
-	defer oneAtATime(r.PathValue("id"))()
-	_, _, project, err := a.projectOf(ctx, account.ID, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	now, err := a.q.Project(ctx, db.ProjectParams{AccountID: account.ID, ID: project.ID})
+	defer a.holdProject(account.ID, r.PathValue("id"))()
+	p, err := a.heldProject(ctx, account.ID, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
 	if in.Goal != nil {
-		now.Goal = *in.Goal
+		p.Goal = *in.Goal
 	}
 	if in.Repos != nil {
-		now.Repos = *in.Repos
+		p.Repos = *in.Repos
 	}
-	if err := checkProject(&now.Goal, now.Repos); err != nil {
+	if err := checkProject(&p.Goal, p.Repos); err != nil {
 		return err
 	}
-	if err := a.saveProject(ctx, account.ID, project.ID, now.Goal, now.Repos); err != nil {
+	if err := a.saveProject(ctx, account.ID, p.ID, p.Goal, p.Repos); err != nil {
 		return err
 	}
 	if in.Repos != nil {
 		a.projectReposChanged(ctx, account.ID)
 	}
-	if err := a.writeGoal(ctx, account.ID, strings.TrimPrefix(project.WorkspaceRoot, workFolder+"/"), now.Goal, now.Repos); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w, a.writeGoal(ctx, account.ID, strings.TrimPrefix(p.WorkspaceRoot, workFolder+"/"), p.Goal, p.Repos))
 }
 
 // archiveProject puts a project away with its chats, or brings it back. Its automations stop meanwhile, and only those that
 // it stopped go on afterwards. Everything can be done twice, so a try that failed halfway is finished by the next one.
-func (a *App) archiveProject(w http.ResponseWriter, r *http.Request, account db.User) error {
+func (a *App) archiveProject(w http.ResponseWriter, r *http.Request, account db.User, in struct{ Archived bool }) error {
 	// Also when the person leaves the page meanwhile, or half of it would go on.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
 	defer cancel()
-	var in struct{ Archived bool }
-	if err := read(r, &in); err != nil {
-		return err
-	}
-	defer a.envs.Use(account.ID)()
-	defer oneAtATime(r.PathValue("id"))()
-	address, token, project, err := a.projectOf(ctx, account.ID, r.PathValue("id"))
+	defer a.holdProject(account.ID, r.PathValue("id"))()
+	p, err := a.heldProject(ctx, account.ID, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
-	now, err := a.q.Project(ctx, db.ProjectParams{AccountID: account.ID, ID: project.ID})
-	if err != nil {
-		return err
-	}
-	save := func(archived bool, paused []string) error {
-		return a.q.SetArchived(ctx, db.SetArchivedParams{AccountID: account.ID, ID: project.ID, Archived: archived, Paused: paused})
-	}
+	change := a.bringProjectBack
 	if in.Archived {
-		_, tasks, _, _, err := t3.Busy(ctx, address, token)
-		if err != nil {
-			return err
-		}
-		paused := now.Paused
-		for _, task := range tasks {
-			if task.ProjectID == project.ID && task.Enabled && !slices.Contains(paused, task.ID) {
-				paused = append(paused, task.ID)
-			}
-		}
-		if err := save(true, paused); err != nil {
-			return err
-		}
-		if err := t3.Enable(ctx, address, token, paused, false); err != nil {
-			return err
-		}
-		if err := t3.StopAll(ctx, address, token, project.ID); err != nil {
-			return err
-		}
-		if err := t3.ArchiveProject(ctx, address, token, project.ID, true); err != nil {
-			return err
-		}
-	} else {
-		if err := t3.ArchiveProject(ctx, address, token, project.ID, false); err != nil {
-			return err
-		}
-		if err := t3.Enable(ctx, address, token, now.Paused, true); err != nil {
-			return err
-		}
-		if err := save(false, []string{}); err != nil {
-			return err
-		}
+		change = a.putProjectAway
 	}
-	if len(now.Repos) > 0 {
+	if err := change(ctx, account.ID, p); err != nil {
+		return err
+	}
+	if len(p.Repos) > 0 {
 		a.projectReposChanged(ctx, account.ID)
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w, nil)
+}
+
+func (a *App) putProjectAway(ctx context.Context, account int64, p heldProject) error {
+	_, tasks, _, _, err := t3.Busy(ctx, p.address, p.token)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		if task.ProjectID == p.ID && task.Enabled && !slices.Contains(p.Paused, task.ID) {
+			p.Paused = append(p.Paused, task.ID)
+		}
+	}
+	if err := a.q.SetArchived(ctx, db.SetArchivedParams{AccountID: account, ID: p.ID, Archived: true, Paused: p.Paused}); err != nil {
+		return err
+	}
+	if err := t3.Enable(ctx, p.address, p.token, p.Paused, false); err != nil {
+		return err
+	}
+	if err := t3.StopAll(ctx, p.address, p.token, p.ID); err != nil {
+		return err
+	}
+	return t3.ArchiveProject(ctx, p.address, p.token, p.ID, true)
+}
+
+func (a *App) bringProjectBack(ctx context.Context, account int64, p heldProject) error {
+	if err := t3.ArchiveProject(ctx, p.address, p.token, p.ID, false); err != nil {
+		return err
+	}
+	if err := t3.Enable(ctx, p.address, p.token, p.Paused, true); err != nil {
+		return err
+	}
+	return a.q.SetArchived(ctx, db.SetArchivedParams{AccountID: account, ID: p.ID, Archived: false, Paused: []string{}})
+}
+
+// heldProject is one that was made here, in an account's T3 Code.
+type heldProject struct {
+	t3.Project
+	db.ProjectRow
+	address, token string
 }
 
 var changing sync.Map
 
-// oneAtATime holds a project until the change is done. Two at once would mix what is in the database with what is in its folder.
-func oneAtATime(project string) (done func()) {
-	lock, _ := changing.LoadOrStore(project, &sync.Mutex{})
+// holdProject keeps the account's environment on and others from changing the project until release. Two changes at once would mix
+// what is in the database with what is in its folder.
+func (a *App) holdProject(account int64, id string) (release func()) {
+	use := a.envs.Use(account)
+	lock, _ := changing.LoadOrStore(id, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
-	return lock.(*sync.Mutex).Unlock
+	return func() { lock.(*sync.Mutex).Unlock(); use() }
 }
 
-// projectOf finds a project that was made here in an account's T3 Code.
-func (a *App) projectOf(ctx context.Context, account int64, id string) (address, token string, project t3.Project, err error) {
-	if address, token, err = a.startForAPI(ctx, account); err != nil {
-		return "", "", project, err
+func (a *App) heldProject(ctx context.Context, account int64, id string) (p heldProject, err error) {
+	if p.address, p.token, err = a.startForAPI(ctx, account); err != nil {
+		return p, err
 	}
-	all, err := t3.Projects(ctx, address, token)
+	all, err := t3.Projects(ctx, p.address, p.token)
 	if err != nil {
-		return "", "", project, err
+		return p, err
 	}
 	at := slices.IndexFunc(all, func(p t3.Project) bool { return p.ID == id })
 	if at < 0 || !strings.HasPrefix(id, projectPrefix) || !strings.HasPrefix(all[at].WorkspaceRoot, workFolder+"/") {
-		return "", "", project, problem{http.StatusNotFound, "This project is not there anymore."}
+		return p, problem{http.StatusNotFound, "This project is not there anymore."}
 	}
-	return address, token, all[at], nil
+	p.Project = all[at]
+	p.ProjectRow, err = a.q.Project(ctx, db.ProjectParams{AccountID: account, ID: id})
+	return p, err
 }
 
 func checkProject(goal *string, repos []string) (err error) {
@@ -312,8 +296,7 @@ func checkProject(goal *string, repos []string) (err error) {
 }
 
 func (a *App) saveProject(ctx context.Context, account int64, id, goal string, repos []string) error {
-	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	return inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.SaveProject(ctx, db.SaveProjectParams{AccountID: account, ID: id, Goal: goal}); err != nil {
 			return err
 		}
@@ -347,11 +330,7 @@ func folderName(name string) string {
 		return ' '
 	}, name)
 	letters := []rune(strings.TrimLeft(strings.Join(strings.Fields(plain), " "), "-. "))
-	plain = strings.TrimRight(string(letters[:min(len(letters), 60)]), ". ")
-	if plain == "" {
-		return "Project"
-	}
-	return plain
+	return cmp.Or(strings.TrimRight(string(letters[:min(len(letters), 60)]), ". "), "Project")
 }
 
 // ---- What its chats read ----

@@ -336,16 +336,16 @@ func api(m *http.ServeMux) {
 			return
 		}
 		path := strings.TrimPrefix(r.URL.Path, "/api")
-		switch {
-		case path == "/me":
+		switch path {
+		case "/me":
 			say(w, 200, map[string]string{"user": user})
-		case path == "/echo":
+		case "/echo":
 			say(w, 200, map[string]any{"headers": r.Header})
-		case path == "/fail":
+		case "/fail":
 			say(w, 500, map[string]string{"error": "query failed for token " + r.Header.Get("Authorization") + r.Header.Get("X-Api-Key")})
-		case path == "/away": // to another address, with the key in it as some do. It is this same service, so that it sees what arrives
+		case "/away": // to another address, with the key in it as some do. It is this same service, so that it sees what arrives
 			http.Redirect(w, r, "http://localhost:"+env("PORT", "49200")+"/stolen?k="+r.Header.Get("X-Api-Key"), http.StatusFound)
-		case path == "/slow": // a key cut in two by the network
+		case "/slow": // a key cut in two by the network
 			key := r.Header.Get("Authorization") + r.Header.Get("X-Api-Key")
 			w.Header().Set("Content-Type", "text/plain")
 			fmt.Fprint(w, "start ", key[:len(key)/2])

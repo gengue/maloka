@@ -235,7 +235,7 @@ func checkBrief(t *testing.T, bruno, carla *tester) {
 	get := func(who *tester, path string) []row {
 		t.Helper()
 		var out struct{ Items []row }
-		if status, text := who.do(t, "GET", path, nil); status != 200 || json.Unmarshal([]byte(text), &out) != nil {
+		if status, text := who.do(t, "GET", path, nil); status != 200 || json.Unmarshal(text, &out) != nil {
 			t.Fatal(path, status, text)
 		}
 		return out.Items
@@ -278,7 +278,7 @@ func checkSharedAutomations(t *testing.T, bruno, carla, dora *tester) {
 	links := func(who *tester) (list []link) {
 		t.Helper()
 		status, out := who.do(t, "GET", mine, nil)
-		if err := json.Unmarshal([]byte(out), &list); status != 200 || err != nil {
+		if err := json.Unmarshal(out, &list); status != 200 || err != nil {
 			t.Fatal(status, err, out)
 		}
 		return list

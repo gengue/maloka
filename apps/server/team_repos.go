@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -17,8 +18,6 @@ import (
 	"time"
 
 	"platform/db"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // Repositories that a team works with. Whoever runs it chooses them, and each member's environment has them up to date, with
@@ -102,11 +101,7 @@ If a folder is not there, "sh /catalog/repo sync" says why. Change what tells as
 // repoList is what the command reads: who they are, and then each repository with its folder.
 func repoList(user db.User, repos []db.ReposForRow) []byte {
 	plain := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	name := plain(user.Name)
-	if name == "" {
-		name = user.Email
-	}
-	out, seen := name+"\t"+plain(user.Email)+"\n", map[string]bool{}
+	out, seen := cmp.Or(plain(user.Name), user.Email)+"\t"+plain(user.Email)+"\n", map[string]bool{}
 	for _, r := range repos {
 		if !seen[r.Url] { // two teams can have the same one
 			out += r.Url + "\t" + repoPlace(r.Url) + "\n"
@@ -128,12 +123,8 @@ type repoView struct {
 	Connect   bool       `json:"connect"` // they have not signed in there
 }
 
-func (a *App) teamRepos(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) teamRepos(w http.ResponseWriter, r *http.Request, user db.User, team db.UserGroupsRow) error {
 	ctx := r.Context()
-	team, err := a.inTeam(r, user)
-	if err != nil {
-		return err
-	}
 	repos, err := a.q.TeamRepos(ctx, team.ID)
 	if err != nil {
 		return err
@@ -168,102 +159,85 @@ func gitAt(c db.ConnectorsForRow, at *url.URL) bool {
 	if at.Port() == "" {
 		host += ":443"
 	}
-	return c.Kind == "cli" && c.Command == "" && c.Env == gitLabToken && isAt(c.Url, host) || isGitHub(c) && isAt(gitHub, host)
+	return isGitLab(c) && isAt(c.Url, host) || isGitHub(c) && isAt(gitHub, host)
 }
 
-func (a *App) addTeamRepos(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) addTeamRepos(w http.ResponseWriter, r *http.Request, user db.User, team ledTeam) error {
 	ctx := r.Context()
-	id, name, err := a.runsTeam(r, user)
-	if err != nil {
-		return err
-	}
 	var in struct{ URLs []string }
 	if err := read(r, &in); err != nil {
 		return err
 	}
+	var err error
 	for i := range in.URLs {
 		if in.URLs[i], err = repoAddress(in.URLs[i]); err != nil {
 			return err
 		}
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
-		if err := q.LockGroup(ctx, id); err != nil {
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
+		if err := q.LockGroup(ctx, team.ID); err != nil {
 			return err
 		}
 		for _, one := range in.URLs {
-			if n, err := q.AddTeamRepo(ctx, db.AddTeamRepoParams{GroupID: id, Url: one}); err != nil {
+			if n, err := q.AddTeamRepo(ctx, db.AddTeamRepoParams{GroupID: team.ID, Url: one}); err != nil {
 				return err
 			} else if n > 0 {
-				if err := q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "add repository", Target: name + ": " + one}); err != nil {
+				if err := q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "add repository", Target: team.Name + ": " + one}); err != nil {
 					return err
 				}
 			}
 		}
-		if repos, err := q.TeamRepos(ctx, id); err != nil {
+		if repos, err := q.TeamRepos(ctx, team.ID); err != nil {
 			return err
 		} else if len(repos) > maxTeamRepos {
 			return problem{http.StatusConflict, "A team can have up to 10 repositories."}
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	return a.teamReposChanged(w, r, id)
+	return a.teamReposChanged(w, r, team.ID, err)
 }
 
-func (a *App) removeTeamRepo(w http.ResponseWriter, r *http.Request, user db.User) error {
-	id, name, err := a.runsTeam(r, user)
+func (a *App) removeTeamRepo(w http.ResponseWriter, r *http.Request, user db.User, team ledTeam) error {
+	address, err := a.q.RemoveTeamRepo(r.Context(), db.RemoveTeamRepoParams{ID: partID(r), GroupID: team.ID})
 	if err != nil {
 		return err
 	}
-	address, err := a.q.RemoveTeamRepo(r.Context(), db.RemoveTeamRepoParams{ID: partID(r), GroupID: id})
-	if err != nil {
-		return err
-	}
-	if err := a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &user.ID, Action: "remove repository", Target: name + ": " + address}); err != nil {
-		return err
-	}
-	return a.teamReposChanged(w, r, id)
+	err = a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &user.ID, Action: "remove repository", Target: team.Name + ": " + address})
+	return a.teamReposChanged(w, r, team.ID, err)
 }
 
 // markTeamRepo says in which one the team keeps what it decides. Its notes stay, and there are no new ones meanwhile.
-func (a *App) markTeamRepo(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) markTeamRepo(w http.ResponseWriter, r *http.Request, user db.User, team ledTeam) error {
 	ctx := r.Context()
-	id, name, err := a.runsTeam(r, user)
-	if err != nil {
-		return err
-	}
 	var in struct{ Decisions bool }
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
-		if err := q.LockGroup(ctx, id); err != nil {
+	err := inTx(ctx, a.pool, func(q *db.Queries) error {
+		if err := q.LockGroup(ctx, team.ID); err != nil {
 			return err
 		}
-		if err := q.NoTeamDecisions(ctx, id); err != nil {
+		if err := q.NoTeamDecisions(ctx, team.ID); err != nil {
 			return err
 		}
-		target := name + ": nowhere"
+		target := team.Name + ": nowhere"
 		if in.Decisions {
-			address, err := q.TeamDecisions(ctx, db.TeamDecisionsParams{ID: partID(r), GroupID: id})
+			address, err := q.TeamDecisions(ctx, db.TeamDecisionsParams{ID: partID(r), GroupID: team.ID})
 			if err != nil {
 				return err
 			}
-			target = name + ": " + address
+			target = team.Name + ": " + address
 		}
 		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "keep decisions in", Target: target})
 	})
+	return a.teamReposChanged(w, r, team.ID, err)
+}
+
+// teamReposChanged answers, and brings the repositories to the team if nothing failed.
+func (a *App) teamReposChanged(w http.ResponseWriter, r *http.Request, team int64, err error) error {
 	if err != nil {
 		return err
 	}
-	return a.teamReposChanged(w, r, id)
-}
-
-func (a *App) teamReposChanged(w http.ResponseWriter, r *http.Request, team int64) error {
 	ctx := r.Context()
 	if err := a.spreadTeam(ctx, team); err != nil {
 		log.Printf("repositories of team %d: %v", team, err)
@@ -306,7 +280,7 @@ func (a *App) findRepos(w http.ResponseWriter, r *http.Request, user db.User) er
 	}{Found: []foundRepo{}}
 	words := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("find")))
 	for _, c := range list {
-		gitLab := c.Kind == "cli" && c.Command == "" && c.Env == gitLabToken
+		gitLab := isGitLab(c)
 		if !c.Ready || !gitLab && !isGitHub(c) {
 			continue
 		}
@@ -354,11 +328,7 @@ func (a *App) askSite(ctx context.Context, c db.ConnectorsForRow, who int64, whe
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
-	client := http.DefaultClient
-	if c.OwnerID != nil {
-		client = outsideClient
-	}
-	res, err := direct(client).Do(req)
+	res, err := direct(siteClient(c.OwnerID)).Do(req)
 	if err != nil {
 		return err
 	}

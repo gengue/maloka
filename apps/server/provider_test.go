@@ -21,7 +21,7 @@ import (
 // What costs more than the list says, or belongs to someone else at the provider, does not get there.
 func TestCleanRequests(t *testing.T) {
 	for _, one := range []struct {
-		kind   string
+		kind   providerKind
 		speaks dialect
 		body   string
 		good   bool
@@ -66,7 +66,7 @@ func TestCleanRequests(t *testing.T) {
 	}
 	// What was left at the provider belongs to whoever has the key, so to everyone.
 	body = map[string]json.RawMessage{"model": json.RawMessage(`"m"`), "messages": json.RawMessage(`[]`), "thread": json.RawMessage(`{"id":"t"}`), "extra_body": json.RawMessage(`{"google":{"cached_content":"c"}}`)}
-	for _, kind := range []string{anthropic, gemini, custom} {
+	for _, kind := range []providerKind{anthropic, gemini, custom} {
 		left := maps.Clone(body)
 		if err := (Provider{Kind: kind}).clean(common, []byte("{}"), left); err != nil || len(left) != 2 {
 			t.Error(kind, "left:", left, err)
@@ -142,7 +142,7 @@ func TestChangeProvider(t *testing.T) {
 	}
 	ctx := t.Context()
 	a := newApp(ctx, t.TempDir())
-	a.programs = &Programs{App: a, all: map[int64]*environment{}}
+	a.programs = &Programs{App: a}
 	clear := func() {
 		a.pool.Exec(context.Background(), "truncate users, usage, spend_limits, audit_log, notes restart identity cascade")
 		a.pool.Exec(context.Background(), "delete from settings where key in ('provider', 'prices', 'models', 'more-models') or key like 'models:%' or key like 'offers:%'")
@@ -191,7 +191,8 @@ func TestChangeProvider(t *testing.T) {
 		}
 		return w.Code, w.Body.String()
 	}
-	proxy := &ModelProxy{App: a, holder: func(context.Context, string) (db.User, bool) { return admin, true }}
+	by := caller(assistant{})
+	proxy := &ModelProxy{App: a, who: func(context.Context, string) (db.User, caller, bool) { return admin, by, true }}
 	call := func(path, body string) (int, string) {
 		mu.Lock()
 		got = nil
@@ -261,11 +262,11 @@ func TestChangeProvider(t *testing.T) {
 			t.Error(path, code, said)
 		}
 	}
-	proxy.alone = true
+	by = keyUser{}
 	if code, _ := call("/api/v1/messages", `{"model":"one","messages":[]}`); code != http.StatusNotFound {
 		t.Error("from outside only the common form is there:", code)
 	}
-	proxy.alone = false
+	by = assistant{}
 	var kept string
 	a.pool.QueryRow(ctx, "select value::text from settings where key = 'provider'").Scan(&kept)
 	if strings.Contains(kept, "good") {

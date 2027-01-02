@@ -34,10 +34,9 @@ const (
 // Environments owns one T3 Code per person: a container, a volume and a private network without a way out.
 type Environments struct {
 	Config
-	q           *db.Queries
-	own         *Server // the one that we are on
-	mu          sync.Mutex
-	all         map[int64]*environment
+	q   *db.Queries
+	own *Server // the one that we are on
+	remembered
 	others      map[int64]*Server
 	placing     sync.Mutex
 	still       sync.RWMutex  // nobody moves while copies are made, or the database would not match the files in them
@@ -101,17 +100,26 @@ func newEnvironments(c Config, q *db.Queries) *Environments {
 	self, _ := os.Hostname()
 	shelf := localShelf{c.SharedDir, self}
 	now, _ := shelf.state(context.Background())
-	return &Environments{Config: c, q: q, all: map[int64]*environment{}, others: map[int64]*Server{}, carrying: make(chan struct{}, 2),
+	return &Environments{Config: c, q: q, others: map[int64]*Server{}, carrying: make(chan struct{}, 2),
 		own: &Server{id: ownServer, docker: docker.New(), shelf: shelf, volume: c.SharedVolume, at: now, ready: true}}
 }
 
-func (e *Environments) of(id int64) *environment {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.all[id] == nil {
-		e.all[id] = &environment{id: id, last: time.Now()}
+// remembered is what we know of each environment, or of each app.
+type remembered struct {
+	mu  sync.Mutex
+	all map[int64]*environment
+}
+
+func (m *remembered) of(id int64) *environment {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.all == nil {
+		m.all = map[int64]*environment{}
 	}
-	return e.all[id]
+	if m.all[id] == nil {
+		m.all[id] = &environment{id: id, last: time.Now()}
+	}
+	return m.all[id]
 }
 
 func (e *Environments) name(id int64) string   { return fmt.Sprintf("%s-env-%d", e.Prefix, id) }
@@ -286,15 +294,12 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 	}
 	// Without programs that need a key, the tag stays as it was and nobody's environment is made again.
 	tag := strings.Join(append([]string{layoutTag, image, e.Runtime, strconv.Itoa(int(record.Generation)), first(models), size.limits()}, extra...), "|")
-	var found struct {
-		State  struct{ Running bool }
-		Config struct{ Labels map[string]string }
-	}
-	err = s.docker.Do(ctx, "GET", "/containers/"+e.name(id)+"/json", nil, &found)
-	if err != nil && !docker.Missing(err) {
+	found, err := s.docker.Inspect(ctx, e.name(id))
+	absent := docker.Missing(err)
+	if err != nil && !absent {
 		return err
 	}
-	if err == nil && found.Config.Labels[e.Prefix+".tag"] != tag {
+	if !absent && found.Config.Labels[e.Prefix+".tag"] != tag {
 		// A new version waits until the agent finishes; passes that no longer count are stopped elsewhere.
 		if found.State.Running {
 			if busy, _, err := e.busy(ctx, id); err == nil && busy {
@@ -307,10 +312,9 @@ func (e *Environments) start(ctx context.Context, id int64) error {
 		if err := s.docker.Do(ctx, "DELETE", "/containers/"+e.name(id), nil, nil); err != nil {
 			return err
 		}
-		found.State.Running = false
-		err = docker.Error{Status: http.StatusNotFound}
+		absent, found.State.Running = true, false
 	}
-	if docker.Missing(err) {
+	if absent {
 		if err := e.createContainer(ctx, id, image, tag, e.Pass(id, record.Generation), size, extra); err != nil {
 			return err
 		}
@@ -332,8 +336,9 @@ func (e *Environments) versionOf(record db.Environment) string {
 	return e.Images[0]
 }
 
-func (e *Environments) shared(id int64, name string) string {
-	return filepath.Join(e.SharedDir, strconv.FormatInt(id, 10), name)
+// catalog is the folder with what the assistant of an account reads.
+func (e *Environments) catalog(id int64) string {
+	return filepath.Join(e.SharedDir, itoa(id), "catalog")
 }
 
 func (e *Environments) connectNetwork(ctx context.Context, id int64) error {
@@ -371,24 +376,30 @@ func (e *Environments) connectTo(ctx context.Context, s *Server, name, kind stri
 		}, nil)
 	}
 	err = connect()
-	if refused, ok := err.(docker.Error); ok && refused.Status == http.StatusForbidden {
+	if docker.Refused(err, http.StatusForbidden) {
 		// The container that this one replaced can still be written down there under the same name.
-		var ours struct{ Name string }
-		if err := s.docker.Do(ctx, "GET", "/containers/"+self+"/json", nil, &ours); err != nil {
+		ours, err := s.docker.Inspect(ctx, self)
+		if err != nil {
 			return err
 		}
 		if err := s.docker.Do(ctx, "POST", "/networks/"+name+"/disconnect", map[string]any{"Container": strings.TrimPrefix(ours.Name, "/"), "Force": true}, nil); err != nil {
 			return err
 		}
-		err = connect()
+		return connect()
 	}
 	return err
+}
+
+// throughUs has the programs in a container go out to the internet through us. The last one is for Node, which would not use
+// the proxy without it, and T3 Code itself is a Node program.
+func throughUs(user, pass string) []string {
+	proxy, near := "http://"+user+":"+pass+"@platform:8091", "platform,localhost,127.0.0.1"
+	return []string{"HTTP_PROXY=" + proxy, "HTTPS_PROXY=" + proxy, "http_proxy=" + proxy, "https_proxy=" + proxy, "NO_PROXY=" + near, "no_proxy=" + near, "NODE_USE_ENV_PROXY=1"}
 }
 
 func (e *Environments) createContainer(ctx context.Context, id int64, image, tag, pass string, size Size, extra []string) error {
 	s := e.on(id)
 	folder := strconv.FormatInt(id, 10)
-	proxy := "http://env:" + pass + "@platform:8091"
 	mount := func(target, sub string, readOnly bool) map[string]any {
 		return map[string]any{"Type": "volume", "Source": s.volume, "Target": target, "ReadOnly": readOnly,
 			"VolumeOptions": map[string]any{"Subpath": sub, "NoCopy": true}}
@@ -408,11 +419,7 @@ func (e *Environments) createContainer(ctx context.Context, id int64, image, tag
 			mount("/etc/profile.d", folder+"/catalog/profile.d", true),
 		},
 	}
-	env := []string{"OPENROUTER_API_KEY=" + pass, "TZ=" + e.TimeZone,
-		"HTTP_PROXY=" + proxy, "HTTPS_PROXY=" + proxy, "http_proxy=" + proxy, "https_proxy=" + proxy,
-		"NO_PROXY=platform,localhost,127.0.0.1", "no_proxy=platform,localhost,127.0.0.1",
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/catalog/bin",
-		"NODE_USE_ENV_PROXY=1"} // or T3 Code itself, which is a Node program, does not use the proxy
+	env := append(throughUs("env", pass), "OPENROUTER_API_KEY="+pass, "TZ="+e.TimeZone, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/catalog/bin")
 	env = append(env, extra...)
 	if e.Runtime != "" {
 		host["Runtime"] = e.Runtime
@@ -435,11 +442,9 @@ func (e *Environments) waitReady(ctx context.Context, id int64, address string) 
 			return "", errors.New("the environment did not answer in time")
 		}
 		if try%10 == 0 {
-			var found struct{ State struct{ Running bool } }
-			if err := s.docker.Do(ctx, "GET", "/containers/"+e.name(id)+"/json", nil, &found); err != nil {
+			if found, err := s.docker.Inspect(ctx, e.name(id)); err != nil {
 				return "", err
-			}
-			if !found.State.Running {
+			} else if !found.State.Running {
 				return "", errors.New("the environment went off while starting; see its log")
 			}
 		}
@@ -471,11 +476,7 @@ func (e *Environments) Stop(ctx context.Context, id int64) error {
 }
 
 func (e *Environments) stop(ctx context.Context, id int64) error {
-	err := e.on(id).docker.Do(ctx, "POST", "/containers/"+e.name(id)+"/stop?t=10", nil, nil)
-	if docker.Missing(err) {
-		return nil
-	}
-	return err
+	return e.on(id).docker.Stop(ctx, e.name(id), 10)
 }
 
 // Delete removes an environment with everything in it, and then the rest of the account, while nobody can turn it on again.
@@ -502,24 +503,20 @@ func (e *Environments) Delete(ctx context.Context, id int64, rest func() error) 
 
 // takeAway removes what a server has of someone.
 func (e *Environments) takeAway(ctx context.Context, s *Server, id int64, files bool) error {
-	steps := [][2]string{{"DELETE", "/containers/" + e.name(id)}, {"POST", "/networks/" + e.name(id) + "/disconnect"}, {"DELETE", "/networks/" + e.name(id)}}
-	if files {
-		steps = append(steps, [2]string{"DELETE", "/volumes/" + e.volume(id)})
-	}
-	if err := s.docker.Do(ctx, "POST", "/containers/"+e.name(id)+"/stop?t=10", nil, nil); err != nil && !docker.Missing(err) {
+	if err := s.docker.Stop(ctx, e.name(id), 10); err != nil {
 		return err
 	}
-	for _, step := range steps {
-		var body any
-		if step[0] == "POST" {
-			body = map[string]any{"Container": s.self(), "Force": true}
-		}
-		if err := s.docker.Do(ctx, step[0], step[1], body, nil); err != nil && !docker.Missing(err) && step[0] != "POST" {
-			if refused, ok := err.(docker.Error); ok && refused.Status == http.StatusConflict {
-				return problem{http.StatusConflict, "A copy of these files is being made. Try again in a few minutes."}
-			}
-			return err
-		}
+	err := s.docker.Remove(ctx, "/containers/"+e.name(id))
+	if err == nil {
+		err = s.leave(ctx, e.name(id))
+	}
+	if err == nil && files {
+		err = s.removeVolume(ctx, e.volume(id))
+	}
+	if docker.Refused(err, http.StatusConflict) {
+		return problem{http.StatusConflict, "A copy of these files is being made. Try again in a few minutes."}
+	} else if err != nil {
+		return err
 	}
 	return s.shelf.remove(ctx, id)
 }

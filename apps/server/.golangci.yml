@@ -1,0 +1,27 @@
+# What scripts/check.sh asks of the Go code, on top of what the compiler does.
+version: "2"
+linters:
+  default: none
+  enable:
+    - errorlint # an error that is wrapped is still that error
+    - exhaustive # a switch over known values names each one, or has a default
+    - gochecksumtype # the same for an interface marked as a closed set with //sumtype:decl
+    - gocognit
+    - govet
+    - nestif
+    - staticcheck
+    - unconvert
+    - unparam
+    - unused
+    - wastedassign
+  settings:
+    exhaustive: { default-signifies-exhaustive: true }
+    gocognit: { min-complexity: 50 }
+    nestif: { min-complexity: 8 }
+    staticcheck: { checks: [all, -ST1000, -ST1003, -ST1005, -ST1016, -ST1020, -ST1021, -ST1022, -QF1001, -QF1008] }
+  exclusions:
+    generated: strict
+    rules:
+      - { path: _test\.go, linters: [errorlint, gocognit, nestif, unparam] }
+      - { path: native\.go, text: meter, linters: [unparam] } # an io.Writer has to say how much it wrote
+issues: { max-issues-per-linter: 0, max-same-issues: 0 }

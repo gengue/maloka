@@ -139,10 +139,7 @@ func (s *Server) now(ctx context.Context) serverState {
 // receives gives a folder to a server that is not ours. One that is not connected gets it when it is.
 func (s *Server) receives(ctx context.Context, dir, folder string) error {
 	far, ok := s.shelf.(remoteShelf)
-	if !ok {
-		return nil
-	}
-	if s.linked() == nil {
+	if !ok || s.linked() == nil {
 		return nil
 	}
 	return far.send(ctx, dir, folder)
@@ -271,13 +268,13 @@ func (a *App) workerRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /company/worker/token", a.workerToken)
 	m.HandleFunc("GET /company/worker/image", a.workerImage)
 	m.HandleFunc("GET /company/admin/servers", a.admin(a.servers))
-	m.HandleFunc("POST /company/admin/servers", a.admin(a.addServer))
-	m.HandleFunc("PATCH /company/admin/servers/{id}", a.admin(a.changeServer))
+	m.HandleFunc("POST /company/admin/servers", a.admin(body(a.addServer)))
+	m.HandleFunc("PATCH /company/admin/servers/{id}", a.admin(body(a.changeServer)))
 	m.HandleFunc("DELETE /company/admin/servers/{id}", a.admin(a.removeServer))
 	m.HandleFunc("POST /company/admin/servers/{id}/command", a.admin(a.serverCommand))
 	m.HandleFunc("POST /company/admin/servers/{id}/empty", a.admin(a.emptyServer))
 	m.HandleFunc("POST /company/admin/servers/{id}/recover", a.admin(a.recoverServer))
-	m.HandleFunc("POST /company/admin/people/{id}/move", a.admin(a.movePerson))
+	m.HandleFunc("POST /company/admin/people/{id}/move", a.admin(body(a.movePerson)))
 	m.HandleFunc("DELETE /company/admin/people/{id}/move", a.admin(a.stayPerson))
 }
 
@@ -458,12 +455,14 @@ func (e *Environments) sendImages(ctx context.Context, s *Server, names ...strin
 	return nil
 }
 
+// leave takes away a network that we joined. Its container is gone already.
+func (s *Server) leave(ctx context.Context, network string) error {
+	s.docker.Do(ctx, "POST", "/networks/"+network+"/disconnect", map[string]any{"Container": s.self(), "Force": true}, nil)
+	return s.docker.Remove(ctx, "/networks/"+network)
+}
+
 func (s *Server) hasImage(ctx context.Context, name string) (bool, error) {
-	err := s.docker.Do(ctx, "GET", "/images/"+name+"/json", nil, nil)
-	if docker.Missing(err) {
-		return false, nil
-	}
-	return err == nil, err
+	return s.docker.Exists(ctx, "/images/"+name+"/json")
 }
 
 func (e *Environments) sendCompany(ctx context.Context, s *Server) error {
@@ -530,8 +529,8 @@ func (e *Environments) livesThere(ctx context.Context, id int64) bool {
 // ---- Connecting one ----
 
 func (a *App) joinScript(w http.ResponseWriter, r *http.Request) {
-	var own struct{ Config struct{ Image string } }
-	if err := a.envs.own.docker.Do(r.Context(), "GET", "/containers/"+a.envs.own.self()+"/json", nil, &own); err != nil {
+	own, err := a.envs.own.docker.Inspect(r.Context(), a.envs.own.self())
+	if err != nil {
 		http.Error(w, "Try again.", http.StatusInternalServerError)
 		log.Println("worker:", err)
 		return
@@ -556,8 +555,7 @@ func (a *App) workerImage(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.workerOf(w, r); !ok {
 		return
 	}
-	var own struct{ Config struct{ Image string } }
-	err := a.envs.own.docker.Do(r.Context(), "GET", "/containers/"+a.envs.own.self()+"/json", nil, &own)
+	own, err := a.envs.own.docker.Inspect(r.Context(), a.envs.own.self())
 	if err == nil {
 		var image io.ReadCloser
 		if image, err = a.envs.own.docker.Open(r.Context(), "GET", "/images/"+own.Config.Image+"/get", nil); err == nil {
@@ -640,11 +638,7 @@ func (c *serverChange) check() error {
 	return nil
 }
 
-func (a *App) addServer(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	var in serverChange
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) addServer(w http.ResponseWriter, r *http.Request, actor db.User, in serverChange) error {
 	if err := in.check(); err != nil {
 		return err
 	}
@@ -690,11 +684,7 @@ func (a *App) serverName(ctx context.Context, id int64) (string, error) {
 	return "", problem{http.StatusNotFound, "There is no such server."}
 }
 
-func (a *App) changeServer(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	var in serverChange
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) changeServer(w http.ResponseWriter, r *http.Request, actor db.User, in serverChange) error {
 	if err := in.check(); err != nil {
 		return err
 	}

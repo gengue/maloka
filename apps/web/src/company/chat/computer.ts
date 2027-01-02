@@ -15,15 +15,23 @@ import { api } from "../shared/api";
 type Setup = { pass: string; files: Record<string, string>; settings: Record<string, unknown> };
 type Shell = {
   start: (setup: Setup) => Promise<DesktopEnvironmentBootstrap>;
-  /** Not in the first versions of the app. */
-  ssh?: Partial<DesktopBridge>;
+  /** Not in the first versions of the app. It has what T3 Code asks for SSH, and nothing else. */
+  ssh?: DesktopBridge;
   /** Lets the person's other devices use this computer. Not in the first versions either. */
   remote?: (on: boolean) => Promise<void>;
   /** Answers when a new version of the app waits for a restart. Not in the first versions either. */
   downloaded?: () => Promise<void>;
   restart?: () => Promise<void>;
+  /** Gives a chat a window of its own. Not in the first versions either. */
+  popouts?: Pick<DesktopBridge, "allowThreadPopout" | "revealThreadPopout" | "revealWindow">;
 };
-const shell = (window as { maloka?: Shell }).maloka;
+declare global {
+  interface Window {
+    /** Only in our desktop app. */
+    maloka?: Shell;
+  }
+}
+const shell = window.maloka;
 
 /** Whether this page is in our desktop app. */
 export const isInProgram = shell !== undefined;
@@ -46,10 +54,9 @@ let here: DesktopEnvironmentBootstrap[] = [];
 export const thisComputer = { getLocalEnvironmentBootstraps: () => here };
 
 /** How far this computer is. "none" in a browser, which cannot run the assistant. */
-export const useComputer = create<{
-  state: "none" | "starting" | "ready" | "failed";
-  problem: string;
-}>(() => ({ state: "none", problem: "" }));
+export const useComputer = create<
+  { state: "none" | "starting" | "ready" } | { state: "failed"; problem: string }
+>(() => ({ state: "none" }));
 
 const ENVIRONMENT = "company:this-environment";
 
@@ -62,9 +69,9 @@ export const isThisComputer = (environment: string) =>
 
 /** Gives the assistant here its rules again, if this is that computer. Any other gets them when its app opens, also if this fails. */
 export async function tellRules(environment: string): Promise<void> {
-  if (!isThisComputer(environment)) return;
+  if (!shell || !isThisComputer(environment)) return;
   try {
-    await shell!.start(await setup());
+    await shell.start(await setup());
   } catch (error) {
     console.error("rules", error);
   }
@@ -75,9 +82,10 @@ export async function startComputer(): Promise<void> {
   if (!shell) return;
   useComputer.setState({ state: "starting" });
   try {
-    here = [await shell.start(await setup())];
+    const started = await shell.start(await setup());
+    here = [started];
     useComputer.setState({ state: "ready" });
-    await learnEnvironment(here[0]!).catch((error) => console.error("computer", error));
+    await learnEnvironment(started).catch((error) => console.error("computer", error));
   } catch (error) {
     useComputer.setState({ state: "failed", problem: error instanceof Error ? error.message : "" });
     throw error;
@@ -101,27 +109,26 @@ const ask = <A, E>(what: Effect.Effect<A, E, HttpClient.HttpClient>) =>
   });
 
 /** T3 Code's web asks this for other devices over SSH, as it asks its own desktop app. A browser cannot reach them that way. */
-export const sshBridge =
-  shell?.ssh &&
-  ({
-    ...shell.ssh,
-    // Without a claim: a connection that was given up stays open until the app closes, and serves the next try.
-    ensureSshEnvironment: async (device, options) => {
-      try {
-        return await shell.ssh!.ensureSshEnvironment!(device, { ...options, claimTunnel: false });
-      } catch (error) {
-        // Ours is newer than the one at work there, and would have to change its data to get in.
-        if (String(error).includes("ServerOwnsDatabaseError"))
-          throw new Error("An older T3 Code is running there. Update it, or use its link.", {
-            cause: error,
-          });
-        throw error;
-      }
-    },
-    fetchSshEnvironmentDescriptor: (httpBaseUrl) =>
-      ask(fetchRemoteEnvironmentDescriptor({ httpBaseUrl })),
-    bootstrapSshBearerSession: (httpBaseUrl, credential) =>
-      ask(bootstrapRemoteBearerSession({ httpBaseUrl, credential })),
-    fetchSshSessionState: (httpBaseUrl, bearerToken) =>
-      ask(fetchRemoteSessionState({ httpBaseUrl, bearerToken })),
-  } as DesktopBridge);
+const ssh = shell?.ssh;
+export const sshBridge: DesktopBridge | undefined = ssh && {
+  ...ssh,
+  // Without a claim: a connection that was given up stays open until the app closes, and serves the next try.
+  ensureSshEnvironment: async (device, options) => {
+    try {
+      return await ssh.ensureSshEnvironment(device, { ...options, claimTunnel: false });
+    } catch (error) {
+      // Ours is newer than the one at work there, and would have to change its data to get in.
+      if (String(error).includes("ServerOwnsDatabaseError"))
+        throw new Error("An older T3 Code is running there. Update it, or use its link.", {
+          cause: error,
+        });
+      throw error;
+    }
+  },
+  fetchSshEnvironmentDescriptor: (httpBaseUrl) =>
+    ask(fetchRemoteEnvironmentDescriptor({ httpBaseUrl })),
+  bootstrapSshBearerSession: (httpBaseUrl, credential) =>
+    ask(bootstrapRemoteBearerSession({ httpBaseUrl, credential })),
+  fetchSshSessionState: (httpBaseUrl, bearerToken) =>
+    ask(fetchRemoteSessionState({ httpBaseUrl, bearerToken })),
+};

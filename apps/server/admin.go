@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
@@ -13,29 +14,22 @@ const maxAtOnce = 1000
 
 func (a *App) noted(w http.ResponseWriter, r *http.Request, actor db.User, action, target string) error {
 	actor = person(r, actor)
-	if err := a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &actor.ID, Action: action, Target: target}); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w, a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &actor.ID, Action: action, Target: target}))
 }
 
-func (a *App) setLimit(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	var in struct {
-		Kind   string
-		RefID  int64
-		Period string
-		Usd    *float64 // null removes it
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
+type setLimitBody struct {
+	Kind   string
+	RefID  int64
+	Period string
+	Usd    *float64 // null removes it
+}
+
+func (a *App) setLimit(w http.ResponseWriter, r *http.Request, actor db.User, in setLimitBody) error {
 	shared := in.Kind == "company" || in.Kind == "person"
 	if !shared && in.Kind != "group" && in.Kind != "user" || shared != (in.RefID == 0) ||
-		!slices.Contains([]string{"day", "week", "month"}, in.Period) || in.Usd != nil && (*in.Usd < 0 || *in.Usd > 1e6) {
+		!slices.Contains([]string{"day", "week", "month"}, in.Period) || !limitOK(in.Usd) {
 		return problem{http.StatusBadRequest, "The limit is not valid."}
 	}
-	value := "none"
 	whom := map[string]string{"company": "the whole company", "person": "each person"}[in.Kind]
 	var err error
 	switch in.Kind {
@@ -49,16 +43,21 @@ func (a *App) setLimit(w http.ResponseWriter, r *http.Request, actor db.User) er
 	if err != nil {
 		return err
 	}
-	if in.Usd == nil {
-		err = a.q.ClearLimit(r.Context(), db.ClearLimitParams{Kind: in.Kind, RefID: in.RefID, Period: in.Period})
-	} else {
-		value = strconv.FormatFloat(*in.Usd, 'f', 2, 64)
-		err = a.q.SetLimit(r.Context(), db.SetLimitParams{Kind: in.Kind, RefID: in.RefID, Period: in.Period, Usd: *in.Usd})
-	}
+	value, err := putLimit(r.Context(), a.q, in)
 	if err != nil {
 		return err
 	}
 	return a.noted(w, r, actor, "limit", whom+", per "+in.Period+": "+value)
+}
+
+func limitOK(usd *float64) bool { return usd == nil || *usd >= 0 && *usd <= 1e6 }
+
+// putLimit sets a limit or removes it, and says how much it is now.
+func putLimit(ctx context.Context, q *db.Queries, to setLimitBody) (string, error) {
+	if to.Usd == nil {
+		return "none", q.ClearLimit(ctx, db.ClearLimitParams{Kind: to.Kind, RefID: to.RefID, Period: to.Period})
+	}
+	return strconv.FormatFloat(*to.Usd, 'f', 2, 64), q.SetLimit(ctx, db.SetLimitParams{Kind: to.Kind, RefID: to.RefID, Period: to.Period, Usd: *to.Usd})
 }
 
 func (a *App) usage(w http.ResponseWriter, r *http.Request, _ db.User) error {
@@ -86,8 +85,5 @@ func (a *App) auditLog(w http.ResponseWriter, r *http.Request, _ db.User) error 
 	ask := r.URL.Query()
 	before, _ := strconv.ParseInt(ask.Get("before"), 10, 64)
 	list, err := a.q.Audit(r.Context(), db.AuditParams{Before: before, Words: strings.TrimSpace(ask.Get("words")), About: append([]string{}, ask["about"]...)})
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }

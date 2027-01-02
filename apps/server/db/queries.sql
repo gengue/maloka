@@ -83,6 +83,9 @@ update users set disabled_at = null where id = $1;
 -- Nothing is left of it.
 update users set disabled_at = coalesce(disabled_at, now()), deleted = true where id = $1 and space;
 
+-- name: LockOwners :exec
+select pg_advisory_xact_lock(2);
+
 -- name: OtherActiveOwners :one
 select count(*) from users where role = 'owner' and disabled_at is null and id <> $1;
 
@@ -878,8 +881,8 @@ delete from item_people where item_id = $1;
 -- name: AddItemPerson :exec
 insert into item_people (item_id, user_id, group_id, role, given) values ($1, $2, $3, $4, $5) on conflict do nothing;
 
--- name: SetPrivate :exec
-update catalog_items set private = $2, verified = verified and not $2 where id = $1;
+-- name: MakePrivate :exec
+update catalog_items set private = true, verified = false, everyone = false where id = $1;
 
 -- name: DropOlder :exec
 -- What nobody reviewed stays private: whoever looks after the company's items reads their history.

@@ -357,10 +357,8 @@ func (a *App) remember(ctx context.Context, account db.User, teams []db.UserGrou
 	if lately >= mostNotes {
 		return "", problem{http.StatusTooManyRequests, "Too many notes in a short time. Save the rest later."}
 	}
-	if _, err := a.saveNote(ctx, account, group, text, nil, true); err != nil {
-		return "", err
-	}
-	return "Saved for " + who + ".", nil
+	_, err = a.saveNote(ctx, account, group, text, nil, true)
+	return "Saved for " + who + ".", err
 }
 
 func samePlace(a, b *int64) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
@@ -396,8 +394,7 @@ func endNotes(ctx context.Context, q *db.Queries, ids []int64, by *int64) error 
 
 // changeNotes lets one change at a time into a team's notes, or the company's, and only from who is still in the team.
 func (a *App) changeNotes(ctx context.Context, group *int64, account int64, change func(q *db.Queries) error) error {
-	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	return inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockNotes(ctx, group); err != nil {
 			return err
 		}
@@ -470,7 +467,6 @@ func (a *App) tidyNotes(ctx context.Context, user db.User, id int64) error {
 		if _, ok := live[id]; !ok {
 			return nil
 		}
-		heard := note.ListenedID != nil
 		var old []int64
 		var against *int64 // ponytail: the closest one. A list if three ever disagree about the same.
 		for _, saved := range near {
@@ -478,25 +474,16 @@ func (a *App) tidyNotes(ctx context.Context, user db.User, id int64) error {
 			if !ok {
 				continue
 			}
-			later := countsFrom(n).After(countsFrom(note))
-			wrong := slices.Contains(said.Old, n.ID) || later && slices.Contains(said.Past, n.ID)
-			repeated, unclear, byPerson := slices.Contains(said.Repeated, n.ID), slices.Contains(said.Unclear, n.ID), n.ListenedID == nil
 			_, open := other[n.ID]
-			chosen := byPerson || n.KeptAt != nil && !open
-			if heard && (repeated && chosen || later && chosen && (wrong || unclear)) {
-				return endNotes(ctx, q, []int64{id}, nil) // it says nothing new, or somebody decided after it
-			}
-			if heard && later && (wrong || repeated) {
-				return endNotes(ctx, q, []int64{id}, &n.ID) // a group that is read later can bring what was over before
-			}
-			if heard && (unclear || wrong && byPerson) {
-				if against == nil {
-					against = &n.ID
-				}
-				continue
-			}
-			// Anyone's news replace what a colleague said. What a content editor wrote for the whole company only gives way to its like.
-			if (wrong || repeated) && (!byPerson || mayChange(user, n.GroupID, n.AuthorID) || !edits(db.User{Role: n.Role})) {
+			switch said.about(user, note, n, open) {
+			case bothStay:
+			case newGoes:
+				return endNotes(ctx, q, []int64{id}, nil)
+			case newIsOlder:
+				return endNotes(ctx, q, []int64{id}, &n.ID)
+			case nobodyKnows:
+				against = cmp.Or(against, &n.ID)
+			case savedGoes:
 				old = append(old, n.ID)
 			}
 		}
@@ -507,6 +494,37 @@ func (a *App) tidyNotes(ctx context.Context, user db.User, id int64) error {
 		}
 		return endNotes(ctx, q, old, &id)
 	})
+}
+
+// outcome is what becomes of a new note and a saved one.
+type outcome int
+
+const (
+	bothStay    outcome = iota
+	newGoes             // it says nothing new, or somebody decided after it
+	newIsOlder          // a group that is read later can bring what was over before
+	nobodyKnows         // they contradict each other
+	savedGoes
+)
+
+// about decides on a new note and a saved one. open: the saved one contradicts another, and nobody has chosen.
+func (v noteVerdict) about(user db.User, note, n db.NotesForRow, open bool) outcome {
+	later := countsFrom(n).After(countsFrom(note))
+	wrong := slices.Contains(v.Old, n.ID) || later && slices.Contains(v.Past, n.ID)
+	repeated, unclear, byPerson := slices.Contains(v.Repeated, n.ID), slices.Contains(v.Unclear, n.ID), n.ListenedID == nil
+	heard, chosen := note.ListenedID != nil, byPerson || n.KeptAt != nil && !open
+	switch {
+	case heard && chosen && (repeated || later && (wrong || unclear)):
+		return newGoes
+	case heard && later && (wrong || repeated):
+		return newIsOlder
+	case heard && (unclear || wrong && byPerson):
+		return nobodyKnows
+	// Anyone's news replace what a colleague said. What a content editor wrote for the whole company only gives way to its like.
+	case (wrong || repeated) && (!byPerson || mayChange(user, n.GroupID, n.AuthorID) || !edits(db.User{Role: n.Role})):
+		return savedGoes
+	}
+	return bothStay
 }
 
 // noteVerdict has the numbers of saved notes.
@@ -713,16 +731,14 @@ func (a *App) notes(w http.ResponseWriter, r *http.Request, user db.User) error 
 	return reply(w, out)
 }
 
+type writeNoteBody struct {
+	GroupID *int64
+	Text    string
+}
+
 // writeNote adds one by hand or, with an id in the address, corrects one.
-func (a *App) writeNote(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) writeNote(w http.ResponseWriter, r *http.Request, user db.User, in writeNoteBody) error {
 	ctx := r.Context()
-	var in struct {
-		GroupID *int64
-		Text    string
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	text, err := cleanNote(in.Text)
 	if err != nil {
 		return err
@@ -740,21 +756,15 @@ func (a *App) writeNote(w http.ResponseWriter, r *http.Request, user db.User) er
 		return problem{http.StatusConflict, "This team keeps what it decides in its repository."}
 	}
 	id, err := a.saveNote(ctx, user, in.GroupID, text, old, false)
-	if err != nil {
-		return err
-	}
-	return reply(w, id)
+	return answer(w, id, err)
 }
 
-func (a *App) deleteNote(w http.ResponseWriter, r *http.Request, user db.User) error {
-	note, err := a.ownNote(r.Context(), user, pathID(r))
-	if err != nil {
-		return err
-	}
-	if err := a.endNote(r.Context(), user, note); err != nil {
-		return err
-	}
-	return reply(w, note.ID)
+func (a *App) noteOf(r *http.Request, user db.User) (db.Note, error) {
+	return a.ownNote(r.Context(), user, pathID(r))
+}
+
+func (a *App) deleteNote(w http.ResponseWriter, r *http.Request, user db.User, note db.Note) error {
+	return answer(w, note.ID, a.endNote(r.Context(), user, note))
 }
 
 func (a *App) endNote(ctx context.Context, user db.User, note db.Note) error {
@@ -767,14 +777,10 @@ func (a *App) endNote(ctx context.Context, user db.User, note db.Note) error {
 }
 
 // bringBack is for one that was deleted or, with replaced, for those that this one took the place of, and then this one goes.
-func (a *App) bringBack(replaced bool) handler {
-	return func(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) bringBack(replaced bool) func(w http.ResponseWriter, r *http.Request, user db.User, note db.Note) error {
+	return func(w http.ResponseWriter, r *http.Request, user db.User, note db.Note) error {
 		ctx := r.Context()
-		note, err := a.ownNote(ctx, user, pathID(r))
-		if err != nil {
-			return err
-		}
-		err = a.changeNotes(ctx, note.GroupID, user.ID, func(q *db.Queries) error {
+		return answer(w, note.ID, a.changeNotes(ctx, note.GroupID, user.ID, func(q *db.Queries) (err error) {
 			var n int64
 			if replaced {
 				if err := endNotes(ctx, q, []int64{note.ID}, nil); err != nil {
@@ -788,10 +794,6 @@ func (a *App) bringBack(replaced bool) handler {
 				err = errNotesChanged
 			}
 			return err
-		})
-		if err != nil {
-			return err
-		}
-		return reply(w, note.ID)
+		}))
 	}
 }

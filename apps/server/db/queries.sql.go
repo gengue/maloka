@@ -3979,6 +3979,15 @@ func (q *Queries) LockNotes(ctx context.Context, groupID *int64) error {
 	return err
 }
 
+const lockOwners = `-- name: LockOwners :exec
+select pg_advisory_xact_lock(2)
+`
+
+func (q *Queries) LockOwners(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockOwners)
+	return err
+}
+
 const lockPrograms = `-- name: LockPrograms :exec
 lock table programs in share row exclusive mode
 `
@@ -4255,6 +4264,15 @@ func (q *Queries) Main(ctx context.Context, userID int64) (string, error) {
 	var main string
 	err := row.Scan(&main)
 	return main, err
+}
+
+const makePrivate = `-- name: MakePrivate :exec
+update catalog_items set private = true, verified = false, everyone = false where id = $1
+`
+
+func (q *Queries) MakePrivate(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, makePrivate, id)
+	return err
 }
 
 const mayUse = `-- name: MayUse :one
@@ -6510,20 +6528,6 @@ type SetModeParams struct {
 
 func (q *Queries) SetMode(ctx context.Context, arg SetModeParams) error {
 	_, err := q.db.Exec(ctx, setMode, arg.ID, arg.Mode)
-	return err
-}
-
-const setPrivate = `-- name: SetPrivate :exec
-update catalog_items set private = $2, verified = verified and not $2 where id = $1
-`
-
-type SetPrivateParams struct {
-	ID      int64 `json:"id"`
-	Private bool  `json:"private"`
-}
-
-func (q *Queries) SetPrivate(ctx context.Context, arg SetPrivateParams) error {
-	_, err := q.db.Exec(ctx, setPrivate, arg.ID, arg.Private)
 	return err
 }
 

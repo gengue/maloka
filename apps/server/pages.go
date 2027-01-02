@@ -86,8 +86,7 @@ func (a *App) publish(w http.ResponseWriter, r *http.Request, user db.User, name
 		return problem{http.StatusBadRequest, err.Error()}
 	}
 	var page db.PublishPageRow
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) (err error) {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) (err error) {
 		if page, err = q.PublishPage(ctx, db.PublishPageParams{ID: strings.ToLower(rand.Text()), AccountID: user.ID, Source: name, Title: title, Access: access, People: people}); err != nil {
 			return err
 		}
@@ -115,7 +114,7 @@ func pageFiles(raw []byte) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	for archive := tar.NewReader(bytes.NewReader(raw)); ; {
 		h, err := archive.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

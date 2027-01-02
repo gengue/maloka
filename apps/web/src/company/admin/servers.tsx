@@ -7,32 +7,26 @@ import {
   TrashIcon,
   UsersIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
+import { DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { api, type Group, type Server } from "../shared/api";
 import {
   Check,
-  Choice,
   copy,
   count,
-  failed,
+  FormDialog,
   Labeled,
   List,
   Section,
+  useAction,
   useApi,
   useEvery,
 } from "../shared/parts";
+import { TeamQuestion } from "./people";
 
 const STATES = {
   on: ["Connected", "bg-success"],
@@ -56,8 +50,17 @@ function State({ state }: { state: Server["state"] }) {
 
 export function Servers({ groups, copies }: Teams & { copies: boolean }) {
   const [servers, reload] = useApi<Server[]>("admin/servers");
-  const [selected, setSelected] = useState<Server | null>();
-  useEvery(selected === undefined ? 10 : 3, reload);
+  const [selected, setSelected] = useState<Server | "new">();
+  useEvery(selected ? 3 : 10, reload);
+  const close = () => setSelected(undefined);
+  /** The list is up to date when it ends, also if it fails. */
+  const change = async (work: () => Promise<unknown>) => {
+    try {
+      await work();
+    } finally {
+      await reload();
+    }
+  };
   return (
     <Section title="Servers">
       <List>
@@ -109,256 +112,280 @@ export function Servers({ groups, copies }: Teams & { copies: boolean }) {
           </li>
         ))}
       </List>
-      <Button variant="outline" className="self-start" onClick={() => setSelected(null)}>
+      <Button variant="outline" className="self-start" onClick={() => setSelected("new")}>
         <PlusIcon />
         Add server
       </Button>
-      {selected !== undefined ? (
-        <ServerDialog
-          server={selected}
+      {selected === "new" ? (
+        <AddServer servers={servers ?? []} groups={groups} change={change} onClose={close} />
+      ) : selected ? (
+        <ManageServer
+          server={servers?.find((one) => one.id === selected.id) ?? selected}
           servers={servers ?? []}
           groups={groups}
           copies={copies}
-          reload={reload}
-          onClose={() => setSelected(undefined)}
+          change={change}
+          onClose={close}
         />
       ) : null}
     </Section>
   );
 }
 
-function ServerDialog({
+type Dialog = Teams & {
+  servers: Server[];
+  change: (work: () => Promise<unknown>) => Promise<void>;
+  onClose: () => void;
+};
+
+function AddServer({ servers, groups, change, onClose }: Dialog) {
+  const [value, setValue] = useState<Asked>({ name: "", groupId: null, paused: false });
+  const [made, setMade] = useState<Command>();
+  return (
+    <FormDialog
+      title="Add server"
+      submit="Save"
+      disabled={!value.name.trim()}
+      onSubmit={() =>
+        change(() =>
+          api<Command>("admin/servers", "POST", { ...value, name: value.name.trim() }).then(
+            setMade,
+          ),
+        )
+      }
+      onClose={onClose}
+      step={
+        made ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Add server</DialogTitle>
+            </DialogHeader>
+            <DialogPanel>
+              <Connecting
+                command={made.command}
+                where="the new server"
+                server={servers.find((one) => one.id === made.id)}
+              />
+            </DialogPanel>
+            <DialogFooter>
+              <Button variant="ghost" onClick={onClose}>
+                Done
+              </Button>
+            </DialogFooter>
+          </>
+        ) : undefined
+      }
+    >
+      <Fields value={value} groups={groups} onChange={setValue} />
+    </FormDialog>
+  );
+}
+
+function ManageServer({
   server,
   servers,
   groups,
   copies,
-  reload,
+  change,
   onClose,
-}: Teams & {
-  server: Server | null;
-  servers: Server[];
-  copies: boolean;
-  reload: () => Promise<void>;
-  onClose: () => void;
-}) {
-  const [id, setId] = useState(server?.id ?? 0);
-  const [name, setName] = useState(server?.name ?? "");
-  const [group, setGroup] = useState(String(server?.groupId ?? ""));
-  const [paused, setPaused] = useState(server?.paused ?? false);
+}: Dialog & { server: Server; copies: boolean }) {
+  const [value, setValue] = useState<Asked>(server);
   const [command, setCommand] = useState("");
-  const [busy, setBusy] = useState(false);
-  const current = servers.find((one) => one.id === id) ?? server;
-  const created = !server && id !== 0;
+  const [busy, act] = useAction();
+  const { id, memory, disk, cpus, people, state } = server;
   const path = `admin/servers/${id}`;
-  const run = async (work: () => Promise<void>) => {
-    setBusy(true);
-    try {
-      await work();
-    } catch (error) {
-      failed(error);
-    } finally {
-      await reload();
-      setBusy(false);
-    }
-  };
-  const save = () =>
+  /** This one, where the company's own part runs too. */
+  const main = id === 1;
+  const run = (work: () => Promise<unknown>) => void act(() => change(work));
+  const move = (how: "empty" | "recover", question: string) => {
+    if (!confirm(question)) return;
     run(async () => {
-      const body = { name: name.trim(), groupId: group ? Number(group) : null, paused };
-      if (id) {
-        await api(path, "PATCH", body);
-        onClose();
-      } else {
-        const next = await api<Command>("admin/servers", "POST", body);
-        setId(next.id);
-        setCommand(next.command);
-      }
-    });
-  const move = (recover: boolean) => {
-    if (
-      !confirm(
-        recover
-          ? "Everyone goes to the other servers with their files from the last copy. What they did since then is lost."
-          : "Everyone goes to the other servers, each when their assistant has nothing to do.",
-      )
-    )
-      return;
-    void run(async () => {
-      await api(`${path}/${recover ? "recover" : "empty"}`, "POST");
-      setPaused(true);
+      await api(`${path}/${how}`, "POST");
+      setValue((now) => ({ ...now, paused: true }));
     });
   };
   return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogPopup>
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
+    <FormDialog
+      title={server.name}
+      submit="Save"
+      disabled={busy || !value.name.trim()}
+      onSubmit={() => {
+        const { name, groupId, paused } = value;
+        return change(() =>
+          api(path, "PATCH", { name: name.trim(), groupId, paused }).then(onClose),
+        );
+      }}
+      onClose={onClose}
+    >
+      <Fields value={value} groups={groups} disabled={busy} onChange={setValue}>
+        <Check
+          label="New assistants"
+          on={!value.paused}
+          onChange={(on) => setValue({ ...value, paused: !on })}
+        />
+      </Fields>
+      {memory.total > 0 ? (
+        <dl className="grid grid-cols-2 gap-3 rounded-xl bg-muted/50 p-3 text-sm">
+          {[
+            ["Memory", `${gb(memory.free)} / ${gb(memory.total)} free`],
+            ["Disk", `${gb(disk.free)} / ${gb(disk.total)} free`],
+            ["Processors", cpus],
+            ["People", people],
+          ].map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-muted-foreground text-xs">{label}</dt>
+              <dd className="tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      <Connecting command={command} where="the server" server={server} />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={
+            busy ||
+            people === 0 ||
+            state !== "on" ||
+            !servers.some((one) => one.id !== id && one.state === "on" && !one.paused)
+          }
+          onClick={() =>
+            move(
+              "empty",
+              "Everyone goes to the other servers, each when their assistant has nothing to do.",
+            )
+          }
         >
-          <DialogHeader>
-            <DialogTitle>{server ? server.name : "Add server"}</DialogTitle>
-          </DialogHeader>
-          <DialogPanel>
-            {!created ? (
-              <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
-                <Labeled label="Name">
-                  <Input
-                    autoFocus
-                    required
-                    maxLength={60}
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                </Labeled>
-                <Labeled label="For">
-                  <Choice
-                    label="For"
-                    value={group}
-                    disabled={busy}
-                    options={[
-                      ["", "Everyone"],
-                      ...groups.map((one) => [String(one.id), one.name] as const),
-                    ]}
-                    onChange={setGroup}
-                  />
-                </Labeled>
-                {server ? (
-                  <Check label="New assistants" on={!paused} onChange={(on) => setPaused(!on)} />
-                ) : null}
-              </fieldset>
-            ) : null}
-            {server && current && current.memory.total > 0 ? (
-              <dl className="grid grid-cols-2 gap-3 rounded-xl bg-muted/50 p-3 text-sm">
-                {[
-                  ["Memory", `${gb(current.memory.free)} / ${gb(current.memory.total)} free`],
-                  ["Disk", `${gb(current.disk.free)} / ${gb(current.disk.total)} free`],
-                  ["Processors", current.cpus],
-                  ["People", current.people],
-                ].map(([label, value]) => (
-                  <div key={label} className="min-w-0">
-                    <dt className="text-muted-foreground text-xs">{label}</dt>
-                    <dd className="tabular-nums">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : null}
-            {command ? (
-              <div className="flex min-w-0 flex-col gap-2">
-                <div className="flex items-start gap-2 rounded-xl border bg-muted/50 p-3">
-                  <code
-                    data-broadcast-private
-                    className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-xs"
-                  >
-                    {command}
-                  </code>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Copy command"
-                    onClick={() => void copy(command)}
-                  >
-                    <CopyIcon />
-                  </Button>
-                </div>
-                <p className="text-muted-foreground text-sm">
-                  {server ? "Run this on the server." : "Run this on the new server."} It works
-                  once, for 10 minutes.
-                </p>
-              </div>
-            ) : null}
-            {current || command ? (
-              <p role="status" className="flex items-center gap-2 text-sm">
-                <State state={current?.state ?? "new"} />
-                {STATES[current?.state ?? "new"][0]}
-              </p>
-            ) : null}
-            {current?.problem ? (
-              <p role="alert" className="break-words text-destructive text-sm">
-                {current.problem}
-              </p>
-            ) : null}
-            {server && current ? (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={
-                    busy ||
-                    current.people === 0 ||
-                    current.state !== "on" ||
-                    !servers.some((one) => one.id !== id && one.state === "on" && !one.paused)
-                  }
-                  onClick={() => move(false)}
-                >
-                  <ArrowRightLeftIcon />
-                  Move everyone
-                </Button>
-                {id !== 1 ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        const next = await api<Command>(`${path}/command`, "POST");
-                        setCommand(next.command);
-                      })
-                    }
-                  >
-                    <TerminalIcon />
-                    Connect again
-                  </Button>
-                ) : null}
-                {id !== 1 && current.state === "away" && current.people > 0 && copies ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => move(true)}
-                  >
-                    <RotateCcwIcon />
-                    Bring people back
-                  </Button>
-                ) : null}
-                {id !== 1 && current.people === 0 ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive-outline"
-                    disabled={busy}
-                    onClick={() => {
-                      if (confirm(`Remove ${current.name}?`))
-                        void run(async () => {
-                          await api(path, "DELETE");
-                          onClose();
-                        });
-                    }}
-                  >
-                    <TrashIcon />
-                    Remove
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              {created ? "Done" : "Cancel"}
+          <ArrowRightLeftIcon />
+          Move everyone
+        </Button>
+        {main ? null : (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                run(async () => setCommand((await api<Command>(`${path}/command`, "POST")).command))
+              }
+            >
+              <TerminalIcon />
+              Connect again
             </Button>
-            {!created ? (
-              <Button type="submit" disabled={busy || !name.trim()}>
-                Save
+            {people > 0 && state === "away" && copies ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  move(
+                    "recover",
+                    "Everyone goes to the other servers with their files from the last copy. What they did since then is lost.",
+                  )
+                }
+              >
+                <RotateCcwIcon />
+                Bring people back
               </Button>
             ) : null}
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+            {people === 0 ? (
+              <Button
+                size="sm"
+                variant="destructive-outline"
+                disabled={busy}
+                onClick={() =>
+                  confirm(`Remove ${server.name}?`) && run(() => api(path, "DELETE").then(onClose))
+                }
+              >
+                <TrashIcon />
+                Remove
+              </Button>
+            ) : null}
+          </>
+        )}
+      </div>
+    </FormDialog>
   );
 }
+
+type Asked = Pick<Server, "name" | "groupId" | "paused">;
+
+const Fields = ({
+  value,
+  groups,
+  disabled = false,
+  onChange,
+  children,
+}: Teams & {
+  value: Asked;
+  disabled?: boolean;
+  onChange: (value: Asked) => void;
+  children?: ReactNode;
+}) => (
+  <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-3">
+    <Labeled label="Name">
+      <Input
+        autoFocus
+        required
+        maxLength={60}
+        value={value.name}
+        onChange={(event) => onChange({ ...value, name: event.target.value })}
+      />
+    </Labeled>
+    <TeamQuestion
+      label="For"
+      teams={groups}
+      value={value.groupId}
+      disabled={disabled}
+      onChange={(groupId) => onChange({ ...value, groupId })}
+    />
+    {children}
+  </fieldset>
+);
+
+/** What connects it, if that was asked for, and how it is. One that was just added is not in the list for a moment. */
+const Connecting = ({
+  command,
+  where,
+  server,
+}: {
+  command: string;
+  where: string;
+  server: Server | undefined;
+}) => (
+  <>
+    {command ? (
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex items-start gap-2 rounded-xl border bg-muted/50 p-3">
+          <code
+            data-broadcast-private
+            className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-xs"
+          >
+            {command}
+          </code>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Copy command"
+            onClick={() => void copy(command)}
+          >
+            <CopyIcon />
+          </Button>
+        </div>
+        <p className="text-muted-foreground text-sm">
+          Run this on {where}. It works once, for 10 minutes.
+        </p>
+      </div>
+    ) : null}
+    <p role="status" className="flex items-center gap-2 text-sm">
+      <State state={server?.state ?? "new"} />
+      {STATES[server?.state ?? "new"][0]}
+    </p>
+    {server?.problem ? (
+      <p role="alert" className="break-words text-destructive text-sm">
+        {server.problem}
+      </p>
+    ) : null}
+  </>
+);

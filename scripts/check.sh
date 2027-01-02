@@ -17,7 +17,7 @@ npx tsc -p .
 npx tsc -p tests
 
 for module in apps/server tests/simulator; do
-  (cd $module && go vet ./... && go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...)
+  (cd $module && go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run --allow-parallel-runners -c "$OLDPWD/apps/server/.golangci.yml" ./...)
 done
 
 # GitHub's machines have it. Here: brew install shellcheck.

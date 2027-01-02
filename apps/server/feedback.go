@@ -86,8 +86,7 @@ func (a *App) giveFeedback(w http.ResponseWriter, r *http.Request, account db.Us
 	if chosen != "" {
 		state = "waiting"
 	}
-	if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	if err := inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockUser(ctx, user.ID); err != nil { // or many at once would all count the same
 			return err
 		}
@@ -110,8 +109,7 @@ func (a *App) giveFeedback(w http.ResponseWriter, r *http.Request, account db.Us
 		return err
 	}
 	a.sendFeedbackNow()
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w, nil)
 }
 
 // pictureType looks at what it is, not at what it is called. Empty if it is no picture that every browser shows.
@@ -168,7 +166,7 @@ func (a *App) feedbackImage(w http.ResponseWriter, r *http.Request, _ db.User) e
 }
 
 func (a *App) finishFeedback(w http.ResponseWriter, r *http.Request, _ db.User) error {
-	return changed(w, func() (int64, error) { return a.q.FinishFeedback(r.Context(), pathID(r)) })
+	return done(w, orNone(pgx.ErrNoRows)(a.q.FinishFeedback(r.Context(), pathID(r))))
 }
 
 // sendFeedback sends one that was only kept, or whose tries all failed.
@@ -179,26 +177,22 @@ func (a *App) sendFeedback(w http.ResponseWriter, r *http.Request, _ db.User) er
 		return problem{http.StatusConflict, "Choose first where to send it."}
 	}
 	defer a.sendFeedbackNow()
-	return changed(w, func() (int64, error) { return a.q.SendFeedback(r.Context(), pathID(r)) })
+	return done(w, orNone(pgx.ErrNoRows)(a.q.SendFeedback(r.Context(), pathID(r))))
 }
 
-func changed(w http.ResponseWriter, change func() (int64, error)) error {
-	if n, err := change(); err != nil {
+// orNone makes an error of a change that found nothing to change.
+func orNone(none error) func(rows int64, err error) error {
+	return func(rows int64, err error) error {
+		if err == nil && rows == 0 {
+			return none
+		}
 		return err
-	} else if n == 0 {
-		return pgx.ErrNoRows
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
 }
 
 // chooseFeedbackApp says which app gets what people write from now on. Empty: none.
-func (a *App) chooseFeedbackApp(w http.ResponseWriter, r *http.Request, actor db.User) error {
+func (a *App) chooseFeedbackApp(w http.ResponseWriter, r *http.Request, actor db.User, in struct{ App string }) error {
 	ctx := r.Context()
-	var in struct{ App string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	name := "nobody else"
 	if in.App != "" {
 		row, err := a.q.Program(ctx, db.ProgramParams{ShareID: &in.App})
@@ -210,8 +204,7 @@ func (a *App) chooseFeedbackApp(w http.ResponseWriter, r *http.Request, actor db
 		}
 		name = row.Title
 	}
-	if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	if err := inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.SetSetting(ctx, db.SetSettingParams{Key: feedbackApp, Value: encode(in.App)}); err != nil || in.App != "" {
 			return err
 		}

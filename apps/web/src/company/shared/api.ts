@@ -1,5 +1,7 @@
 // The company's part of the server. Everything under /company is ours, the rest is T3 Code's.
 
+import type { ScheduledTaskSchedule } from "@t3tools/contracts/scheduledTask";
+
 export type Group = { id: number; name: string; models: string[]; editor: boolean; power: boolean };
 export type Me = {
   product: string;
@@ -123,8 +125,15 @@ export type Shares = {
   needs: Record<string, "allow" | "off">;
 };
 /** Who made something: a person, or a chat and the bot it is with, if any. */
-export type Maker = { person?: string; chat?: string; bot?: string };
-export type WorkFile = { path: string; size: number; modified: string; by: Maker | null };
+export type Maker = { person: string } | { chat: string; bot?: string };
+export type WorkFile = {
+  path: string;
+  size: number;
+  modified: string;
+  by: Maker | null;
+  /** The version before this one, or 0. Only of a team's file. */
+  before?: number;
+};
 export type Library = {
   files: WorkFile[];
   /** Who made each page and app. */
@@ -152,7 +161,7 @@ export type RunningApp = {
   owner: string;
   ownerEmail: string;
   gone: boolean;
-  access: Audience;
+  access: Exclude<Audience, "anyone">;
   off: boolean;
   note: string;
   on: boolean;
@@ -162,18 +171,14 @@ export type RunningApp = {
 };
 export type Offer = { id: string; name: string; input: number | null; output: number | null };
 export type OtherOffer = { id: string; name: string; gives: string[] };
-export type Schedule =
-  | { type: "interval"; everyMs: number }
-  | {
-      type: "fixed_time";
-      timeOfDay: string;
-      /** Other times of the same day. */
-      more?: string[];
-      weekdays?: number[];
-      /** Once a month instead, on this day. 0 is the last one. */
-      monthDay?: number;
-    };
-export type FixedTime = Extract<Schedule, { type: "fixed_time" }>;
+/** T3 Code's own, and with a time of the day also what only our pages know. */
+export type Schedule = FixedTime | Exclude<ScheduledTaskSchedule, { type: "fixed_time" }>;
+export type FixedTime = Extract<ScheduledTaskSchedule, { type: "fixed_time" }> & {
+  /** Other times of the same day. */
+  more?: string[];
+  /** Once a month instead, on this day. 0 is the last one. */
+  monthDay?: number;
+};
 export type Kind = "context" | "skill" | "routine" | "bot";
 export type Attached = { hash: string; size: number };
 export type Content = {
@@ -284,7 +289,7 @@ export type Person = {
   id: number;
   email: string;
   name: string;
-  role: string;
+  role: "member" | "content" | "admin" | "owner";
   space: boolean;
   disabled: boolean;
   image: string | null;
@@ -363,34 +368,43 @@ export type SignInAt = Partial<
   >
 > & { scopes?: string[] | null };
 export type Hook = { id: number; title: string; usedAt: string };
-export type Connector = {
+type AnyConnector = {
   id: number;
   /** What assistants call it. */
   slug: string;
   groupId: number | null;
   kind: "mcp" | "api" | "cli";
-  /** Added by this person or team space, not by the company. */
-  mine?: boolean;
   title: string;
-  url?: string;
   access: Access;
-  ready: boolean;
-  people: number;
   about: string;
   /** Those with the same one share a sign-in. */
   family: string;
   /** The logo of the service, if there is one. */
   icon: string;
   category?: string;
+};
+/** As the person or the team space that uses it sees it. */
+export type Connector = AnyConnector & {
+  /** Added by this person or team space, not by the company. */
+  mine: boolean;
+  ready: boolean;
   /** Only of a program that an administrator uploaded. */
   command?: string;
-  updatedAt?: string;
-  /** Where its newest version comes from, and why the last look there brought nothing. */
-  source?: string;
-  trouble?: string;
-  /** The program that it is another environment of. */
-  partOf?: number;
 };
+/** As administrators see it: one of the company, with how many people connected. */
+export type CompanyConnector = AnyConnector & { url?: string; people: number } & (
+    | { command?: never }
+    | {
+        /** Only of a program that an administrator uploaded. */
+        command: string;
+        updatedAt: string;
+        /** Where its newest version comes from, and why the last look there brought nothing. */
+        source?: string;
+        trouble?: string;
+        /** The program that it is another environment of. */
+        partOf?: number;
+      }
+  );
 /** What is in the files of a program. */
 export type UploadedProgram = Known & {
   command: string;
@@ -473,18 +487,17 @@ export function arrive(): void {
 export const CHANGED = "company:changed";
 
 export async function api<T = void>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const form = body instanceof FormData; // it says its own type
   const raw = body instanceof Blob;
-  const form = body instanceof FormData;
   const space = currentSpace();
   const response = await fetch(`/company/${path}`, {
     method,
     headers: {
-      ...(space === null ? {} : { "x-space": space }),
-      ...(body === undefined || form // a form says its own type
-        ? {}
-        : { "content-type": raw ? "application/octet-stream" : "application/json" }),
+      ...(space !== null && { "x-space": space }),
+      ...(body !== undefined &&
+        !form && { "content-type": raw ? "application/octet-stream" : "application/json" }),
     },
-    ...(body === undefined ? {} : { body: raw || form ? body : JSON.stringify(body) }),
+    body: body === undefined ? null : raw || form ? body : JSON.stringify(body),
   });
   if (response.status === 401) {
     location.assign("/login");
@@ -495,13 +508,15 @@ export async function api<T = void>(path: string, method = "GET", body?: unknown
   if (response.ok && method !== "GET") dispatchEvent(new Event(CHANGED));
   const text = await response.text();
   if (!response.ok) throw new Refused(reasonIn(text) ?? "Something failed.", response.status);
-  return text === "" ? (undefined as T) : (JSON.parse(text) as T);
+  const answer = text === "" ? undefined : JSON.parse(text);
+  return answer;
 }
 
 /** What the company's server says went wrong. Something between it and the browser can answer with a page instead. */
 function reasonIn(text: string): string | undefined {
   try {
-    return (JSON.parse(text) as { error?: string }).error;
+    const said: { error?: string } = JSON.parse(text);
+    return said.error;
   } catch {
     return undefined;
   }

@@ -1,5 +1,4 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-
 import { useEffect } from "react";
 import { create } from "zustand";
 
@@ -64,7 +63,7 @@ export function useChats(awayToo?: string): EnvironmentThreadShell[] {
   );
 }
 
-export const WORKING = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+const WORKING = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 /** Without what "brief" leaves out. canPublish only counts for a private bot. */
 export type BriefItem = Omit<Item, "body" | "files" | "role" | "icon">;
@@ -149,3 +148,13 @@ export const atWork = (thread: EnvironmentThreadShell) =>
 
 /** T3 Code calls it settled: by hand, or by itself after a week without use. A new message brings it back. */
 export const isDone = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";
+
+export const lastUse = (thread: EnvironmentThreadShell) =>
+  Date.parse(thread.latestUserMessageAt ?? thread.createdAt);
+
+/** Where a chat opens. */
+export const wayTo = ({
+  environmentId,
+  id,
+}: Pick<EnvironmentThreadShell, "environmentId" | "id">) =>
+  ({ to: "/$environmentId/$threadId", params: { environmentId, threadId: id } }) as const;

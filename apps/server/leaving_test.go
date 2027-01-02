@@ -26,7 +26,7 @@ type catalogSeen struct {
 func (p *tester) catalog(t *testing.T) (l catalogSeen) {
 	t.Helper()
 	status, out := p.do(t, "GET", "/company/catalog", nil)
-	if err := json.Unmarshal([]byte(out), &l); status != 200 || err != nil {
+	if err := json.Unmarshal(out, &l); status != 200 || err != nil {
 		t.Fatal(status, err, out)
 	}
 	return l

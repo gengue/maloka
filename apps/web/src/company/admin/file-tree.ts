@@ -23,10 +23,11 @@ export function treeOf(files: readonly CompanyFile[]): Branch {
     return made;
   };
   for (const { path } of files) {
-    const parts = path.split("/");
-    folder(parts.slice(0, -1).join("/")).files.push({ name: parts.at(-1)!, path });
-    for (let depth = 0; depth < parts.length; depth++) {
-      folder(parts.slice(0, depth).join("/")).count++;
+    const folders = path.split("/");
+    const name = folders.pop() ?? "";
+    folder(folders.join("/")).files.push({ name, path });
+    for (let depth = 0; depth <= folders.length; depth++) {
+      folder(folders.slice(0, depth).join("/")).count++;
     }
   }
   const byName = (a: { name: string }, b: { name: string }) =>

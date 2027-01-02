@@ -37,7 +37,7 @@ func (a *App) toT3(w http.ResponseWriter, r *http.Request, user db.User) error {
 
 // notStarted is what the person reads. Only what was written for them says more.
 func notStarted(err error) error {
-	if known, ok := err.(problem); ok {
+	if known, ok := errors.AsType[problem](err); ok {
 		return known
 	}
 	return problem{http.StatusBadGateway, "Your environment did not start. Try again."}

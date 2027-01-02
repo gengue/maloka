@@ -53,21 +53,11 @@ var programRules string
 
 var hostRule = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$`)
 
-// Programs runs them. What it knows of one while it is on is the same as of an environment.
+// Programs runs them.
 type Programs struct {
 	*App
-	mu       sync.Mutex
-	all      map[int64]*environment
+	remembered
 	starting sync.Mutex // held while one takes a place
-}
-
-func (p *Programs) of(id int64) *environment {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.all[id] == nil {
-		p.all[id] = &environment{id: id, last: time.Now()}
-	}
-	return p.all[id]
 }
 
 func (p *Programs) name(id int64) string { return fmt.Sprintf("%s-app-%d", p.Prefix, id) }
@@ -88,10 +78,7 @@ func (a *App) programPass(row db.ProgramRow) string {
 func (a *App) programBy(ctx context.Context, pass string) (db.ProgramRow, bool) {
 	number, _, _ := strings.Cut(strings.TrimPrefix(pass, "app"), ".")
 	id, err := strconv.ParseInt(number, 10, 64)
-	if err != nil {
-		return db.ProgramRow{}, false
-	}
-	if ctx.Value(fromServer{}) != nil { // apps are all here
+	if err != nil || ctx.Value(fromServer{}) != nil { // apps are all here
 		return db.ProgramRow{}, false
 	}
 	row, err := a.q.Program(ctx, db.ProgramParams{ID: &id})
@@ -152,11 +139,7 @@ func (p *Programs) hold(ctx context.Context, id, account int64, do func(ctx cont
 func (p *Programs) stop(ctx context.Context, id int64) error {
 	env := p.of(id)
 	env.ready, env.started = false, time.Time{}
-	err := p.envs.own.docker.Do(ctx, "POST", "/containers/"+p.name(id)+"/stop?t=5", nil, nil)
-	if docker.Missing(err) {
-		return nil
-	}
-	return err
+	return p.envs.own.docker.Stop(ctx, p.name(id), 5)
 }
 
 // providerChanged turns off the apps that use AI, which only learn at the start which model there is. The next visit starts them.
@@ -201,8 +184,7 @@ func (p *Programs) run(ctx context.Context, row db.ProgramRow, version int32, m 
 	if err != nil {
 		return err
 	}
-	err = p.answers(ctx, row, strict)
-	if err != nil {
+	if err := p.answers(ctx, row, strict); err != nil {
 		p.stop(ctx, id)
 		return err
 	}
@@ -223,8 +205,7 @@ func (p *Programs) answers(ctx context.Context, row db.ProgramRow, strict bool) 
 			return errors.New("Nothing answered on $PORT, at 0.0.0.0, in 30 seconds.")
 		}
 		if try%5 == 0 {
-			var found struct{ State struct{ Running bool } }
-			if err := p.envs.own.docker.Do(ctx, "GET", "/containers/"+p.name(id)+"/json", nil, &found); err == nil && !found.State.Running {
+			if found, err := p.envs.own.docker.Inspect(ctx, p.name(id)); err == nil && !found.State.Running {
 				return errors.New("It ended right after it started.")
 			}
 		}
@@ -297,11 +278,7 @@ func (p *Programs) create(ctx context.Context, row db.ProgramRow, version int32,
 		return err
 	}
 	tag := strings.Join([]string{programLayout, p.Images[0], p.Runtime, strconv.Itoa(int(version)), m.Start, first(models), p.programPass(row)}, "|")
-	var found struct {
-		State  struct{ Running bool }
-		Config struct{ Labels map[string]string }
-	}
-	err = d.Do(ctx, "GET", "/containers/"+p.name(id)+"/json", nil, &found)
+	found, err := d.Inspect(ctx, p.name(id))
 	if err != nil && !docker.Missing(err) {
 		return err
 	}
@@ -319,7 +296,6 @@ func (p *Programs) create(ctx context.Context, row db.ProgramRow, version int32,
 		}
 	}
 	pass := p.programPass(row)
-	proxy := "http://app:" + pass + "@platform:8091"
 	host := map[string]any{
 		"CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Init": true, "ReadonlyRootfs": true,
 		"Memory": 512 << 20, "MemorySwap": 512 << 20, "NanoCpus": 1_000_000_000, "PidsLimit": 128,
@@ -340,10 +316,8 @@ func (p *Programs) create(ctx context.Context, row db.ProgramRow, version int32,
 	return d.Do(ctx, "POST", "/containers/create?name="+p.name(id), map[string]any{
 		"Image": p.Images[0], "Hostname": "app", "User": strconv.Itoa(envUser), "WorkingDir": "/app", "HostConfig": host,
 		"Entrypoint": []string{}, "Cmd": []string{"sh", "-c", "mkdir -p " + programData + ` && exec sh -c "$0"`, m.Start},
-		"Env": []string{"PORT=" + strconv.Itoa(programPort), "DATA_DIR=" + programData, "HOME=" + programHome, "TZ=" + p.TimeZone, "NODE_ENV=production",
-			"PLATFORM_URL=http://platform:8090", "PLATFORM_KEY=" + pass, "AI_MODEL=" + first(models),
-			"HTTP_PROXY=" + proxy, "HTTPS_PROXY=" + proxy, "http_proxy=" + proxy, "https_proxy=" + proxy,
-			"NO_PROXY=platform,localhost,127.0.0.1", "no_proxy=platform,localhost,127.0.0.1", "NODE_USE_ENV_PROXY=1"},
+		"Env": append(throughUs("app", pass), "PORT="+strconv.Itoa(programPort), "DATA_DIR="+programData, "HOME="+programHome, "TZ="+p.TimeZone, "NODE_ENV=production",
+			"PLATFORM_URL=http://platform:8090", "PLATFORM_KEY="+pass, "AI_MODEL="+first(models)),
 		"Labels": map[string]string{p.Prefix: "app", p.Prefix + ".tag": tag},
 		"NetworkingConfig": map[string]any{"EndpointsConfig": map[string]any{
 			p.name(id): map[string]any{"IPAMConfig": map[string]string{"IPv4Address": p.envs.address(p.slot(id), 3)}}}},
@@ -378,9 +352,7 @@ func (p *Programs) remove(ctx context.Context, row db.ProgramRow) error {
 	if err := p.empty(ctx, id); err != nil {
 		return err
 	}
-	d := p.envs.own.docker
-	d.Do(ctx, "POST", "/networks/"+p.name(id)+"/disconnect", map[string]any{"Container": p.envs.own.self(), "Force": true}, nil)
-	if err := d.Do(ctx, "DELETE", "/networks/"+p.name(id), nil, nil); err != nil && !docker.Missing(err) {
+	if err := p.envs.own.leave(ctx, p.name(id)); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(p.folder(id)); err != nil {
@@ -449,7 +421,7 @@ func (p *Programs) sweep(ctx context.Context) error {
 	for _, r := range rows {
 		row := db.ProgramRow(r)
 		id := row.Program.ID
-		always := mayHave(row.Program).AlwaysOn && !row.Program.Off && !row.Gone && row.Version > 0
+		always := staysOn(r) && row.Version > 0
 		if on[id] {
 			looks.Go(func() {
 				if err := p.look(ctx, row, always); err != nil {

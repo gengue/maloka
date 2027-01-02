@@ -18,17 +18,42 @@ import (
 	"time"
 
 	"platform/db"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // ModelProxy swaps a person's pass for the real key, checks their limits and writes down the cost.
 type ModelProxy struct {
 	*App
-	// holder says whose pass it is. Without it, the pass has to be an environment's.
-	holder func(ctx context.Context, pass string) (db.User, bool)
-	// alone is for programs that call a model themselves, without an assistant.
-	alone bool
+	// who says whose pass it is, and what calls with it. Without it, the pass has to be an environment's or an app's.
+	who func(ctx context.Context, pass string) (db.User, caller, bool)
+}
+
+// caller is what calls in someone's name.
+//
+//sumtype:decl
+type caller interface{ calls() }
+
+type (
+	assistant struct{}                // in an environment or on a computer of theirs
+	keyUser   struct{}                // a program with a key, which calls a model without an assistant
+	hosted    struct{ db.ProgramRow } // an app of theirs
+)
+
+func (assistant) calls() {}
+func (keyUser) calls()   {}
+func (hosted) calls()    {}
+
+// inside knows the passes of environments and apps, which are worth nothing from outside.
+func (a *App) inside(ctx context.Context, pass string) (db.User, caller, bool) {
+	if user, ok := a.envs.Holder(ctx, pass); ok {
+		return user, assistant{}, true
+	}
+	app, ok := a.programBy(ctx, pass)
+	if !ok {
+		return db.User{}, nil, false
+	}
+	// An app has its owner's place, but only for the integrations and models it was allowed.
+	user, err := a.q.User(ctx, app.AccountID)
+	return user, hosted{app}, err == nil
 }
 
 // modelCalls are the provider's addresses that say what a call cost in the answer itself.
@@ -87,69 +112,68 @@ type catalogue struct {
 }
 
 func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	pass := passIn(r)
-	var user db.User
-	var ok bool
-	var app *db.ProgramRow
-	if p.holder != nil { // from outside, where the pass of an app is worth nothing
-		user, ok = p.holder(r.Context(), pass)
-	} else if user, ok = p.envs.Holder(r.Context(), pass); !ok {
-		if found, is := p.programBy(r.Context(), pass); is {
-			// An app has its owner's place, but only for the integrations and models it was allowed.
-			var err error
-			user, err = p.q.User(r.Context(), found.AccountID)
-			app, ok = &found, err == nil
-		}
+	who := p.who
+	if who == nil {
+		who = p.inside
 	}
+	user, by, ok := who(r.Context(), passIn(r))
 	if !ok {
 		refuse(w, http.StatusUnauthorized, "This pass is not valid")
 		return
 	}
 	if slug, ok := strings.CutPrefix(r.URL.Path, "/connectors/"); ok {
-		p.connector(w, r, user, app, "mcp", slug, "")
+		p.connector(w, r, user, by, "mcp", slug, "")
 		return
 	}
-	if app != nil && !strings.HasPrefix(r.URL.Path, "/api/v1/") && !strings.HasPrefix(r.URL.Path, "/apis/") {
+	if _, isApp := by.(hosted); isApp && !strings.HasPrefix(r.URL.Path, "/api/v1/") && !strings.HasPrefix(r.URL.Path, "/apis/") {
 		refuse(w, http.StatusNotFound, "Not available")
 		return
 	}
-	if r.URL.Path == "/"+botsServer {
-		answering(w, r, func() error { return p.botsTool(w, r, user) })
-		return
+	page, isPage := strings.CutPrefix(r.URL.Path, "/pages/")
+	file, isFile := strings.CutPrefix(r.URL.Path, "/team-files/")
+	var tool func() error
+	switch {
+	case r.URL.Path == "/"+botsServer:
+		tool = func() error { return p.botsTool(w, r, user) }
+	case r.URL.Path == "/"+memoryServer:
+		tool = func() error { return p.memoryTool(w, r, user) }
+	case isPage && r.Method == "PUT":
+		tool = func() error { return p.publish(w, r, user, page) }
+	case isPage && r.Method == "GET":
+		tool = func() error { return p.aboutProgram(w, r, user, page) }
+	case isFile && (r.Method == "GET" || r.Method == "PUT"):
+		tool = func() error { return p.teamFileTool(w, r, user, file) }
 	}
-	if r.URL.Path == "/"+memoryServer {
-		answering(w, r, func() error { return p.memoryTool(w, r, user) })
-		return
-	}
-	if name, ok := strings.CutPrefix(r.URL.Path, "/pages/"); ok && r.Method == "PUT" {
-		answering(w, r, func() error { return p.publish(w, r, user, name) })
-		return
-	}
-	if name, ok := strings.CutPrefix(r.URL.Path, "/pages/"); ok && r.Method == "GET" {
-		answering(w, r, func() error { return p.aboutProgram(w, r, user, name) })
-		return
-	}
-	if name, ok := strings.CutPrefix(r.URL.Path, "/team-files/"); ok && (r.Method == "GET" || r.Method == "PUT") {
-		answering(w, r, func() error { return p.teamFileTool(w, r, user, name) })
+	if tool != nil {
+		answering(w, r, tool)
 		return
 	}
 	if path, ok := strings.CutPrefix(r.URL.EscapedPath(), "/apis/"); ok {
 		slug, rest, _ := strings.Cut(path, "/")
-		p.connector(w, r, user, app, "api", slug, rest)
+		p.connector(w, r, user, by, "api", slug, rest)
 		return
 	}
-	if app != nil && !mayHave(app.Program).AI {
-		refuse(w, http.StatusForbidden, "This app is not allowed to use AI")
-		return
+	if err := p.useModel(w, r, user, by); err != nil {
+		no, known := errors.AsType[problem](err)
+		if !known {
+			log.Println("models:", err)
+			no = problem{http.StatusInternalServerError, "Try again"}
+		}
+		refuse(w, no.status, no.message)
+	}
+}
+
+// useModel gives the list of models, or passes a call on to one. It fails only before anything was answered.
+func (p *ModelProxy) useModel(w http.ResponseWriter, r *http.Request, user db.User, by caller) error {
+	if app, ok := by.(hosted); ok && !mayHave(app.Program).AI {
+		return problem{http.StatusForbidden, "This app is not allowed to use AI"}
 	}
 	provider, err := p.modelProvider(r.Context(), p.q) // from here on this one, even if another one is chosen meanwhile
 	if err != nil {
-		log.Println("models:", err)
-		refuse(w, http.StatusInternalServerError, "Try again")
-		return
+		return err
 	}
 	providers := []Provider{provider}
-	isAssistant := !p.alone && app == nil
+	_, isAssistant := by.(assistant)
 	if isAssistant {
 		providers = append(providers, p.earlier.still(provider)...)
 	}
@@ -157,16 +181,13 @@ func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for i, one := range providers {
 		models, more, err := p.allowedOf(r.Context(), one, user.ID)
 		if err != nil {
-			log.Println("models:", err)
-			refuse(w, http.StatusInternalServerError, "Try again")
-			return
+			return err
 		}
 		if i == 0 && r.Method == "GET" && (r.URL.Path == "/api/v1/models" || r.URL.Path == "/api/v1/models/user") {
-			if p.alone { // an assistant would offer them for its chats
+			if by == (keyUser{}) { // an assistant would offer them for its chats
 				models = slices.Concat(models, more)
 			}
-			p.models(w, r, one, models)
-			return
+			return p.models(w, r, one, models)
 		}
 		call, isCall := modelCalls[r.URL.Path]
 		how := modelCall{path: call}
@@ -180,10 +201,9 @@ func (p *ModelProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.Method != "POST" || len(ways) == 0 {
-		refuse(w, http.StatusNotFound, "Not available")
-		return
+		return problem{http.StatusNotFound, "Not available"}
 	}
-	p.call(w, r, user, app, ways)
+	return p.call(w, r, user, by, ways)
 }
 
 // way is how a call can be made: whom to ask, in which language and for which models.
@@ -240,12 +260,11 @@ func allowedTo(groups []db.UserGroupsRow, models []string) []string {
 	return slices.DeleteFunc(slices.Clone(models), func(m string) bool { return !slices.Contains(allowed, m) })
 }
 
-func (p *ModelProxy) models(w http.ResponseWriter, r *http.Request, provider Provider, allowed []string) {
+func (p *ModelProxy) models(w http.ResponseWriter, r *http.Request, provider Provider, allowed []string) error {
 	all, err := p.offeredBy(r.Context(), provider)
 	if err != nil {
 		log.Println("models:", err)
-		refuse(w, http.StatusBadGateway, "The model provider does not answer")
-		return
+		return problem{http.StatusBadGateway, "The model provider does not answer"}
 	}
 	out := []json.RawMessage{}
 	for _, m := range all {
@@ -254,6 +273,7 @@ func (p *ModelProxy) models(w http.ResponseWriter, r *http.Request, provider Pro
 		}
 	}
 	reply(w, map[string]any{"data": out})
+	return nil
 }
 
 // offeredBy only makes people wait the first time. Later, the old list is in use until there is a new one, for what calls cost too.
@@ -370,22 +390,19 @@ func readModels(ctx context.Context, p Provider) ([]model, error) {
 	return list, nil
 }
 
-func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, app *db.ProgramRow, ways []way) {
+func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, by caller, ways []way) error {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
 	if err != nil {
-		refuse(w, http.StatusRequestEntityTooLarge, "The request is too large")
-		return
+		return problem{http.StatusRequestEntityTooLarge, "The request is too large"}
 	}
 	var body map[string]json.RawMessage
 	model := ways[0].how.model // Gemini's
 	if json.Unmarshal(raw, &body) != nil || body == nil || model == "" && json.Unmarshal(body["model"], &model) != nil {
-		refuse(w, http.StatusBadRequest, "The request is not valid")
-		return
+		return problem{http.StatusBadRequest, "The request is not valid"}
 	}
 	at := slices.IndexFunc(ways, func(one way) bool { return slices.Contains(one.allowed, model) })
 	if at < 0 {
-		refuse(w, http.StatusForbidden, "This model is not allowed")
-		return
+		return problem{http.StatusForbidden, "This model is not allowed"}
 	}
 	provider, how := ways[at].provider, ways[at].how
 	if provider.Kind == openRouter {
@@ -393,30 +410,28 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 		delete(body, "models")
 		delete(body, "preset")
 	} else if err := provider.clean(how.speaks, raw, body); err != nil {
-		refuse(w, http.StatusBadRequest, err.Error())
-		return
+		return problem{http.StatusBadRequest, err.Error()}
 	}
 	about, err := p.priced(r.Context(), provider, model)
 	if err != nil {
 		log.Println("models:", err)
-		refuse(w, http.StatusBadGateway, "This model is not available now")
-		return
+		return problem{http.StatusBadGateway, "This model is not available now"}
 	}
 	var program *int64
-	if app != nil {
+	switch by := by.(type) {
+	case keyUser:
+	case hosted:
 		// Whoever opens it spends from its owner's limits, so it has one of its own too.
-		program = &app.Program.ID
-		calls := &p.programs.of(app.Program.ID).calls
+		program = &by.Program.ID
+		calls := &p.programs.of(by.Program.ID).calls
 		defer calls.Add(-1)
 		if calls.Add(1) > 3 {
-			refuse(w, http.StatusTooManyRequests, "This app is using AI too much at once")
-			return
+			return problem{http.StatusTooManyRequests, "This app is using AI too much at once"}
 		}
-	} else if !p.alone {
+	case assistant:
 		defer p.envs.Use(user.ID)()
 		if why := p.envs.full(r.Context(), user.ID); why != "" {
-			refuse(w, http.StatusForbidden, why)
-			return
+			return problem{http.StatusForbidden, why}
 		}
 	}
 
@@ -426,12 +441,9 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 	raw, _ = json.Marshal(body)
 	held, err := p.hold(r.Context(), user.ID, about, raw, program)
 	if errors.Is(err, errLimit) || errors.Is(err, errAppLimit) {
-		refuse(w, http.StatusPaymentRequired, err.Error())
-		return
+		return problem{http.StatusPaymentRequired, err.Error()}
 	} else if err != nil {
-		log.Println("limits:", err)
-		refuse(w, http.StatusInternalServerError, "Try again")
-		return
+		return err
 	}
 
 	// The call goes on if the person closes the page, because it is paid for and its cost comes at the end.
@@ -440,8 +452,7 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 	req, err := provider.request(ctx, "POST", how.path, bytes.NewReader(raw), how.speaks != common)
 	if err != nil {
 		p.release(ctx, held)
-		refuse(w, http.StatusInternalServerError, "Try again")
-		return
+		return err
 	}
 	if how.speaks == messages { // which of its newer abilities the assistant uses
 		for _, name := range []string{"Anthropic-Version", "Anthropic-Beta"} {
@@ -453,8 +464,7 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 	res, err := p.askHeld(provider.client(), req, held)
 	if err != nil {
 		log.Println("model call:", err)
-		refuse(w, http.StatusBadGateway, "The model provider does not answer")
-		return
+		return problem{http.StatusBadGateway, "The model provider does not answer"}
 	}
 	defer res.Body.Close()
 	w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
@@ -480,7 +490,7 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 	}
 	if res.StatusCode != http.StatusOK {
 		log.Printf("model call of user %d: %d", user.ID, res.StatusCode)
-		return
+		return nil
 	}
 	if provider.Kind != openRouter {
 		if u, usd, ok := about.paid(counts); ok {
@@ -488,7 +498,7 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 		} else {
 			log.Println("model call: no usage reported by", model)
 		}
-		return
+		return nil
 	}
 	u, ok := lastUsage(tail)
 	if !ok {
@@ -496,11 +506,12 @@ func (p *ModelProxy) call(w http.ResponseWriter, r *http.Request, user db.User, 
 	}
 	if !ok { // it was cut short, and is paid for all the same
 		log.Println("model call: no usage reported by", model)
-		return
+		return nil
 	}
 	if usd, known := p.costOf(ctx, provider, model, u); known {
 		p.settle(ctx, held, u, usd)
 	}
+	return nil
 }
 
 var (
@@ -547,8 +558,7 @@ func (a *App) hold(ctx context.Context, user int64, m model, request []byte, pro
 	case <-ctx.Done():
 		return 0, ctx.Err()
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockSpending(ctx); err != nil {
 			return err
 		}

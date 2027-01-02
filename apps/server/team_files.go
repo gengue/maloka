@@ -56,23 +56,12 @@ func (a *App) inTeam(r *http.Request, user db.User) (db.UserGroupsRow, error) {
 	return teams[at], nil
 }
 
-func (a *App) teamFiles(w http.ResponseWriter, r *http.Request, user db.User) error {
-	team, err := a.inTeam(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) teamFiles(w http.ResponseWriter, r *http.Request, user db.User, team db.UserGroupsRow) error {
 	files, err := a.q.TeamFiles(r.Context(), team.ID)
-	if err != nil {
-		return err
-	}
-	return reply(w, files)
+	return answer(w, files, err)
 }
 
-func (a *App) openTeamFile(w http.ResponseWriter, r *http.Request, user db.User) error {
-	team, err := a.inTeam(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) openTeamFile(w http.ResponseWriter, r *http.Request, user db.User, team db.UserGroupsRow) error {
 	name, err := filePath(r)
 	if err != nil {
 		return err
@@ -84,36 +73,21 @@ func (a *App) openTeamFile(w http.ResponseWriter, r *http.Request, user db.User)
 	return download(w, name, file.Content)
 }
 
-func (a *App) saveTeamFile(w http.ResponseWriter, r *http.Request, user db.User) error {
-	team, err := a.inTeam(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) saveTeamFile(w http.ResponseWriter, r *http.Request, user db.User, team db.UserGroupsRow) error {
 	return a.keepTeamFile(w, r, user, team, false)
 }
 
-func (a *App) removeTeamFile(w http.ResponseWriter, r *http.Request, user db.User) error {
-	team, err := a.inTeam(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) removeTeamFile(w http.ResponseWriter, r *http.Request, user db.User, team db.UserGroupsRow) error {
 	id := version(r)
-	err = a.changeTeamFiles(r.Context(), team.ID, user.ID, func(q *db.Queries) error { return endTeamFile(r.Context(), q, team.ID, id) })
-	if err != nil {
-		return err
-	}
-	return a.teamFilesChanged(w, r, team.ID, id)
+	err := a.changeTeamFiles(r.Context(), team.ID, user.ID, func(q *db.Queries) error { return endTeamFile(r.Context(), q, team.ID, id) })
+	return a.teamFilesChanged(w, r, team.ID, id, err)
 }
 
 // restoreTeamFile brings back a version: one that was deleted, or the one before what is there now.
-func (a *App) restoreTeamFile(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) restoreTeamFile(w http.ResponseWriter, r *http.Request, user db.User, team db.UserGroupsRow) error {
 	ctx := r.Context()
-	team, err := a.inTeam(r, user)
-	if err != nil {
-		return err
-	}
 	id := version(r)
-	err = a.changeTeamFiles(ctx, team.ID, user.ID, func(q *db.Queries) error {
+	err := a.changeTeamFiles(ctx, team.ID, user.ID, func(q *db.Queries) error {
 		old, err := q.EndedTeamFile(ctx, db.EndedTeamFileParams{ID: id, GroupID: team.ID})
 		if err != nil {
 			return err
@@ -134,10 +108,7 @@ func (a *App) restoreTeamFile(w http.ResponseWriter, r *http.Request, user db.Us
 		}
 		return q.TeamFileGaveWay(ctx, db.TeamFileGaveWayParams{ID: *old.ReplacedBy, By: id})
 	})
-	if err != nil {
-		return err
-	}
-	return a.teamFilesChanged(w, r, team.ID, id)
+	return a.teamFilesChanged(w, r, team.ID, id, err)
 }
 
 // ---- For the assistant ----
@@ -208,16 +179,12 @@ func (a *App) keepTeamFile(w http.ResponseWriter, r *http.Request, user db.User,
 		}
 		return q.TeamFileGaveWay(ctx, db.TeamFileGaveWayParams{ID: old, By: id})
 	})
-	if err != nil {
-		return err
-	}
-	return a.teamFilesChanged(w, r, team.ID, id)
+	return a.teamFilesChanged(w, r, team.ID, id, err)
 }
 
 // changeTeamFiles lets one change at a time into a team's files, and only from who is still in the team.
 func (a *App) changeTeamFiles(ctx context.Context, team, account int64, change func(q *db.Queries) error) error {
-	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	return inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockTeamFiles(ctx, team); err != nil {
 			return err
 		}
@@ -259,7 +226,11 @@ func (a *App) fits(ctx context.Context, q *db.Queries, team int64, name string, 
 	return nil
 }
 
-func (a *App) teamFilesChanged(w http.ResponseWriter, r *http.Request, team, id int64) error {
+// teamFilesChanged answers, and tells the team if nothing failed.
+func (a *App) teamFilesChanged(w http.ResponseWriter, r *http.Request, team, id int64, err error) error {
+	if err != nil {
+		return err
+	}
 	if err := a.spreadTeam(r.Context(), team); err != nil {
 		log.Printf("files of team %d: %v", team, err) // it is saved, and they get it when they start again
 	}

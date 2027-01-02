@@ -362,11 +362,7 @@ func (a *App) mailAddress(w http.ResponseWriter, r *http.Request, account db.Use
 	return reply(w, of)
 }
 
-func (a *App) saveMailHook(w http.ResponseWriter, r *http.Request, account db.User) error {
-	var in struct{ Title, Text, From, Subject string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) saveMailHook(w http.ResponseWriter, r *http.Request, account db.User, in struct{ Title, Text, From, Subject string }) error {
 	filter := mailFilter{From: strings.TrimSpace(in.From), Subject: strings.Join(strings.Fields(in.Subject), " ")}
 	in.Title, in.Text = title(in.Title), strings.TrimSpace(in.Text)
 	if in.Title == "" || in.Text == "" || utf8.RuneCountInString(in.Text) > 20_000 || len(filter.From) > 2_000 || len(filter.Subject) > 200 {
@@ -375,34 +371,19 @@ func (a *App) saveMailHook(w http.ResponseWriter, r *http.Request, account db.Us
 	if slices.ContainsFunc(filter.senders(), func(one string) bool { return !oneSender.MatchString(one) }) {
 		return problem{http.StatusBadRequest, "From takes addresses or domains, like ana@example.com or example.com."}
 	}
-	id, author := pathID(r), person(r, account).ID
+	author := person(r, account).ID
 	if r.Method == http.MethodPost {
-		var err error
-		if id, err = a.q.AddMailHook(r.Context(), db.AddMailHookParams{AccountID: account.ID, AuthorID: author, Title: in.Title, Text: in.Text, Mail: encode(filter)}); err != nil {
-			return err
-		}
-		return reply(w, map[string]int64{"id": id})
+		id, err := a.q.AddMailHook(r.Context(), db.AddMailHookParams{AccountID: account.ID, AuthorID: author, Title: in.Title, Text: in.Text, Mail: encode(filter)})
+		return answer(w, map[string]int64{"id": id}, err)
 	}
-	changed, err := a.q.ChangeMailHook(r.Context(), db.ChangeMailHookParams{ID: id, AccountID: account.ID, AuthorID: author, Title: in.Title, Text: in.Text, Mail: encode(filter)})
-	if err != nil {
-		return err
+	changed, err := a.q.ChangeMailHook(r.Context(), db.ChangeMailHookParams{ID: pathID(r), AccountID: account.ID, AuthorID: author, Title: in.Title, Text: in.Text, Mail: encode(filter)})
+	if err == nil && changed == 0 {
+		err = problem{http.StatusNotFound, "Not found."}
 	}
-	if changed == 0 {
-		return problem{http.StatusNotFound, "Not found."}
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w, err)
 }
 
 // turnMailHook changes nothing else: what the page shows of it may be old.
-func (a *App) turnMailHook(w http.ResponseWriter, r *http.Request, account db.User) error {
-	var in struct{ On bool }
-	if err := read(r, &in); err != nil {
-		return err
-	}
-	if err := a.q.PauseMailHook(r.Context(), db.PauseMailHookParams{ID: pathID(r), AccountID: account.ID, AuthorID: person(r, account).ID, Paused: !in.On}); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+func (a *App) turnMailHook(w http.ResponseWriter, r *http.Request, account db.User, in struct{ On bool }) error {
+	return done(w, a.q.PauseMailHook(r.Context(), db.PauseMailHookParams{ID: pathID(r), AccountID: account.ID, AuthorID: person(r, account).ID, Paused: !in.On}))
 }

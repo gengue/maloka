@@ -30,17 +30,10 @@ const maxKeys = 20
 
 func (a *App) keys(w http.ResponseWriter, r *http.Request, user db.User) error {
 	list, err := a.q.Keys(r.Context(), user.ID)
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }
 
-func (a *App) addKey(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct{ Name string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) addKey(w http.ResponseWriter, r *http.Request, user db.User, in struct{ Name string }) error {
 	in.Name = strings.Join(strings.Fields(in.Name), " ")
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > 80 {
 		return problem{http.StatusBadRequest, "The key needs a name."}
@@ -54,10 +47,7 @@ func (a *App) addKey(w http.ResponseWriter, r *http.Request, user db.User) error
 	if err := a.q.AddKey(r.Context(), db.AddKeyParams{AccountID: user.ID, AuthorID: author.ID, Name: in.Name, TokenHash: hash(key)}); err != nil {
 		return err
 	}
-	if err := a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &author.ID, Action: "create API key", Target: in.Name}); err != nil {
-		return err
-	}
-	return reply(w, map[string]string{"key": key})
+	return answer(w, map[string]string{"key": key}, a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &author.ID, Action: "create API key", Target: in.Name}))
 }
 
 func (a *App) removeKey(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -73,7 +63,7 @@ func (a *App) byKey(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		answering(w, r, func() error {
-			account, ok := a.keyHolder(r.Context(), key)
+			account, _, ok := a.keyHolder(r.Context(), key)
 			if !ok {
 				return problem{http.StatusUnauthorized, "This key is not valid."}
 			}
@@ -82,22 +72,22 @@ func (a *App) byKey(h handler) http.HandlerFunc {
 	}
 }
 
-func (a *App) keyHolder(ctx context.Context, key string) (db.User, bool) {
+func (a *App) keyHolder(ctx context.Context, key string) (db.User, caller, bool) {
 	used, err := a.q.KeyUsed(ctx, hash(key))
 	if err != nil {
-		return db.User{}, false
+		return db.User{}, nil, false
 	}
 	account, err := a.q.User(ctx, used.AccountID)
 	if err == nil && account.Space {
 		// Whoever made it may have left the team space since.
 		_, _, err = a.space(ctx, itoa(account.ID), db.User{ID: used.AuthorID}, "editor")
 	}
-	return account, err == nil
+	return account, keyUser{}, err == nil
 }
 
 // modelRoutes let a program call the company's models with a key, in the form that OpenAI made common.
 func (a *App) modelRoutes(m *http.ServeMux) {
-	proxy := &ModelProxy{App: a, holder: a.keyHolder, alone: true}
+	proxy := &ModelProxy{App: a, who: a.keyHolder}
 	toProvider := func(w http.ResponseWriter, r *http.Request) {
 		r.URL.Path, r.URL.RawPath = "/api"+r.URL.Path, ""
 		proxy.ServeHTTP(w, r)
@@ -113,11 +103,7 @@ var chatIDs = regexp.MustCompile(`^[0-9a-f-]{36}$`)
 const patience = 60 * time.Second // before the caller is told to come back: many proxies hang up soon after
 
 // sendMessage gives the assistant a message, in a new chat or in one it knows, and waits a while for the answer.
-func (a *App) sendMessage(w http.ResponseWriter, r *http.Request, account db.User) error {
-	var in struct{ Text, Chat, Bot string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) sendMessage(w http.ResponseWriter, r *http.Request, account db.User, in struct{ Text, Chat, Bot string }) error {
 	in.Text = strings.TrimSpace(in.Text)
 	if in.Text == "" || len(in.Text) > 200_000 || in.Chat != "" && !chatIDs.MatchString(in.Chat) || in.Bot != "" && in.Chat != "" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
@@ -175,7 +161,8 @@ func (a *App) startForAPI(ctx context.Context, account int64) (address, token st
 	return address, token, err
 }
 
-func (a *App) readChat(w http.ResponseWriter, r *http.Request, account db.User) error {
+// inChat does something in the chat of the address, with the assistant on.
+func (a *App) inChat(r *http.Request, account db.User, do func(ctx context.Context, address, token, id string) error) error {
 	id := r.PathValue("id")
 	if !chatIDs.MatchString(id) {
 		return problem{http.StatusNotFound, "Not found."}
@@ -187,31 +174,29 @@ func (a *App) readChat(w http.ResponseWriter, r *http.Request, account db.User) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	done, answer, err := t3.Last(ctx, address, token, id)
-	return a.showChat(w, r, account, id, done, answer, err)
+	return do(ctx, address, token, id)
+}
+
+func (a *App) readChat(w http.ResponseWriter, r *http.Request, account db.User) error {
+	return a.inChat(r, account, func(ctx context.Context, address, token, id string) error {
+		done, answer, err := t3.Last(ctx, address, token, id)
+		return a.showChat(w, r, account, id, done, answer, err)
+	})
 }
 
 // stopChat ends what the assistant is doing in a chat.
 func (a *App) stopChat(w http.ResponseWriter, r *http.Request, account db.User) error {
-	id := r.PathValue("id")
-	if !chatIDs.MatchString(id) {
-		return problem{http.StatusNotFound, "Not found."}
-	}
-	defer a.envs.Use(account.ID)()
-	address, token, err := a.startForAPI(r.Context(), account.ID)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	if err := t3.Stop(ctx, address, token, id); errors.Is(err, t3.ErrChatGone) {
-		return problem{http.StatusNotFound, "Not found."}
-	} else if err != nil {
-		log.Println("api:", err)
-		return problem{http.StatusBadGateway, "The assistant did not answer. Try again."}
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return a.inChat(r, account, func(ctx context.Context, address, token, id string) error {
+		err := t3.Stop(ctx, address, token, id)
+		if errors.Is(err, t3.ErrChatGone) {
+			return problem{http.StatusNotFound, "Not found."}
+		}
+		if err != nil {
+			log.Println("api:", err)
+			return problem{http.StatusBadGateway, "The assistant did not answer. Try again."}
+		}
+		return done(w, nil)
+	})
 }
 
 // listBots are those that a message can go to.
@@ -296,10 +281,7 @@ func (a *App) listWork(w http.ResponseWriter, r *http.Request, account db.User) 
 		return err
 	}
 	files, err := a.workFiles(r.Context(), account.ID)
-	if err != nil {
-		return err
-	}
-	return reply(w, files)
+	return answer(w, files, err)
 }
 
 // workFiles needs the environment to be on.

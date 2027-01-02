@@ -33,7 +33,7 @@ func checkAttached(t *testing.T, a *App, ana, bruno *tester) {
 		if err := a.envs.WriteCatalog(ctx, id); err != nil {
 			t.Fatal(err)
 		}
-		content, _ := os.ReadFile(filepath.Join(a.envs.shared(id, "catalog"), "skills/brand/logo"))
+		content, _ := os.ReadFile(filepath.Join(a.envs.catalog(id), "skills/brand/logo"))
 		return string(content)
 	}
 	logo, other := keep("\x00logo"), keep("\x00other")
@@ -72,7 +72,7 @@ func checkAttached(t *testing.T, a *App, ana, bruno *tester) {
 	save(204, nil, map[string]keptFile{"logo": long})
 	there(ana.id)
 	save(204, map[string]string{"logo": "a long text"}, map[string]keptFile{"copy": logo})
-	if there(ana.id); linked(filepath.Join(a.envs.shared(ana.id, "catalog"), "skills/brand/logo")) {
+	if there(ana.id); linked(filepath.Join(a.envs.catalog(ana.id), "skills/brand/logo")) {
 		t.Error("a text is still an attachment")
 	}
 
@@ -118,7 +118,7 @@ func checkOldSettings(t *testing.T, a *App, bruno *tester) {
 	if write() {
 		t.Error("it starts again with the same settings")
 	}
-	if err := os.WriteFile(filepath.Join(a.envs.shared(bruno.id, "catalog"), "t3/policy.json"), []byte("{}"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(a.envs.catalog(bruno.id), "t3/policy.json"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if !write() {

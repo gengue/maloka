@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -27,11 +27,7 @@ type source struct {
 }
 
 // sourceTool says where a program updates from, after getting it from there once. Without an address it is only updated by hand.
-func (a *App) sourceTool(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in source
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) sourceTool(w http.ResponseWriter, r *http.Request, user db.User, in source) error {
 	in.Address, in.Key = strings.TrimSpace(in.Address), strings.TrimSpace(in.Key)
 	c, t, err := a.tool(r.Context(), pathID(r))
 	if err != nil {
@@ -57,11 +53,7 @@ func (a *App) sourceTool(w http.ResponseWriter, r *http.Request, user db.User) e
 
 // updateTool looks for a newer version now.
 func (a *App) updateTool(w http.ResponseWriter, r *http.Request, user db.User) error {
-	if err := a.lookForUpdate(r.Context(), pathID(r)); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w, a.lookForUpdate(r.Context(), pathID(r)))
 }
 
 func (a *App) watchTools(ctx context.Context) {
@@ -112,7 +104,7 @@ func (a *App) update(ctx context.Context, was db.Tool, from source) error {
 	switch {
 	case err != nil:
 	case changed:
-		if err = a.replaceTool(ctx, c, t, up, &up.from, false); err == nil {
+		if err = a.replaceTool(ctx, c, t, up, true, false); err == nil {
 			err = a.q.AddAudit(ctx, db.AddAuditParams{Action: "update program", Target: c.Title})
 		}
 	default:
@@ -187,12 +179,11 @@ func fetchTool(ctx context.Context, from source) (up upload, changed bool, err e
 	if err != nil || len(raw) > maxTool {
 		return up, false, problem{http.StatusBadGateway, "The file is too large, or did not arrive whole."}
 	}
-	sum := sha256.Sum256(raw)
-	was := from.hash
-	if from.Seen != "" && from.Seen != hex.EncodeToString(sum[:]) {
+	was, now := from.hash, fmt.Sprintf("%x", sha256.Sum256(raw))
+	if from.Seen != "" && from.Seen != now {
 		return up, false, problem{http.StatusConflict, "There is another version at the address now. Start again."}
 	}
-	from.hash, from.etag = hex.EncodeToString(sum[:]), res.Header.Get("ETag")
+	from.hash, from.etag = now, res.Header.Get("ETag")
 	if from.hash == was {
 		up.from = from
 		return up, false, nil

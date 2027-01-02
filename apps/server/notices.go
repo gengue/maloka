@@ -53,11 +53,7 @@ func (a *App) noticesOf(ctx context.Context, account, user db.User) (n noticeSta
 	return n, err
 }
 
-func (a *App) setNotices(w http.ResponseWriter, r *http.Request, account db.User) error {
-	var in struct{ On bool }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) setNotices(w http.ResponseWriter, r *http.Request, account db.User, in struct{ On bool }) error {
 	user := person(r, account)
 	var err error
 	if in.On {
@@ -65,11 +61,7 @@ func (a *App) setNotices(w http.ResponseWriter, r *http.Request, account db.User
 	} else {
 		err = a.q.RemoveNotice(r.Context(), db.RemoveNoticeParams{AccountID: account.ID, UserID: user.ID})
 	}
-	if err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w, err)
 }
 
 // quietRule is how work that nobody is waiting for ends in silence. Without a word it cannot: OpenCode then asks for one.

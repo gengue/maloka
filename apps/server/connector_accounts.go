@@ -35,22 +35,15 @@ func (a *App) signInOf(r *http.Request, user db.User) (db.Connector, error) {
 	return c, err
 }
 
-func (a *App) signInTo(w http.ResponseWriter, r *http.Request, user db.User) error {
-	c, err := a.signInOf(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) signInTo(w http.ResponseWriter, r *http.Request, user db.User, c db.Connector) error {
 	if c.Access != "account" && (c.Access != "shared" || !administers(person(r, user))) {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	var door Door
-	if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
-		return err
-	}
-	kin, err := a.kin(r.Context(), user, c, door)
+	kin, err := a.kin(r.Context(), user, c)
 	if err != nil {
 		return err
 	}
+	door := kin[0].door
 	door.Scopes = nil
 	for _, one := range kin {
 		for _, scope := range one.door.Scopes {
@@ -105,8 +98,8 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 	if err != nil {
 		return page, "", err
 	}
-	var door Door
-	if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
+	door, err := a.doorOf(c.ID, c.Secret)
+	if err != nil {
 		return page, "", err
 	}
 	if !door.comesFrom(r.URL.Query()) {
@@ -131,7 +124,7 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 		log.Printf("connector %s: %v", c.Slug, err)
 		return page, "refused", nil
 	}
-	kin, err := a.kin(r.Context(), user, c, door)
+	kin, err := a.kin(r.Context(), user, c)
 	if err != nil {
 		return page, "", err
 	}
@@ -156,12 +149,10 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 	if len(joined) == 0 {
 		return page, wrong, nil
 	}
-	if err := a.connect(r, user, joined, refused); errors.Is(err, errMoved) {
+	if err = a.connect(r, user, joined, refused); errors.Is(err, errMoved) {
 		return page, "again", nil
-	} else if err != nil {
-		return page, "", err
 	}
-	return page, "", nil
+	return page, "", err
 }
 
 type relative struct {
@@ -169,9 +160,13 @@ type relative struct {
 	door Door
 }
 
-// kin are the connectors that one sign-in is good for: this one, and those set up together with it that the person may use.
+// kin are the connectors that one sign-in is good for: this one first, and those set up together with it that the person may use.
 // One sign-in for everyone is only given and ended by administrators, for all of them.
-func (a *App) kin(ctx context.Context, user db.User, c db.Connector, door Door) ([]relative, error) {
+func (a *App) kin(ctx context.Context, user db.User, c db.Connector) ([]relative, error) {
+	door, err := a.doorOf(c.ID, c.Secret)
+	if err != nil {
+		return nil, err
+	}
 	out := []relative{{c, door}}
 	if c.Family == "" || c.OwnerID != nil {
 		return out, nil
@@ -185,11 +180,11 @@ func (a *App) kin(ctx context.Context, user db.User, c db.Connector, door Door) 
 		return nil, err
 	}
 	for _, one := range family {
-		var its Door
 		if one.ID == c.ID || one.Access != c.Access || c.Access != "shared" && !slices.ContainsFunc(may, func(m db.ConnectorsForRow) bool { return m.ID == one.ID }) {
 			continue
 		}
-		if err := a.unseal(one.Secret, ofCompany(one.ID), &its); err != nil {
+		its, err := a.doorOf(one.ID, one.Secret)
+		if err != nil {
 			return nil, err
 		}
 		if its.sameAs(door) {
@@ -201,16 +196,23 @@ func (a *App) kin(ctx context.Context, user db.User, c db.Connector, door Door) 
 
 type joining struct {
 	db.Connector
-	secret any
+	secret personSecret
 }
+
+// personSecret is what someone connects with: a key that they have, or a sign-in.
+//
+//sumtype:decl
+type personSecret interface{ personSecret() }
+
+func (givenKey) personSecret()   {}
+func (signedInAs) personSecret() {}
 
 var errMoved = problem{http.StatusConflict, "This connection just changed. Connect again."}
 
 // connect keeps the keys of one sign-in, all at once. Where it was refused, a key from before goes: it may be of another account.
 func (a *App) connect(r *http.Request, user db.User, joined []joining, refused []db.Connector) error {
 	whose, who := holder(joined[0].Access, user.ID), person(r, user)
-	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err := inTx(r.Context(), a.pool, func(q *db.Queries) error {
 		for _, one := range joined {
 			// People may connect to it in another way since the sign-in began, and a key from the old place must not reach the new one.
 			if now, err := q.ConnectorSecret(r.Context(), one.ID); errors.Is(err, pgx.ErrNoRows) || (err == nil && !bytes.Equal(now, one.Secret)) {
@@ -241,11 +243,7 @@ func (a *App) connect(r *http.Request, user db.User, joined []joining, refused [
 	return a.envs.WriteCatalog(r.Context(), user.ID)
 }
 
-func (a *App) giveKey(w http.ResponseWriter, r *http.Request, user db.User) error {
-	c, err := a.connectorOf(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) giveKey(w http.ResponseWriter, r *http.Request, user db.User, c db.Connector) error {
 	var in struct{ Key string }
 	if err := read(r, &in); err != nil {
 		return err
@@ -254,45 +252,31 @@ func (a *App) giveKey(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if c.Access != "key" || !validKey(in.Key) {
 		return problem{http.StatusBadRequest, "The key is not valid."}
 	}
-	if err := a.connect(r, user, []joining{{c, in.Key}}, nil); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w, a.connect(r, user, []joining{{c, givenKey(in.Key)}}, nil))
 }
 
-func (a *App) disconnect(w http.ResponseWriter, r *http.Request, user db.User) error {
-	c, err := a.signInOf(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) disconnect(w http.ResponseWriter, r *http.Request, user db.User, c db.Connector) error {
 	whose := holder(c.Access, user.ID)
 	if whose == nil && !administers(person(r, user)) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
 	kin := []relative{{Connector: c}}
 	if whichSignsIn(c.Access) {
-		var door Door
-		if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
-			return err
-		}
 		// Ending the sign-in there ends it for all that share it.
-		if kin, err = a.kin(r.Context(), user, c, door); err != nil {
+		var err error
+		if kin, err = a.kin(r.Context(), user, c); err != nil {
 			return err
 		}
-	}
-	if sealed, err := a.q.Connection(r.Context(), db.ConnectionParams{ConnectorID: c.ID, UserID: whose}); err == nil && whichSignsIn(c.Access) {
-		a.leave(r.Context(), c, whose, sealed)
+		if sealed, err := a.q.Connection(r.Context(), db.ConnectionParams{ConnectorID: c.ID, UserID: whose}); err == nil {
+			a.leave(r.Context(), c, whose, sealed)
+		}
 	}
 	for _, one := range kin {
 		if err := a.q.Disconnect(r.Context(), db.DisconnectParams{ConnectorID: one.ID, UserID: whose}); err != nil {
 			return err
 		}
 	}
-	if err := a.connectorsChanged(r.Context(), whose != nil, user); err != nil {
-		return err
-	}
-	return a.noted(w, r, user, "disconnect", c.Title)
+	return a.connectorsNoted(w, r, user, whose != nil, "disconnect", c.Title)
 }
 
 func whichSignsIn(access string) bool { return access == "account" || access == "shared" }
@@ -309,8 +293,8 @@ func (a *App) ownConnection(ctx context.Context, scope string, account int64) (i
 		if c.Access != "account" || c.OwnerID != nil {
 			continue
 		}
-		var door Door
-		if err := a.unseal(c.Secret, ofCompany(c.ID), &door); err != nil {
+		door, err := a.doorOf(c.ID, c.Secret)
+		if err != nil {
 			return 0, "", err
 		}
 		if !slices.Contains(door.Scopes, scope) {

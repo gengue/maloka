@@ -120,11 +120,12 @@ func (e *Environments) resize(ctx context.Context) error {
 
 func isSize(name string) bool { return slices.Contains([]string{"", "normal", "power"}, name) }
 
-func sizeFor(id int64, name string) db.SetSizeParams {
-	if name == "" {
-		return db.SetSizeParams{UserID: id}
+// orNil is how the database keeps a choice that nobody made.
+func orNil(chosen string) *string {
+	if chosen == "" {
+		return nil
 	}
-	return db.SetSizeParams{UserID: id, Size: &name}
+	return &chosen
 }
 
 func (a *App) setSizes(w http.ResponseWriter, r *http.Request, actor db.User) error {

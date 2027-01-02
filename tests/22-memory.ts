@@ -106,8 +106,8 @@ const press = (name: string) => page.getByRole("button", { name, exact: true }).
 await page.getByRole("link", { name: "Memory", exact: true }).click(); await page.getByRole("textbox", { name: "Memory", exact: true }).waitFor(); await shot(page, "me");
 await press("Sail team"); await page.getByText("leaves on Tuesday").waitFor(); await shot(page, "team");
 check("it says what it was before", await page.getByText("Before: The red ship leaves on Monday").isVisible());
-await press("Undo"); await page.getByText("The red ship leaves on Monday").waitFor();
-check("one click brings it back", live().includes("The red ship leaves on Monday") && !live().includes("The red ship leaves on Tuesday"));
+await press("Undo"); // what it was before is on the page already, so what is saved tells
+check("one click brings it back", await until(() => live().includes("The red ship leaves on Monday") && !live().includes("The red ship leaves on Tuesday")));
 await page.getByLabel("New note", { exact: true }).fill("Ropes are in shed four"); await press("Add"); await page.getByText("Ropes are in shed four").waitFor();
 await press("Edit: Ropes are in shed four"); await page.getByLabel("Note", { exact: true }).fill("Ropes are in shed five"); await press("Save"); await page.getByText("Ropes are in shed five").first().waitFor();
 await press("Delete: Ropes are in shed five"); await page.getByText("Deleted").waitFor(); await shot(page, "deleted");

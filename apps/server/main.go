@@ -101,6 +101,11 @@ func connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pgxpool.NewWithConfig(ctx, config)
 }
 
+// inTx does all of it or nothing.
+func inTx(ctx context.Context, pool *pgxpool.Pool, do func(q *db.Queries) error) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return do(db.New(tx)) })
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -150,7 +155,7 @@ func main() {
 	}
 	t3.Transport.DialContext = app.envs.dial
 	go app.reached.watch(ctx)
-	app.programs = &Programs{App: app, all: map[int64]*environment{}}
+	app.programs = &Programs{App: app}
 	app.backups = &Backups{App: app, now: make(chan struct{}, 1)}
 	app.listening = &Listening{App: app, now: make(chan struct{}, 1)}
 	if err := app.envs.tidyServer(ctx, app.envs.own); err != nil {

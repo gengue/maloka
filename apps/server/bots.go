@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"path"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -373,11 +372,7 @@ func botBrief(bot db.CatalogForRow) string {
 
 // ---- Who has a bot or a skill ----
 
-func (a *App) itemPeople(w http.ResponseWriter, r *http.Request, user db.User) error {
-	item, err := a.ownItem(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) itemPeople(w http.ResponseWriter, r *http.Request, user db.User, item db.CatalogItem) error {
 	people, err := a.q.ItemPeople(r.Context(), item.ID)
 	if err != nil {
 		return err
@@ -385,12 +380,17 @@ func (a *App) itemPeople(w http.ResponseWriter, r *http.Request, user db.User) e
 	return reply(w, map[string]any{"private": item.Private, "people": people})
 }
 
-func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User) error {
+// sharing is what saving who has an item does with it.
+type sharing int
+
+const (
+	stays  sharing = iota // private, or the whole company's
+	opens                 // to the whole company
+	closes                // to those who are named
+)
+
+func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User, item db.CatalogItem) error {
 	ctx := r.Context()
-	item, err := a.ownItem(r, user)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Private bool
 		People  []db.ItemPeopleRow
@@ -401,12 +401,15 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 	if len(in.People) > 500 || item.Kind == "context" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	if !in.Private && item.Private && item.CurrentRevision != nil {
-		now, err := a.q.Revision(ctx, *item.CurrentRevision)
-		if err != nil {
-			return err
-		}
-		if err := a.checkNeeds(ctx, now.Needs, nil, nil); err != nil {
+	change := stays
+	if item.Private && !in.Private {
+		change = opens
+	} else if in.Private && !item.Private {
+		change = closes
+	}
+	withText := change == opens && item.CurrentRevision != nil
+	if withText {
+		if err := a.checkOpens(ctx, item); err != nil {
 			return err
 		}
 	}
@@ -421,35 +424,15 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 	var rows []db.AddItemPersonParams
 	owned := false
 	for _, p := range in.People {
-		row := db.AddItemPersonParams{ItemID: item.ID, Role: p.Role}
-		if !slices.Contains([]string{"use", "edit", "own"}, p.Role) {
-			return problem{http.StatusBadRequest, "The request is not valid."}
+		row, err := a.itemPerson(ctx, user, item, p, kept)
+		if err != nil {
+			return err
 		}
-		if p.GroupID != 0 {
-			row.GroupID = &p.GroupID
-			// Who runs a team, or the company, may have its members get it without asking them.
-			if row.Given = p.Given && item.Kind != "routine"; row.Given && !kept[p.GroupID] {
-				if may, err := a.canPublish(ctx, user, &p.GroupID); err != nil {
-					return err
-				} else if !may {
-					return problem{http.StatusForbidden, "Only who runs the team adds it for everyone in it."}
-				}
-			}
-		} else {
-			who, err := a.q.PersonByEmail(ctx, strings.ToLower(strings.TrimSpace(p.Email)))
-			if errors.Is(err, pgx.ErrNoRows) {
-				return problem{http.StatusBadRequest, p.Email + " has not signed in yet."}
-			}
-			if err != nil {
-				return err
-			}
-			row.UserID = &who.ID
-			owned = owned || p.Role == "own"
-		}
+		owned = owned || row.UserID != nil && p.Role == "own"
 		if !in.Private && p.Role == "own" {
 			row.Role = "edit" // what is the company's belongs to its administrators
 		}
-		if !in.Private && item.Private && edits(user) {
+		if change == opens && edits(user) {
 			row.Role = "use" // it is verified now, so whoever changed it does so through reviews
 		}
 		rows = append(rows, row)
@@ -457,9 +440,8 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 	if in.Private && !owned {
 		return problem{http.StatusConflict, "Someone has to own it."}
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
-		if !in.Private && item.Private && !edits(user) {
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
+		if change == opens && !edits(user) {
 			if open, err := marketOpen(ctx, q); err != nil {
 				return err
 			} else if !open {
@@ -468,64 +450,64 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 		}
 		if locked, role, err := lockItem(ctx, q, user, item.ID); err != nil {
 			return err
-		} else if role != "own" || locked.Private != item.Private || !in.Private && item.Private && !reflect.DeepEqual(locked.CurrentRevision, item.CurrentRevision) {
+		} else if role != "own" || locked.Private != item.Private || change == opens && revisionOf(locked) != revisionOf(item) {
 			return errChanged
 		}
-		if in.Private && !item.Private && item.Kind == "skill" {
-			if users, err := q.NeededBy(ctx, item.Slug); err != nil {
-				return err
-			} else if len(users) > 0 {
-				return problem{http.StatusConflict, "Still needed by " + strings.Join(users, ", ") + "."}
-			}
-		}
-		if !in.Private && item.Private && item.CurrentRevision != nil {
-			if edits(user) {
-				err = verify(ctx, q, item, *item.CurrentRevision)
-			} else { // what they wrote before stays theirs
-				err = q.DropOlder(ctx, db.DropOlderParams{ItemID: item.ID, ID: *item.CurrentRevision})
-			}
-			if err != nil {
-				return err
-			}
-		}
-		if err := q.ClearItemPeople(ctx, item.ID); err != nil {
-			return err
-		}
-		for _, row := range rows {
-			if err := q.AddItemPerson(ctx, row); err != nil {
-				return err
-			}
-		}
-		if !in.Private && item.Private {
-			err = q.OpenToAll(ctx, item.ID)
-		} else {
-			err = q.SetPrivate(ctx, db.SetPrivateParams{ID: item.ID, Private: in.Private})
-		}
-		if err != nil {
-			return err
-		}
-		if in.Private && !item.Private {
-			err = q.SendBackProposals(ctx, db.SendBackProposalsParams{ItemID: item.ID, Note: "It is no longer for everyone."})
-		} else if item.Private && !in.Private {
-			err = q.DropProposals(ctx, item.ID)
-		}
-		if err != nil {
-			return err
-		}
-		if in.Private && item.Everyone {
-			if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID}); err != nil {
-				return err
-			}
-		}
-		if err := q.LoseItem(ctx, item.ID); err != nil {
-			return err
-		}
-		return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "share " + item.Kind, ItemID: item.ID})
+		return inOrder(
+			step{change == closes && item.Kind == "skill", func() error { return unneeded(q.NeededBy(ctx, item.Slug)) }},
+			step{change == closes, func() error { return q.MakePrivate(ctx, item.ID) }},
+			step{change == closes, func() error {
+				return q.SendBackProposals(ctx, db.SendBackProposalsParams{ItemID: item.ID, Note: "It is no longer for everyone."})
+			}},
+			step{withText && edits(user), func() error { return verify(ctx, q, item, *item.CurrentRevision) }},
+			// What they wrote before stays theirs.
+			step{withText && !edits(user), func() error { return q.DropOlder(ctx, db.DropOlderParams{ItemID: item.ID, ID: *item.CurrentRevision}) }},
+			step{change == opens, func() error { return inTurn(ctx, item.ID, q.OpenToAll, q.DropProposals) }},
+			step{true, func() error { return q.ClearItemPeople(ctx, item.ID) }},
+			step{true, func() error {
+				for _, row := range rows {
+					if err := q.AddItemPerson(ctx, row); err != nil {
+						return err
+					}
+				}
+				return nil
+			}},
+			step{true, func() error { return q.LoseItem(ctx, item.ID) }},
+			step{true, func() error {
+				return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "share " + item.Kind, ItemID: item.ID})
+			}},
+		)
 	})
 	if err != nil {
 		return err
 	}
 	return a.published(w, ctx, true)
+}
+
+// itemPerson finds the person or the team that someone shares an item with.
+func (a *App) itemPerson(ctx context.Context, user db.User, item db.CatalogItem, p db.ItemPeopleRow, kept map[int64]bool) (db.AddItemPersonParams, error) {
+	row := db.AddItemPersonParams{ItemID: item.ID, Role: p.Role}
+	if !slices.Contains([]string{"use", "edit", "own"}, p.Role) {
+		return row, problem{http.StatusBadRequest, "The request is not valid."}
+	}
+	if p.GroupID == 0 {
+		who, err := a.q.PersonByEmail(ctx, strings.ToLower(strings.TrimSpace(p.Email)))
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = problem{http.StatusBadRequest, p.Email + " has not signed in yet."}
+		}
+		row.UserID = &who.ID
+		return row, err
+	}
+	row.GroupID = &p.GroupID
+	// Who runs a team, or the company, may have its members get it without asking them.
+	if row.Given = p.Given && item.Kind != "routine"; row.Given && !kept[p.GroupID] {
+		if may, err := a.canPublish(ctx, user, &p.GroupID); err != nil {
+			return row, err
+		} else if !may {
+			return row, problem{http.StatusForbidden, "Only who runs the team adds it for everyone in it."}
+		}
+	}
+	return row, nil
 }
 
 func (a *App) ownItem(r *http.Request, user db.User) (db.CatalogItem, error) {

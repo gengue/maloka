@@ -97,7 +97,7 @@ export function ChatDetails({
         </Line>
       ) : null}
       {open?.screen ? <Line icon={MonitorIcon} name="Screen" onOpen={open.screen} /> : null}
-      {place.cloud ? null : (
+      {place.kind === "cloud" ? null : (
         <PlaceHelp environment={chat.environmentId} trigger={<ThreadDetailsControl />}>
           <place.icon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
           Works in
@@ -202,7 +202,7 @@ function usePublished(chat: ScopedThreadRef, some: boolean) {
 function linkedIn(thread: ThreadStructure | null): string[] {
   const said = (thread?.messages ?? []).filter(({ role }) => role === "assistant");
   const links = said.flatMap(({ text }) => [...text.matchAll(/\/shared\/([a-z0-9]{8,})/g)]);
-  return [...new Set(links.map(([, id]) => id!))];
+  return [...new Set(links.map(([, id = ""]) => id))];
 }
 
 /** The files the chat wrote, the last one first. Those of a repository are among its changes. */

@@ -33,8 +33,12 @@ not there, because its image is too large.
 
 - Files are named in kebab-case. Go's have underscores, and what T3 Code or a tool names keeps its name.
 - What runs in Node or Electron is TypeScript, with strict types. They run it as it is, so it only has types that can be taken out.
-- Our pages pass T3 Code's own checks. `apps/web/lint.ts` says which ones do not apply to them and why.
-- Go passes `go vet` and `staticcheck`, and the scripts pass `shellcheck`.
+- Our pages pass T3 Code's own checks and stricter ones on types and on branches per function. `apps/web/lint.ts` says which, and which do not
+  apply to them and why.
+- Go passes `golangci-lint` with the rules in `apps/server/.golangci.yml`, and the scripts pass `shellcheck`.
+- A set of states is one type with a case for each, and a `switch` over it has every case.
+- In Go, a handler that takes or answers JSON says so in its type with `body`, `with`, `done` and `answer` (`auth.go`), and what has to be
+  saved together goes through `inTx`. In the web, `useAction`, `useDraft` and `FormDialog` (`shared/parts.tsx`) hold what a button or a form does.
 
 ## The web
 

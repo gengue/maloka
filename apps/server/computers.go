@@ -9,8 +9,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,7 +36,7 @@ func (a *App) computerRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /desktop/link", a.linkComputer)
 	m.HandleFunc("GET /desktop/link/{connection}", a.carry)
 	m.HandleFunc("GET /company/computers", a.signedIn(a.computers))
-	m.HandleFunc("PATCH /company/computers/{id}", a.signedIn(a.changeComputer))
+	m.HandleFunc("PATCH /company/computers/{id}", a.signedIn(body(a.changeComputer)))
 	m.HandleFunc("POST /company/computers/{id}/connect", a.signedIn(a.connectComputer))
 	m.HandleFunc("DELETE /company/computers/{id}", a.signedIn(a.signOutComputer))
 	m.HandleFunc("GET /company/admin/people/{person}/computers", a.admin(a.computers))
@@ -52,8 +50,7 @@ func (a *App) addComputer(ctx context.Context, person int64, token, key, name st
 	if key != "" {
 		keyHash = hash(key)
 	}
-	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	return inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.CreateSession(ctx, db.CreateSessionParams{TokenHash: hash(token), UserID: person, ExpiresAt: time.Now().Add(sessionLength)}); err != nil {
 			return err
 		}
@@ -73,27 +70,32 @@ func (a *App) computerPass(session string, keyHash []byte) string {
 	return "pc_" + a.mac("computer:"+session)
 }
 
-func (a *App) computerHolder(ctx context.Context, pass string) (db.User, bool) {
+func (a *App) computerHolder(ctx context.Context, pass string) (db.User, caller, bool) {
 	id, err := a.q.ComputerUsed(ctx, hash(pass))
 	if err != nil {
-		return db.User{}, false
+		return db.User{}, nil, false
 	}
 	user, err := a.q.User(ctx, id)
-	return user, err == nil
+	return user, assistant{}, err == nil
 }
 
 // keyed finds the computer whose app calls, and answers itself if there is none.
 func (a *App) keyed(w http.ResponseWriter, r *http.Request) (db.Computer, bool) {
 	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	one, err := a.q.ComputerWithKey(r.Context(), hash(key))
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		http.Error(w, "Sign in again.", http.StatusUnauthorized)
-	case err != nil: // not a 401, or the app would throw its key away
+	return one, passes(w, err, http.StatusUnauthorized, "Sign in again.")
+}
+
+// passes answers a computer that may not go on. If we cannot tell, that is another answer: with the first one the app would
+// throw its key away, or stop calling.
+func passes(w http.ResponseWriter, err error, status int, why string) bool {
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, why, status)
+	} else if err != nil {
 		log.Println("computer:", err)
 		http.Error(w, "Try again.", http.StatusInternalServerError)
 	}
-	return one, err == nil
+	return err == nil
 }
 
 // renewComputer gives the app's window a session, the one that it has if that still works.
@@ -111,13 +113,11 @@ func (a *App) renewComputer(w http.ResponseWriter, r *http.Request) {
 			}
 			if n == 1 {
 				http.SetCookie(w, a.auth.cookie(sessionCookie, has.Value, sessionLength))
-				w.WriteHeader(http.StatusNoContent)
-				return nil
+				return done(w, nil)
 			}
 		}
 		token := rand.Text() + rand.Text()
-		err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-			q := a.q.WithTx(tx)
+		err := inTx(ctx, a.pool, func(q *db.Queries) error {
 			before, err := q.LockComputer(ctx, one.ID)
 			if err != nil {
 				return err
@@ -134,8 +134,7 @@ func (a *App) renewComputer(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		http.SetCookie(w, a.auth.cookie(sessionCookie, token, sessionLength))
-		w.WriteHeader(http.StatusNoContent)
-		return nil
+		return done(w, nil)
 	})
 }
 
@@ -199,14 +198,12 @@ func (a *App) computers(w http.ResponseWriter, r *http.Request, user db.User) er
 	return reply(w, map[string]any{"offered": offered, "list": list})
 }
 
-func (a *App) changeComputer(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct {
-		Name   *string
-		Remote *bool
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
+type changeComputerBody struct {
+	Name   *string
+	Remote *bool
+}
+
+func (a *App) changeComputer(w http.ResponseWriter, r *http.Request, user db.User, in changeComputerBody) error {
 	ctx := r.Context()
 	one, err := a.q.Computer(ctx, db.ComputerParams{ID: pathID(r), UserID: user.ID})
 	if err != nil {
@@ -409,13 +406,7 @@ func (a *App) linkComputer(w http.ResponseWriter, r *http.Request) {
 		}
 		return err
 	}
-	switch err := may(r.Context()); {
-	case errors.Is(err, pgx.ErrNoRows):
-		http.Error(w, "Not allowed.", http.StatusForbidden)
-		return
-	case err != nil: // not a 403, or the app would stop calling
-		log.Println("computer:", err)
-		http.Error(w, "Try again.", http.StatusInternalServerError)
+	if !passes(w, may(r.Context()), http.StatusForbidden, "Not allowed.") {
 		return
 	}
 	environment := r.Header.Get("X-Environment")
@@ -614,25 +605,5 @@ func (a *App) toComputer(w http.ResponseWriter, r *http.Request, own string) {
 		w.WriteHeader(http.StatusBadGateway)
 		return
 	}
-	secure := strings.HasPrefix(a.AppsURL, "https:")
-	forward(&httputil.ReverseProxy{
-		FlushInterval: -1,
-		Transport:     link.transport,
-		Rewrite: func(p *httputil.ProxyRequest) {
-			p.SetURL(&url.URL{Scheme: "http", Host: "computer"})
-			p.Out.Host = r.Host
-			p.Out.Header.Del("Cookie")
-			p.SetXForwarded()
-			if secure { // the browser signs the address it sees
-				p.Out.Header.Set("X-Forwarded-Proto", "https")
-			}
-		},
-		ModifyResponse: func(res *http.Response) error {
-			res.Header.Del("Set-Cookie")
-			res.Header.Set("Content-Security-Policy", sandboxed(res.Header.Get("Content-Security-Policy")))
-			res.Header.Set("X-Content-Type-Options", "nosniff")
-			return nil
-		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
-	}, w, r.WithContext(ctx))
+	a.forwardApp(w, r.WithContext(ctx), link.transport, "computer", func() {})
 }

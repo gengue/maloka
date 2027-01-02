@@ -1,4 +1,3 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   effectiveSnoozed,
@@ -13,12 +12,11 @@ import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2Pe
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { chatTitle } from "../files/sharing";
 import { ASSISTANT, Avatar } from "../shared/avatar";
 import { useNow } from "../shared/parts";
 import { useFace } from "./chat-face";
-import { isMain, useChats } from "./main-chat";
+import { isMain, useChats, wayTo } from "./main-chat";
 import { isMainOf, useProjectOf } from "./my-projects";
 import { ProjectMark } from "./projects";
 
@@ -75,12 +73,10 @@ function News({
 }) {
   const face = useFace(thread.id, thread.title);
   const project = useProjectOf(thread);
-  const ref = scopeThreadRef(thread.environmentId, thread.id);
   return (
     <li>
       <Link
-        to="/$environmentId/$threadId"
-        params={buildThreadRouteParams(ref)}
+        {...wayTo(thread)}
         className="flex items-center gap-3 rounded-2xl border bg-card px-3 py-2 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
       >
         <Avatar icon={face.title ? face.icon : ASSISTANT} name={face.name} />
@@ -120,7 +116,7 @@ const endedAt = (thread: EnvironmentThreadShell) =>
 
 /** It ended and nobody has looked. */
 function isNew(thread: EnvironmentThreadShell, now: number): boolean {
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return false;
+  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks)) return false;
   if (thread.lastVisitedAt) return hasUnseenCompletion(thread) || hasUnseenRunFailure(thread);
   // What an automation started was never opened. Only the recent of those is news.
   return (

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 )
 
 // Client is a connection to one engine.
@@ -31,10 +32,51 @@ type Error struct {
 
 func (e Error) Error() string { return fmt.Sprintf("docker %d: %s", e.Status, e.Message) }
 
+// Refused says whether the engine answered with one of these.
+func Refused(err error, statuses ...int) bool {
+	e, ok := errors.AsType[Error](err)
+	return ok && slices.Contains(statuses, e.Status)
+}
+
 // Missing says whether what was asked for does not exist.
-func Missing(err error) bool {
-	e, ok := err.(Error)
-	return ok && e.Status == http.StatusNotFound
+func Missing(err error) bool { return Refused(err, http.StatusNotFound) }
+
+// unlessMissing is for what is fine without the thing that was asked for.
+func unlessMissing(err error) error {
+	if Missing(err) {
+		return nil
+	}
+	return err
+}
+
+// Remove deletes something, if it is there.
+func (d *Client) Remove(ctx context.Context, path string) error {
+	return unlessMissing(d.Do(ctx, "DELETE", path, nil, nil))
+}
+
+// Stop turns a container off, if there is one. It has so many seconds to end by itself.
+func (d *Client) Stop(ctx context.Context, container string, seconds int) error {
+	return unlessMissing(d.Do(ctx, "POST", fmt.Sprintf("/containers/%s/stop?t=%d", container, seconds), nil, nil))
+}
+
+func (d *Client) Exists(ctx context.Context, path string) (bool, error) {
+	err := d.Do(ctx, "GET", path, nil, nil)
+	return err == nil, unlessMissing(err)
+}
+
+// Container is what the engine says of one.
+type Container struct {
+	Name, Image string
+	State       struct{ Running bool }
+	Config      struct {
+		Image  string
+		Labels map[string]string
+	}
+}
+
+func (d *Client) Inspect(ctx context.Context, container string) (found Container, err error) {
+	err = d.Do(ctx, "GET", "/containers/"+container+"/json", nil, &found)
+	return found, err
 }
 
 // Do makes a call and reads its answer into out, if there is one.

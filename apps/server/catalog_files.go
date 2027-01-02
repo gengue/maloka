@@ -36,30 +36,64 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	if err != nil {
 		return err
 	}
-	items, err := e.q.CatalogFor(ctx, db.CatalogForParams{UserID: id})
+	files, links, err := e.catalogOf(ctx, user)
 	if err != nil {
 		return err
+	}
+	root := e.catalog(id)
+	keep := maps.Clone(files)
+	for name := range links {
+		keep[name] = nil
+	}
+	for _, dir := range []string{"skills", "bin", "programs", "teams"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			return err
+		}
+		if err := prune(root, dir, keep); err != nil {
+			return err
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(links)) { // programs first
+		if err := links[name](filepath.Join(root, name)); err != nil && !errors.Is(err, pgx.ErrNoRows) { // it was changed a moment ago, and its turn comes
+			return err
+		}
+	}
+	for name, content := range files {
+		if err := e.writeChanged(ctx, id, name, content); err != nil {
+			return err
+		}
+	}
+	return e.on(id).receives(ctx, e.SharedDir, strconv.FormatInt(id, 10)+"/catalog")
+}
+
+// catalogOf is what a catalog has, by path: what is in each file, and how to put those there that many catalogs share.
+func (e *Environments) catalogOf(ctx context.Context, user db.User) (files map[string][]byte, links map[string]func(at string) error, err error) {
+	id := user.ID
+	items, err := e.q.CatalogFor(ctx, db.CatalogForParams{UserID: id})
+	if err != nil {
+		return nil, nil, err
 	}
 	company, err := e.q.CompanyFiles(ctx)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	files, attached := map[string][]byte{}, map[string]string{} // by path: what is in it, or the hash of an attachment
-	attach := func(folder string, own, ownAttached []byte) error {
-		var more map[string]string
-		if err := json.Unmarshal(own, &more); err != nil {
-			return err
-		}
-		for name, content := range more {
-			files[folder+"/"+name] = []byte(content)
-		}
+	files, links = map[string][]byte{}, map[string]func(at string) error{}
+	attached := map[string]string{} // the hash of each attachment
+	skill := func(i db.CatalogForRow, name, description, body string) error {
+		var own map[string]string
 		var large map[string]keptFile
-		if err := json.Unmarshal(ownAttached, &large); err != nil {
+		if err := errors.Join(json.Unmarshal(i.Files, &own), json.Unmarshal(i.Attached, &large)); err != nil {
 			return err
+		}
+		folder := "skills/" + name + "/"
+		for name, content := range own {
+			files[folder+name] = []byte(content)
 		}
 		for name, one := range large {
-			attached[folder+"/"+name] = one.Hash
+			attached[folder+name] = one.Hash
+			links[folder+name] = func(at string) error { return e.placeAttached(ctx, one.Hash, at) }
 		}
+		files[folder+"SKILL.md"] = document(map[string]any{"name": name, "description": description}, body)
 		return nil
 	}
 	var texts []string
@@ -69,85 +103,77 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 		case i.Kind == "context":
 			texts = append(texts, i.Body)
 		case i.Kind == "skill" && i.Mine:
-			if err := attach("skills/"+i.Slug, i.Files, i.Attached); err != nil {
-				return err
-			}
-			files["skills/"+i.Slug+"/SKILL.md"] = document(map[string]any{"name": i.Slug, "description": i.Description}, i.Body)
+			err = skill(i, i.Slug, i.Description, i.Body)
 		case i.Kind == "bot" && i.Mine:
-			if err := attach("skills/"+botPrefix+i.Slug, i.Files, i.Attached); err != nil {
-				return err
-			}
 			body := i.Body
 			if len(i.Needs) > 0 {
 				body += "\n\nSkills to use: " + strings.Join(i.Needs, ", ") + "."
 			}
 			// Every harness knows skills, and T3 Code offers them by name, so a bot is a skill that a chat starts with.
-			files["skills/"+botPrefix+i.Slug+"/SKILL.md"] = document(map[string]any{"name": botPrefix + i.Slug,
-				"description": "Only when the person names it. " + i.Description}, "For the rest of this conversation you are "+cmp.Or(i.Title, i.Slug)+".\n\n"+body)
+			err = skill(i, botPrefix+i.Slug, "Only when the person names it. "+i.Description, "For the rest of this conversation you are "+cmp.Or(i.Title, i.Slug)+".\n\n"+body)
+		}
+		if err != nil {
+			return nil, nil, err
 		}
 	}
+	files[attachedList] = encode(attached)
 	provider, err := e.modelProvider(ctx, e.q)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	models, err := e.modelsOf(ctx, provider)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	var members []db.MembersRow
 	if user.Space {
 		if members, err = e.q.Members(ctx, id); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	connectors, err := e.q.ConnectorsFor(ctx, id)
 	if err != nil {
-		return err
-	}
-	if apis := apiRules(connectors); apis != "" {
-		texts = append(texts, apis)
-	}
-	if bots := botRules(botsOf(items)); bots != "" {
-		texts = append(texts, bots)
+		return nil, nil, err
 	}
 	teams, err := e.q.UserGroups(ctx, id)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	texts = append(texts, memoryRules(teams), pageRules)
 	repos, err := e.q.ReposFor(ctx, id)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	if rules := repoRules(repos); rules != "" {
-		texts = append(texts, rules)
+	for _, rules := range []string{apiRules(connectors), botRules(botsOf(items)), memoryRules(teams), pageRules, repoRules(repos)} {
+		if rules != "" {
+			texts = append(texts, rules)
+		}
 	}
-	files[attachedList] = encode(attached)
 	files["repo"], files["repos"] = []byte(repoScript), repoList(user, repos)
-	shared := map[string]int64{}
 	if len(teams) > 0 {
 		mine, err := e.q.TeamFilesFor(ctx, id)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
-		shared = teamPaths(teams, mine)
+		for name, version := range teamPaths(teams, mine) {
+			links[name] = func(at string) error { return e.placeTeamFile(ctx, version, at) }
+		}
 		texts = append(texts, teamFileRules)
 		files["team"] = []byte(teamScript)
 	}
 	models = allowedTo(teams, models) // the first is what they start with
-	names, err := setting[map[string]string](ctx, e.q, "model-names")
+	names, err := modelNames(ctx, e.q)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	var sizes map[string]customModel
 	if provider.Kind == custom {
 		if sizes, err = setting[map[string]customModel](ctx, e.q, "prices"); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	_, screen, err := e.imageOf(ctx, user)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	if screen {
 		texts = append(texts, screenRules)
@@ -166,11 +192,14 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	}
 	tools, err := e.q.ToolsHere(ctx, runtime.GOARCH)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	programs, err := toolFiles(connectors, tools, files)
 	if err != nil {
-		return err
+		return nil, nil, err
+	}
+	for name, tool := range programs {
+		links[name] = func(at string) error { return e.place(ctx, tool, at) }
 	}
 	files["profile.d/programs.sh"] = []byte("PATH=\"$PATH:/catalog/bin\"\n") // a login shell starts with a PATH of its own
 	opencode, codex, claude := connectorFiles(connectors)
@@ -200,73 +229,39 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	files["environment"] = []byte(strings.Join(cliEnv(connectors), "\n")) // what it was started with, or will be
 	start, err := setting[Start](ctx, e.q, "start")
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	experiments, err := labs(ctx, e.q)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	files["t3/policy.json"] = encode(e.policy(provider, first(provider.named(models)), start, experiments))
 
-	root := e.shared(id, "catalog")
-	keep := maps.Clone(files)
-	for name := range programs {
-		keep[name] = nil
+	return files, links, nil
+}
+
+// writeChanged writes a file of a catalog, unless it says the same already.
+func (e *Environments) writeChanged(ctx context.Context, id int64, name string, content []byte) error {
+	path := filepath.Join(e.catalog(id), name)
+	old, err := os.ReadFile(path)
+	shares := err == nil && linked(path)
+	if err == nil && string(old) == string(content) && !shares {
+		return nil
 	}
-	for name := range shared {
-		keep[name] = nil
+	// What is read only at the start. A new Maloka may also write T3 Code's settings otherwise.
+	atStart := name == "opencode.json" || name == "environment" || name == "t3/policy.json"
+	if err == nil && atStart && !e.of(id).stale.Swap(true) {
+		go e.lookAgain(context.WithoutCancel(ctx), id)
 	}
-	for name := range attached {
-		keep[name] = nil
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
 	}
-	for _, dir := range []string{"skills", "bin", "programs", "teams"} {
-		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
-			return err
-		}
-		if err := prune(root, dir, keep); err != nil {
-			return err
-		}
+	// May be starting right now. And OpenCode, if it reads half of its settings, offers what it finds by itself. What was an
+	// attachment has other names, and would change under all of them.
+	if strings.HasPrefix(name, "bin/") || name == "opencode.json" || shares {
+		return writeWhole(path, content)
 	}
-	for name, tool := range programs {
-		if err := e.place(ctx, tool, filepath.Join(root, name)); err != nil && !errors.Is(err, pgx.ErrNoRows) { // it was changed a moment ago, and its turn comes
-			return err
-		}
-	}
-	for name, version := range shared {
-		if err := e.placeTeamFile(ctx, version, filepath.Join(root, name)); err != nil && !errors.Is(err, pgx.ErrNoRows) { // it was changed a moment ago too
-			return err
-		}
-	}
-	for name, hash := range attached {
-		if err := e.placeAttached(ctx, hash, filepath.Join(root, name)); err != nil && !errors.Is(err, pgx.ErrNoRows) { // the same
-			return err
-		}
-	}
-	for name, content := range files {
-		path := filepath.Join(root, name)
-		old, err := os.ReadFile(path)
-		if err == nil && string(old) == string(content) && !linked(path) {
-			continue
-		}
-		// What is read only at the start. A new Maloka may also write T3 Code's settings otherwise.
-		atStart := name == "opencode.json" || name == "environment" || name == "t3/policy.json"
-		if err == nil && atStart && !env.stale.Swap(true) {
-			go e.lookAgain(context.WithoutCancel(ctx), id)
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		write := func() error { return os.WriteFile(path, content, 0o644) }
-		// May be starting right now. And OpenCode, if it reads half of its settings, offers what it finds by itself. What was an
-		// attachment has other names, and would change under all of them.
-		if strings.HasPrefix(name, "bin/") || name == "opencode.json" || err == nil && linked(path) {
-			write = func() error { return writeWhole(path, content) }
-		}
-		if err := write(); err != nil {
-			return err
-		}
-	}
-	return e.on(id).receives(ctx, e.SharedDir, strconv.FormatInt(id, 10)+"/catalog")
+	return os.WriteFile(path, content, 0o644)
 }
 
 // prune removes what is no longer in the catalog.

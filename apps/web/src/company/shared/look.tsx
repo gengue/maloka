@@ -118,7 +118,7 @@ export function PickLook({
             setOpen(!open);
             if (logos.length === 0)
               void fetch("/assets/logos/names.json")
-                .then((response) => response.json() as Promise<string[]>)
+                .then((response): Promise<string[]> => response.json())
                 .then(setLogos, failed);
           }}
         >

@@ -13,23 +13,22 @@ import { Reviews } from "./reviews";
 
 export function ReviewsTab() {
   const [catalog, reload] = useApi<Catalog>("catalog");
-  const waiting = catalog?.proposals.filter((one) => one.canPublish && one.state === "proposed");
-  if (!waiting) return null;
-  const unverified = me.content ? catalog!.items.filter(isUnverified) : [];
+  if (!catalog) return null;
+  const waiting = catalog.proposals.filter((one) => one.canPublish && one.state === "proposed");
+  const unverified = catalog.items.filter(isUnverified);
   return (
     <>
-      {waiting.length === 0 ? (
-        unverified.length > 0 ? null : (
-          <Note>Nothing to review. What people want to share with the company appears here.</Note>
-        )
-      ) : (
+      {waiting.length + unverified.length === 0 ? (
+        <Note>Nothing to review. What people want to share with the company appears here.</Note>
+      ) : null}
+      {waiting.length === 0 ? null : (
         <Reviews
           proposals={waiting}
           onChanged={() => void reload()}
-          now={(proposal) => textFor(catalog!, proposal.groupId)?.body ?? ""}
+          now={(proposal) => textFor(catalog, proposal.groupId)?.body ?? ""}
         />
       )}
-      {me.content ? <NotVerified catalog={catalog!} items={unverified} reload={reload} /> : null}
+      <NotVerified catalog={catalog} items={unverified} reload={reload} />
       {me.admin ? <FeedbackList /> : null}
     </>
   );

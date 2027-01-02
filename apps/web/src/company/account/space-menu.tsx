@@ -30,7 +30,7 @@ const RECENT = "company:recent-spaces";
 /** From here on the list needs a search and the last ones on top. */
 const MANY = 8;
 
-const recent = (): number[] => JSON.parse(localStorage.getItem(RECENT) ?? "[]") as number[];
+const recent = (): number[] => JSON.parse(localStorage.getItem(RECENT) ?? "[]");
 
 function go(id: number | null) {
   if (id === (me.space?.id ?? null)) return;
@@ -122,6 +122,8 @@ function PlaceMark({ place, className }: { place: Place; className?: string }) {
       <Logo className={cn("size-6 p-0.5 text-foreground dark:text-primary", className)} />
     );
   const [first = "", second] = place.name.split(/\s+/);
+  // The golden angle: teams made one after the other never look alike.
+  const color: CSSProperties & { "--hue": number } = { "--hue": (place.id * 137.5) % 360 };
   return (
     <span
       aria-hidden
@@ -129,8 +131,7 @@ function PlaceMark({ place, className }: { place: Place; className?: string }) {
         "company-team flex size-6 shrink-0 items-center justify-center rounded-lg font-bold text-2xs tracking-tight",
         className,
       )}
-      // The golden angle: teams made one after the other never look alike.
-      style={{ "--hue": (place.id * 137.5) % 360 } as CSSProperties}
+      style={color}
     >
       {second ? first.slice(0, 1) + second.slice(0, 1).toUpperCase() : first.slice(0, 2)}
     </span>

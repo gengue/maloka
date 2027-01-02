@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SettingsIcon } from "lucide-react";
-import { type ComponentType, useState } from "react";
+import type { ComponentType } from "react";
 
 import { APP_VERSION } from "../../branding";
 import { Button } from "../../components/ui/button";
@@ -20,7 +20,7 @@ import { Subscriptions } from "./subscriptions";
 import { UsageOf } from "./usage-of";
 import { chooseMode, isSimple, me } from "../shared/me";
 import { YOU } from "../shared/pages";
-import { done, failed, List, Page, Row, Section, Tabs, useUnsaved } from "../shared/parts";
+import { done, failed, List, Page, Row, Section, Tabs, useDraft } from "../shared/parts";
 
 const SHOW: Record<string, ComponentType> = {
   "About you": About,
@@ -85,15 +85,12 @@ function Devices() {
 }
 
 function About() {
-  const [about, setAbout] = useState(me.about);
-  const [saved, setSaved] = useState(me.about);
-  useUnsaved(() => about !== saved);
-  const save = () =>
-    api("me", "PATCH", { about }).then(() => {
-      me.about = about;
-      setSaved(about);
-      done("Saved");
-    }, failed);
+  const draft = useDraft(me.about);
+  const save = async (about: string) => {
+    await api("me", "PATCH", { about });
+    me.about = about;
+    done("Saved");
+  };
   return (
     <>
       <Section title="What the assistant should know about you">
@@ -101,15 +98,15 @@ function About() {
           aria-label="About you"
           rows={5}
           maxLength={10_000}
-          value={about}
+          value={draft.value}
           placeholder="Your role, what you work on, how you like answers…"
-          onChange={(event) => setAbout(event.target.value)}
+          onChange={(event) => draft.set(event.target.value)}
         />
-        {about === saved ? null : (
-          <Button className="self-end" size="sm" onClick={() => void save()}>
+        {draft.dirty ? (
+          <Button className="self-end" size="sm" onClick={() => void draft.save(save)}>
             Save
           </Button>
-        )}
+        ) : null}
       </Section>
       {me.profile ? (
         <Section title="From your company's records">

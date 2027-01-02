@@ -32,13 +32,13 @@ export function usedIn(rows: readonly Row[]): Used {
     if (item.status !== "completed") continue;
     if (item.type === "command_execution") {
       const command = String(item.input ?? "");
-      for (const [, name] of command.matchAll(/(?:^|[;|&\n(]|\blc ["'])\s*([\w.-]+)/g)) {
-        commands.add(name!);
+      for (const [, name = ""] of command.matchAll(/(?:^|[;|&\n(]|\blc ["'])\s*([\w.-]+)/g)) {
+        commands.add(name);
       }
       published ||= /\/catalog\/publish (?!--)/.test(command); // it also reads what is there: --logs
       read(command);
     } else if (item.type === "dynamic_tool") {
-      const input = (item.input ?? {}) as Record<string, unknown>;
+      const input: Record<string, unknown> = Object(item.input ?? {});
       const name = item.toolName ?? "";
       // Claude Code: mcp__server__tool. Codex: server.tool.
       const [, server, tool] = /^(?:mcp__)?([\w-]+?)(?:__|\.)([\w-]+)$/.exec(name) ?? [];
@@ -62,24 +62,26 @@ export function usedIn(rows: readonly Row[]): Used {
 
   /** OpenCode calls its tools from a program. */
   function code(text: string) {
-    for (const [, dotted, quoted] of text.matchAll(/\btools(?:\.([\w$]+)|\[["']([\w-]+)["']\])/g)) {
-      services.add((dotted ?? quoted)!);
+    for (const [, dotted, quoted = ""] of text.matchAll(
+      /\btools(?:\.([\w$]+)|\[["']([\w-]+)["']\])/g,
+    )) {
+      services.add(dotted ?? quoted);
     }
-    for (const [, , said] of text.matchAll(
+    for (const [, , said = ""] of text.matchAll(
       /\bmemory\.remember\(\s*\{[^}]*?\btext["']?\s*:\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/g,
     )) {
-      saved.add(said!.replace(/\\n/g, " ").replace(/\\(.)/g, "$1"));
+      saved.add(said.replace(/\\n/g, " ").replace(/\\(.)/g, "$1"));
     }
   }
 
   function read(text: string) {
-    for (const [, name] of text.matchAll(/\/skills\/([\w-]+)\//g)) skills.add(name!);
-    for (const [, name] of text.matchAll(/\/apis\/([\w-]+)\//g)) services.add(name!);
+    for (const [, name = ""] of text.matchAll(/\/skills\/([\w-]+)\//g)) skills.add(name);
+    for (const [, name = ""] of text.matchAll(/\/apis\/([\w-]+)\//g)) services.add(name);
     // With spaces only between quotes, and never a folder.
-    for (const [, , quoted, plain] of text.matchAll(
+    for (const [, , quoted, plain = ""] of text.matchAll(
       /(?<![\w./:-])(?:(["'])\/company\/((?:(?!\1).)+)\1|\/company\/([^\s"'`;|&<>()*]+))/g,
     )) {
-      const path = (quoted ?? plain)!;
+      const path = quoted ?? plain;
       if (/\.\w+$/.test(path) && !path.includes("*")) files.add(path);
     }
   }

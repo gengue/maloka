@@ -12,6 +12,7 @@ import { Memory } from "./memory";
 import {
   Choice,
   copy,
+  differs,
   done,
   failed,
   Labeled,
@@ -21,15 +22,15 @@ import {
   Row,
   Section,
   useApi,
-  useUnsaved,
+  useDraft,
 } from "../shared/parts";
 import { UsageOf } from "./usage-of";
 
-const ROLES: Record<Role, string> = {
-  viewer: "Can read",
-  editor: "Can chat and edit",
-  owner: "Owner",
-};
+const ROLES = new Map<Role, string>([
+  ["viewer", "Can read"],
+  ["editor", "Can chat and edit"],
+  ["owner", "Owner"],
+]);
 
 /** Who is in the team space, and what its assistant should know. */
 export function TeamPage() {
@@ -70,12 +71,12 @@ function Team({ id }: { id: number }) {
                   <Choice
                     label={`Role: ${member.email}`}
                     value={member.role}
-                    options={Object.entries(ROLES)}
-                    onChange={(role) => void set(member.email, role as Role).then(reload, failed)}
+                    options={[...ROLES]}
+                    onChange={(role) => void set(member.email, role).then(reload, failed)}
                   />
                 </div>
               ) : (
-                <span className="text-muted-foreground">{ROLES[member.role]}</span>
+                <span className="text-muted-foreground">{ROLES.get(member.role)}</span>
               )}
               {member.email === me.email ? (
                 <Button
@@ -149,20 +150,19 @@ function Team({ id }: { id: number }) {
 }
 
 function About({ space, reload }: { space: Space; reload: () => Promise<void> }) {
-  const [typed, setTyped] = useState<{ name?: string; about?: string }>({});
-  const { name, about } = { ...space, ...typed };
-  const dirty = name !== space.name || about !== space.about;
-  useUnsaved(() => dirty);
+  // Only what was typed is sent: someone else can change the rest.
+  const draft = useDraft<Partial<Space>>({}, (typed) => !differs({ ...space, ...typed }, space));
+  const { name, about } = { ...space, ...draft.value };
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void api(`spaces/${space.id}`, "PATCH", typed).then(async () => {
+        void draft.save(async (typed) => {
+          await api(`spaces/${space.id}`, "PATCH", typed);
           done("Saved");
           await reload();
-          setTyped((now) => (now === typed ? {} : now)); // not what was typed meanwhile
-        }, failed);
+        });
       }}
     >
       <Labeled label="Name">
@@ -170,7 +170,7 @@ function About({ space, reload }: { space: Space; reload: () => Promise<void> })
           required
           maxLength={80}
           value={name}
-          onChange={(event) => setTyped({ ...typed, name: event.target.value })}
+          onChange={(event) => draft.set({ ...draft.value, name: event.target.value })}
         />
       </Labeled>
       <Labeled label="Instructions for the assistant">
@@ -179,10 +179,10 @@ function About({ space, reload }: { space: Space; reload: () => Promise<void> })
           maxLength={10_000}
           value={about}
           placeholder="What this team works on, how it likes things done…"
-          onChange={(event) => setTyped({ ...typed, about: event.target.value })}
+          onChange={(event) => draft.set({ ...draft.value, about: event.target.value })}
         />
       </Labeled>
-      {dirty ? (
+      {draft.dirty ? (
         <Button className="self-end" size="sm" type="submit">
           Save
         </Button>

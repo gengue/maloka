@@ -114,24 +114,22 @@ var moreKinds = []string{"image", "embeddings", "rerank"}
 
 var harnessNames = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
 
-func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.User) error {
+type changeSettingsBody struct {
+	Prompts      *[]Prompt
+	Announcement *string
+	Company      *Company
+	Models       *[]string
+	Prices       map[string]customModel // of those that the company's own address adds
+	MoreModels   *[]string
+	Start        *Start
+	OwnComputers *bool              // people use their computers from their others
+	OpenMarket   *bool              // people publish for everyone without a review
+	Labs         map[string]Lab     // those not here stay
+	ModelNames   *map[string]string // what people see instead of the provider's name. Those not here stay
+}
+
+func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.User, in changeSettingsBody) error {
 	ctx := r.Context()
-	var in struct {
-		Prompts      *[]Prompt
-		Announcement *string
-		Company      *Company
-		Models       *[]string
-		Prices       map[string]customModel // of those that the company's own address adds
-		MoreModels   *[]string
-		Start        *Start
-		OwnComputers *bool              // people use their computers from their others
-		OpenMarket   *bool              // people publish for everyone without a review
-		Labs         map[string]Lab     // those not here stay
-		ModelNames   *map[string]string // what people see instead of the provider's name. Those not here stay
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	if (in.Company != nil || in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil || in.OpenMarket != nil || in.OwnComputers != nil || in.Labs != nil) && !administers(user) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
@@ -141,175 +139,196 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		}
 		return q.AddAudit(ctx, db.AddAuditParams{ActorID: &user.ID, Action: "change " + key})
 	}
-	if in.Prompts != nil {
-		list := []Prompt{}
-		for _, p := range *in.Prompts {
-			p.Title, p.Text = strings.TrimSpace(p.Title), strings.TrimSpace(p.Text)
-			if p.Title == "" || p.Text == "" || utf8.RuneCountInString(p.Title) > 80 || utf8.RuneCountInString(p.Text) > 4000 {
-				return problem{http.StatusBadRequest, "Each prompt needs a title and a text."}
-			}
-			list = append(list, p)
-		}
-		if len(list) > 12 {
-			return problem{http.StatusBadRequest, "Up to 12 prompts."}
-		}
-		if err := save(a.q, "prompts", list); err != nil {
-			return err
-		}
-	}
-	if in.Announcement != nil {
-		text := strings.TrimSpace(*in.Announcement)
-		if utf8.RuneCountInString(text) > 500 {
-			return problem{http.StatusBadRequest, "That is too long."}
-		}
-		if err := save(a.q, "announcement", Announcement{ID: strconv.FormatInt(time.Now().UnixMilli(), 36), Text: text}); err != nil {
-			return err
-		}
-	}
-	if in.Company != nil {
-		company := Company{strings.TrimSpace(in.Company.Name), in.Company.Logo}
-		if utf8.RuneCountInString(company.Name) > 80 {
-			return problem{http.StatusBadRequest, "That name is too long."}
-		}
-		if company.Logo != "" && (len(company.Logo) > 60_000 || !logoFormat.MatchString(company.Logo)) {
-			return problem{http.StatusBadRequest, "That image cannot be used."}
-		}
-		if err := save(a.q, "company", company); err != nil {
-			return err
-		}
-	}
-	if in.OwnComputers != nil {
-		if err := save(a.q, ownComputers, *in.OwnComputers); err != nil {
-			return err
-		}
-		a.reached.look(ctx)
-	}
-	if in.Labs != nil {
-		all, err := labs(ctx, a.q)
-		if err != nil {
-			return err
-		}
-		for name, lab := range in.Labs {
-			if !slices.Contains(labNames, name) {
-				return problem{http.StatusBadRequest, "There is no setting " + name + "."}
-			}
-			all[name] = lab
-		}
-		if err := save(a.q, "labs", all); err != nil {
-			return err
-		}
-		if err := a.spread(ctx); err != nil {
-			return err
-		}
-		if err := a.envs.Again(ctx); err != nil { // T3 Code reads them when it starts
-			return err
-		}
-	}
-	if in.OpenMarket != nil {
-		if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-			q := a.q.WithTx(tx)
-			if err := q.LockMarket(ctx); err != nil { // who publishes now finishes first
+	// keep saves what was checked, if it was right.
+	keep := func(key string) func(value any, err error) error {
+		return func(value any, err error) error {
+			if err != nil {
 				return err
 			}
-			return save(q, openMarket, *in.OpenMarket)
+			return save(a.q, key, value)
+		}
+	}
+	return done(w, inOrder(
+		step{in.Prompts != nil, func() error { return keep("prompts")(checkPrompts(*in.Prompts)) }},
+		step{in.Announcement != nil, func() error { return keep("announcement")(newAnnouncement(*in.Announcement)) }},
+		step{in.Company != nil, func() error { return keep("company")(in.Company.checked()) }},
+		step{in.OwnComputers != nil, func() error { return save(a.q, ownComputers, *in.OwnComputers) }},
+		step{in.OwnComputers != nil, func() error { a.reached.look(ctx); return nil }},
+		step{in.Labs != nil, func() error { return keep("labs")(withLabs(ctx, a.q, in.Labs)) }},
+		step{in.Labs != nil, func() error { return a.spreadAgain(ctx) }},
+		step{in.OpenMarket != nil, func() error {
+			return inTx(ctx, a.pool, func(q *db.Queries) error {
+				if err := q.LockMarket(ctx); err != nil { // who publishes now finishes first
+					return err
+				}
+				return save(q, openMarket, *in.OpenMarket)
+			})
+		}},
+		step{in.Models != nil || in.MoreModels != nil, func() error { return a.changeModels(ctx, in, save) }},
+		step{in.Start != nil, func() error { return keep("start")(in.Start.checked()) }},
+		step{in.Start != nil, func() error { return a.spreadAgain(ctx) }},
+		step{in.ModelNames != nil, func() error { return keep("model-names")(a.withNames(ctx, *in.ModelNames)) }},
+		step{in.ModelNames != nil, func() error { return a.spread(ctx) }},
+	))
+}
+
+// step is one of the things that a request may ask for.
+type step struct {
+	asked bool
+	do    func() error
+}
+
+// inOrder does those that were asked for, in this order, until one fails.
+func inOrder(steps ...step) error {
+	for _, one := range steps {
+		if !one.asked {
+			continue
+		}
+		if err := one.do(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// spreadAgain is spread for what T3 Code reads only when it starts.
+func (a *App) spreadAgain(ctx context.Context) error {
+	if err := a.spread(ctx); err != nil {
+		return err
+	}
+	return a.envs.Again(ctx)
+}
+
+func checkPrompts(list []Prompt) ([]Prompt, error) {
+	for i, p := range list {
+		p.Title, p.Text = strings.TrimSpace(p.Title), strings.TrimSpace(p.Text)
+		if p.Title == "" || p.Text == "" || utf8.RuneCountInString(p.Title) > 80 || utf8.RuneCountInString(p.Text) > 4000 {
+			return nil, problem{http.StatusBadRequest, "Each prompt needs a title and a text."}
+		}
+		list[i] = p
+	}
+	if len(list) > 12 {
+		return nil, problem{http.StatusBadRequest, "Up to 12 prompts."}
+	}
+	return list, nil
+}
+
+func newAnnouncement(text string) (Announcement, error) {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) > 500 {
+		return Announcement{}, problem{http.StatusBadRequest, "That is too long."}
+	}
+	return Announcement{ID: strconv.FormatInt(time.Now().UnixMilli(), 36), Text: text}, nil
+}
+
+func (c Company) checked() (Company, error) {
+	c.Name = strings.TrimSpace(c.Name)
+	if utf8.RuneCountInString(c.Name) > 80 {
+		return c, problem{http.StatusBadRequest, "That name is too long."}
+	}
+	if c.Logo != "" && (len(c.Logo) > 60_000 || !logoFormat.MatchString(c.Logo)) {
+		return c, problem{http.StatusBadRequest, "That image cannot be used."}
+	}
+	return c, nil
+}
+
+func (s Start) checked() (Start, error) {
+	if s.Harness == "opencode" {
+		return Start{}, nil // the first of Models
+	}
+	if !harnessNames.MatchString(s.Harness) || s.Model == "" || len(s.Model) > 200 {
+		return s, problem{http.StatusBadRequest, "Choose a model."}
+	}
+	return s, nil
+}
+
+// withLabs is all of them, with these changed.
+func withLabs(ctx context.Context, q *db.Queries, changed map[string]Lab) (map[string]Lab, error) {
+	all, err := labs(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	for name, lab := range changed {
+		if !slices.Contains(labNames, name) {
+			return nil, problem{http.StatusBadRequest, "There is no setting " + name + "."}
+		}
+		all[name] = lab
+	}
+	return all, nil
+}
+
+func (a *App) changeModels(ctx context.Context, in changeSettingsBody, save func(q *db.Queries, key string, value any) error) error {
+	p, err := a.modelProvider(ctx, a.q)
+	if err != nil {
+		return err
+	}
+	if p.Kind == nobody {
+		return problem{http.StatusConflict, "Choose a provider first."}
+	}
+	known, err := a.offeredBy(ctx, p)
+	if err != nil {
+		log.Println("models:", err)
+		return problem{http.StatusBadGateway, "The model provider does not answer."}
+	}
+	if in.Models != nil {
+		if err := checkModels(known, *in.Models); err != nil {
+			return err
+		}
+		if err := inTx(ctx, a.pool, func(q *db.Queries) error {
+			if p.Kind == custom {
+				if err := savePrices(ctx, q, known, *in.Models, in.Prices); err != nil {
+					return err
+				}
+			}
+			return save(q, modelsKey(p.Kind), *in.Models)
 		}); err != nil {
 			return err
 		}
-	}
-	if in.Models != nil || in.MoreModels != nil {
-		p, err := a.modelProvider(ctx, a.q)
-		if err != nil {
-			return err
-		}
-		if p.Kind == nobody {
-			return problem{http.StatusConflict, "Choose a provider first."}
-		}
-		known, err := a.offeredBy(ctx, p)
-		if err != nil {
-			log.Println("models:", err)
-			return problem{http.StatusBadGateway, "The model provider does not answer."}
-		}
-		if in.Models != nil {
-			if err := checkModels(known, *in.Models); err != nil {
-				return err
-			}
-			if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-				q := a.q.WithTx(tx)
-				if p.Kind == custom {
-					if err := savePrices(ctx, q, known, *in.Models, in.Prices); err != nil {
-						return err
-					}
-				}
-				return save(q, modelsKey(p.Kind), *in.Models)
-			}); err != nil {
-				return err
-			}
-			if err := a.modelsChanged(ctx); err != nil {
-				return err
-			}
-		}
-		if in.MoreModels != nil {
-			if len(*in.MoreModels) > 50 {
-				return problem{http.StatusBadRequest, "Up to 50 models."}
-			}
-			for _, id := range *in.MoreModels {
-				if !hasModel(known, id, moreKinds...) {
-					return problem{http.StatusBadRequest, "There is no model " + id + "."}
-				}
-			}
-			if err := save(a.q, "more-"+modelsKey(p.Kind), *in.MoreModels); err != nil {
-				return err
-			}
-		}
-	}
-	if in.Start != nil {
-		start := *in.Start
-		if start.Harness == "opencode" {
-			start = Start{} // the first of Models
-		} else if !harnessNames.MatchString(start.Harness) || start.Model == "" || len(start.Model) > 200 {
-			return problem{http.StatusBadRequest, "Choose a model."}
-		}
-		if err := save(a.q, "start", start); err != nil {
-			return err
-		}
-		if err := a.spread(ctx); err != nil {
-			return err
-		}
-		if err := a.envs.Again(ctx); err != nil {
+		if err := a.modelsChanged(ctx); err != nil {
 			return err
 		}
 	}
-	if in.ModelNames != nil {
-		models, err := a.envs.AllModels(ctx)
-		if err != nil {
-			return err
-		}
-		names, err := setting[map[string]string](ctx, a.q, "model-names")
-		if err != nil {
-			return err
-		}
-		if names == nil {
-			names = map[string]string{}
-		}
-		for id, name := range *in.ModelNames {
-			if name = strings.TrimSpace(name); utf8.RuneCountInString(name) > 60 {
-				return problem{http.StatusBadRequest, "That name is too long."}
-			}
-			if name == "" {
-				delete(names, id)
-			} else if slices.Contains(models, id) {
-				names[id] = name
-			}
-		}
-		if err := save(a.q, "model-names", names); err != nil {
-			return err
-		}
-		if err := a.spread(ctx); err != nil {
-			return err
+	if in.MoreModels == nil {
+		return nil
+	}
+	if len(*in.MoreModels) > 50 {
+		return problem{http.StatusBadRequest, "Up to 50 models."}
+	}
+	for _, id := range *in.MoreModels {
+		if !hasModel(known, id, moreKinds...) {
+			return problem{http.StatusBadRequest, "There is no model " + id + "."}
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return save(a.q, "more-"+modelsKey(p.Kind), *in.MoreModels)
+}
+
+// modelNames are what people see instead of the provider's names.
+func modelNames(ctx context.Context, q *db.Queries) (map[string]string, error) {
+	names, err := setting[map[string]string](ctx, q, "model-names")
+	return orEmpty(names), err
+}
+
+// withNames is all of them, with these changed. An empty one goes back to the provider's.
+func (a *App) withNames(ctx context.Context, changed map[string]string) (map[string]string, error) {
+	models, err := a.envs.AllModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names, err := modelNames(ctx, a.q)
+	if err != nil {
+		return nil, err
+	}
+	for id, name := range changed {
+		if name = strings.TrimSpace(name); utf8.RuneCountInString(name) > 60 {
+			return nil, problem{http.StatusBadRequest, "That name is too long."}
+		}
+		if name == "" {
+			delete(names, id)
+		} else if slices.Contains(models, id) {
+			names[id] = name
+		}
+	}
+	return names, nil
 }
 
 // settings are the switches that no other page of the administration shows.
@@ -350,12 +369,9 @@ func (a *App) offeredModels(w http.ResponseWriter, r *http.Request, _ db.User) e
 	if err != nil {
 		return err
 	}
-	names, err := setting[map[string]string](ctx, a.q, "model-names")
+	names, err := modelNames(ctx, a.q)
 	if err != nil {
 		return err
-	}
-	if names == nil {
-		names = map[string]string{}
 	}
 	prices, err := setting[map[string]customModel](ctx, a.q, "prices")
 	if err != nil {

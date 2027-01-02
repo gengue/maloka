@@ -13,7 +13,7 @@ import {
 } from "../../components/ui/dialog";
 import { Spinner } from "../../components/ui/spinner";
 import { me } from "../shared/me";
-import { copy, failed, Hint, Tile, useEvery } from "../shared/parts";
+import { copy, Hint, Tile, useAction, useEvery } from "../shared/parts";
 import { isInProgram } from "./computer";
 import { type Computer, lookForComputers, reachable, useComputers } from "./computers";
 import { ConnectServer } from "./connect-server";
@@ -35,7 +35,7 @@ export function AddComputer({
   const now = useComputers();
   const [server, setServer] = useState(false);
   const [before, setBefore] = useState<number[]>();
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   useEvery(2, lookForComputers);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the company's server which computers are there already
   useEffect(() => {
@@ -47,14 +47,7 @@ export function AddComputer({
     return <ConnectServer onClose={onClose} {...(onServer ? { onAdded: onServer } : {})} />;
   const added = before && isOn(now).find((one) => !before.includes(one.id));
   const start = async (computer: Computer) => {
-    setBusy(true);
-    try {
-      await onStart(computer);
-      onClose();
-    } catch (error) {
-      failed(error);
-      setBusy(false);
-    }
+    if (await run(() => onStart(computer))) onClose();
   };
   return (
     <Dialog open onOpenChange={(open) => open || onClose()}>

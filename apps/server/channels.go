@@ -41,6 +41,8 @@ type incoming struct {
 }
 
 // service is a chat app with a channel's keys in it.
+//
+//sumtype:decl
 type service interface {
 	// read checks that the request comes from the service, and says what people wrote.
 	read(r *http.Request, body []byte) ([]incoming, error)
@@ -65,13 +67,17 @@ func (a *App) service(c db.Channel) (service, error) {
 		u := &clickUp{app: a, address: a.AppURL + "/channels/" + c.Address}
 		return u, a.unseal(c.Secret, ofChannel(c.ID), &u.key)
 	case "email":
-		b := &mailbox{app: a, name: a.Product}
-		if c.SpaceID != nil {
-			b.name = c.Title
-		}
-		return b, a.unseal(c.Secret, ofChannel(c.ID), &b.key)
+		return a.mailbox(c)
 	}
 	return nil, fmt.Errorf("unknown channel %q", c.Kind)
+}
+
+func (a *App) mailbox(c db.Channel) (*mailbox, error) {
+	b := &mailbox{app: a, name: a.Product}
+	if c.SpaceID != nil {
+		b.name = c.Title
+	}
+	return b, a.unseal(c.Secret, ofChannel(c.ID), &b.key)
 }
 
 // hear takes what a service sends. It is only written down: services do not wait for an agent.
@@ -189,7 +195,7 @@ func (a *App) answerNext(ctx context.Context, channel int64, conversation string
 	for try := time.Duration(1); ; try++ {
 		err = a.answer(ctx, row)
 		if no, ok := errors.AsType[refusal](err); ok {
-			state, note, err = "refused", string(no), nil
+			state, note, err = "refused", no.why, nil
 		}
 		if err == nil || try == 3 || ctx.Err() != nil {
 			break
@@ -212,9 +218,12 @@ func (a *App) answerNext(ctx context.Context, channel int64, conversation string
 }
 
 // refusal is an answer that does not come from the assistant.
-type refusal string
+type refusal struct {
+	why  string
+	text string // what is said there. Without it, nothing is
+}
 
-func (r refusal) Error() string { return string(r) }
+func (r refusal) Error() string { return r.why }
 
 func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 	var m incoming
@@ -230,140 +239,143 @@ func (a *App) answer(ctx context.Context, row db.ChannelMessage) error {
 		return err
 	}
 	key := numbered(a.Secret, "channel", row.ID)
-	refuse := func(why, text string) error {
-		if err := s.say(ctx, m, key, text); err != nil {
-			return err
-		}
-		return refusal(why)
-	}
-
-	who, err := a.q.PersonByEmail(ctx, strings.ToLower(m.Email))
-	if errors.Is(err, pgx.ErrNoRows) {
-		if _, domain, _ := strings.Cut(strings.ToLower(m.Email), "@"); !slices.Contains(a.Domains, domain) {
-			return refusal("someone from outside the company")
-		}
-		return refuse("someone who has not signed in yet", "Sign in once at "+a.AppURL+" and then write to me again.")
+	text, err := a.answerTo(ctx, row.ID, c, s, &m, key)
+	if no, ok := errors.AsType[refusal](err); ok && no.text != "" {
+		text = no.text
 	} else if err != nil {
 		return err
 	}
-	account, place := who, a.AppURL
-	if m.Private && m.Place == "" {
-		// An email says by itself where its answer goes.
-	} else if m.Private {
-		if err := a.q.SetChannelPerson(ctx, db.SetChannelPersonParams{ChannelID: c.ID, UserID: who.ID, Place: m.Place}); err != nil {
-			return err
-		}
-	} else {
-		if account, err = a.q.User(ctx, *c.SpaceID); err != nil {
-			return err
-		}
-		place += "/?space=" + itoa(account.ID)
-		if c.MembersOnly {
-			if _, _, err := a.space(ctx, itoa(account.ID), who, "editor"); err != nil {
-				return refuse("not a member of "+account.Name, "Only members of "+account.Name+" can ask me here.")
-			}
-		}
+	return cmp.Or(s.say(ctx, m, key, text), err)
+}
+
+func (a *App) answerTo(ctx context.Context, row int64, c db.Channel, s service, m *incoming, key string) (string, error) {
+	who, account, err := a.whose(ctx, c, *m)
+	if err != nil {
+		return "", err
 	}
 	if strings.EqualFold(strings.Trim(m.Text, " ./"), "new chat") {
-		if err := a.q.EndChannelChat(ctx, db.EndChannelChatParams{ChannelID: c.ID, Conversation: m.Conversation}); err != nil {
-			return err
-		}
-		return s.say(ctx, m, key, "Your next message starts a new chat.")
+		return "Your next message starts a new chat.", a.q.EndChannelChat(ctx, db.EndChannelChatParams{ChannelID: c.ID, Conversation: m.Conversation})
 	}
-	bot := ""
-	if c.ItemID != nil {
-		item, err := a.q.Item(ctx, *c.ItemID)
-		if err != nil {
-			return err
-		}
-		// What its assistant gets, which is less than what an administrator may open.
-		seen, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: account.ID, Brief: true})
-		if err != nil {
-			return err
-		}
-		if !slices.ContainsFunc(seen, func(i db.CatalogForRow) bool { return i.ID == item.ID }) || item.CurrentRevision == nil {
-			return refuse("no access to the bot", "You do not have access to this bot.")
-		}
-		if err := a.q.Install(ctx, db.InstallParams{UserID: account.ID, ItemID: item.ID}); err != nil {
-			return err
-		}
-		if err := a.envs.WriteCatalog(ctx, account.ID); err != nil {
-			return err
-		}
-		bot = "$" + botPrefix + item.Slug + " "
+	bot, err := a.botOf(ctx, c, account)
+	if err != nil {
+		return "", err
 	}
-
 	chat, err := a.q.ChannelChat(ctx, db.ChannelChatParams{ChannelID: c.ID, Conversation: m.Conversation})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
+		return "", err
 	}
 	first := err != nil || chat.AccountID != account.ID
 	known := time.Now() // what others write while it answers is for the next time
-	around, err := s.around(ctx, &m, chat.At)
+	around, err := s.around(ctx, m, chat.At)
 	if err != nil {
-		return err
+		return "", err
 	}
-	text := m.Text
+	text, files := m.Text, ""
 	if !m.Private {
 		text = cmp.Or(who.Name, who.Email) + ": " + text
 	}
-	files := ""
-	if m.Files > 0 {
-		names, err := a.keepFiles(ctx, account, s.(*mailbox), m, key)
-		if err != nil {
-			return err
+	how := "in " + services[c.Kind] + ". Your answer is sent there as one short message."
+	if mail, ok := s.(*mailbox); ok {
+		how = "by email. Your answer is sent back as one email."
+		if m.Files > 0 {
+			names, err := a.keepFiles(ctx, account, mail, *m, key)
+			if err != nil {
+				return "", err
+			}
+			files = "\n\nAttached files: " + strings.Join(names, ", ")
 		}
-		files = "\n\nAttached files: " + strings.Join(names, ", ")
+	} else {
+		// If it takes a while, people should know that they were heard. Nobody waits in front of an email.
+		to := *m // it can still change below
+		defer time.AfterFunc(20*time.Second, func() {
+			if err := s.say(ctx, to, numbered(a.Secret, "slow", row), "Working on it…"); err != nil {
+				log.Printf("channel %d: %v", c.ID, err)
+			}
+		}).Stop()
 	}
-	ending := files + "\n\n(Written " + cmp.Or(map[string]string{"email": "by email. Your answer is sent back as one email."}[c.Kind], "in "+services[c.Kind]+". Your answer is sent there as one short message.") + " If you need to ask something, ask it in your answer.)"
 
-	// If it takes a while, people should know that they were heard.
-	to := m // m can still change below
-	slow := time.AfterFunc(20*time.Second, func() {
-		if c.Kind == "email" {
-			return // nobody waits in front of it
-		}
-		if err := s.say(ctx, to, numbered(a.Secret, "slow", row.ID), "Working on it…"); err != nil {
-			log.Printf("channel %d: %v", c.ID, err)
-		}
-	})
-	defer slow.Stop()
-	thread := chat.ThreadID
-	var reply string
+	thread, reply := chat.ThreadID, ""
 	if !first {
 		reply, err = a.asks(ctx, account, false, t3.Question{Thread: thread, Message: key, Text: text + around + files})
 		if errors.Is(err, t3.ErrChatGone) {
 			// What the old chat knew of the place is gone with it.
 			first, known = true, time.Now()
-			if around, err = s.around(ctx, &m, time.Time{}); err != nil {
-				return err
+			if around, err = s.around(ctx, m, time.Time{}); err != nil {
+				return "", err
 			}
 		}
 	}
 	if first {
-		thread = numbered(a.Secret, "chat", row.ID)
+		thread = numbered(a.Secret, "chat", row)
+		ending := files + "\n\n(Written " + how + " If you need to ask something, ask it in your answer.)"
 		reply, err = a.asks(ctx, account, true, t3.Question{Thread: thread, Message: key, Title: title(cmp.Or(m.Subject, m.Text)), Text: bot + text + around + ending})
 	}
-	slow.Stop()
-	failed := err
 	switch {
 	case errors.Is(err, t3.ErrAsked):
-		reply = "I could not finish. " + strings.TrimPrefix(err.Error(), t3.ErrAsked.Error()+": ")
+		err = refusal{err.Error(), "I could not finish. " + strings.TrimPrefix(err.Error(), t3.ErrAsked.Error()+": ")}
 	case errors.Is(err, context.DeadlineExceeded):
-		reply = "This is taking long. You will find the answer at " + place
+		place := a.AppURL
+		if !m.Private {
+			place += "/?space=" + itoa(account.ID)
+		}
+		err = refusal{err.Error(), "This is taking long. You will find the answer at " + place}
 	case err != nil:
-		return err
+		return "", err
 	}
 	if err := a.q.SetChannelChat(ctx, db.SetChannelChatParams{ChannelID: c.ID, Conversation: m.Conversation, AccountID: account.ID, ThreadID: thread, At: known}); err != nil {
-		return err
+		return "", err
 	}
-	if err := s.say(ctx, m, key, reply); err != nil {
-		return err
+	return reply, err
+}
+
+// whose says who wrote a message, and whose assistant answers it.
+func (a *App) whose(ctx context.Context, c db.Channel, m incoming) (who, account db.User, err error) {
+	who, err = a.q.PersonByEmail(ctx, strings.ToLower(m.Email))
+	if errors.Is(err, pgx.ErrNoRows) {
+		if _, domain, _ := strings.Cut(strings.ToLower(m.Email), "@"); !slices.Contains(a.Domains, domain) {
+			return who, who, refusal{why: "someone from outside the company"}
+		}
+		return who, who, refusal{"someone who has not signed in yet", "Sign in once at " + a.AppURL + " and then write to me again."}
 	}
-	if failed != nil {
-		return refusal(failed.Error())
+	if err != nil {
+		return who, who, err
 	}
-	return nil
+	if m.Private {
+		if m.Place != "" { // an email says by itself where its answer goes
+			err = a.q.SetChannelPerson(ctx, db.SetChannelPersonParams{ChannelID: c.ID, UserID: who.ID, Place: m.Place})
+		}
+		return who, who, err
+	}
+	if account, err = a.q.User(ctx, *c.SpaceID); err != nil || !c.MembersOnly {
+		return who, account, err
+	}
+	if _, _, err := a.space(ctx, itoa(account.ID), who, "editor"); err != nil {
+		return who, account, refusal{"not a member of " + account.Name, "Only members of " + account.Name + " can ask me here."}
+	}
+	return who, account, nil
+}
+
+// botOf is how a chat begins that is with the channel's bot, if it has one.
+func (a *App) botOf(ctx context.Context, c db.Channel, account db.User) (string, error) {
+	if c.ItemID == nil {
+		return "", nil
+	}
+	item, err := a.q.Item(ctx, *c.ItemID)
+	if err != nil {
+		return "", err
+	}
+	// What its assistant gets, which is less than what an administrator may open.
+	seen, err := a.q.CatalogFor(ctx, db.CatalogForParams{UserID: account.ID, Brief: true})
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(seen, func(i db.CatalogForRow) bool { return i.ID == item.ID }) || item.CurrentRevision == nil {
+		return "", refusal{"no access to the bot", "You do not have access to this bot."}
+	}
+	if err := a.q.Install(ctx, db.InstallParams{UserID: account.ID, ItemID: item.ID}); err != nil {
+		return "", err
+	}
+	return "$" + botPrefix + item.Slug + " ", a.envs.WriteCatalog(ctx, account.ID)
 }
 
 var services = map[string]string{"google": "Google Chat", "clickup": "ClickUp", "email": "email"}
@@ -475,9 +487,9 @@ func (a *App) addChannel(w http.ResponseWriter, r *http.Request, user db.User) e
 			if c.Kind != "email" {
 				continue
 			}
-			if s, err := a.service(c); err != nil {
+			if b, err := a.mailbox(c); err != nil {
 				return err
-			} else if strings.EqualFold(s.(*mailbox).key.Address, strings.TrimSpace(in.Mail.Address)) {
+			} else if strings.EqualFold(b.key.Address, strings.TrimSpace(in.Mail.Address)) {
 				return problem{http.StatusConflict, "This mailbox is already connected."}
 			}
 		}
@@ -505,8 +517,7 @@ func (a *App) addChannel(w http.ResponseWriter, r *http.Request, user db.User) e
 	if err != nil {
 		return err
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		id, err := q.AddChannel(ctx, db.AddChannelParams{Kind: in.Kind, Title: in.Title, SpaceID: of, ItemID: in.ItemID, MembersOnly: in.MembersOnly, Address: address, Secret: []byte{}})
 		if err != nil {
 			return err

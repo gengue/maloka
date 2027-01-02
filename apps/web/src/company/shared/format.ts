@@ -1,6 +1,4 @@
-import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
-
-import type { FixedTime, Schedule } from "./api";
+import type { Schedule } from "./api";
 
 export const money = (usd: number): string =>
   new Intl.NumberFormat(navigator.language, {
@@ -53,23 +51,26 @@ export const address = (path: string) => path.split("/").map(encodeURIComponent)
 export const shortModel = (model: string) => model.split("/").at(-1) ?? model;
 
 /** When an automation runs. */
-export function describe(schedule: Schedule | ScheduledTask["schedule"]): string {
-  if (schedule.type === "once") return `Once, ${when(schedule.runAt)}`;
-  if (schedule.type === "webhook") return "When another program calls it";
-  if (schedule.type === "interval") {
-    const hours = schedule.everyMs / 3_600_000;
-    return hours === 1 ? "Every hour" : `${Math.round(hours * 100) / 100} h`;
+export function describe(schedule: Schedule): string {
+  switch (schedule.type) {
+    case "once":
+      return `Once, ${when(schedule.runAt)}`;
+    case "webhook":
+      return "When another program calls it";
+    case "interval": {
+      const hours = schedule.everyMs / 3_600_000;
+      return hours === 1 ? "Every hour" : `${Math.round(hours * 100) / 100} h`;
+    }
+    case "fixed_time": {
+      const { timeOfDay, more = [], weekdays = [], monthDay } = schedule;
+      return `${daysOf(weekdays, monthDay)}, ${[timeOfDay, ...more].join(", ")}`;
+    }
   }
-  const days = schedule.weekdays ?? [];
-  const { more = [], monthDay } = schedule as FixedTime;
-  const times = [schedule.timeOfDay, ...more].join(", ");
+}
+
+function daysOf(weekdays: readonly number[], monthDay: number | undefined): string {
   if (monthDay !== undefined)
-    return `Every month, ${monthDay === 0 ? "last day" : `day ${monthDay}`}, ${times}`;
-  const name =
-    days.length === 0 || days.length === 7
-      ? "Every day"
-      : days.join() === "1,2,3,4,5"
-        ? "Monday to Friday"
-        : days.map(weekday).join(", ");
-  return `${name}, ${times}`;
+    return `Every month, ${monthDay === 0 ? "last day" : `day ${monthDay}`}`;
+  if (weekdays.length % 7 === 0) return "Every day";
+  return weekdays.join() === "1,2,3,4,5" ? "Monday to Friday" : weekdays.map(weekday).join(", ");
 }

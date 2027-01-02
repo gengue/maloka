@@ -4,7 +4,16 @@ import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/textarea";
 import { api, type Catalog, isWhole, Refused, type Revision, type Whole } from "../shared/api";
 import { when } from "../shared/format";
-import { done, failed, FormDialog, List, Section, useApi, useUnsaved } from "../shared/parts";
+import {
+  done,
+  failed,
+  FormDialog,
+  List,
+  Section,
+  useAction,
+  useApi,
+  useUnsaved,
+} from "../shared/parts";
 import { Reviews } from "./reviews";
 
 // What a good one says, for whoever does not know where to start.
@@ -70,7 +79,7 @@ export function ContextEditor({
   /** What was typed, and the version it changes. */
   const [draft, setDraft] = useState<{ text: string; base: number }>();
   const [versions, setVersions] = useState<Revision[]>();
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   const text = draft?.text ?? body;
   const dirty = text.trim() !== body.trim();
   /** Someone else saved another one meanwhile. */
@@ -80,20 +89,19 @@ export function ContextEditor({
     setDraft(
       next === body ? undefined : { text: next, base: dirty && draft ? draft.base : revision },
     );
-  const save = async (base: number) => {
-    setBusy(true);
-    try {
-      await api("catalog", "POST", { groupId, kind: "context", body: text, publish: true, base });
+  const save = (base: number) =>
+    void run(async () => {
+      try {
+        await api("catalog", "POST", { groupId, kind: "context", body: text, publish: true, base });
+      } catch (error) {
+        if (!(error instanceof Refused && error.status === 409)) throw error;
+        return reload(); // which shows that it was changed
+      }
       done("Saved. New chats start with it.");
       await reload();
       setDraft(undefined);
       setVersions(undefined);
-    } catch (error) {
-      if (!(error instanceof Refused && error.status === 409)) failed(error);
-      else await reload(); // which shows that it was changed
-    }
-    setBusy(false);
-  };
+    });
   return (
     <div className="flex flex-col gap-2">
       <Words rows={groupId === null ? 14 : 6} value={text} readOnly={busy} onChange={setText} />
@@ -103,7 +111,7 @@ export function ContextEditor({
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setDraft(undefined)}>
             Use theirs
           </Button>
-          <Button size="sm" disabled={busy} onClick={() => void save(revision)}>
+          <Button size="sm" disabled={busy} onClick={() => save(revision)}>
             Keep mine
           </Button>
         </div>
@@ -121,7 +129,7 @@ export function ContextEditor({
           </Button>
         ) : null}
         {!dirty || passed ? null : (
-          <Button size="sm" disabled={busy} onClick={() => void save(draft?.base ?? revision)}>
+          <Button size="sm" disabled={busy} onClick={() => save(draft?.base ?? revision)}>
             Save
           </Button>
         )}
@@ -207,22 +215,12 @@ function Words({
 /** What the company tells everyone's assistant, for the people who work with it. */
 export function CompanyWords() {
   const [catalog, reload] = useApi<Catalog>("catalog");
-  const [changing, setChanging] = useState<{
-    groupId: number | null;
-    body: string;
-    base: number;
-  }>();
+  const [changing, setChanging] = useState<Suggested>();
   if (!catalog) return null;
-  const texts = [
-    { groupId: null as number | null, name: "For everyone" },
-    ...catalog.groups.map((group) => ({ groupId: group.id as number | null, name: group.name })),
-  ]
-    .map((one) => ({
-      ...one,
-      body: textFor(catalog, one.groupId)?.body ?? "",
-      base: textFor(catalog, one.groupId)?.revision ?? 0,
-    }))
-    .filter((one) => one.body !== "");
+  const texts = [{ id: null, name: "For everyone" }, ...catalog.groups].flatMap(({ id, name }) => {
+    const item = textFor(catalog, id);
+    return item?.body ? [{ groupId: id, name, body: item.body, base: item.revision }] : [];
+  });
   const mine = catalog.proposals.filter((one) => one.kind === "context" && !one.canPublish);
   if (texts.length === 0 && mine.length === 0) return null;
   return (
@@ -238,14 +236,7 @@ export function CompanyWords() {
                 {one.name}
               </summary>
               <p className="whitespace-pre-wrap pb-3">{one.body}</p>
-              <Button
-                className="mb-4"
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  setChanging({ groupId: one.groupId, body: one.body, base: one.base })
-                }
-              >
+              <Button className="mb-4" size="sm" variant="outline" onClick={() => setChanging(one)}>
                 Suggest a change
               </Button>
             </details>
@@ -253,11 +244,7 @@ export function CompanyWords() {
         ))}
       </List>
       {mine.length > 0 ? (
-        <Reviews
-          proposals={mine}
-          onChanged={() => void reload()}
-          onEdit={({ groupId, body, base }) => setChanging({ groupId, body, base })}
-        />
+        <Reviews proposals={mine} onChanged={() => void reload()} onEdit={setChanging} />
       ) : null}
       {changing ? (
         <Suggest
@@ -272,18 +259,15 @@ export function CompanyWords() {
   );
 }
 
+/** A text, and the version it was written from. */
+type Suggested = { groupId: number | null; body: string; base: number };
+
 function Suggest({
   groupId,
   body,
   base,
   onClose,
-}: {
-  groupId: number | null;
-  body: string;
-  /** The version it was written from. */
-  base: number;
-  onClose: (sent: boolean) => void;
-}) {
+}: Suggested & { onClose: (sent: boolean) => void }) {
   const [text, setText] = useState(body);
   return (
     <FormDialog

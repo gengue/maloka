@@ -23,8 +23,6 @@ import (
 	"time"
 
 	"platform/db"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // What every conversation starts from: the company's words and files, and who the person is.
@@ -74,10 +72,7 @@ func contextFor(user db.User, members []db.MembersRow, texts []string, files boo
 
 func (a *App) companyFiles(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	files, err := a.q.CompanyFiles(r.Context())
-	if err != nil {
-		return err
-	}
-	return reply(w, files)
+	return answer(w, files, err)
 }
 
 func filePath(r *http.Request) (string, error) {
@@ -129,8 +124,7 @@ func (a *App) saveCompanyFile(w http.ResponseWriter, r *http.Request, user db.Us
 			}
 		}
 	}
-	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(r.Context(), a.pool, func(q *db.Queries) error {
 		if err := q.LockCompanyFiles(r.Context()); err != nil {
 			return err
 		}
@@ -160,10 +154,7 @@ func (a *App) saveCompanyFile(w http.ResponseWriter, r *http.Request, user db.Us
 		default:
 			n, err = q.ChangeCompanyFile(r.Context(), db.ChangeCompanyFileParams{Path: name, Content: content, Size: size, UpdatedAt: had})
 		}
-		if err == nil && n == 0 {
-			return problem{http.StatusConflict, "Someone changed this file meanwhile."}
-		}
-		return err
+		return orNone(problem{http.StatusConflict, "Someone changed this file meanwhile."})(n, err)
 	})
 	if err != nil {
 		return err
@@ -372,10 +363,7 @@ func (a *App) learnAgain(user db.User) {
 
 func (a *App) ownUsage(w http.ResponseWriter, r *http.Request, user db.User) error {
 	days, err := a.q.UsageOf(r.Context(), db.UsageOfParams{UserID: user.ID, Days: 30})
-	if err != nil {
-		return err
-	}
-	return reply(w, days)
+	return answer(w, days, err)
 }
 
 // ownRoom says how much space the files take.

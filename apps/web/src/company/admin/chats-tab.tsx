@@ -1,10 +1,9 @@
 import { LockIcon, LockOpenIcon } from "lucide-react";
-import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
 import { api } from "../shared/api";
-import { failed, Hint, List, Row, useApi } from "../shared/parts";
+import { Hint, List, Row, useAction, useApi } from "../shared/parts";
 
 type Lab = { on: boolean; locked: boolean };
 
@@ -23,21 +22,19 @@ const LABS = [
   ],
 ] as const;
 
+type LabName = (typeof LABS)[number][0];
+
 /** T3 Code's experiments: what each person starts with, and whether they may change it. */
 export function ChatsTab() {
-  const [settings, reload] = useApi<{ labs: Record<string, Lab> }>("admin/settings");
-  const [saving, setSaving] = useState(false);
+  const [settings, reload] = useApi<{ labs: Record<LabName, Lab> }>("admin/settings");
+  const [saving, run] = useAction();
   if (!settings) return null;
-  const save = (name: string, lab: Lab) => {
-    setSaving(true);
-    void api("admin/settings", "PUT", { labs: { [name]: lab } })
-      .then(reload, failed)
-      .finally(() => setSaving(false));
-  };
+  const save = (name: LabName, lab: Lab) =>
+    void run(() => api("admin/settings", "PUT", { labs: { [name]: lab } }).then(reload));
   return (
     <List>
       {LABS.map(([name, title, about]) => {
-        const lab = settings.labs[name]!;
+        const lab = settings.labs[name];
         const who = lab.locked ? "Same for everyone" : "People can change it";
         return (
           <Row key={name}>
