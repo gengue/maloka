@@ -232,11 +232,12 @@ index 23104ef9..222043f7 100644
      if (threadLink) {
        const written = hastPlainTextDeep(node);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 6c00c9a3..5289dd8e 100644
+index 6c00c9a3..afefb863 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -1,3 +1,13 @@
+@@ -1,3 +1,14 @@
 +import { isSimple } from "../company/shared/me";
++import { Background } from "../company/chat/background";
 +import { useStartingModel } from "../company/chat/use-starting-model";
 +import { hasScreen } from "../company/chat/screen-tab";
 +import { chatTitle } from "../company/files/sharing";
@@ -249,7 +250,7 @@ index 6c00c9a3..5289dd8e 100644
  import {
    composerRequiresModifier,
    composerShortcutEmpty,
-@@ -1098,6 +1108,12 @@ export default function ChatView(props: ChatViewProps) {
+@@ -1098,6 +1109,12 @@ export default function ChatView(props: ChatViewProps) {
        })
      : null;
    const draftFallback = draftModelResolution?.fallback ? draftModelResolution : null;
@@ -262,7 +263,7 @@ index 6c00c9a3..5289dd8e 100644
    const localDraftThread = draftThread
      ? buildLocalDraftThread(
          threadId,
-@@ -2370,7 +2386,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2370,7 +2387,7 @@ export default function ChatView(props: ChatViewProps) {
        ? activePreviewMiniPlayer
        : null;
    const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
@@ -271,7 +272,7 @@ index 6c00c9a3..5289dd8e 100644
    const threadPanelInlineOpen = useRightPanelStore((state) =>
      selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
    );
-@@ -2755,6 +2771,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2755,6 +2772,7 @@ export default function ChatView(props: ChatViewProps) {
      tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
    });
    const showComposerContextStrip =
@@ -279,7 +280,7 @@ index 6c00c9a3..5289dd8e 100644
      !embedded &&
      shouldShowComposerContextStrip({
        isDraftHeroState,
-@@ -2928,6 +2945,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2928,6 +2946,7 @@ export default function ChatView(props: ChatViewProps) {
      toggleRightPanelMaximizedStable,
      toggleRightPanelStable,
      toggleThreadPanelStable,
@@ -287,7 +288,7 @@ index 6c00c9a3..5289dd8e 100644
      shortcuts: rightPanelShortcuts,
    } = useRightPanelActions({
      activeThreadRef,
-@@ -3247,6 +3265,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3247,6 +3266,7 @@ export default function ChatView(props: ChatViewProps) {
        multipleModelSelections === null &&
        !composerModelSelectionExplicit &&
        draftFallback?.fallback &&
@@ -295,7 +296,7 @@ index 6c00c9a3..5289dd8e 100644
        (!composerSelectedModelSelection ||
          (composerSelectedModelSelection.instanceId === fallbackSelection?.instanceId &&
            composerSelectedModelSelection.model === fallbackSelection?.model))
-@@ -4162,6 +4181,14 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4162,6 +4182,14 @@ export default function ChatView(props: ChatViewProps) {
        }}
      />
    ) : null;
@@ -310,7 +311,7 @@ index 6c00c9a3..5289dd8e 100644
    const panelToggleControlProps = {
      terminalAvailable: activeProject !== null,
      terminalOpen: terminalUiState.terminalOpen,
-@@ -4184,7 +4211,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4184,7 +4212,8 @@ export default function ChatView(props: ChatViewProps) {
    const panelToggleControls = (
      <PanelLayoutControls
        {...panelToggleControlProps}
@@ -320,7 +321,15 @@ index 6c00c9a3..5289dd8e 100644
      />
    );
    const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
-@@ -4264,12 +4292,32 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4240,6 +4269,7 @@ export default function ChatView(props: ChatViewProps) {
+         inert={rightPanelMaximized}
+         onMouseUp={preventMiddleClickPasteOutsideEditable}
+       >
++        {embedded ? null : <Background isNew={isDraftHeroState} />}
+         {embedded ? null : (
+           <header
+             ref={threadPanelPopoverAnchorRef}
+@@ -4264,12 +4294,32 @@ export default function ChatView(props: ChatViewProps) {
                />
              ) : null}
              {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
@@ -355,7 +364,7 @@ index 6c00c9a3..5289dd8e 100644
                activeThreadLinkOrigin={
                  activeThreadShell?.linkOrigin == null
                    ? null
-@@ -4528,8 +4576,15 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4528,8 +4578,15 @@ export default function ChatView(props: ChatViewProps) {
                        threadRef={activeThreadRef}
                        onOpenThread={onOpenRelatedThreadStable}
                      />
@@ -373,7 +382,7 @@ index 6c00c9a3..5289dd8e 100644
                          <ComposerSurface.Host
                            inert={queuedRunEdit.isSaving}
                            aria-busy={queuedRunEdit.isSaving}
-@@ -4748,6 +4803,20 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4748,6 +4805,20 @@ export default function ChatView(props: ChatViewProps) {
                              data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                              className="relative z-0"
                            >
@@ -394,7 +403,7 @@ index 6c00c9a3..5289dd8e 100644
                              {showComposerContextStrip && (
                                <div className="pointer-events-auto">
                                  <BranchToolbar
-@@ -4846,7 +4915,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4846,7 +4917,7 @@ export default function ChatView(props: ChatViewProps) {
                />
              ) : null}
  
@@ -403,7 +412,7 @@ index 6c00c9a3..5289dd8e 100644
                <>
                  <BranchRestoreConfirmHost
                    threadKey={activeThreadKey}
-@@ -4926,6 +4995,16 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4926,6 +4997,16 @@ export default function ChatView(props: ChatViewProps) {
                      contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
                    }}
                    taskList={detailsTaskList}
@@ -420,7 +429,7 @@ index 6c00c9a3..5289dd8e 100644
                  />
  
                  <PullRequestThreadDialogHost
-@@ -5026,6 +5105,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -5026,6 +5107,7 @@ export default function ChatView(props: ChatViewProps) {
            onAddPullRequests={addPullRequestsSurfaceStable}
            onAddDevice={addDeviceSurfaceStable}
            onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
@@ -2148,7 +2157,7 @@ index dfad78a7..2e8390f0 100644
    mode: ThemeAppearance,
  ): CSSProperties {
 diff --git a/apps/web/src/components/settings/ThemeSettings.tsx b/apps/web/src/components/settings/ThemeSettings.tsx
-index 192817c0..7f4d8e7d 100644
+index 192817c0..a81e4fce 100644
 --- a/apps/web/src/components/settings/ThemeSettings.tsx
 +++ b/apps/web/src/components/settings/ThemeSettings.tsx
 @@ -29,6 +29,9 @@ import {
@@ -2156,7 +2165,7 @@ index 192817c0..7f4d8e7d 100644
    OCEAN_THEME,
  } from "../../themePalette";
 +import { useAllSettings } from "../../company/account/all-settings";
-+import { ThemeCircles } from "../../company/account/appearance";
++import { ChooseBackground, ThemeCircles } from "../../company/account/appearance";
 +import { MALOKA_THEMES } from "@t3tools/shared/themePalettes";
  import {
    AlertDialog,
@@ -2186,7 +2195,7 @@ index 192817c0..7f4d8e7d 100644
            <Button
              size="xs"
              variant="outline"
-@@ -908,7 +913,26 @@ export function ThemeLibrary({
+@@ -908,7 +913,27 @@ export function ThemeLibrary({
            </Button>
          </div>
        </div>
@@ -2211,6 +2220,7 @@ index 192817c0..7f4d8e7d 100644
 +          }}
 +        />
 +      )}
++      <ChooseBackground />
        <ThemeImportDialog
          onImportedMany={(importedThemes, { updated }) => {
            if (updated) refreshTheme();

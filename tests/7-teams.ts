@@ -164,10 +164,15 @@ check("signing in leads to the page one wanted", back.landed === `${APP}/shared/
 // Leaving.
 const id = sql("select id from users where email = 'carla@example.test'");
 check("data stays while someone has access", (await ana.api(`admin/people/${id}/data`, "DELETE")).status === 409);
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+await fetch(`${APP}/company/me/background`, { method: "PUT", headers: { cookie: carla.cookie }, body: pixel });
+const photos = () => sql(`select count(*) from backgrounds where photo is not null and user_id = ${id}`);
+const hadPhoto = photos();
 await ana.api(`admin/people/${id}`, "PATCH", { disabled: true });
 const volumes = () => docker("volume", "ls", "-q").split("\n").filter((v) => v.startsWith(`${PREFIX}-`) && v.endsWith(`-${id}`));
 const before = volumes();
 check("and goes when an administrator deletes it", before.length > 0 && (await ana.api(`admin/people/${id}/data`, "DELETE")).status === 204 && volumes().length === 0, [before, volumes()]);
+check("with the photo behind their chats", hadPhoto === "1" && photos() === "0", [hadPhoto, photos()]);
 await ana.api(`admin/people/${id}`, "PATCH", { disabled: false });
 check("deleting a space removes it for everyone", (await bruno.api(`spaces/${space}`, "DELETE")).status === 403 && (await ana.api(`spaces/${space}`, "DELETE")).status === 204 && (await me(bruno)).spaces.every((s) => s.id !== space) && docker("ps", "-aq", "--filter", `name=^${environment(space)}$`) === "");
 sql("delete from shares; delete from settings where key <> 'backup'");

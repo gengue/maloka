@@ -18,13 +18,53 @@ const watching = new Set<() => void>();
 const changed = () => {
   for (const tell of watching) tell();
 };
-const watch = (tell: () => void) => {
+export const watchMe = (tell: () => void) => {
   watching.add(tell);
   return () => void watching.delete(tell);
 };
 export const useAssistant = () =>
-  useSyncExternalStore(watch, () => (starting ? "starting" : withoutAssistant ? "off" : "on"));
-export const useLimits = () => useSyncExternalStore(watch, () => me.limits);
+  useSyncExternalStore(watchMe, () => (starting ? "starting" : withoutAssistant ? "off" : "on"));
+export const useLimits = () => useSyncExternalStore(watchMe, () => me.limits);
+
+let choice = 0;
+let kept: string | undefined; // what the server has
+let saving: Promise<unknown> = Promise.resolve();
+
+/** One after another, so that the last choice stays. Once it is answered, the page shows what the server has. */
+function keepBackground(send: () => Promise<string>): Promise<unknown> {
+  const mine = ++choice;
+  const saved = saving.then(send).then((background) => {
+    kept = background;
+  });
+  saving = saved
+    .catch(() => {})
+    .then(() => {
+      if (mine === choice) showBackground(kept ?? "");
+    });
+  return saved;
+}
+
+function showBackground(background: string) {
+  kept ??= me.background;
+  me.background = background;
+  changed();
+}
+
+export function saveBackground(background: string): Promise<unknown> {
+  showBackground(background);
+  return keepBackground(async () => {
+    await api("me", "PATCH", { background });
+    return background;
+  });
+}
+
+export function savePhoto(made: () => Promise<Blob>): Promise<unknown> {
+  kept ??= me.background;
+  return keepBackground(async () => {
+    const answer = await api<{ background: string }>("me/background", "PUT", await made());
+    return answer.background;
+  });
+}
 
 let asked = 0;
 /** Asks again for what changes while the page is open. */

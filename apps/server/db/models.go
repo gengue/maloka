@@ -44,6 +44,12 @@ type AutomationCopy struct {
 	Said   string `json:"said"`
 }
 
+type Background struct {
+	UserID int64  `json:"userId"`
+	Name   string `json:"name"`
+	Photo  []byte `json:"photo"`
+}
+
 type BotJob struct {
 	ID        int64     `json:"id"`
 	AccountID int64     `json:"accountId"`

@@ -896,6 +896,33 @@ func (q *Queries) AutomationCopies(ctx context.Context, userID int64) ([]Automat
 	return items, nil
 }
 
+const background = `-- name: Background :one
+select coalesce((select name from backgrounds where user_id = $1), '')::text
+`
+
+func (q *Queries) Background(ctx context.Context, userID int64) (string, error) {
+	row := q.db.QueryRow(ctx, background, userID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const backgroundPhoto = `-- name: BackgroundPhoto :one
+select photo from backgrounds where user_id = $1 and name = $2 and photo is not null
+`
+
+type BackgroundPhotoParams struct {
+	UserID int64  `json:"userId"`
+	Name   string `json:"name"`
+}
+
+func (q *Queries) BackgroundPhoto(ctx context.Context, arg BackgroundPhotoParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, backgroundPhoto, arg.UserID, arg.Name)
+	var photo []byte
+	err := row.Scan(&photo)
+	return photo, err
+}
+
 const botsAsked = `-- name: BotsAsked :many
 select distinct on (j.chat) j.chat, i.slug from bot_jobs j join catalog_items i on i.id = j.item_id where j.account_id = $1 order by j.chat, j.id desc
 `
@@ -2117,6 +2144,15 @@ update moves set problem = 'Maloka was restarted. Try again.' where moved_at is 
 
 func (q *Queries) CutMoves(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, cutMoves)
+	return err
+}
+
+const deleteBackground = `-- name: DeleteBackground :exec
+delete from backgrounds where user_id = $1
+`
+
+func (q *Queries) DeleteBackground(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteBackground, userID)
 	return err
 }
 
@@ -6168,6 +6204,24 @@ func (q *Queries) SetArchived(ctx context.Context, arg SetArchivedParams) error 
 		arg.Archived,
 		arg.Paused,
 	)
+	return err
+}
+
+const setBackground = `-- name: SetBackground :exec
+insert into backgrounds (user_id, name, photo)
+select u.id, $1, $2 from users u where u.id = $3 and u.disabled_at is null for update
+on conflict (user_id) do update set name = excluded.name, photo = excluded.photo
+`
+
+type SetBackgroundParams struct {
+	Name  string `json:"name"`
+	Photo []byte `json:"photo"`
+	ID    int64  `json:"id"`
+}
+
+// Another one takes the place of a photo, which is not kept. Not for who has left: their data can be gone already.
+func (q *Queries) SetBackground(ctx context.Context, arg SetBackgroundParams) error {
+	_, err := q.db.Exec(ctx, setBackground, arg.Name, arg.Photo, arg.ID)
 	return err
 }
 

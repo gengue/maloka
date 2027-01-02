@@ -257,6 +257,102 @@ html
   text-decoration: underline;
 }
 
+/* A scene takes its colors from the theme, by day and by night. */
+.company-scene,
+.company-background {
+  --land: var(--message-surface);
+  --light: var(--app-theme-accent, var(--primary));
+
+  & .scene-far {
+    fill: color-mix(in oklab, var(--land) 45%, var(--background));
+  }
+  & .scene-mid {
+    fill: color-mix(in oklab, var(--land) 72%, var(--background));
+  }
+  & .scene-near {
+    fill: var(--land);
+  }
+  & .scene-front {
+    fill: color-mix(in oklab, var(--primary) 16%, var(--land));
+  }
+  & .scene-tall {
+    fill: color-mix(in oklab, var(--primary) 38%, var(--land));
+  }
+  & .scene-water {
+    fill: color-mix(in oklab, var(--land) 18%, var(--background));
+  }
+  & .scene-sun {
+    fill: color-mix(in oklab, var(--light) 60%, var(--background));
+  }
+  & .scene-snow {
+    fill: var(--background);
+  }
+  & .scene-stars {
+    display: none;
+    fill: color-mix(in oklab, var(--foreground) 45%, var(--background));
+  }
+  .dark & .scene-stars {
+    display: block;
+  }
+}
+.company-scene {
+  background: var(--background);
+}
+/* In both views, behind a chat. */
+.company-background {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+
+  /* So that the words on it can be read: with messages, the column where they are has the most of it. */
+  &::after {
+    --veil: color-mix(in oklab, var(--background) 80%, transparent);
+    --sides: color-mix(in oklab, var(--background) 55%, transparent);
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(
+      90deg,
+      var(--sides),
+      var(--veil) calc(50% - var(--chat-content-max-width) / 2 - 1rem),
+      var(--veil) calc(50% + var(--chat-content-max-width) / 2 + 1rem),
+      var(--sides)
+    );
+  }
+  &[data-new="true"]::after {
+    background: none;
+  }
+  /* Anything can be in a photo, and the header is on it too. */
+  &[data-photo="true"]::after {
+    --veil: color-mix(in oklab, var(--background) 92%, transparent);
+    --sides: color-mix(in oklab, var(--background) 76%, transparent);
+  }
+  &[data-photo="true"][data-new="true"]::after {
+    background:
+      radial-gradient(
+        34rem 24rem at 50% 32%,
+        color-mix(in oklab, var(--background) 85%, transparent) 55%,
+        transparent
+      ),
+      linear-gradient(
+        color-mix(in oklab, var(--background) 80%, transparent) 3.5rem,
+        transparent 6rem
+      ),
+      color-mix(in oklab, var(--background) 45%, transparent);
+  }
+}
+[data-chat-column]:has(> .company-background) {
+  position: relative;
+  isolation: isolate;
+
+  & > [data-chat-header],
+  & [data-workspace-area="conversation"] {
+    background: transparent;
+  }
+}
+
 /* The simple view. Every color comes from the theme chosen in the settings: this only lays it out. */
 html[data-mode="simple"] {
   /* The light of the theme behind a new chat. */

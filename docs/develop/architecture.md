@@ -83,7 +83,7 @@ An environment runs whatever its agent decides, so nothing in it is trusted. Wha
 
 | Where | What | In a [backup](../operate/backups.md) |
 | --- | --- | --- |
-| Postgres | People, sessions, teams, limits, usage and the activity log | Yes |
+| Postgres | People, the photos behind their chats, sessions, teams, limits, usage and the activity log | Yes |
 | | Skills, bots and instructions with their versions and files, the company's files, uploaded programs | Yes |
 | | Keys of connections, encrypted with a key derived from `APP_SECRET`. Of API keys, only a hash | Yes |
 | | Notes of teams and the company, shared copies of files and chats, files of teams, versions of apps | Yes |

@@ -80,7 +80,8 @@ const APP: Setting[] = [
     name: "Appearance",
     icon: PaletteIcon,
     to: "/settings/appearance",
-    words: "dark light theme text size hide private details share screen",
+    words:
+      "dark light theme background wallpaper photo picture text size hide private details share screen",
   },
   {
     name: "Notifications",

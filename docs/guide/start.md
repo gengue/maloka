@@ -46,7 +46,8 @@ The sidebar has, from top to bottom:
 at the end of a page, shows what few people need.
 
 - **New chats**: the model, how much the assistant may do before it asks you, and the times that **Remind me later** offers.
-- **Appearance**: light or dark, the theme and the text size. **Hide private details** covers addresses and keys when you share your screen.
+- **Appearance**: light or dark, the theme and the text size. **Background** puts a place in Colombia or your own photo behind your chats, on all
+  your devices. It is fainter once a chat has messages, so that you can read them. Nobody else sees it, and choosing another one deletes your photo. **Hide private details** covers addresses and keys when you share your screen.
 - **Usage**: what you spent, and how much space your files take.
 
 ## What a chat made

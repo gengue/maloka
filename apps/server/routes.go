@@ -62,6 +62,8 @@ func (a *App) routes() http.Handler {
 	})
 	m.HandleFunc("GET /company/me", a.signedIn(a.me))
 	m.HandleFunc("PATCH /company/me", a.signedIn(body(a.changeMe)))
+	m.HandleFunc("PUT /company/me/background", a.signedIn(a.setBackgroundPhoto))
+	m.HandleFunc("GET /company/me/background/{hash}", a.signedIn(a.backgroundPhoto))
 	m.HandleFunc("GET /company/files", a.signedIn(a.companyFiles))
 	m.HandleFunc("GET /company/files/{path...}", a.signedIn(a.openCompanyFile))
 	m.HandleFunc("PUT /company/files/{path...}", a.editor(a.saveCompanyFile))
