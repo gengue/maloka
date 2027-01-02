@@ -29,11 +29,7 @@ const SIMPLE: Record<string, string> = {
   archive: "Archive",
   delete: "Delete",
 };
-const SHARE = "company:share";
-const SKILL = "company:skill";
-const IMPROVE = "company:improve";
-const EDIT = "company:edit";
-const MOVE = "company:move";
+type Ours = `company:${"share" | "skill" | "improve" | "edit" | "move"}`;
 /** The assistant's chat is always there, above the others. */
 const NOT_OF_MAIN = ["pin", "settle", "snooze"];
 /** What a project is called, and its end, are about the whole project. */
@@ -43,39 +39,36 @@ const NOT_OF_PROJECT = [...NOT_OF_MAIN, "rename", "archive", "delete"];
 export function forMode<T extends string>(
   items: readonly ContextMenuItem<T>[],
   thread: EnvironmentThreadShell,
-): readonly ContextMenuItem<T>[] {
+): readonly ContextMenuItem<T>[];
+// T3 Code's type does not know the names of ours. companyAction takes those before T3 Code looks at them.
+export function forMode(
+  items: readonly ContextMenuItem[],
+  thread: EnvironmentThreadShell,
+): readonly ContextMenuItem[] {
   const bot = botOf(thread);
+  const edits = bot !== undefined && mayEdit(bot);
   // They read the chat, which until now only their own provider may have seen.
   const how = used(thread).every(ofCompany) ? "" : " with company AI";
-  const ours =
-    me.space?.role === "viewer"
-      ? []
-      : [
-          { id: SHARE as T, label: "Share a copy", icon: "user-plus" },
-          ...(me.ai
-            ? [{ id: SKILL as T, label: `Make a skill${how}`, icon: "sparkles" as const }]
-            : []),
-          ...(bot && mayEdit(bot)
-            ? [
-                { id: EDIT as T, label: "Edit bot", icon: "pencil" },
-                ...(me.ai
-                  ? [{ id: IMPROVE as T, label: `Improve this bot${how}`, icon: "sparkles" }]
-                  : []),
-              ]
-            : []),
-        ];
+  const all: [may: boolean, item: ContextMenuItem<Ours>][] = [
+    [true, { id: "company:share", label: "Share a copy", icon: "user-plus" }],
+    [me.ai, { id: "company:skill", label: `Make a skill${how}`, icon: "sparkles" }],
+    [edits, { id: "company:edit", label: "Edit bot", icon: "pencil" }],
+    [edits && me.ai, { id: "company:improve", label: `Improve this bot${how}`, icon: "sparkles" }],
+  ];
+  const ours = all.flatMap(([may, item]) => (may && me.space?.role !== "viewer" ? [item] : []));
   if (!isSimple()) return [...ours, ...items];
+  const without = isMain(thread.id) ? NOT_OF_MAIN : isMainOf(thread) ? NOT_OF_PROJECT : [];
   const known = items
     .flatMap((item) => (item.id in SIMPLE ? [item] : [item, ...(item.children ?? [])]))
-    .filter((item) => item.id in SIMPLE && !item.disabled)
-    .filter((item) => !(isMain(thread.id) && NOT_OF_MAIN.includes(item.id)))
-    .filter((item) => !(isMainOf(thread) && NOT_OF_PROJECT.includes(item.id)))
-    .map(({ separatorBefore: _, ...item }) => ({ ...item, label: SIMPLE[item.id]! }));
+    .flatMap(({ separatorBefore: _, ...item }) => {
+      const label = SIMPLE[item.id];
+      return label && !item.disabled && !without.includes(item.id) ? [{ ...item, label }] : [];
+    });
   // Ours go before those that take the chat away.
   const end = known.findIndex(({ id }) => id === "archive" || id === "delete");
   const at = end < 0 ? known.length : end;
-  const move = mayMove(thread)
-    ? [{ id: MOVE as T, label: "Move to a project", icon: "folder" as const }]
+  const move: ContextMenuItem<Ours>[] = mayMove(thread)
+    ? [{ id: "company:move", label: "Move to a project", icon: "folder" }]
     : [];
   return [...known.slice(0, at), ...move, ...ours, ...known.slice(at)];
 }
@@ -97,11 +90,23 @@ const used = ({ modelSelection, providerInstanceHistory }: EnvironmentThreadShel
 /** Does what our items say. T3 Code does the rest. */
 export function companyAction(action: string, thread: EnvironmentThreadShell): boolean {
   const bot = botOf(thread);
-  if (action === SHARE) shareChat(thread, chatTitle(thread.title));
-  else if (action === SKILL) void makeSkill(thread);
-  else if (action === IMPROVE) void improveBot(thread, bot?.id);
-  else if (action === MOVE) askProject({ kind: "move", chat: thread });
-  else if (action === EDIT && bot) void editBot(bot.id);
-  else return false;
-  return true;
+  switch (action) {
+    case "company:share":
+      shareChat(thread, chatTitle(thread.title));
+      return true;
+    case "company:skill":
+      void makeSkill(thread);
+      return true;
+    case "company:improve":
+      void improveBot(thread, bot?.id);
+      return true;
+    case "company:move":
+      askProject({ kind: "move", chat: thread });
+      return true;
+    case "company:edit":
+      if (bot) void editBot(bot.id);
+      return true;
+    default:
+      return false;
+  }
 }

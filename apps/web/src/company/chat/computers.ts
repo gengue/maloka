@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import {
   type AtomCommand,
+  type AtomCommandResult,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -54,7 +55,7 @@ export const useComputers = create<Kept>(() => ({
   offered: false,
   list: [],
   joined: [],
-  ...(JSON.parse(localStorage.getItem(LAST) ?? "{}") as Partial<Kept>),
+  ...JSON.parse(localStorage.getItem(LAST) ?? "{}"),
 }));
 
 function change(next: Partial<Kept>): void {
@@ -186,7 +187,7 @@ export function reach({ id }: Computer): Promise<EnvironmentId> {
     const environment = EnvironmentId.make(one.environment);
     // T3 Code waits longer after each try, also when the computer is back since.
     if (phaseOf(one) === "connected") return Promise.resolve(environment);
-    return run(environmentCatalog.retryNow, environment).then(() => environment);
+    return runCommand(environmentCatalog.retryNow, environment).then(() => environment);
   }
   const next = join(one).finally(() => joining.delete(id));
   joining.set(id, next);
@@ -204,7 +205,7 @@ async function join({ id }: Computer): Promise<EnvironmentId> {
     list: list.map((one) => (one.id === id ? { ...one, address, environment } : one)),
     joined: [...new Set([...joined, environment])],
   });
-  await run(connectPairing, {
+  await runCommand(connectPairing, {
     host: address,
     pairingCode: code,
     expectedEnvironmentId: environmentId,
@@ -224,17 +225,20 @@ async function dropRoutes(environmentId: EnvironmentId, except?: string): Promis
   const entry = read().entries.get(environmentId);
   for (const route of entry ? own(entry) : [])
     if (originOf(route) !== except)
-      await run(environmentCatalog.removeRoute, {
+      await runCommand(environmentCatalog.removeRoute, {
         environmentId,
         routeId: connectionRouteId(route.target),
       });
 }
 
-async function run<W, A, E>(command: AtomCommand<W, A, E>, input: W): Promise<A> {
-  const result = await runAtomCommand(appAtomRegistry, command, input, { reportFailure: false });
+/** What came of a command of T3 Code. What went wrong is thrown. */
+export function valueOf<A>(result: AtomCommandResult<A, unknown>): A {
   if (result._tag === "Success") return result.value;
   throw squashAtomCommandFailure(result);
 }
+
+export const runCommand = async <W, A, E>(command: AtomCommand<W, A, E>, input: W): Promise<A> =>
+  valueOf(await runAtomCommand(appAtomRegistry, command, input, { reportFailure: false }));
 
 /** Whether the person said yes or no on this computer. The question comes once. */
 export const hasAnswered = () => localStorage.getItem(ANSWERED) !== null;

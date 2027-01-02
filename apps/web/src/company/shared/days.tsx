@@ -6,9 +6,8 @@ export function Days({ days }: { days: { day: string; usd: number }[] }) {
   const spent = new Map(days.map((day) => [day.day.slice(0, 10), day.usd]));
   const top = Math.max(...days.map((day) => day.usd), 0.0001);
   const now = useNow();
-  const shown = Array.from({ length: 30 }, (_, index) =>
-    new Date(now - (29 - index) * 86_400_000).toISOString().slice(0, 10),
-  );
+  const before = (many: number) => new Date(now - many * 86_400_000).toISOString().slice(0, 10);
+  const shown = Array.from({ length: 30 }, (_, index) => before(29 - index));
   const name = (day: string) =>
     new Date(day).toLocaleDateString("en", { day: "numeric", month: "short", timeZone: "UTC" });
   return (
@@ -31,7 +30,7 @@ export function Days({ days }: { days: { day: string; usd: number }[] }) {
         })}
       </div>
       <p className="mt-2 flex justify-between text-muted-foreground text-xs">
-        <span>{name(shown[0]!)}</span>
+        <span>{name(before(29))}</span>
         <span>Today</span>
       </p>
     </div>

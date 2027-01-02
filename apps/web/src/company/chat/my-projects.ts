@@ -1,5 +1,4 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -7,11 +6,11 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { offlineSince } from "../shared/format";
 import { me } from "../shared/me";
 import { failed } from "../shared/parts";
 import { named, useComputers } from "./computers";
+import { wayTo } from "./main-chat";
 import { useNewChat } from "./new-chat";
 import { usePlace } from "./place";
 
@@ -73,9 +72,7 @@ export function useOpenProject() {
     );
     const last = own.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
     const open = own.find(isMainOf) ?? last;
-    if (!open) return void chat(undefined, project).catch(failed);
-    const params = buildThreadRouteParams(scopeThreadRef(open.environmentId, open.id));
-    void navigate({ to: "/$environmentId/$threadId", params });
+    void (open ? navigate(wayTo(open)) : chat(undefined, project).catch(failed));
   };
 }
 

@@ -64,10 +64,9 @@ export function ScreenView({
       setPhase(opened ? "starting" : "off");
       if (opened) again = setTimeout(() => setAttempt((n) => n + 1), 2000);
     });
-    void (async () => {
-      const { default: RFB } = (await import(/* @vite-ignore */ VIEWER)) as {
-        default: new (target: HTMLElement, channel: Channel) => Viewer;
-      };
+    const show = async () => {
+      const { default: RFB }: { default: new (target: HTMLElement, channel: Channel) => Viewer } =
+        await import(/* @vite-ignore */ VIEWER);
       if (left) return;
       const rfb = new RFB(target, channel);
       rfb.viewOnly = true;
@@ -75,7 +74,8 @@ export function ScreenView({
       rfb.background = "transparent";
       rfb.addEventListener("connect", () => setPhase("on"));
       viewer.current = rfb;
-    })().catch(() => {
+    };
+    show().catch(() => {
       if (!left) setPhase("off");
       ws.close();
     });
@@ -192,7 +192,7 @@ function channelOf(ws: WebSocket, told: (state: State) => void): Channel {
   ws.addEventListener("close", (event) => channel.onclose?.(event));
   ws.addEventListener("error", (event) => channel.onerror?.(event));
   ws.addEventListener("message", ({ data }: MessageEvent<string | ArrayBuffer>) => {
-    if (typeof data === "string") told(JSON.parse(data) as State);
+    if (typeof data === "string") told(JSON.parse(data));
     else if (listener) listener({ data });
     else early.push(data);
   });
