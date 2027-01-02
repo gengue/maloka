@@ -75,7 +75,8 @@ type Container struct {
 }
 
 func (d *Client) Inspect(ctx context.Context, container string) (found Container, err error) {
-	return found, d.Do(ctx, "GET", "/containers/"+container+"/json", nil, &found)
+	err = d.Do(ctx, "GET", "/containers/"+container+"/json", nil, &found)
+	return found, err
 }
 
 // Do makes a call and reads its answer into out, if there is one.

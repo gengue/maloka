@@ -53,8 +53,8 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 			return err
 		}
 	}
-	for name, place := range links {
-		if err := place(filepath.Join(root, name)); err != nil && !errors.Is(err, pgx.ErrNoRows) { // it was changed a moment ago, and its turn comes
+	for _, name := range slices.Sorted(maps.Keys(links)) { // programs first
+		if err := links[name](filepath.Join(root, name)); err != nil && !errors.Is(err, pgx.ErrNoRows) { // it was changed a moment ago, and its turn comes
 			return err
 		}
 	}

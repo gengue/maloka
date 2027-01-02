@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"path"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -385,7 +384,7 @@ func placed(ctx context.Context, q *db.Queries, user db.User, in proposal, leads
 		return item, suggested, err
 	}
 	switch {
-	case role == "" || in.Private || item.Private && role == "use" || !reflect.DeepEqual(item.GroupID, in.GroupID):
+	case role == "" || in.Private || item.Private && role == "use" || !samePlace(item.GroupID, in.GroupID):
 		return item, suggested, problem{http.StatusConflict, "That name is already in use."}
 	case !in.Publish && !item.Private || !publishes(user, role, item, open):
 		return item, suggested, nil
@@ -750,8 +749,10 @@ func (a *App) publishRevision(w http.ResponseWriter, r *http.Request, user db.Us
 	group := d.item.GroupID
 	if d.opens {
 		group = nil
-	} else if had, err = a.q.PrivateNeeds(ctx, db.PrivateNeedsParams{Kind: d.item.Kind, Slug: d.item.Slug}); err != nil {
-		return err
+	} else if d.item.Private {
+		if had, err = a.q.PrivateNeeds(ctx, db.PrivateNeedsParams{Kind: d.item.Kind, Slug: d.item.Slug}); err != nil {
+			return err
+		}
 	}
 	if err := a.checkNeeds(ctx, d.revision.Needs, group, had); err != nil {
 		return err

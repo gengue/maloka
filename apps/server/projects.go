@@ -165,8 +165,8 @@ func (a *App) changeProject(w http.ResponseWriter, r *http.Request, account db.U
 }) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
 	defer cancel()
-	p, release, err := a.holdProject(ctx, account.ID, r.PathValue("id"))
-	defer release()
+	defer a.holdProject(account.ID, r.PathValue("id"))()
+	p, err := a.heldProject(ctx, account.ID, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
@@ -194,8 +194,8 @@ func (a *App) archiveProject(w http.ResponseWriter, r *http.Request, account db.
 	// Also when the person leaves the page meanwhile, or half of it would go on.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
 	defer cancel()
-	p, release, err := a.holdProject(ctx, account.ID, r.PathValue("id"))
-	defer release()
+	defer a.holdProject(account.ID, r.PathValue("id"))()
+	p, err := a.heldProject(ctx, account.ID, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
@@ -253,27 +253,30 @@ type heldProject struct {
 
 var changing sync.Map
 
-// holdProject finds a project, and keeps its environment on and others from changing it until release, which is never nil. Two
-// changes at once would mix what is in the database with what is in its folder.
-func (a *App) holdProject(ctx context.Context, account int64, id string) (p heldProject, release func(), err error) {
+// holdProject keeps the account's environment on and others from changing the project until release. Two changes at once would mix
+// what is in the database with what is in its folder.
+func (a *App) holdProject(account int64, id string) (release func()) {
 	use := a.envs.Use(account)
 	lock, _ := changing.LoadOrStore(id, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
-	release = func() { lock.(*sync.Mutex).Unlock(); use() }
+	return func() { lock.(*sync.Mutex).Unlock(); use() }
+}
+
+func (a *App) heldProject(ctx context.Context, account int64, id string) (p heldProject, err error) {
 	if p.address, p.token, err = a.startForAPI(ctx, account); err != nil {
-		return p, release, err
+		return p, err
 	}
 	all, err := t3.Projects(ctx, p.address, p.token)
 	if err != nil {
-		return p, release, err
+		return p, err
 	}
 	at := slices.IndexFunc(all, func(p t3.Project) bool { return p.ID == id })
 	if at < 0 || !strings.HasPrefix(id, projectPrefix) || !strings.HasPrefix(all[at].WorkspaceRoot, workFolder+"/") {
-		return p, release, problem{http.StatusNotFound, "This project is not there anymore."}
+		return p, problem{http.StatusNotFound, "This project is not there anymore."}
 	}
 	p.Project = all[at]
 	p.ProjectRow, err = a.q.Project(ctx, db.ProjectParams{AccountID: account, ID: id})
-	return p, release, err
+	return p, err
 }
 
 func checkProject(goal *string, repos []string) (err error) {

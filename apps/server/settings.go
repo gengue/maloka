@@ -245,13 +245,16 @@ func (s Start) checked() (Start, error) {
 // withLabs is all of them, with these changed.
 func withLabs(ctx context.Context, q *db.Queries, changed map[string]Lab) (map[string]Lab, error) {
 	all, err := labs(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	for name, lab := range changed {
-		if err == nil && !slices.Contains(labNames, name) {
-			err = problem{http.StatusBadRequest, "There is no setting " + name + "."}
+		if !slices.Contains(labNames, name) {
+			return nil, problem{http.StatusBadRequest, "There is no setting " + name + "."}
 		}
 		all[name] = lab
 	}
-	return all, err
+	return all, nil
 }
 
 func (a *App) changeModels(ctx context.Context, in changeSettingsBody, save func(q *db.Queries, key string, value any) error) error {

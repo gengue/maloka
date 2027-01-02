@@ -1600,6 +1600,7 @@ func TestChangesAtOnce(t *testing.T) {
 	}
 	ctx := t.Context()
 	a := newApp(ctx, t.TempDir())
+	defer a.pool.Close()
 	a.programs = &Programs{App: a, all: map[int64]*environment{}}
 	// Emptying groups with truncate would empty the servers too, which the other tests need.
 	clean := "truncate users, settings, audit, catalog_items, spend_limits restart identity cascade; delete from groups; alter sequence groups_id_seq restart"
