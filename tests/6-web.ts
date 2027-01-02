@@ -67,7 +67,7 @@ check("and the window's title has the product's plain name, without T3 Code's ch
 // What matters stays in sight: where it works, how much it thinks, what it has open and who helps.
 check("it shows where this chat works", await button(page, "Works in: Cloud").isVisible());
 check("and how much it thinks, by the model", await page.getByRole("button", { name: /, Default$/ }).first().waitFor().then(() => true));
-await send(page, 'CALL subagent {"agent":"general","description":"Look up tides","prompt":"CALL shell {\\"command\\":\\"sleep 15\\",\\"description\\":\\"Wait\\"}"}');
+await send(page, 'CALL subagent {"agent":"general","description":"Look up tides","prompt":"CALL shell {\\"command\\":\\"sleep 25\\",\\"description\\":\\"Wait\\"}"}');
 const details = page.locator("[data-thread-details-panel]").first();
 const showDetails = async () => { const toggle = button(page, "Details").first(); await toggle.waitFor(); await page.waitForTimeout(500); if (!(await details.isVisible())) await toggle.click(); }; // a notice can have a "Details" too
 await showDetails();
