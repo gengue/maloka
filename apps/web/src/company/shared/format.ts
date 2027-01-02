@@ -61,8 +61,8 @@ export function describe(schedule: Schedule | ScheduledTask["schedule"]): string
     return hours === 1 ? "Every hour" : `${Math.round(hours * 100) / 100} h`;
   }
   const days = schedule.weekdays ?? [];
-  const { more = [], monthDay } = schedule as FixedTime;
-  const times = [schedule.timeOfDay, ...more].join(", ");
+  const { timeOfDay, more = [], monthDay }: Omit<FixedTime, "type" | "weekdays"> = schedule;
+  const times = [timeOfDay, ...more].join(", ");
   if (monthDay !== undefined)
     return `Every month, ${monthDay === 0 ? "last day" : `day ${monthDay}`}, ${times}`;
   const name =

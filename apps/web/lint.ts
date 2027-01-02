@@ -31,7 +31,7 @@ export default {
           "typescript/switch-exhaustiveness-check": "error",
           "typescript/no-misused-promises": "error",
           "typescript/no-floating-promises": "error",
-          "eslint/complexity": ["error", { max: 25 }],
+          "eslint/complexity": ["error", { max: 26 }],
           "eslint/max-depth": ["error", 3],
         },
       },

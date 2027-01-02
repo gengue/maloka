@@ -90,18 +90,21 @@ export const Tile = ({
   icon: LucideIcon;
   hue?: number;
   className?: string;
-}) => (
-  <span
-    aria-hidden
-    className={cn(
-      "company-tile flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-1/2",
-      className,
-    )}
-    style={{ "--hue": hue } as CSSProperties}
-  >
-    <Icon />
-  </span>
-);
+}) => {
+  const style: CSSProperties & Record<"--hue", number> = { "--hue": hue };
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "company-tile flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-1/2",
+        className,
+      )}
+      style={style}
+    >
+      <Icon />
+    </span>
+  );
+};
 
 /** The name of the page: the part of it that has the same one does not repeat it. */
 export const PageTitle = createContext("");
@@ -407,7 +410,10 @@ export function Tabs<T extends string>({
     <ToggleGroup
       className="max-w-full overflow-x-auto"
       value={[value]}
-      onValueChange={(next) => next[0] && onChange(next[0] as T)}
+      onValueChange={([next]) => {
+        const chosen = options.find((option) => option === next);
+        if (chosen) onChange(chosen);
+      }}
     >
       {options.map((option) => (
         <Toggle key={option} value={option} className="h-7 shrink-0 px-2.5 text-sm sm:px-3">
@@ -577,6 +583,7 @@ export function useApi<T>(
   keep = false,
 ): [T | undefined, () => Promise<void>] {
   const [data, setData] = useState(() =>
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what was kept for a path is what that path answered
     keep && path !== undefined ? (kept.get(path) as T | undefined) : undefined,
   );
   const asked = useRef(0);
