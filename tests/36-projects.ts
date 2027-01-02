@@ -91,7 +91,8 @@ check("it comes back", (await archive(false)).status === 204 && !(await project(
 const back = await tasks();
 check("with what was on, and only that", back.on === true && back.off === false, back);
 check("its repositories come back too", inside("cat /catalog/repos").includes(`tides/${repo}`));
-check("and it goes on", (await chat.ask("still here", one)).text.includes("still here"));
+const further = await chat.ask("still here", one);
+check("and it goes on", further.text.includes("still here"), further);
 
 // In a team space it is of everyone there.
 for (const old of (await ana.api("me")).body.spaces) if (old.name === "Keepers") await ana.api(`spaces/${old.id}`, "DELETE");
