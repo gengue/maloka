@@ -2762,6 +2762,27 @@ index f5e89659..6f2adf43 100644
    };
  
    const openMenu = (position: { x: number; y: number }, source?: ContextMenuSource) => {
+diff --git a/apps/web/src/hooks/useThreadActions.ts b/apps/web/src/hooks/useThreadActions.ts
+index 246afda8..5c2333e7 100644
+--- a/apps/web/src/hooks/useThreadActions.ts
++++ b/apps/web/src/hooks/useThreadActions.ts
+@@ -30,6 +30,7 @@ import { useRouter } from "@tanstack/react-router";
+ 
+ import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
+ import { useComposerDraftStore } from "../composerDraftStore";
++import { deleteChat } from "../company/automations/delete-chat";
+ import { environmentSession, readEnvironmentScope } from "../state/session";
+ import { appAtomRegistry } from "../rpc/atomRegistry";
+ import { environmentServerConfigsAtom } from "../state/server";
+@@ -370,7 +371,7 @@ export function useThreadActions() {
+   const unarchiveThreadMutation = useOrchestrationCommand(threadEnvironment.unarchive, {
+     reportFailure: false,
+   });
+-  const deleteThreadMutation = useOrchestrationCommand(threadEnvironment.delete, {
++  const deleteThreadMutation = useOrchestrationCommand(deleteChat, {
+     reportFailure: false,
+   });
+   const settleThreadMutation = useOrchestrationCommand(
 diff --git a/apps/web/src/localApi.ts b/apps/web/src/localApi.ts
 index e0849180..bb6c59c4 100644
 --- a/apps/web/src/localApi.ts

@@ -67,6 +67,10 @@ func (a *App) setNotices(w http.ResponseWriter, r *http.Request, account db.User
 // quietRule is how work that nobody is waiting for ends in silence. Without a word it cannot: OpenCode then asks for one.
 const quietRule = "If this work started on its own and there is nothing the person needs to know or do, answer only: Nothing new."
 
+// againRule is for an automation that goes on in one chat. Told only to say what is new, the default model often answered without looking again.
+const againRule = "When the same task comes again in a chat, do all of it again with fresh information, since things may have changed. " +
+	"Then tell only what your earlier answers do not say, and if that is nothing, answer only: Nothing new."
+
 func nothingNew(answer string) bool {
 	return strings.EqualFold(strings.Trim(answer, " \n.*_`\""), "nothing new")
 }

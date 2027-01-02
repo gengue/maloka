@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"path"
@@ -30,16 +31,22 @@ var Transport = &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * ti
 	DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext}
 
 type Task struct {
-	ID, Title, LastRunStatus string
-	Enabled                  bool
-	LastRunAt, NextRunAt     *time.Time
-	Schedule                 struct{ Type, RunAt string }
-	LastRunQueued            bool
-	LastRunInProgress        bool
-	ProjectID                string
-	ThreadID                 string // the chat where it always goes on, if it has one
-	Model                    Model  `json:"modelSelection"`
-	whole                    json.RawMessage
+	ID, Title, Prompt, LastRunStatus string
+	Enabled                          bool
+	LastRunAt, NextRunAt             *time.Time
+	Schedule                         struct {
+		Type, RunAt string
+		Weekdays    []int
+	}
+	GateScript        string
+	LastRunQueued     bool
+	LastRunInProgress bool
+	ProjectID         string
+	ThreadID          string // the chat where it always goes on, if it has one
+	ThreadMode        string
+	Model             Model `json:"modelSelection"`
+	Away              bool  `json:"-"` // its project is put away, and with it its chats
+	whole             json.RawMessage
 }
 
 // Unfinished says whether the last run may still end in another way: it waits, it goes on, or T3 Code tries again by itself,
@@ -54,6 +61,11 @@ func (t Task) Unfinished() bool {
 	// Someone may also have run it by hand before its time, and that is not tried again.
 	at, err := time.Parse(time.RFC3339, t.Schedule.RunAt)
 	return err == nil && !t.LastRunAt.Before(at)
+}
+
+// OneChat says whether all its runs go to the same chat, which the first of them starts.
+func (t Task) OneChat() bool {
+	return t.ThreadMode == "continue" || t.ThreadMode == "fresh_session" || t.ThreadMode == "" && t.ThreadID != ""
 }
 
 // Model is what a chat or a routine uses.
@@ -72,8 +84,18 @@ type Waiting struct {
 	Since                  time.Time
 }
 
-// Busy says whether an agent is working, which routines there are, which chats wait for the person, and the model of each chat.
-func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, waits []Waiting, models map[string]Model, err error) {
+// Listed is a chat as the sidebar knows it. T3 Code leaves out those that were archived.
+type Listed struct {
+	Model           Model  `json:"modelSelection"`
+	Run             string `json:"latestRunId"`
+	SettledOverride string // "settled" if it is done, "active" if the person brought it back
+	PinnedAt, SnoozedUntil, AutoSettleDisabledAt, UnsettledAt, LastVisitedAt,
+	LastResultAt, // the last one before the latest run, if that was a routine's
+	LatestRunCompletedAt *time.Time
+}
+
+// Busy says whether an agent is working, which routines there are, which chats wait for the person, and all chats.
+func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, waits []Waiting, chats map[string]Listed, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	t, err := dial(ctx, address, token)
@@ -86,13 +108,16 @@ func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, 
 	if err := t.call(ctx, "scheduledTasks.subscribe", nil, &list); err != nil {
 		return false, nil, nil, nil, err
 	}
-	threads, _, err := t.shell(ctx)
+	threads, projects, err := t.shell(ctx)
 	if err != nil {
 		return false, nil, nil, nil, err
 	}
-	models = map[string]Model{}
+	for i, task := range list.Tasks {
+		list.Tasks[i].Away = !slices.ContainsFunc(projects, func(p Project) bool { return p.ID == task.ProjectID && p.ArchivedAt == nil })
+	}
+	chats = map[string]Listed{}
 	for _, thread := range threads {
-		models[thread.ID] = thread.Model
+		chats[thread.ID] = thread.Listed
 		busy = busy || slices.Contains([]string{"preparing", "queued", "starting", "running"}, thread.Status)
 		// What a helper asks goes to the chat that gave it the work, and a sign-in is renewed without anyone.
 		if asks := thread.Asks; asks != nil && asks.Kind != "auth_refresh" && (asks.Blocking == nil || *asks.Blocking) &&
@@ -100,18 +125,17 @@ func Busy(ctx context.Context, address, token string) (busy bool, tasks []Task, 
 			waits = append(waits, Waiting{thread.ID, thread.Title, asks.ID, asks.CreatedAt})
 		}
 	}
-	return busy, list.Tasks, waits, models, nil
+	return busy, list.Tasks, waits, chats, nil
 }
 
 // thread is a chat in the list of all.
 type thread struct {
+	Listed
 	ID, ProjectID, Title, Status string
-	Model                        Model `json:"modelSelection"`
 	UpdatedAt                    time.Time
 	ArchivedAt                   *time.Time
 	Lineage                      struct{ ParentThreadID, RelationshipToParent string }
-	Quiet                        bool   `json:"latestRunQuiet"`
-	Run                          string `json:"latestRunId"`
+	Quiet                        bool `json:"latestRunQuiet"`
 	Asks                         *struct {
 		ID, Kind  string
 		CreatedAt time.Time
@@ -142,16 +166,7 @@ func (t *connection) shell(ctx context.Context) ([]thread, []Project, error) {
 func Change(ctx context.Context, address, token string, task Task, to string, gone func(Model) bool) error {
 	return talk(ctx, address, token, func(t *connection) error {
 		if gone(task.Model) {
-			var all map[string]json.RawMessage
-			if err := json.Unmarshal(task.whole, &all); err != nil {
-				return err
-			}
-			// Only what T3 Code takes when a person changes one. What is left out stays, also the secret of a webhook.
-			save := map[string]any{"requireExisting": true, "modelSelection": Selection(to)}
-			for _, name := range []string{"id", "title", "prompt", "enabled", "schedule", "projectId", "workspaceStrategy", "runtimeMode", "interactionMode"} {
-				save[name] = all[name]
-			}
-			if err := t.call(ctx, "scheduledTasks.upsert", save, nil); err != nil {
+			if err := t.save(ctx, task, map[string]any{"modelSelection": Selection(to)}); err != nil {
 				return err
 			}
 		}
@@ -170,6 +185,37 @@ func Change(ctx context.Context, address, token string, task Task, to string, go
 		}
 		return t.command(ctx, map[string]any{"type": "thread.model-selection.set", "threadId": task.ThreadID, "modelSelection": Selection(to)})
 	})
+}
+
+// GoOn makes a routine go on in this chat. Without one, its next run starts another.
+func GoOn(ctx context.Context, address, token string, task Task, thread string) error {
+	change := map[string]any{"threadId": thread}
+	if thread == "" {
+		change = map[string]any{"unbindThread": true}
+	}
+	return talk(ctx, address, token, func(t *connection) error { return t.save(ctx, task, change) })
+}
+
+// save changes a routine, unless it is no longer as we read it: whoever changed it in between, or a run that began, goes first.
+func (t *connection) save(ctx context.Context, task Task, change map[string]any) error {
+	var list struct{ Tasks []Task }
+	if err := t.call(ctx, "scheduledTasks.subscribe", nil, &list); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(list.Tasks, func(now Task) bool { return bytes.Equal(now.whole, task.whole) }) {
+		return nil
+	}
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(task.whole, &all); err != nil {
+		return err
+	}
+	// Only what T3 Code takes when a person changes one. What is left out stays, also the secret of a webhook.
+	save := map[string]any{"requireExisting": true}
+	for _, name := range []string{"id", "title", "prompt", "enabled", "schedule", "projectId", "workspaceStrategy", "modelSelection", "runtimeMode", "interactionMode"} {
+		save[name] = all[name]
+	}
+	maps.Copy(save, change)
+	return t.call(ctx, "scheduledTasks.upsert", save, nil)
 }
 
 // Question is a message for a chat. Its numbers are chosen by whoever asks, so asking again after a failure does no harm.
@@ -316,6 +362,23 @@ func Settle(ctx context.Context, address, token, thread, message string) error {
 	})
 }
 
+// SettleQuiet does the same after this run of a routine, if it still is the last one and "quiet" says that its answer is nothing to look at.
+func SettleQuiet(ctx context.Context, address, token, thread, run string, quiet func(answer string) bool) error {
+	return talk(ctx, address, token, func(t *connection) error {
+		chat, err := t.chat(ctx, thread)
+		if err != nil || len(chat.Runs) == 0 {
+			return err
+		}
+		last := chat.Runs[len(chat.Runs)-1]
+		if _, answer, _ := chat.outcome(last.UserMessageID); last.ID != run || !quiet(answer) || !slices.ContainsFunc(chat.Messages, func(m written) bool {
+			return m.ID == last.UserMessageID && m.ScheduledTaskID != ""
+		}) {
+			return nil
+		}
+		return t.command(ctx, map[string]any{"type": "thread.settle", "threadId": thread, "expectedLatestRunId": run})
+	})
+}
+
 // Create makes an empty chat in a project, which T3 Code does not put among the finished ones after a week without use.
 func Create(ctx context.Context, address, token, project, id, title string, model map[string]any) error {
 	return talk(ctx, address, token, func(t *connection) error {
@@ -444,9 +507,13 @@ func Ran(ctx context.Context, address, token string, task Task) (answer string, 
 	if err != nil {
 		return "", false, err
 	}
-	latest := time.Time{}
+	if task.LastRunAt == nil {
+		return "", false, nil
+	}
+	// In a chat where it goes on there are also its earlier runs, and there may be a later one already.
+	latest, own := task.LastRunAt.Add(-time.Second), fmt.Sprintf("scheduled-task-message:%s:%d:", task.ID, task.LastRunAt.UnixMilli())
 	for _, thread := range threads {
-		if task.LastRunAt == nil || thread.UpdatedAt.Before(*task.LastRunAt) {
+		if thread.UpdatedAt.Before(*task.LastRunAt) {
 			continue
 		}
 		chat, err := t.chat(ctx, thread.ID)
@@ -458,6 +525,9 @@ func Ran(ctx context.Context, address, token string, task Task) (answer string, 
 				_, answer, _ = chat.outcome(m.ID)
 				run, _ := chat.run(m.ID)
 				quiet, latest = thread.Quiet && thread.Run == run, m.CreatedAt
+				if strings.HasPrefix(m.ID, own) {
+					return answer, quiet, nil
+				}
 			}
 		}
 	}

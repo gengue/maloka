@@ -1,4 +1,8 @@
-import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+import {
+  type ScheduledTask,
+  scheduledTaskThreadMode,
+  type ScheduledTaskThreadMode,
+} from "@t3tools/contracts/scheduledTask";
 
 import type { FixedTime, Schedule } from "../shared/api";
 import { when } from "../shared/format";
@@ -39,7 +43,22 @@ export function freeId(id: string, taken: ReadonlySet<string>): string {
   return free;
 }
 
-/** One that was changed on T3 Code's own page, and does not fit the others any more, stands alone. */
+export const isOneChat = (task: ScheduledTask) => scheduledTaskThreadMode(task) !== "new_thread";
+
+/** Where it runs. Its times that have no chat yet get the one of the others. In another project it starts one. */
+export function chatOf(
+  one: boolean,
+  projectId: string,
+  old: ScheduledTask | undefined,
+  tasks: ScheduledTask[],
+): Pick<ScheduledTask, "threadId"> & { threadMode: ScheduledTaskThreadMode } {
+  if (!one) return { threadId: null, threadMode: "new_thread" };
+  if (!old || !isOneChat(old)) return { threadId: null, threadMode: "continue" };
+  const has = tasks.find((task) => task.threadId && task.projectId === projectId);
+  return { threadId: has?.threadId ?? null, threadMode: scheduledTaskThreadMode(old) };
+}
+
+/** One that was changed on T3 Code's own page, and does not fit the others any more, stands alone. As in automation_chats.go. */
 const together = (task: ScheduledTask) =>
   task.schedule.type === "fixed_time"
     ? JSON.stringify([
@@ -48,6 +67,8 @@ const together = (task: ScheduledTask) =>
         task.prompt,
         task.schedule.weekdays ?? [],
         task.gateScript ?? "",
+        scheduledTaskThreadMode(task),
+        task.projectId,
       ])
     : task.id;
 

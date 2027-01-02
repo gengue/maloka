@@ -15,12 +15,23 @@ Open **Automations** at the foot of the sidebar.
 4. If you have [projects](projects.md), choose in which one it works, or **None**.
 5. Under **When**, choose **Monday to Friday**, **Every day**, **Every week**, **Every month** or **Every hour**, and the time. **+** adds another time of the same day. If the server is in another time zone than
    you, the name of that zone is shown, and the time counts there.
-6. Select **Save**, or **Add** for a shared one.
+6. Leave **Always use the same chat** on, or turn it off for a new chat each time.
+7. Select **Save**, or **Add** for a shared one.
 
-Try it with **Run now** in its **…** menu. Each run is a new chat in the sidebar, and spends from
-[your limits](privacy-and-limits.md) like any other.
+Try it with **Run now** in its **…** menu. Each run spends from [your limits](privacy-and-limits.md) like any other.
 
 The switch pauses it.
+
+### The same chat
+
+The assistant sees what it told you before, and says only what is new. You can also write in that chat, for example to correct it.
+
+- With nothing new it answers **Nothing new.** and the chat goes to **Done**, unless something in it is unread. The next news brings it back.
+- If you archive or delete the chat, the next run starts another. After archiving, that can take a minute.
+- While the chat waits for your answer, the next runs wait too.
+- A run costs a little more as the chat grows. Delete the chat to begin again.
+
+Automations from before this option still start a new chat each time. To change one, select **Edit** in its **…** menu.
 
 ## When an email arrives
 
@@ -50,7 +61,7 @@ In a [team space](teams.md), it is the Gmail connected there. These automations 
    [a review](bots-and-skills.md#propose), as with bots and skills.
 
 People find it under **Automations** in **Marketplace**, and under **Shared with you** in **Automations**. **Add** gives them a copy of their own: they choose when it
-runs, it works with their files and connections, and it spends from their limits. Nobody sees the runs of others.
+runs, it goes on in a chat of their own, it works with their files and connections, and it spends from their limits. Nobody sees the runs of others.
 
 If you change yours, select **Share changes** in the menu. Those who have a copy see **Update** next to it. They read the new version and take it, or select **Keep mine**. The time
 they chose stays. If you stop sharing it, their copies go on.

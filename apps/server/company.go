@@ -65,7 +65,7 @@ func contextFor(user db.User, members []db.MembersRow, texts []string, files boo
 	return strings.Join(append(parts, strings.Join(about, "\n"), memory,
 		// The web turns such links into something the person can open.
 		"When you make a file for the person, link to it in your answer in Markdown, with its full path.",
-		"Some work starts on its own: a scheduled task, or something that arrived. "+quietRule), "\n\n")
+		"Some work starts on its own: a scheduled task, or something that arrived. "+quietRule+" "+againRule), "\n\n")
 }
 
 // ---- The company folder ----

@@ -767,6 +767,9 @@ func (e *Environments) busy(ctx context.Context, id int64) (busy, routines bool,
 	if err := e.keepModels(ctx, id, address, token, tasks, chats); err != nil {
 		log.Printf("environment %d: models of its automations: %v", id, err)
 	}
+	if err := keepChats(ctx, address, token, tasks, chats); err != nil {
+		log.Printf("environment %d: chats of its automations: %v", id, err)
+	}
 	if err := e.news(ctx, id, address, token, tasks, waits); err != nil {
 		log.Printf("environment %d: notices: %v", id, err)
 	}
@@ -780,7 +783,7 @@ func automationOf(task string) string { return laterTime.ReplaceAllString(task, 
 
 // keepModels gives the automations that the company pays for its first model when it does not have theirs any more. Nobody looks
 // at them while they run, so nobody would choose another one.
-func (e *Environments) keepModels(ctx context.Context, id int64, address, token string, tasks []t3.Task, chats map[string]t3.Model) error {
+func (e *Environments) keepModels(ctx context.Context, id int64, address, token string, tasks []t3.Task, chats map[string]t3.Listed) error {
 	if len(tasks) == 0 {
 		return nil
 	}
@@ -792,7 +795,7 @@ func (e *Environments) keepModels(ctx context.Context, id int64, address, token 
 		return m.InstanceID == "opencode" && paidByCompany(m.Model) && !slices.Contains(models, m.Model)
 	}
 	for _, task := range tasks {
-		if gone(task.Model) || gone(chats[task.ThreadID]) {
+		if gone(task.Model) || gone(chats[task.ThreadID].Model) {
 			err = errors.Join(err, t3.Change(ctx, address, token, task, models[0], gone))
 		}
 	}

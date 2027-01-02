@@ -21,7 +21,7 @@ const open = async (name: string) => {
   const tasks = async () => (await call(who, "scheduledTasks.subscribe")).values[0].tasks as { id: string; title: string; prompt: string; schedule: object }[];
   for (const task of await tasks()) await call(who, "scheduledTasks.delete", { id: task.id });
   return { who, page, tasks, dialog: dialogOf(page), menu: async (title: string, item: string) => {
-    await page.getByRole("button", { name: `Menu: ${title}`, exact: true }).click();
+    await page.getByRole("main").getByRole("button", { name: `Menu: ${title}`, exact: true }).click();
     await page.getByRole("menuitem", { name: item, exact: true }).click();
   } };
 };
@@ -65,8 +65,8 @@ await until(async () => {
 await settled(carla.page);
 const [copy] = await carla.tasks();
 const early = JSON.stringify({ ...EIGHT, timeOfDay: "06:45" });
-const same = (schedule: object | undefined) => JSON.stringify({ ...EIGHT, ...schedule }) === early;
-check("she runs a copy, at her own time", copy?.prompt === "Write the tides of today." && same(copy.schedule), copy);
+const atSix = (schedule: object | undefined) => JSON.stringify({ ...EIGHT, ...schedule }) === early;
+check("she runs a copy, at her own time and in her own chat", copy?.prompt === "Write the tides of today." && atSix(copy.schedule) && (copy as { threadMode?: string }).threadMode === "continue", copy);
 check("bruno's is as it was", (await bruno.tasks()).every((task) => JSON.stringify({ ...EIGHT, ...task.schedule }) === JSON.stringify(EIGHT)));
 check("the address no longer asks to add it", new URL(carla.page.url()).hash === "");
 await carla.page.goto(`${APP}/skills#automations`);
@@ -96,7 +96,7 @@ await click(carla.dialog, "Update");
 await settled(carla.page); // what is behind it is hidden until then
 await update.waitFor({ state: "detached" });
 const [updated] = await carla.tasks();
-check("she takes it, and keeps her time", updated?.id === copy?.id && updated?.prompt === "Write the tides of today and tomorrow." && same(updated.schedule), updated);
+check("she takes it, and keeps her time", updated?.id === copy?.id && updated?.prompt === "Write the tides of today and tomorrow." && atSix(updated.schedule), updated);
 await change("Write the tides of the week.");
 await carla.page.reload();
 await update.click();
@@ -180,6 +180,78 @@ await bruno.page.reload();
 await bruno.page.getByLabel("Shared", { exact: true }).nth(1).waitFor();
 check("and its author has nothing to update", (await bruno.page.getByRole("button", { name: /^Update: / }).count()) === 0);
 await shot(bruno.page, "8-author");
+
+// One chat for all the runs of an automation, also at its other times. The server looks each minute.
+type Chat = { id: string; title: string; settledOverride: string | null };
+type Task = { id: string; title: string; prompt: string; threadId: string | null; threadMode: string; lastRunInProgress?: boolean; lastRunStatus: string; runCount: number };
+const log = async () => ((await bruno.tasks()) as unknown as Task[]).filter((task) => task.title === "Tide log").sort((one, other) => one.id.localeCompare(other.id));
+const logChats = async () => ((await call(bruno.who, "orchestration.subscribeShell")).values[0].snapshot.threads as Chat[]).filter((chat) => chat.title === "Tide log");
+for (const { id } of await logChats()) await call(bruno.who, "orchestration.dispatchCommand", { type: "thread.delete", commandId: crypto.randomUUID(), threadId: id });
+const runs = async (at = 0) => {
+  const { id, runCount } = (await log())[at]!;
+  await call(bruno.who, "scheduledTasks.runNow", { id });
+  const ended = await until(async () => { const now = (await log())[at]!; return now.runCount > runCount && !now.lastRunInProgress && now.lastRunStatus === "succeeded"; }, 60);
+  if (!ended) check("the run ends", false, await log());
+};
+const sayIn = async (text: string) => { await bruno.menu("Tide log", "Edit"); await bruno.dialog.locator("textarea").first().fill(text); await click(bruno.dialog, "Save"); await settled(bruno.page); };
+await bruno.page.goto(`${APP}/automations`);
+check("one from before still starts a new chat each time", ((await bruno.tasks()) as unknown as Task[]).every((task) => task.threadMode === "new_thread"));
+await click(bruno.page, "New");
+await bruno.dialog.getByLabel("Name").fill("Tide log");
+await bruno.dialog.locator("textarea").first().fill("Write the log.");
+await click(bruno.dialog, "Add a time");
+const same = bruno.dialog.getByRole("switch", { name: "Always use the same chat" });
+check("a new one uses the same chat", await same.isChecked());
+await shot(bruno.page, "9-same-chat");
+await click(bruno.dialog, "Save");
+await settled(bruno.page);
+await runs();
+const [first] = await logChats();
+check("its first run starts the chat", first && (await log())[0]?.threadId === first.id, [await log(), await logChats()]);
+check("its other time goes on there", await until(async () => (await log())[1]?.threadId === first?.id, 100), await log());
+await runs(1);
+await runs();
+check("three runs are one chat", (await logChats()).length === 1, await logChats());
+await bruno.page.goto(`${APP}/automations`);
+await sayIn("SAY NOTHING");
+check("changing it keeps the chat", (await log()).every((task) => task.threadId === first?.id && task.threadMode === "continue"), await log());
+await call(bruno.who, "orchestration.dispatchCommand", { type: "thread.settle", commandId: crypto.randomUUID(), threadId: first!.id });
+check("the person puts it in Done", await until(async () => (await logChats())[0]?.settledOverride === "settled", 10), await logChats());
+await runs();
+check("with nothing new it goes back to Done", await until(async () => (await logChats())[0]?.settledOverride === "settled", 100), await logChats());
+await sayIn("Write the log again.");
+await runs();
+await sayIn("SAY NOTHING");
+await runs();
+check("but not if that hides what nobody has read", !(await until(async () => (await logChats())[0]?.settledOverride === "settled", 75)), await logChats());
+
+// Without its chat it goes on in another, also while it is paused.
+for (const { id } of await log()) await call(bruno.who, "scheduledTasks.setEnabled", { id, enabled: false });
+await call(bruno.who, "orchestration.dispatchCommand", { type: "thread.archive", commandId: crypto.randomUUID(), threadId: first!.id });
+check("an archived chat is left", await until(async () => (await log()).every((task) => task.threadId === null && task.threadMode === "continue"), 100), await log());
+await runs();
+const [second] = await logChats();
+check("and the next run starts another", second !== undefined && second.id !== first!.id, [first, second]);
+await bruno.page.goto(`${APP}/`);
+const remove = bruno.page.getByRole("menuitem", { name: "Delete", exact: true });
+// The menu closes if the list changes while the page still loads.
+await until(async () => { await bruno.page.getByRole("link", { name: /Tide log/ }).first().click({ button: "right" }); return remove.isVisible(); }, 20);
+await remove.click();
+await click(bruno.page, "Confirm");
+check("deleting the chat keeps the automation", await until(async () => (await logChats()).length === 0, 20) && (await log()).length === 2 && (await log()).every((task) => task.threadId === null), await log());
+await Promise.all([runs(0), runs(1)]);
+const begun = (await logChats()).length;
+check("two that began at once come together", await until(async () => { const [one, other] = await log(); return one!.threadId !== null && one!.threadId === other!.threadId; }, 100), await log());
+await bruno.page.goto(`${APP}/automations`);
+await bruno.menu("Tide log", "Edit");
+await same.click();
+await shot(bruno.page, "10-new-chats");
+await click(bruno.dialog, "Save");
+await settled(bruno.page);
+await runs();
+await runs();
+check("or each run has its own", (await logChats()).length === begun + 2 && (await log()).every((task) => task.threadId === null && task.threadMode === "new_thread"), await logChats());
+await bruno.menu("Tide log", "Delete");
 
 check("nothing went wrong in the pages", wrong.length === 0, wrong);
 await browser.close();

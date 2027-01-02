@@ -4,7 +4,10 @@ import {
   type ProjectId,
   ScheduledTaskId,
 } from "@t3tools/contracts/baseSchemas";
-import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
+import {
+  type ScheduledTask,
+  type ScheduledTaskUpsertInput,
+} from "@t3tools/contracts/scheduledTask";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { AlarmClockIcon, EllipsisIcon, PlusIcon, UsersIcon, XIcon } from "lucide-react";
 import { type ComponentProps, useState } from "react";
@@ -36,7 +39,16 @@ import { BLANK, ItemEditor } from "../catalog/item-editor";
 import { ItemPeople } from "../catalog/item-people";
 import { ItemView } from "../catalog/item-view";
 import { Hooks } from "./hooks";
-import { type Automation, automationsOf, freeId, idOf, MOST_TIMES, partsOf } from "./schedule";
+import {
+  type Automation,
+  automationsOf,
+  chatOf,
+  freeId,
+  idOf,
+  isOneChat,
+  MOST_TIMES,
+  partsOf,
+} from "./schedule";
 import { type Mail, type MailFilter, MailFields, MailRow, saveMail, useMail } from "./mail";
 import { NotifyMe } from "../account/notify-me";
 import { Look } from "../shared/look";
@@ -82,6 +94,8 @@ type Draft = {
   from?: Whole;
   /** Where it works, if it is not among one's own chats. */
   project?: ProjectId | null;
+  /** All its runs go to one chat, where the assistant sees what it said before. Yes, if it does not say. */
+  oneChat?: boolean;
 };
 
 /** What is open over the page. */
@@ -197,6 +211,9 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
     if (!(await addNeeded(next.needs))) return;
     const base = idOf(first?.id ?? (ids[0] ??= ScheduledTaskId.make(crypto.randomUUID())));
     const { gateScript, parts } = partsOf(schedule, first);
+    const projectId = next.project ?? project.id;
+    const ofIt = known.filter((task) => before.some(({ id }) => id === task.id));
+    const chat = chatOf(next.oneChat ?? true, projectId, first, ofIt);
     for (const [part, schedule] of parts.entries()) {
       const old = before[part];
       const taken = new Set([...[...known, ...there].map((task) => task.id), ...ids]);
@@ -208,9 +225,8 @@ function Automations({ environmentId }: { environmentId: EnvironmentId }) {
         prompt: withNeeds(next.prompt, next.needs),
         enabled: from.enabled,
         schedule,
-        projectId: next.project ?? project.id,
-        threadId: from.threadId,
-        threadMode: from.threadMode ?? "new_thread",
+        projectId,
+        ...chat,
         sendMode: from.sendMode,
         workspaceStrategy: from.workspaceStrategy,
         modelSelection: from.modelSelection,
@@ -462,6 +478,7 @@ function TaskRow({
     ...splitNeeds(prompt),
     when: schedule,
     project: projectId,
+    oneChat: isOneChat(task.tasks[0]),
   };
   const share = () =>
     onOpen({
@@ -668,7 +685,7 @@ function Editor({
   /** Stays as it is although there is a newer version. */
   onKeep: (task: Automation, item: Item) => void;
 }) {
-  const [first] = useState(draft);
+  const [first] = useState<Draft>({ oneChat: true, ...draft });
   const { old, from } = first;
   // Trying again after a failure goes on with the same one.
   const [progress] = useState((): Progress => ({ there: [...(old?.tasks ?? [])], ids: [] }));
@@ -690,7 +707,7 @@ function Editor({
       {!old && value.title === "" && value.prompt === "" ? (
         <Examples
           mail={mail}
-          onPick={(example) => setValue({ ...example, project: value.project ?? null })}
+          onPick={(example) => setValue({ ...value, ...example, project: value.project ?? null })}
         />
       ) : null}
       <Labeled label="Name">
@@ -736,6 +753,12 @@ function Editor({
         zone={zone}
         onChange={(when) => set({ when })}
       />
+      {when.type !== "mail" ? (
+        <label className="flex items-center justify-between gap-3">
+          <span className="font-medium text-sm">Always use the same chat</span>
+          <Switch checked={value.oneChat ?? true} onCheckedChange={(oneChat) => set({ oneChat })} />
+        </label>
+      ) : null}
     </FormDialog>
   );
 }
