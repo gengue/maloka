@@ -371,6 +371,18 @@ export async function smallLogo(file: File): Promise<string> {
   return asText(scaled(picture, Math.min(384 / picture.width, 96 / picture.height)));
 }
 
+const SCREEN = 2560;
+
+/** Large enough for a whole screen. As JPEG, because not every browser writes WebP. Drawn again, it loses where and when it was taken. */
+export async function smallPhoto(file: File): Promise<Blob> {
+  const picture = await opened(file);
+  const scale = Math.min(1, SCREEN / Math.max(picture.width, picture.height));
+  const canvas = scaled(picture, scale, "white");
+  const photo = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.8));
+  if (!photo) throw new Error("This browser could not make the picture smaller.");
+  return photo;
+}
+
 /** Through an element, because it also opens SVG. */
 export async function opened(file: File): Promise<HTMLImageElement> {
   const picture = new Image();

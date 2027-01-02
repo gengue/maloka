@@ -157,11 +157,16 @@ func (a *App) feedbackImage(w http.ResponseWriter, r *http.Request, _ db.User) e
 	if err != nil {
 		return err
 	}
-	w.Header().Set("Content-Type", image.Type)
+	return showPicture(w, image.Content, "no-store")
+}
+
+// showPicture sends one that somebody uploaded, as nothing else than a picture.
+func showPicture(w http.ResponseWriter, content []byte, keep string) error {
+	w.Header().Set("Content-Type", pictureType(content))
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "private, no-store")
-	_, err = w.Write(image.Content)
+	w.Header().Set("Cache-Control", "private, "+keep)
+	_, err := w.Write(content)
 	return err
 }
 

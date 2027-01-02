@@ -47,6 +47,20 @@ update users set mode = $2 where id = $1;
 -- name: SetAbout :exec
 update users set about = $2 where id = $1;
 
+-- name: SetBackground :exec
+-- A photo that is no longer in use is not kept.
+with gone as (delete from background_photos where user_id = sqlc.arg(id) and sqlc.narg(photo)::bytea is null),
+  kept as (insert into background_photos (user_id, content) select sqlc.arg(id), sqlc.narg(photo)::bytea where sqlc.narg(photo)::bytea is not null
+    on conflict (user_id) do update set content = excluded.content)
+update users set background = sqlc.arg(background) where id = sqlc.arg(id);
+
+-- name: DeleteBackground :exec
+with gone as (delete from background_photos where user_id = $1)
+update users set background = '' where id = $1;
+
+-- name: BackgroundPhoto :one
+select content from background_photos where user_id = $1;
+
 -- name: SetProfile :exec
 update users set profile = $2 where id = $1;
 

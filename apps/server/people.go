@@ -305,7 +305,7 @@ func (a *App) deleteData(w http.ResponseWriter, r *http.Request, actor db.User) 
 	if err := a.envs.Delete(r.Context(), person.ID, func() error { return a.deleteRest(r.Context(), person.ID) }); err != nil {
 		return err
 	}
-	if err := inTurn(r.Context(), person.ID, a.q.DeleteFeedbackOf, a.q.SpaceDeleted); err != nil {
+	if err := inTurn(r.Context(), person.ID, a.q.DeleteFeedbackOf, a.q.DeleteBackground, a.q.SpaceDeleted); err != nil {
 		return err
 	}
 	return a.noted(w, r, actor, "delete data", person.Email)

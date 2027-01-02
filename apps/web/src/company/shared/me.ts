@@ -18,13 +18,39 @@ const watching = new Set<() => void>();
 const changed = () => {
   for (const tell of watching) tell();
 };
-const watch = (tell: () => void) => {
+export const watchMe = (tell: () => void) => {
   watching.add(tell);
   return () => void watching.delete(tell);
 };
 export const useAssistant = () =>
-  useSyncExternalStore(watch, () => (starting ? "starting" : withoutAssistant ? "off" : "on"));
-export const useLimits = () => useSyncExternalStore(watch, () => me.limits);
+  useSyncExternalStore(watchMe, () => (starting ? "starting" : withoutAssistant ? "off" : "on"));
+export const useLimits = () => useSyncExternalStore(watchMe, () => me.limits);
+
+/** On this page only. */
+export function showBackground(background: string) {
+  me.background = background;
+  changed();
+}
+
+let saving: Promise<unknown> = Promise.resolve();
+/** Shown at once. They go to the server one after another, so that the last one stays. */
+export function saveBackground(background: string): Promise<unknown> {
+  const before = me.background;
+  showBackground(background);
+  const saved = saving.then(() => api("me", "PATCH", { background }));
+  saving = saved.catch(() => {
+    if (me.background === background) showBackground(before);
+  });
+  return saved;
+}
+
+export function savePhoto(photo: Blob): Promise<unknown> {
+  const saved = saving
+    .then(() => api<{ background: string }>("me/background", "PUT", photo))
+    .then((answer) => showBackground(answer.background));
+  saving = saved.catch(() => {});
+  return saved;
+}
 
 let asked = 0;
 /** Asks again for what changes while the page is open. */

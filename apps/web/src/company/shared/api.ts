@@ -15,6 +15,8 @@ export type Me = {
   content: boolean;
   mode: "simple" | "advanced" | null;
   about: string;
+  /** Behind the chats: the name of a scene, "photo:" and the hash of one's own picture, or nothing. */
+  background: string;
   profile: string;
   groups: Group[];
   limits: { kind: string; period: string; used: number }[];

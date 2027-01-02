@@ -44,6 +44,11 @@ type AutomationCopy struct {
 	Said   string `json:"said"`
 }
 
+type BackgroundPhoto struct {
+	UserID  int64  `json:"userId"`
+	Content []byte `json:"content"`
+}
+
 type BotJob struct {
 	ID        int64     `json:"id"`
 	AccountID int64     `json:"accountId"`
@@ -503,4 +508,5 @@ type User struct {
 	Space      bool       `json:"space"`
 	RecordedAt time.Time  `json:"recordedAt"`
 	Deleted    bool       `json:"deleted"`
+	Background string     `json:"background"`
 }
