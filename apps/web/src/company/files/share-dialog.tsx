@@ -13,7 +13,7 @@ import {
 import { Input } from "../../components/ui/input";
 import { api, type Audience, type Shares, type Team } from "../shared/api";
 import { me } from "../shared/me";
-import { copy, failed, PickPeople, Question, useApi } from "../shared/parts";
+import { copy, PickPeople, Question, useAction, useApi } from "../shared/parts";
 import { AUDIENCE, share, shareLink, type ToShare, useSharing } from "./sharing";
 
 /** Puts a copy of a file or a chat behind a link. */
@@ -40,20 +40,15 @@ function Form(props: { item: ToShare; access: Audience; people: string[]; again:
   const [access, setAccess] = useState(props.access);
   const [people, setPeople] = useState(props.people);
   const [link, setLink] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const save = async () => {
-    setBusy(true);
-    try {
+  const [busy, run] = useAction();
+  const save = () =>
+    run(async () => {
       const { kind, source, title } = item;
       const ask = new URLSearchParams({ kind, source, title, access });
       for (const email of people) ask.append("with", email);
       const { id } = await api<{ id: string }>(`shares?${ask}`, "POST", await item.content());
       setLink(shareLink(id));
-    } catch (error) {
-      failed(error);
-    }
-    setBusy(false);
-  };
+    });
   return (
     <Dialog open onOpenChange={(open) => open || share(null)}>
       <DialogPopup>
@@ -99,6 +94,8 @@ function Form(props: { item: ToShare; access: Audience; people: string[]; again:
   );
 }
 
+const AUDIENCES: readonly Audience[] = ["private", "company", "people", "anyone"];
+
 export function Audiences({
   access,
   people,
@@ -115,7 +112,7 @@ export function Audiences({
   onAccess: (access: Audience) => void;
   onPeople: (people: string[]) => void;
 }) {
-  const offered = (Object.keys(AUDIENCE) as Audience[]).filter(
+  const offered = AUDIENCES.filter(
     (one) =>
       (one !== "anyone" || (mayBePublic && (me.publicLinks || access === "anyone"))) &&
       (one !== "private" || mayBePrivate),
@@ -130,7 +127,7 @@ export function Audiences({
           one,
           one === "private" && me.space ? "Only this team space" : AUDIENCE[one],
         ])}
-        onChange={(next) => onAccess(next as Audience)}
+        onChange={onAccess}
       />
       {access === "people" ? (
         <PickPeople value={people} teams={teams ?? []} onChange={onPeople} />

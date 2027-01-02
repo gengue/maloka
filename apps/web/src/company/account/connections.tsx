@@ -35,8 +35,8 @@ export function Connections({
   adds?: boolean;
 }) {
   const [connectors, reload] = useApi<Connector[]>("connectors");
-  const [asking, setAsking] = useState<number>();
-  const [key, setKey] = useState("");
+  /** The one whose key is being written. */
+  const [asking, setAsking] = useState<{ id: number; key: string }>();
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   if (!connectors) return null;
@@ -54,15 +54,10 @@ export function Connections({
       .includes(asked),
   );
   if (shown.length === 0 && !adds) return null;
-  /** For one or, without it, for none. What was written for another never stays. */
-  const askFor = (id?: number) => {
-    setAsking(id);
-    setKey("");
-  };
-  const save = (id: number) =>
+  const save = ({ id, key }: { id: number; key: string }) =>
     api(`connectors/${id}/key`, "PUT", { key }).then(() => {
       done("Connected");
-      askFor();
+      setAsking(undefined);
       return reload();
     }, failed);
   // The browser goes there by itself, so the address says for which team space it is.
@@ -81,7 +76,8 @@ export function Connections({
           <List>
             {some.map(([family, parts]) => {
               const one = parts.find((part) => !part.ready) ?? parts[0];
-              const ready = parts.filter((part) => part.ready).map((part) => part.title);
+              const ready = parts.filter((part) => part.ready);
+              const [connected] = ready;
               return (
                 <Row key={parts[0].id}>
                   <Look icon={parts[0].icon} name={family} fallback={PlugIcon} />
@@ -90,17 +86,17 @@ export function Connections({
                     <span className="block text-muted-foreground text-xs">
                       {!one.family
                         ? one.about
-                        : ready.length > 0 && !one.ready
-                          ? `Connected: ${ready.join(", ")}. Connect again to add the rest.`
+                        : connected && !one.ready
+                          ? `Connected: ${ready.map((part) => part.title).join(", ")}. Connect again to add the rest.`
                           : parts.map((part) => part.title).join(", ")}
                     </span>
                   </span>
-                  {asking === one.id ? (
+                  {asking?.id === one.id ? (
                     <form
                       className="flex flex-1 gap-2"
                       onSubmit={(event) => {
                         event.preventDefault();
-                        void save(one.id);
+                        void save(asking);
                       }}
                     >
                       <Input
@@ -111,11 +107,11 @@ export function Connections({
                         className="flex-1"
                         aria-label="Your key"
                         placeholder="Your key"
-                        value={key}
-                        onChange={(event) => setKey(event.target.value)}
+                        value={asking.key}
+                        onChange={(event) => setAsking({ id: one.id, key: event.target.value })}
                       />
                       <Button type="submit">Save</Button>
-                      <Button type="button" variant="ghost" onClick={() => askFor()}>
+                      <Button type="button" variant="ghost" onClick={() => setAsking(undefined)}>
                         Cancel
                       </Button>
                     </form>
@@ -123,15 +119,15 @@ export function Connections({
                     <span className="text-muted-foreground text-xs">Ready to use</span>
                   ) : (
                     <>
-                      {ready.length > 0 ? (
+                      {connected ? (
                         <Button
                           size="sm"
                           variant="ghost"
                           onClick={() =>
-                            void api(
-                              `connectors/${parts.find((part) => part.ready)!.id}/key`,
-                              "DELETE",
-                            ).then(reload, failed)
+                            void api(`connectors/${connected.id}/key`, "DELETE").then(
+                              reload,
+                              failed,
+                            )
                           }
                         >
                           Disconnect
@@ -141,7 +137,11 @@ export function Connections({
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => (one.access === "key" ? askFor(one.id) : signIn(one.id))}
+                          onClick={() =>
+                            one.access === "key"
+                              ? setAsking({ id: one.id, key: "" })
+                              : signIn(one.id)
+                          }
                         >
                           Connect
                         </Button>

@@ -1,25 +1,23 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
 import { type Audience, api, type Program } from "../shared/api";
 import { when } from "../shared/format";
 import { me } from "../shared/me";
-import { done, failed, useApi } from "../shared/parts";
+import { done, failed, useAction, useApi } from "../shared/parts";
 
 /** What an app may use, and its way back to an earlier version or earlier data. */
 export function AppSettings({ id, access }: { id: string; access: Audience }) {
   const [app, reload] = useApi<Program>(`programs/${id}`);
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   if (!app) return null;
   // One change at a time: each one sends all that is allowed, as it was when the page last asked.
-  const change = (body: object, said = "Saved") => {
-    setBusy(true);
-    void api(`programs/${id}`, "PATCH", body)
-      .then(() => done(said), failed)
-      .then(reload)
-      .then(() => setBusy(false));
-  };
+  const change = (body: object, said = "Saved") =>
+    void run(async () => {
+      await api(`programs/${id}`, "PATCH", body).then(() => done(said), failed);
+      await reload();
+    });
   const now = {
     hosts: app.hosts.filter((one) => one.allowed).map((one) => one.name),
     integrations: app.integrations.filter((one) => one.allowed).map((one) => one.name),
@@ -49,10 +47,10 @@ export function AppSettings({ id, access }: { id: string; access: Audience }) {
               key={one.name}
               label={one.title}
               detail={
-                one.private && access !== "private"
-                  ? "Only works while nobody else can open the app"
-                  : access === "private"
-                    ? "Connection"
+                access === "private"
+                  ? "Connection"
+                  : one.private
+                    ? "Only works while nobody else can open the app"
                     : "Everyone who opens the app uses it"
               }
               disabled={busy}

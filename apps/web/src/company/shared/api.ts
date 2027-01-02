@@ -123,8 +123,15 @@ export type Shares = {
   needs: Record<string, "allow" | "off">;
 };
 /** Who made something: a person, or a chat and the bot it is with, if any. */
-export type Maker = { person?: string; chat?: string; bot?: string };
-export type WorkFile = { path: string; size: number; modified: string; by: Maker | null };
+export type Maker = { person: string } | { chat: string; bot?: string };
+export type WorkFile = {
+  path: string;
+  size: number;
+  modified: string;
+  by: Maker | null;
+  /** The version before this one, or 0. Only of a team's file. */
+  before?: number;
+};
 export type Library = {
   files: WorkFile[];
   /** Who made each page and app. */

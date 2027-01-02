@@ -18,7 +18,7 @@ import { useStartOn } from "../chat/devices";
 import { api } from "../shared/api";
 import { offlineSince, when } from "../shared/format";
 import { me } from "../shared/me";
-import { Dot, failed, List, Row, Section, useApi } from "../shared/parts";
+import { Dot, failed, List, Row, Section, useAction, useApi } from "../shared/parts";
 
 const lastUse = ({ usedAt, createdAt }: Computer) =>
   usedAt ? `Last used: ${when(usedAt)}` : `Signed in: ${when(createdAt)}`;
@@ -60,18 +60,12 @@ export function Computers() {
 function Mine({ computer, offered }: { computer: Computer; offered: boolean }) {
   const { id, name, remote, ready } = computer;
   const [renaming, setRenaming] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   const patch = (what: Partial<Computer>) =>
     api(`computers/${id}`, "PATCH", what).then(lookForComputers, failed);
   const rename = (next: string) => {
     setRenaming(false);
     if (next !== "" && next !== name) void patch({ name: next });
-  };
-  const allow = (on: boolean) => {
-    setBusy(true);
-    void allowHere(computer, on)
-      .catch(failed)
-      .finally(() => setBusy(false));
   };
   const used = offered && remote && !computer.this;
   return (
@@ -110,7 +104,11 @@ function Mine({ computer, offered }: { computer: Computer; offered: boolean }) {
       {computer.this && offered && ready && canServeOthers ? (
         <label className="flex cursor-pointer items-center gap-3 text-muted-foreground text-xs">
           Use from other devices
-          <Switch checked={remote} disabled={busy} onCheckedChange={allow} />
+          <Switch
+            checked={remote}
+            disabled={busy}
+            onCheckedChange={(on) => void run(() => allowHere(computer, on))}
+          />
         </label>
       ) : null}
       {used ? <Dot on={computer.online} /> : null}

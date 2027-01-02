@@ -5,25 +5,17 @@ import { useState } from "react";
 import { APP_VERSION } from "../../branding";
 import { Button } from "../../components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../components/ui/collapsible";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
 import { Textarea } from "../../components/ui/textarea";
 import { clientPresentationMetadata } from "../../connection/clientMetadata";
 import { useThreadShell } from "../../state/entities";
 import { resolveThreadRouteRef } from "../../threadRoutes";
 import { isInProgram } from "../chat/computer";
 import { api, type FeedbackContext, type Me } from "../shared/api";
-import { opened } from "../shared/avatar";
+import { opened, scaled } from "../shared/avatar";
 import { shortModel } from "../shared/format";
 import { me } from "../shared/me";
 import { PAGES } from "../shared/pages";
-import { done, failed, PickFiles, useApi } from "../shared/parts";
+import { done, failed, FormDialog, PickFiles, useApi } from "../shared/parts";
 
 const MOST = 4;
 
@@ -35,107 +27,94 @@ export function SendFeedback({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<string[]>([]);
   // How much is still going on: pictures can be added while others are made small.
-  const [busy, setBusy] = useState(0);
+  const [adding, setAdding] = useState(0);
   const add = (files: Iterable<File>) => {
     const pictures = [...files].filter((file) => file.type.startsWith("image/"));
     if (pictures.length === 0) return false;
-    setBusy((n) => n + 1);
+    setAdding((n) => n + 1);
     void Promise.all(pictures.slice(0, MOST - images.length).map(smallScreenshot))
       .then(
         (more) => setImages((before) => [...new Set([...before, ...more])].slice(0, MOST)),
         failed,
       )
-      .finally(() => setBusy((n) => n - 1));
+      .finally(() => setAdding((n) => n - 1));
     return true;
   };
   return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogPopup>
-        <form
-          className="contents"
-          onPaste={(event) => add(event.clipboardData.files) && event.preventDefault()}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault();
-            add(event.dataTransfer.files);
-          }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (busy) return;
-            setBusy(1);
-            void api("feedback", "POST", {
-              text,
-              context,
-              images: images.map((image) => image.slice(image.indexOf(",") + 1)),
-            })
-              .then(() => {
-                onClose();
-                done("Sent. Thank you!");
-              }, failed)
-              .finally(() => setBusy((n) => n - 1));
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Send feedback</DialogTitle>
-          </DialogHeader>
-          <DialogPanel className="flex flex-col gap-3">
-            <Textarea
-              autoFocus
-              required
-              rows={5}
-              maxLength={5000}
-              aria-label="Feedback"
-              placeholder="What works well, or what doesn't?"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-            />
-            <div className="flex flex-wrap items-center gap-3">
-              {images.map((image, n) => (
-                <span key={image} className="relative">
-                  <img
-                    src={image}
-                    alt={`Screenshot ${n + 1}`}
-                    className="h-16 w-24 rounded-lg border object-cover object-top"
-                  />
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="secondary"
-                    aria-label={`Remove screenshot ${n + 1}`}
-                    className="-top-2 -right-2 absolute rounded-full"
-                    onClick={() => setImages(images.filter((other) => other !== image))}
-                  >
-                    <XIcon />
-                  </Button>
-                </span>
-              ))}
-              {images.length < MOST ? (
-                <PickFiles
-                  accept="image/*"
-                  multiple
-                  disabled={busy > 0}
-                  label={
-                    <>
-                      <ImagePlusIcon /> Screenshot
-                    </>
-                  }
-                  onPick={add}
+    // What is dropped or pasted anywhere in the window gets here.
+    <div
+      className="contents"
+      onPaste={(event) => add(event.clipboardData.files) && event.preventDefault()}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault();
+        add(event.dataTransfer.files);
+      }}
+    >
+      <FormDialog
+        title="Send feedback"
+        submit="Send"
+        disabled={adding > 0}
+        onClose={onClose}
+        onSubmit={async () => {
+          await api("feedback", "POST", {
+            text,
+            context,
+            images: images.map((image) => image.slice(image.indexOf(",") + 1)),
+          });
+          onClose();
+          done("Sent. Thank you!");
+        }}
+      >
+        <div className="flex flex-col gap-3">
+          <Textarea
+            autoFocus
+            required
+            rows={5}
+            maxLength={5000}
+            aria-label="Feedback"
+            placeholder="What works well, or what doesn't?"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <div className="flex flex-wrap items-center gap-3">
+            {images.map((image, n) => (
+              <span key={image} className="relative">
+                <img
+                  src={image}
+                  alt={`Screenshot ${n + 1}`}
+                  className="h-16 w-24 rounded-lg border object-cover object-top"
                 />
-              ) : null}
-            </div>
-            <Details context={context} />
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy > 0}>
-              Send
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="secondary"
+                  aria-label={`Remove screenshot ${n + 1}`}
+                  className="-top-2 -right-2 absolute rounded-full"
+                  onClick={() => setImages(images.filter((other) => other !== image))}
+                >
+                  <XIcon />
+                </Button>
+              </span>
+            ))}
+            {images.length < MOST ? (
+              <PickFiles
+                accept="image/*"
+                multiple
+                disabled={adding > 0}
+                label={
+                  <>
+                    <ImagePlusIcon /> Screenshot
+                  </>
+                }
+                onPick={add}
+              />
+            ) : null}
+          </div>
+          <Details context={context} />
+        </div>
+      </FormDialog>
+    </div>
   );
 }
 
@@ -202,25 +181,21 @@ const majorVersion = () =>
 
 const LARGEST = 190_000; // some issue trackers take no more than 200 KB
 
+// Large and rough is easier to read than small and fine. Safari cannot write WebP, and writes a PNG instead.
+const WAYS = ["image/webp", "image/jpeg"].flatMap((type) =>
+  [0.85, 0.5, 0.25].map((quality) => [type, quality] as const),
+);
+
 /** A picture made small with its text still readable, as an address. Drawn again, it loses where and when it was taken. */
 async function smallScreenshot(file: File): Promise<string> {
   const picture = await opened(file);
   for (const edge of [2000, 1600, 1200, 800]) {
     const scale = Math.min(1, edge / Math.max(picture.width, picture.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(picture.width * scale));
-    canvas.height = Math.max(1, Math.round(picture.height * scale));
-    const context = canvas.getContext("2d")!;
-    context.fillStyle = "white"; // what is transparent would be black in a JPEG
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(picture, 0, 0, canvas.width, canvas.height);
-    // Safari cannot write WebP, and writes a PNG instead.
-    for (const type of ["image/webp", "image/jpeg"])
-      // Large and rough is easier to read than small and fine.
-      for (const quality of [0.85, 0.5, 0.25]) {
-        const data = canvas.toDataURL(type, quality);
-        if (data.startsWith(`data:${type}`) && data.length * 0.75 <= LARGEST) return data;
-      }
+    const canvas = scaled(picture, scale, "white"); // what is transparent would be black in a JPEG
+    for (const [type, quality] of WAYS) {
+      const data = canvas.toDataURL(type, quality);
+      if (data.startsWith(`data:${type}`) && data.length * 0.75 <= LARGEST) return data;
+    }
   }
   throw new Error("That image does not get small enough. Try another.");
 }
