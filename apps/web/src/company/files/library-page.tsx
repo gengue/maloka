@@ -14,8 +14,8 @@ import { useMyProjects } from "../chat/my-projects";
 import { api, type Library, type Shared, type Shares, type Team } from "../shared/api";
 import { address } from "../shared/format";
 import { me, WORK_FOLDER } from "../shared/me";
-import { done, failed, Page, PickFiles, Tabs, useAction, useApi, useEvery } from "../shared/parts";
-import { Browser } from "./browser";
+import { done, failed, PickFiles, Tabs, useAction, useApi, useEvery } from "../shared/parts";
+import { Browser, Frame } from "./browser";
 import {
   alsoThere,
   type Entry,
@@ -73,14 +73,6 @@ export function LibraryPage() {
   const add = mayChange ? (
     <PickFiles label={busy ? "Uploading…" : "Upload"} onPick={(picked) => void upload(picked)} />
   ) : null;
-  if (part === "Shared") {
-    return (
-      <Page title="Library" actions={add}>
-        <div className="flex flex-wrap items-center gap-3">{parts}</div>
-        <SharedList />
-      </Page>
-    );
-  }
   const groups = part === "Files" ? me.groups : [];
   const team = groups.find(({ id }) => String(id) === number);
   const whose =
@@ -118,10 +110,9 @@ export function LibraryPage() {
     },
   };
   const cards = part === "Apps" || part === "Pages";
-  const [title, children] = NOTHING[part];
   return (
     <>
-      <Browser
+      <Frame
         tabs={tabs}
         actions={
           <>
@@ -139,15 +130,31 @@ export function LibraryPage() {
           </>
         }
         folder={folder}
-        onFolder={(next) => go("files", next)}
         search={search}
-        onSearch={setSearch}
-        listed={listedIn(part, folder, search.trim().toLowerCase(), shares, library, inside.seen)}
-        cards={cards}
-        waiting={shares === undefined || (!cards && library === undefined)}
-        nothing={{ icon: ShapesIcon, title, children, actions: cards ? null : add }}
-        acts={acts}
-      />
+        onSearch={part === "Shared" ? undefined : setSearch}
+      >
+        {part === "Shared" ? (
+          <SharedList />
+        ) : (
+          <Browser
+            folder={folder}
+            onFolder={(next) => go("files", next)}
+            search={search}
+            listed={listedIn(
+              part,
+              folder,
+              search.trim().toLowerCase(),
+              shares,
+              library,
+              inside.seen,
+            )}
+            cards={cards}
+            waiting={shares === undefined || (!cards && library === undefined)}
+            nothing={{ icon: ShapesIcon, ...NOTHING[part], actions: cards ? null : add }}
+            acts={acts}
+          />
+        )}
+      </Frame>
       {changing ? (
         <ChangeShare
           shared={changing}
@@ -163,11 +170,17 @@ export function LibraryPage() {
 
 type Listed = Exclude<Part, "Shared">;
 
-const NOTHING: Record<Listed, [title: string, text: string]> = {
-  All: ["Nothing here yet", "What you add and what the assistant makes appears here."],
-  Apps: ["No apps yet", "Ask for one when people have to enter or change something."],
-  Pages: ["No pages yet", "Ask for a report or a dashboard as a page."],
-  Files: ["No files yet", "The assistant can read what you add."],
+const NOTHING: Record<Listed, { title: string; children: string }> = {
+  All: {
+    title: "Nothing here yet",
+    children: "What you add and what the assistant makes appears here.",
+  },
+  Apps: {
+    title: "No apps yet",
+    children: "Ask for one when people have to enter or change something.",
+  },
+  Pages: { title: "No pages yet", children: "Ask for a report or a dashboard as a page." },
+  Files: { title: "No files yet", children: "The assistant can read what you add." },
 };
 
 /** What a part shows, or what was asked for in it. */

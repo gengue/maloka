@@ -11,14 +11,43 @@ import { FilePreview } from "./file-preview";
 /** The choices at the top: which part, and below it whose files. */
 export type Tabs = { parts: ReactNode; whose: ReactNode };
 
-/** What a library has: of one's own account or of a team. */
-export function Browser({
+/** The page around what a library has. The tabs stay the same ones from part to part, or the keyboard would lose its place. */
+export const Frame = ({
   tabs,
   actions,
   folder,
-  onFolder,
   search,
   onSearch,
+  children,
+}: {
+  tabs: Tabs;
+  actions: ReactNode;
+  /** The one that is open. Empty: none. */
+  folder: string;
+  search: string;
+  /** Without it, there is nothing to search. */
+  onSearch?: ((search: string) => void) | undefined;
+  children: ReactNode;
+}) => (
+  <Page title={folder && !search.trim() ? nameIn(folder) : "Library"} actions={actions}>
+    <div className="flex flex-wrap items-center gap-3">
+      {tabs.parts}
+      {onSearch ? (
+        <div className="flex min-w-48 flex-1">
+          <Search label="Search" value={search} onChange={onSearch} />
+        </div>
+      ) : null}
+    </div>
+    {tabs.whose}
+    {children}
+  </Page>
+);
+
+/** What a library has: of one's own account or of a team. */
+export function Browser({
+  folder,
+  onFolder,
+  search,
   listed,
   first = [],
   cards = false,
@@ -26,13 +55,9 @@ export function Browser({
   nothing,
   acts,
 }: {
-  tabs: Tabs;
-  actions: ReactNode;
-  /** The one that is open. Empty: none. */
   folder: string;
   onFolder: (folder: string) => void;
   search: string;
-  onSearch: (search: string) => void;
   listed: Entry[];
   /** Rows above them. */
   first?: ReactNode[];
@@ -53,14 +78,7 @@ export function Browser({
   };
   const One = cards ? EntryCard : EntryRow;
   return (
-    <Page title={folder && !asked ? nameIn(folder) : "Library"} actions={actions}>
-      <div className="flex flex-wrap items-center gap-3">
-        {tabs.parts}
-        <div className="flex min-w-48 flex-1">
-          <Search label="Search" value={search} onChange={onSearch} />
-        </div>
-      </div>
-      {tabs.whose}
+    <>
       {folder && !asked ? (
         <Button
           size="sm"
@@ -95,6 +113,6 @@ export function Browser({
       {more}
       {waiting ? <Spinner className="mx-auto my-4 size-5" /> : null}
       {shown ? <FilePreview {...shown} onClose={() => setShown(undefined)} /> : null}
-    </Page>
+    </>
   );
 }

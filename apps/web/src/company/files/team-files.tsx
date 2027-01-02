@@ -8,7 +8,7 @@ import { api, type Group, type Repo, type TeamFile } from "../shared/api";
 import { address } from "../shared/format";
 import { me } from "../shared/me";
 import { done, failed, pickFiles, useAction, useApi, useEvery } from "../shared/parts";
-import { Browser, type Tabs } from "./browser";
+import { Browser, Frame, type Tabs } from "./browser";
 import { type Entry, filesIn, nameIn } from "./entries";
 import type { Acts } from "./entry-parts";
 import { contentOf } from "./files";
@@ -115,26 +115,25 @@ export function TeamFiles({ team, tabs }: { team: Group; tabs: Tabs }) {
 
   return (
     <>
-      <Browser
-        tabs={tabs}
-        actions={add}
-        folder={folder}
-        onFolder={setFolder}
-        search={search}
-        onSearch={setSearch}
-        listed={waiting ? [] : entriesOf(files, folder, asked)}
-        first={kept.map((repo) => (
-          <RepoRow key={repo.id} repo={repo} team={team.id} runs={runs} reload={reloadRepos} />
-        ))}
-        waiting={waiting}
-        nothing={{
-          icon: FolderIcon,
-          title: "Nothing here yet",
-          children: `Everyone in ${team.name} and their assistants can use what you add.`,
-          actions: add,
-        }}
-        acts={acts}
-      />
+      <Frame tabs={tabs} actions={add} folder={folder} search={search} onSearch={setSearch}>
+        <Browser
+          folder={folder}
+          onFolder={setFolder}
+          search={search}
+          listed={waiting ? [] : entriesOf(files, folder, asked)}
+          first={kept.map((repo) => (
+            <RepoRow key={repo.id} repo={repo} team={team.id} runs={runs} reload={reloadRepos} />
+          ))}
+          waiting={waiting}
+          nothing={{
+            icon: FolderIcon,
+            title: "Nothing here yet",
+            children: `Everyone in ${team.name} and their assistants can use what you add.`,
+            actions: add,
+          }}
+          acts={acts}
+        />
+      </Frame>
       {adding ? (
         <AddRepos
           from="repos"
