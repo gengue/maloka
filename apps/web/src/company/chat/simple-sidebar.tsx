@@ -52,7 +52,7 @@ import { threadEnvironment } from "../../state/threads";
 import { api } from "../shared/api";
 import { myAdmin } from "../admin/admin";
 import { editBot } from "../catalog/make-skill";
-import { ASSISTANT, Avatar } from "../shared/avatar";
+import { ASSISTANT, Avatar, faceOf } from "../shared/avatar";
 import { botsInUse } from "./bots-in-use";
 import { SUBTHREAD, useBotOf, useFace, useLearnBots } from "./chat-face";
 import { BotCard, ChatCard, Hover } from "./hover-card";
@@ -663,10 +663,11 @@ function Bot({
           onClick={open}
         >
           <Avatar
-            icon={bot.settings.icon}
+            icon={faceOf(bot)}
             name={bot.slug}
             className="size-6"
             busy={helps || (status?.pulse ?? false)}
+            waits={thread !== undefined && asksFor(thread) !== undefined}
           />
           <span
             className={`min-w-0 flex-1 truncate text-left text-sidebar-foreground ${status ? "font-semibold" : "font-medium"}`}
@@ -869,6 +870,7 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
               name={face.name}
               className="size-6"
               busy={status?.pulse ?? false}
+              waits={asksFor(thread) !== undefined}
             />
           ) : null}
           <span

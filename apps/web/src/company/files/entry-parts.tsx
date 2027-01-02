@@ -202,7 +202,12 @@ function ByChat({ chat, bot }: Extract<Maker, { chat: string }>) {
   const face = useFace(chat, bot ? `$bot-${bot}` : (thread?.title ?? ""));
   return (
     <>
-      <Avatar icon={face.title ? face.icon : ASSISTANT} name={face.name} className="size-4.5" />
+      <Avatar
+        icon={face.title ? face.icon : ASSISTANT}
+        name={face.name}
+        className="size-4.5"
+        bare
+      />
       <span className="truncate">
         {face.title ?? (thread ? chatTitle(thread.title) : "Assistant")}
       </span>

@@ -39,9 +39,9 @@ import {
 } from "../../components/ui/menu";
 import { cn } from "../../lib/utils";
 import { Connections } from "../account/connections";
-import { api, isUnverified, type Catalog, type Found, type Item } from "../shared/api";
+import { api, isUnverified, type Catalog, type Found, type Item, type Whole } from "../shared/api";
 import { me } from "../shared/me";
-import { Avatar, colorOf } from "../shared/avatar";
+import { Avatar, colorOf, faceOf, unusedFace } from "../shared/avatar";
 import { describe } from "../shared/format";
 import { Look } from "../shared/look";
 import { DescribeBot } from "./describe-bot";
@@ -174,11 +174,17 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
     if (behind === undefined) void navigate({ to: "/skills", hash: "", replace: true });
     else history.back();
   };
+  const newBot = (content: Partial<Whole>, starters: string[] = []) => {
+    const icon = unusedFace(catalog.items.filter((item) => item.kind === "bot"));
+    edit({ ...BLANK, ...content, kind: "bot", settings: { icon, starters } });
+  };
   const make = (kind: (typeof KINDS)[number]["kind"]) =>
     kind === "bot" && me.ai
       ? setOpened({ kind: "describe" })
       : kind !== "routine"
-        ? edit({ ...BLANK, kind })
+        ? kind === "bot"
+          ? newBot({})
+          : edit({ ...BLANK, kind })
         : void navigate({ to: "/automations" });
   // One of one's own is made there, where one also says when it runs.
   const copy = (item: Item) => void navigate({ to: "/automations", hash: `add-${item.id}` });
@@ -200,9 +206,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
         return (
           <DescribeBot
             onClose={() => setOpened(undefined)}
-            onDraft={({ starters, ...content }) =>
-              edit({ ...BLANK, kind: "bot", ...content, settings: { starters } })
-            }
+            onDraft={({ starters, ...content }) => newBot(content, starters)}
           />
         );
       case "import":
@@ -447,7 +451,7 @@ function Card({
   const own = bot ? bots.find(({ id }) => id === item.id) : undefined;
   const title = item.title || item.slug;
   const tint: CSSProperties & { "--tint": string } = {
-    "--tint": colorOf(item.settings.icon, item.slug),
+    "--tint": bot ? colorOf(faceOf(item)) : "",
   };
   return (
     <li
@@ -462,7 +466,7 @@ function Card({
           className="company-tint flex h-full w-26 shrink-0 items-center justify-center"
           style={tint}
         >
-          <Avatar icon={item.settings.icon} name={item.slug} className="size-18" />
+          <Avatar icon={faceOf(item)} name={item.slug} className="size-18" />
         </div>
       ) : (
         <Look

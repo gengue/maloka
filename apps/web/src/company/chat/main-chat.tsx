@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { Button } from "../../components/ui/button";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
-import { Avatar } from "../shared/avatar";
+import { Avatar, faceOf } from "../shared/avatar";
 import { api, CHANGED, type Item } from "../shared/api";
 import { me } from "../shared/me";
 import { failed } from "../shared/parts";
@@ -24,11 +24,11 @@ export const isLead = (thread: string) => isMain(thread) || thread.startsWith("p
 /** By the box of a chat that the assistant leads, while it is empty: what one could ask the bots. T3 Code shows in the chat which are working. */
 export function MainChat({ write }: { write: (text: string) => void }) {
   const ideas = useMyBots()
-    .flatMap(({ slug, settings }) =>
-      (settings.starters ?? [])
+    .flatMap((bot) =>
+      (bot.settings.starters ?? [])
         .filter(Boolean)
         .slice(0, 2)
-        .map((text) => ({ slug, icon: settings.icon, text })),
+        .map((text) => ({ slug: bot.slug, icon: faceOf(bot), text })),
     )
     .slice(0, 6);
   return (

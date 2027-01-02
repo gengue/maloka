@@ -139,7 +139,9 @@ function Developers() {
         <Row>
           <div className="flex-1">
             <p>Version</p>
-            <p className="text-muted-foreground text-xs">T3 Code {APP_VERSION}</p>
+            <p className="text-muted-foreground text-xs">
+              T3 Code {APP_VERSION}. Made by a Colombian.
+            </p>
           </div>
           <Button size="sm" variant="ghost" render={<Link to="/settings/open-source-licenses" />}>
             Licenses

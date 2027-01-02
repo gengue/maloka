@@ -17,7 +17,7 @@ import { Spinner } from "../../components/ui/spinner";
 import { Switch } from "../../components/ui/switch";
 import { cn } from "../../lib/utils";
 import { api, isWhole, type Item, type Revision, type Whole } from "../shared/api";
-import { Avatar } from "../shared/avatar";
+import { Avatar, faceOf } from "../shared/avatar";
 import { Look, Verified } from "../shared/look";
 import { me } from "../shared/me";
 import { AttachedFiles } from "./attached-files";
@@ -218,7 +218,7 @@ export function ItemView({
 const Heading = ({ item }: { item: Item }) => (
   <div className="flex gap-4">
     {item.kind === "bot" ? (
-      <Avatar icon={item.settings.icon} name={item.slug} className="size-14" />
+      <Avatar icon={faceOf(item)} name={item.slug} className="size-14" />
     ) : (
       <Look icon={item.icon} name={item.slug} className="size-14" />
     )}

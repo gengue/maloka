@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { api } from "../shared/api";
-import { ASSISTANT, Avatar } from "../shared/avatar";
+import { ASSISTANT, Avatar, faceOf } from "../shared/avatar";
 import { BotPopover } from "./bot-popover";
 import { type BriefItem, isLead, nameFor, useBots, useMyBots } from "./main-chat";
 import { useProjectOf } from "./my-projects";
@@ -92,7 +92,7 @@ export function useFace(chat: string, title: string) {
   // Chats of bots are called like them.
   const named = chat.startsWith(SUBTHREAD) && bots.find((one) => one.title === title);
   const bot = named || bots.find((one) => one.slug === slug);
-  if (bot) return { icon: bot.settings.icon, name: bot.slug, title: bot.title, bot };
+  if (bot) return { icon: faceOf(bot), name: bot.slug, title: bot.title, bot };
   if (!slug) return { icon: undefined, name: "", title: undefined };
   return { icon: undefined, name: slug, title: nameFor(`bot-${slug}`) };
 }

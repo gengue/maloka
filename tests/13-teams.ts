@@ -65,7 +65,7 @@ check("who changes team loses what the old one had, and signing in changes nothi
 
 // Faces.
 const face = async (icon) => (await make(bruno, "bot", `Face ${Math.random()}`.replace(".", ""), { slug: "face", settings: { icon } })).status;
-check("a face or a small picture", !(await face("face:star:mint:happy")) && !(await face("data:image/webp;base64,UklGRg==")));
+check("a face or a small picture", !(await face("face:tucan:mint:hat")) && !(await face("data:image/webp;base64,UklGRg==")));
 check("nothing else", (await face("https://example.test/a.png")) === 400 && (await face("data:image/svg+xml;base64,PHN2Zz4=")) === 400 && (await face("<img src=x>")) === 400);
 
 sql("delete from catalog_items where private; delete from groups where name in ('Harbor', 'Kitchen', 'Bridge')");

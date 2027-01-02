@@ -2,7 +2,7 @@ import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderSkill } from "@t3tools/contracts/server";
 
 import { isSimple } from "../shared/me";
-import { Avatar } from "../shared/avatar";
+import { Avatar, faceOf } from "../shared/avatar";
 import { isLead, useBots } from "./main-chat";
 
 const ID = "bot:";
@@ -45,7 +45,7 @@ export function botText(id: string, before: string, chat: string | null): string
 
 export function BotOption({ id }: { id: string }) {
   const bot = botWith(id);
-  return bot ? <Avatar icon={bot.settings.icon} name={bot.slug} className="size-5" /> : null;
+  return bot ? <Avatar icon={faceOf(bot)} name="" className="size-5" bare /> : null;
 }
 
 /** What the box to write says while it is empty. */

@@ -4,7 +4,7 @@ import { type ReactElement, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { editBot } from "../catalog/make-skill";
-import { Avatar } from "../shared/avatar";
+import { Avatar, faceOf } from "../shared/avatar";
 import { me } from "../shared/me";
 import { failed, Hint } from "../shared/parts";
 import { type BriefItem, mayEdit, pinBot } from "./main-chat";
@@ -30,7 +30,7 @@ export function BotPopover({ bot, children }: { bot: BriefItem; children: ReactE
       <PopoverPopup align="start" width="md">
         <div className="flex flex-col gap-4">
           <div className="flex items-center gap-3">
-            <Avatar icon={bot.settings.icon} name={bot.slug} className="size-14" />
+            <Avatar icon={faceOf(bot)} name={bot.slug} className="size-14" />
             <p className="min-w-0 flex-1 font-semibold">{bot.title}</p>
           </div>
           {bot.description ? (

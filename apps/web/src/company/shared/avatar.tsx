@@ -1,82 +1,16 @@
-import { PencilIcon, ShuffleIcon, UploadIcon } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { PencilIcon, ShuffleIcon, UploadIcon, WandSparklesIcon } from "lucide-react";
+import { type CSSProperties, type ReactNode, useId, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
-import { failed, PickFiles } from "./parts";
+import { ANIMALS, Character, outfitFor, OUTFITS } from "./characters";
+import { failed, Hint, PickFiles } from "./parts";
 
-const ball = (cx: number, cy: number, r: number) => (
-  <circle key={`${cx} ${cy}`} cx={cx} cy={cy} r={r} />
-);
-const around = (points: number, out: number, into: number) =>
-  Array.from({ length: points * 2 }, (_, n) => {
-    const angle = (n * Math.PI) / points - Math.PI / 2;
-    const far = n % 2 ? into : out;
-    return `${(50 + far * Math.cos(angle)).toFixed(1)},${(52 + far * Math.sin(angle)).toFixed(1)}`;
-  }).join(" ");
-
-type Shape = { body: ReactNode; eyes?: number };
-// Drawn in 100 × 100. A thick line of the same color rounds their corners.
-const PEBBLE: Shape = {
-  body: (
-    <path d="M50 15C74 13 88 30 86 53 84 77 69 87 48 86 26 85 13 71 15 48 17 28 29 17 50 15Z" />
-  ),
-};
-const SHAPES: Record<string, Shape> = {
-  pebble: PEBBLE,
-  star: { body: <polygon points={around(5, 36, 25)} />, eyes: 52 },
-  bloom: {
-    body: (
-      <>
-        {Array.from({ length: 7 }, (_, n) =>
-          ball(50 + 25 * Math.cos(n * 0.8976), 50 + 25 * Math.sin(n * 0.8976), 15),
-        )}
-        {ball(50, 50, 26)}
-      </>
-    ),
-  },
-  cloud: {
-    body: (
-      <>
-        {ball(29, 58, 19)}
-        {ball(50, 42, 24)}
-        {ball(72, 57, 20)}
-        <rect x="24" y="52" width="54" height="26" rx="12" />
-      </>
-    ),
-    eyes: 54,
-  },
-  drop: {
-    body: <path d="M50 13C60 30 80 42 80 62A30 27 0 0 1 20 62C20 42 40 30 50 13Z" />,
-    eyes: 60,
-  },
-  gem: { body: <polygon points="50,20 80,50 50,80 20,50" /> },
-  block: { body: <rect x="20" y="20" width="60" height="60" rx="6" /> },
-  ghost: { body: <path d="M22 80V46A28 29 0 0 1 78 46V80L64 72 50 80 36 72Z" />, eyes: 46 },
-  hat: {
-    body: <path d="M50 20C60 32 66 48 70 64L82 72C62 82 38 82 18 72L30 64C34 48 40 32 50 20Z" />,
-    eyes: 60,
-  },
-  cat: {
-    body: <path d="M20 22L38 30Q50 26 62 30L80 22 82 54C82 74 68 84 50 84 32 84 18 74 18 54Z" />,
-    eyes: 54,
-  },
-  sun: { body: <polygon points={around(10, 39, 31)} /> },
-  house: {
-    body: (
-      <path d="M50 22C56 22 60 26 63.5 32.5 68 42 74 50 81 59 88 68 85 80 75 80H68V79A18 16 0 0 0 32 79V80H25C15 80 12 68 19 59 26 50 32 42 36.5 32.5 40 26 44 22 50 22Z" />
-    ),
-    eyes: 53,
-  },
-  bean: {
-    body: (
-      <path d="M36 18C56 14 62 30 60 40 76 38 88 50 84 66 78 86 50 88 32 74 14 60 14 24 36 18Z" />
-    ),
-    eyes: 50,
-  },
-};
 /** The assistant's own face, a round house. Its color is that of the theme. */
-export const ASSISTANT = "face:house:theme:happy";
+export const ASSISTANT = "assistant";
+const LIGHT = "color-mix(in oklab, var(--primary) 78%, white)";
+const HOUSE =
+  "M50 22C56 22 60 26 63.5 32.5 68 42 74 50 81 59 88 68 85 80 75 80H68V79A18 16 0 0 0 32 79V80H25C15 80 12 68 19 59 26 50 32 42 36.5 32.5 40 26 44 22 50 22Z";
 
 const COLORS: Record<string, number | null> = {
   coral: 30,
@@ -88,45 +22,47 @@ const COLORS: Record<string, number | null> = {
   rose: 352,
   slate: null,
 };
-const calm = (y: number): ReactNode =>
-  [40, 60].map((x) => <ellipse key={x} cx={x} cy={y} rx="3.6" ry="6" />);
-const EYES: Record<string, (y: number) => ReactNode> = {
-  calm,
-  happy: (y) => (
-    <g className="line">
-      {[40, 60].map((x) => (
-        <path key={x} d={`M${x - 6} ${y + 3}Q${x} ${y - 7} ${x + 6} ${y + 3}`} />
-      ))}
-    </g>
-  ),
-  sleepy: (y) => (
-    <g className="line">
-      {[40, 60].map((x) => (
-        <path key={x} d={`M${x - 6} ${y - 1}Q${x} ${y + 6} ${x + 6} ${y - 1}`} />
-      ))}
-    </g>
-  ),
-  curious: (y) => (
-    <>
-      {[40, 60].map((x) => (
-        <g key={x}>
-          <circle cx={x} cy={y} r="6.5" />
-          <circle cx={x + 2} cy={y - 2.5} r="2" className="white" />
-        </g>
-      ))}
-    </>
-  ),
-};
-const names = (of: object) => Object.keys(of).filter((name) => name !== "house");
 
-/** Everyone sees the same face for a bot nobody chose one for. */
-function faceOf(name: string): string {
-  const sum = numberOf(name);
-  const pick = (of: object, from: number) => {
-    const all = names(of);
-    return all[from % all.length];
-  };
-  return `face:${pick(SHAPES, sum)}:${pick(COLORS, sum >>> 5)}:${pick(EYES, sum >>> 9)}`;
+/** A bot's character, as its settings keep it: face:tucan:natural:hat. */
+type Face = { animal: string; color: string; outfit: string };
+const AUTO = "auto";
+const FIRST = "tucan";
+const written = ({ animal, color, outfit }: Face) => `face:${animal}:${color}:${outfit}`;
+
+/** What a bot has. Without one that exists, everyone sees the same for its name. */
+function faceIn(icon: string | undefined, name: string): Face {
+  const [, animal = "", color = "", outfit = ""] = (icon ?? "").split(":");
+  if (Object.hasOwn(ANIMALS, animal)) return { animal, color, outfit };
+  const all = Object.keys(ANIMALS);
+  return { animal: all[numberOf(name) % all.length] ?? FIRST, color: "natural", outfit: AUTO };
+}
+
+type Described = {
+  slug: string;
+  title: string;
+  description: string;
+  settings: { icon?: string };
+};
+
+/** How a bot looks: what it wears goes with what it does, unless someone chose it. */
+export function faceOf({ slug, title, description, settings: { icon } }: Described): string {
+  if (icon?.startsWith("data:")) return icon;
+  const face = faceIn(icon, slug);
+  return written(
+    face.outfit === AUTO ? { ...face, outfit: outfitFor(title || slug, description) } : face,
+  );
+}
+
+const anyOf = (animals: string[]) => animals[Math.floor(Math.random() * animals.length)] ?? FIRST;
+
+/** For a new bot: a character that none of these has, or that the fewest have. */
+export function unusedFace(bots: readonly Described[]): string {
+  const used = bots.map((bot) => faceOf(bot).split(":")[1]);
+  const all = Object.keys(ANIMALS);
+  const count = (animal: string) => used.filter((one) => one === animal).length;
+  const least = Math.min(...all.map(count));
+  const free = all.filter((animal) => count(animal) === least);
+  return written({ animal: anyOf(free), color: "natural", outfit: AUTO });
 }
 
 function numberOf(name: string): number {
@@ -139,19 +75,19 @@ function numberOf(name: string): number {
 export const hueOf = (name: string) => numberOf(name) % 360;
 
 const paint = (color: string, light: number, strength: number) =>
-  color === "theme"
-    ? light > 0.7
-      ? "color-mix(in oklab, var(--primary) 78%, white)"
-      : "var(--primary)"
-    : COLORS[color] == null
-      ? `oklch(${light - 0.09} 0.02 260)`
-      : `oklch(${light} ${strength} ${COLORS[color]})`;
+  COLORS[color] == null
+    ? `oklch(${light - 0.09} 0.02 260)`
+    : `oklch(${light} ${strength} ${COLORS[color]})`;
+
+/** Its color and the shade of it. Each animal has its own, until someone chooses another. */
+const colorsOf = ({ animal, color }: Face): [body: string, deep: string] =>
+  Object.hasOwn(COLORS, color)
+    ? [paint(color, 0.74, 0.14), paint(color, 0.6, 0.15)]
+    : [ANIMALS[animal]?.color ?? "", ANIMALS[animal]?.deep ?? ""];
 
 /** The color that goes with a face, for what is around it. */
-export function colorOf(icon: string | undefined, name: string): string {
-  if (icon && !icon.startsWith("face:")) return "var(--primary)";
-  return paint((icon ?? faceOf(name)).split(":")[2] ?? "", 0.77, 0.14);
-}
+export const colorOf = (icon: string) =>
+  icon.startsWith("data:") ? "var(--primary)" : colorsOf(faceIn(icon, ""))[0];
 
 /** Someone's initial on a color of their own. */
 export const Initial = ({ name, className }: { name: string; className?: string }) => (
@@ -173,87 +109,128 @@ export function Avatar({
   name,
   className,
   busy = false,
+  waits = false,
+  bare = false,
 }: {
   icon?: string | undefined;
-  /** Decides the face if none was chosen. */
+  /** Decides the face if there is none. */
   name: string;
   className?: string;
+  /** It works. */
   busy?: boolean;
+  /** It needs an answer. */
+  waits?: boolean;
+  /** Without what it wears, where that is too small to see. */
+  bare?: boolean;
 }) {
-  const id = useId();
   const box = cn("size-8 shrink-0", className);
   if (icon?.startsWith("data:")) {
     return <img src={icon} alt="" className={cn(box, "rounded-[28%] object-cover")} />;
   }
-  const [, shape = "", color = "", eyes = ""] = (icon ?? faceOf(name)).split(":");
-  const { body, eyes: height = 50 } = SHAPES[shape] ?? PEBBLE;
-  const fill = paint(color, 0.77, 0.14);
-  const deep = paint(color, 0.66, 0.17);
+  if (icon === ASSISTANT) return <House className={cn(box, busy && "busy")} />;
+  const face = faceIn(icon, name);
+  const animal = ANIMALS[face.animal];
+  const [body, deep] = colorsOf(face);
+  const outfit = face.outfit === AUTO ? outfitFor(name) : face.outfit;
+  const style: CSSProperties & Record<"--body" | "--deep", string> = {
+    "--body": body,
+    "--deep": deep,
+  };
   return (
     <svg
       aria-hidden
-      viewBox="4 4 92 92"
-      className={cn(box, "company-face", color === "theme" && "theme", busy && "busy")}
+      viewBox="0 0 100 100"
+      data-face={`${face.animal} ${outfit}`}
+      className={cn(box, "company-face", busy && "busy")}
+      style={style}
     >
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="100" gradientUnits="userSpaceOnUse">
-          <stop offset="0.2" stopColor={fill} />
-          <stop offset="1" stopColor={deep} />
-        </linearGradient>
-      </defs>
-      <g fill={`url(#${id})`} stroke={`url(#${id})`} strokeWidth="12" strokeLinejoin="round">
-        {body}
-      </g>
-      <g className="eyes">{(EYES[eyes] ?? calm)(height)}</g>
+      {animal ? <Character animal={animal} outfit={bare ? "none" : outfit} waits={waits} /> : null}
     </svg>
   );
 }
 
-/** Chooses a character, its color and its look, or a picture. */
+function House({ className }: { className: string }) {
+  const id = useId();
+  return (
+    <svg aria-hidden viewBox="4 4 92 92" className={cn("company-face theme", className)}>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="100" gradientUnits="userSpaceOnUse">
+          <stop offset="0.2" stopColor={LIGHT} />
+          <stop offset="1" stopColor="var(--primary)" />
+        </linearGradient>
+      </defs>
+      <path
+        d={HOUSE}
+        fill={`url(#${id})`}
+        stroke={`url(#${id})`}
+        strokeWidth="12"
+        strokeLinejoin="round"
+      />
+      <g className="eyes">
+        {[40, 60].map((x) => (
+          <path key={x} d={`M${x - 6} 56Q${x} 46 ${x + 6} 56`} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+/** Chooses a character, what it wears and its color, or a picture. */
 export function PickAvatar({
   icon,
   name,
+  about,
   onChange,
   children,
 }: {
   icon?: string | undefined;
   name: string;
+  /** What it does, which decides what it wears until someone chooses. */
+  about: string;
   onChange: (icon: string) => void;
   /** What is beside it. */
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const now = icon?.startsWith("face:") ? icon : faceOf(name);
-  const [, shape = "", color = "", eyes = ""] = now.split(":");
-  const option = (value: string, label: string, content: ReactNode, on: boolean) => (
-    <button
-      key={value}
-      type="button"
-      aria-label={label}
-      aria-pressed={on}
-      className="flex cursor-pointer items-center justify-center rounded-lg p-1 hover:bg-accent aria-pressed:bg-accent aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-foreground/30"
-      onClick={() => onChange(value)}
-    >
-      {content}
-    </button>
-  );
-  const chosen = !icon || icon.startsWith("face:");
+  const face = faceIn(icon, name);
+  const fitting = outfitFor(name, about);
+  const worn = (one: Face) => written(one.outfit === AUTO ? { ...one, outfit: fitting } : one);
+  const chosen = !icon?.startsWith("data:");
+  const option = (change: Partial<Face>, label: string, content?: ReactNode) => {
+    const value = { ...face, ...change };
+    return (
+      <Hint key={label} text={label}>
+        <button
+          type="button"
+          aria-label={label}
+          aria-pressed={chosen && written(value) === written(face)}
+          className="flex cursor-pointer items-center justify-center rounded-lg p-1 hover:bg-accent aria-pressed:bg-accent aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-foreground/30"
+          onClick={() => onChange(written(value))}
+        >
+          {content ?? <Avatar icon={worn(value)} name="" className="size-10" />}
+        </button>
+      </Hint>
+    );
+  };
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-end gap-3">
         <ChangeLook label="Change look" open={open} onClick={() => setOpen(!open)}>
-          <Avatar icon={icon} name={name} className="size-14" />
+          <Avatar icon={chosen ? worn(face) : icon} name="" className="size-14" />
         </ChangeLook>
         {children}
       </div>
       {open ? (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-3">
           <div className="flex gap-2">
             <Button
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => onChange(faceOf(String(Math.random())))}
+              onClick={() => {
+                const others = Object.keys(ANIMALS).filter((animal) => animal !== face.animal);
+                onChange(written({ ...face, animal: anyOf(others) }));
+              }}
             >
               <ShuffleIcon /> Surprise me
             </Button>
@@ -267,40 +244,31 @@ export function PickAvatar({
               onPick={([file]) => file && void small(file).then(onChange, failed)}
             />
           </div>
-          <div className="grid grid-cols-6 gap-1">
-            {names(SHAPES).map((one) => {
-              const value = `face:${one}:${color}:${eyes}`;
-              return option(
-                value,
-                one,
-                <Avatar icon={value} name="" className="size-9" />,
-                chosen && one === shape,
-              );
-            })}
+          <div role="group" aria-label="Character" className="grid grid-cols-7 gap-1">
+            {Object.entries(ANIMALS).map(([animal, one]) => option({ animal }, one.name))}
           </div>
-          <div className="flex flex-wrap gap-1">
-            {names(COLORS).map((one) =>
-              option(
-                `face:${shape}:${one}:${eyes}`,
-                one,
-                <span
-                  className="size-5 rounded-full"
-                  style={{ background: paint(one, 0.77, 0.14) }}
-                />,
-                chosen && one === color,
-              ),
+          <div role="group" aria-label="Wears" className="grid grid-cols-7 gap-1 border-t pt-3">
+            {option(
+              { outfit: AUTO },
+              "Automatic, by what it does",
+              <WandSparklesIcon className="size-5 text-muted-foreground" />,
+            )}
+            {option({ outfit: "none" }, "Nothing")}
+            {Object.entries(OUTFITS).map(([outfit, one]) =>
+              option({ outfit }, `${one.name}: ${one.job.toLowerCase()}`),
             )}
           </div>
-          <div className="flex flex-wrap gap-1">
-            {names(EYES).map((one) => {
-              const value = `face:${shape}:${color}:${one}`;
-              return option(
-                value,
-                one,
-                <Avatar icon={value} name="" className="size-6" />,
-                chosen && one === eyes,
-              );
-            })}
+          <div role="group" aria-label="Color" className="flex flex-wrap gap-1 border-t pt-3">
+            {["natural", ...Object.keys(COLORS)].map((color) =>
+              option(
+                { color },
+                color === "natural" ? "Its own color" : color,
+                <span
+                  className="size-5 rounded-full"
+                  style={{ background: colorsOf({ ...face, color })[0] }}
+                />,
+              ),
+            )}
           </div>
         </div>
       ) : null}

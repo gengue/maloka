@@ -195,6 +195,7 @@ function Job({
           name={face.name}
           className="size-6"
           busy={pill?.pulse ?? false}
+          waits={asksFor(job) !== undefined}
         />
         <span className="min-w-0 flex-1 truncate" dir="auto">
           {chatTitle(job.title)}

@@ -9,11 +9,11 @@ const [ana, bruno, carla] = await Promise.all(["ana", "bruno", "carla"].map((nam
 const only = process.argv.slice(2);
 
 const BOTS = [
-  { title: "Travel planner", icon: "face:star:sky:happy", description: "Compares ferries, trains and hotels, and drafts the booking", starters: ["Compare the three ferry offers and recommend one"] },
-  { title: "Welcome host", icon: "face:bloom:iris:calm", description: "Prepares the first week of new colleagues", starters: ["Draft a welcome email for the new colleagues"] },
-  { title: "Number cruncher", icon: "face:pebble:amber:happy", description: "Turns spreadsheets into short reports with charts", starters: ["What changed in last month's sales?"] },
-  { title: "Contract reader", icon: "face:cloud:mint:happy", description: "Finds dates, prices and risks in a contract", starters: ["What can we cancel, and until when?"] },
-  { title: "Translator", icon: "face:pebble:rose:curious", description: "Translates in the words that the company uses", starters: ["Translate this letter into Spanish"] },
+  { title: "Travel planner", icon: "face:tucan:natural:auto", description: "Compares ferries, trains and hotels, and drafts the booking", starters: ["Compare the three ferry offers and recommend one"] },
+  { title: "Welcome host", icon: "face:titi:natural:auto", description: "Prepares the first week of new colleagues", starters: ["Draft a welcome email for the new colleagues"] },
+  { title: "Number cruncher", icon: "face:oso:natural:auto", description: "Turns spreadsheets into short reports with charts", starters: ["What changed in last month's sales?"] },
+  { title: "Contract reader", icon: "face:chiguiro:natural:auto", description: "Finds dates, prices and risks in a contract", starters: ["What can we cancel, and until when?"] },
+  { title: "Translator", icon: "face:guacamaya:natural:auto", description: "Translates in the words that the company uses", starters: ["Translate this letter into Spanish"] },
 ];
 const SKILLS = [
   { title: "House style", everyone: true, description: "Write the way the company writes, in English and Spanish" },

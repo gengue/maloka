@@ -4,7 +4,7 @@ import { type ReactNode, useDeferredValue, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import type { Content } from "./api";
-import { Avatar, ChangeLook, hueOf, small } from "./avatar";
+import { Avatar, ChangeLook, faceOf, hueOf, small } from "./avatar";
 import { GLYPHS } from "./glyphs";
 import { failed, Hint, PickFiles, Search, Tile } from "./parts";
 
@@ -58,10 +58,10 @@ export function Look({
 export const ItemLook = ({
   item,
 }: {
-  item: Pick<Content, "kind" | "slug" | "settings"> & { icon: string };
+  item: Pick<Content, "kind" | "slug" | "title" | "description" | "settings"> & { icon: string };
 }) =>
   item.kind === "bot" ? (
-    <Avatar icon={item.settings.icon} name={item.slug} className="size-9" />
+    <Avatar icon={faceOf(item)} name={item.slug} className="size-9" />
   ) : item.kind === "context" ? null : (
     <Look icon={item.icon} name={item.slug} />
   );

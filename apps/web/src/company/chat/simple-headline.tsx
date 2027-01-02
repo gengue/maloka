@@ -17,7 +17,7 @@ import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import type { DraftId } from "../../composerDraftStore";
-import { ASSISTANT, Avatar } from "../shared/avatar";
+import { ASSISTANT, Avatar, faceOf } from "../shared/avatar";
 import { BotCard, Hover } from "./hover-card";
 import { Inbox } from "./inbox";
 import { useMyBots } from "./main-chat";
@@ -81,7 +81,7 @@ function Crew() {
         className="cursor-pointer rounded-full transition-transform hover:-translate-y-1.5 focus-visible:outline-2 focus-visible:outline-ring"
         onClick={() => void chat(`$bot-${bot.slug} `).catch(failed)}
       >
-        <Avatar icon={bot.settings.icon} name={bot.slug} className="size-11 sm:size-13" />
+        <Avatar icon={faceOf(bot)} name={bot.slug} className="size-11 sm:size-13" />
       </button>
     </Hover>
   );

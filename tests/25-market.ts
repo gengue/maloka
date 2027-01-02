@@ -28,7 +28,7 @@ await add(ana, "skill", "Pull request notes", "Summarize what changed in a GitHu
 await add(ana, "skill", "Holiday policy", "Answer questions about days off and vacation");
 await add(ana, "skill", "Invoice check", "Find mistakes in an invoice before it is paid");
 await add(ana, "skill", "Meeting minutes", "Turn a transcript into minutes with tasks", { body: "Read the whole transcript first.\n\nThen write, in this order:\n1. What was decided, one line each.\n2. The tasks, with who does them and until when.\n3. What is still open.\n\nLeave out small talk. If nobody took a task, say so.\nKeep it under one page.", settings: { icon: "logo:googlemeet" } });
-await add(ana, "bot", "Welcome guide", "Helps new colleagues in their first weeks", { settings: { icon: "face:star:mint:happy" } });
+await add(ana, "bot", "Welcome guide", "Helps new colleagues in their first weeks", { settings: { icon: "face:titi:natural:auto" } });
 const chosen = { github: (await item(ana, "Pull request notes")).icon, words: (await item(ana, "Invoice check")).icon, author: (await item(ana, "Meeting minutes")).icon };
 check("icons without a model, and the author's own", chosen.github === "logo:github" && chosen.words === "glyph:receipt" && chosen.author === "logo:googlemeet", chosen);
 
@@ -73,7 +73,7 @@ await bruno.page.getByRole("button", { name: "Board tidy-up", exact: true }).wai
 const his = await item(ana, "Board tidy-up");
 check("it is published at once, with its icon and not verified", his?.revision > 0 && his.icon === "logo:trello" && !his.verified && !his.everyone, his);
 await add(bruno, "skill", "Travel report", "Write down the costs of a trip", {});
-await add(bruno, "bot", "Lunch planner", "Finds a place for the whole team", { settings: { icon: "face:cloud:coral:calm" } });
+await add(bruno, "bot", "Lunch planner", "Finds a place for the whole team", { settings: { icon: "face:oso:coral:hat" } });
 
 // Now that there are both, the difference shows.
 await bruno.page.reload();

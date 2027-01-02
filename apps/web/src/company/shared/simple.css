@@ -1,22 +1,12 @@
 /* Our own parts, in both views. */
 /* The assistant has the color of the theme, which can be dark. */
-.company-face.theme .eyes .line {
-  stroke: var(--primary-foreground);
-}
 .company-face.theme .eyes {
-  fill: var(--primary-foreground);
-}
-.company-face .eyes .white {
-  fill: #fff;
-}
-.company-face .eyes .line {
   fill: none;
-  stroke: #17181c;
+  stroke: var(--primary-foreground);
   stroke-width: 4.5;
   stroke-linecap: round;
 }
 .company-face .eyes {
-  fill: #17181c;
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -207,6 +197,10 @@ html[data-mode="simple"]
   .company-face.busy .eyes {
     animation: company-blink 4.2s infinite;
   }
+  /* At work, it looks around. */
+  .company-face.busy .pupil {
+    animation: company-look 3.2s ease-in-out infinite;
+  }
   .company-crew > :nth-child(2n) .eyes {
     animation-delay: -1.7s;
   }
@@ -236,6 +230,21 @@ html[data-mode="simple"]
 @keyframes company-bob {
   50% {
     transform: translateY(-6%);
+  }
+}
+@keyframes company-look {
+  0%,
+  20%,
+  100% {
+    transform: none;
+  }
+  35%,
+  60% {
+    transform: translate(2px, -2.5px);
+  }
+  75%,
+  90% {
+    transform: translate(-3.5px, -1px);
   }
 }
 @keyframes company-blink {
