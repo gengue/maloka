@@ -93,25 +93,22 @@ export function ActivityTab() {
   const [area, setArea] = useState("");
   const load = async (before: number) => {
     const ask = new URLSearchParams({ words: text.trim(), before: String(before) });
-    for (const word of AREAS.find(([id]) => id === area)![2]) ask.append("about", word);
+    for (const word of AREAS.find(([id]) => id === area)?.[2] ?? []) ask.append("about", word);
     return api<Entry[]>(`admin/audit?${ask}`);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the company's server for what is searched
   useEffect(() => {
     let old = false;
-    const wait = setTimeout(
-      () =>
-        load(0).then((list) => {
-          if (!old) setFound({ list, more: list.length === PAGE });
-        }, failed),
-      250,
-    );
+    const wait = setTimeout(() => {
+      load(0).then((list) => old || setFound({ list, more: list.length === PAGE }), failed);
+    }, 250);
     return () => {
       old = true;
       clearTimeout(wait);
     };
   }, [load]);
   const list = found?.list;
+  const last = found?.more ? found.list.at(-1) : undefined;
   return (
     <>
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -143,13 +140,13 @@ export function ActivityTab() {
           ))}
         </List>
       ) : null}
-      {found?.more ? (
+      {found && last ? (
         <Button
           className="self-center"
           size="sm"
           variant="outline"
           onClick={() =>
-            void load(found.list.at(-1)!.id).then((next) => {
+            void load(last.id).then((next) => {
               const all = { list: [...found.list, ...next], more: next.length === PAGE };
               // Something else can have been searched meanwhile.
               setFound((now) => (now === found ? all : now));

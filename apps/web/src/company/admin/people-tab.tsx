@@ -28,7 +28,7 @@ import {
   useSome,
 } from "../shared/parts";
 import { OwnComputers } from "./own-computers";
-import { type Act, usePeople } from "./people";
+import { type Act, TeamQuestion, usePeople } from "./people";
 import { PersonServer } from "./person-server";
 import { ScreenSwitch } from "./screen-switch";
 
@@ -54,8 +54,7 @@ const ROLES = {
   admin: ["Admin", "Also looks after people, teams, connections, models and spending."],
   owner: ["Owner", "Also decides who is an admin, and deletes data."],
 } as const;
-type RoleName = keyof typeof ROLES;
-const roleOf = (person: Person) => ROLES[person.role as RoleName];
+const roleOf = (person: Person) => ROLES[person.role];
 const administers = (person: Person) => person.role === "admin" || person.role === "owner";
 /** Admins do not decide about each other. */
 const mayDecide = (person: Person) => me.owner || !administers(person);
@@ -72,7 +71,7 @@ const withoutOwn = (data: People) => {
   return general === null ? "No limit" : `${general} (general)`;
 };
 
-const SHOWS: Record<string, (person: Person, data: People) => boolean> = {
+const SHOWS: Record<(typeof SHOW)[number][0], (person: Person, data: People) => boolean> = {
   "": (person) => !person.disabled,
   admins: (person) => administers(person) && !person.disabled,
   content: (person) => person.role === "content" && !person.disabled,
@@ -89,29 +88,31 @@ const SHOWS: Record<string, (person: Person, data: People) => boolean> = {
 export function PeopleTab() {
   const [data, act, reload] = usePeople();
   const [text, setText] = useState("");
-  const [show, setShow] = useState("");
+  const [show, setShow] = useState<keyof typeof SHOWS>("");
   const [team, setTeam] = useState("");
-  const [sort, setSort] = useState<string>("name");
+  const [sort, setSort] = useState<(typeof SORT)[number][0]>("name");
   const [marked, setMarked] = useState<ReadonlySet<number>>(new Set());
   const [adding, setAdding] = useState(false);
   const words = useDeferredValue(text.trim().toLowerCase());
-  const persons = (data?.people ?? []).filter((one) => !one.space);
-  const found = persons
-    .filter(
-      (one) =>
-        // Someone who lost access is still found by name.
-        ((words !== "" && show === "") || SHOWS[show]!(one, data!)) &&
-        (team === "" ||
-          (team === "0" ? one.groups.length === 0 : one.groups.includes(Number(team)))) &&
-        `${one.name} ${one.email}`.toLowerCase().includes(words),
-    )
-    .sort((a, b) =>
-      sort === "spend"
-        ? b.monthUsd - a.monthUsd
-        : sort === "used"
-          ? Date.parse(b.lastAt) - Date.parse(a.lastAt)
-          : nameOf(a).localeCompare(nameOf(b)),
-    );
+  const found = !data
+    ? []
+    : data.people
+        .filter(
+          (one) =>
+            !one.space &&
+            // Someone who lost access is still found by name.
+            ((words !== "" && show === "") || SHOWS[show](one, data)) &&
+            (team === "" ||
+              (team === "0" ? one.groups.length === 0 : one.groups.includes(Number(team)))) &&
+            `${one.name} ${one.email}`.toLowerCase().includes(words),
+        )
+        .sort((a, b) =>
+          sort === "spend"
+            ? b.monthUsd - a.monthUsd
+            : sort === "used"
+              ? Date.parse(b.lastAt) - Date.parse(a.lastAt)
+              : nameOf(a).localeCompare(nameOf(b)),
+        );
   const [some, more] = useSome(found, `${words} ${show} ${team} ${sort}`);
   if (!data) return null;
   const chosen = found.filter((one) => marked.has(one.id));
@@ -208,7 +209,7 @@ export function PeopleTab() {
           </List>
         </Section>
       ) : null}
-      {me.admin && !words && !show && !team ? <OwnComputers /> : null}
+      {!words && !show && !team ? <OwnComputers /> : null}
       {adding ? <AddPeople data={data} reload={reload} onClose={() => setAdding(false)} /> : null}
     </>
   );
@@ -331,7 +332,7 @@ function AddPeople({
   onClose: () => void;
 }) {
   const [text, setText] = useState("");
-  const [team, setTeam] = useState("");
+  const [groupId, setGroupId] = useState<number | null>(null);
   // Also as mail programs copy them: Ana Example <ana@example.test>
   const emails = [...new Set(text.toLowerCase().match(/[^\s,;<>"']+@[^\s,;<>"']+/g) ?? [])];
   return (
@@ -341,7 +342,7 @@ function AddPeople({
       submit={emails.length > 0 ? `Add ${count(emails.length)}` : "Add"}
       disabled={emails.length === 0}
       onSubmit={() =>
-        api("admin/people", "POST", { emails, groupId: team ? Number(team) : null }).then(() => {
+        api("admin/people", "POST", { emails, groupId }).then(() => {
           done(`${count(emails.length)} added`);
           onClose();
           return reload();
@@ -360,17 +361,13 @@ function AddPeople({
         />
       </Labeled>
       {data.groups.length > 0 ? (
-        <Labeled label="Team">
-          <Choice
-            label="Team"
-            value={team}
-            options={[
-              ["", "None"],
-              ...data.groups.map((group) => [String(group.id), group.name] as const),
-            ]}
-            onChange={setTeam}
-          />
-        </Labeled>
+        <TeamQuestion
+          label="Team"
+          none="None"
+          teams={data.groups}
+          value={groupId}
+          onChange={setGroupId}
+        />
       ) : null}
     </FormDialog>
   );
@@ -469,9 +466,10 @@ function PersonForm({
               <Choice
                 label="Role"
                 value={person.role}
-                options={(Object.keys(ROLES) as RoleName[])
-                  .filter((role) => me.owner || role === "member" || role === "content")
-                  .map((role) => [role, ROLES[role][0]] as const)}
+                options={(me.owner
+                  ? (["member", "content", "admin", "owner"] as const)
+                  : (["member", "content"] as const)
+                ).map((role) => [role, ROLES[role][0]] as const)}
                 onChange={(role) => {
                   // It holds at once, so nobody gets it by a wrong click.
                   const more =
@@ -544,15 +542,19 @@ function PersonForm({
               value={person.image ?? ""}
               options={[
                 ["", "Default"],
-                ...data.images.map((image) => [image, image.split(":").at(-1)!] as const),
+                ...data.images.map((image) => [image, image.replace(/.*:/, "")] as const),
               ]}
               onChange={(image) => change({ image })}
             />
           </div>
         </div>
       ) : null}
-      {data.screens || person.screen ? <ScreenSwitch person={person} act={act} /> : null}
-      {person.space ? null : <ComputersOf person={person.id} />}
+      {person.space ? null : (
+        <>
+          {data.screens || person.screen ? <ScreenSwitch person={person} act={act} /> : null}
+          <ComputersOf person={person.id} />
+        </>
+      )}
       <div className="flex justify-end gap-2">
         {on ? (
           <Button

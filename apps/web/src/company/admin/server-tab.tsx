@@ -1,10 +1,8 @@
-import { useState } from "react";
-
 import { Button } from "../../components/ui/button";
 import { DraftInput } from "../../components/ui/draft-input";
 import { api, type Size } from "../shared/api";
 import { when } from "../shared/format";
-import { Bar, failed, List, Row, Section, useApi, useEvery } from "../shared/parts";
+import { Bar, failed, List, Row, Section, useAction, useApi, useEvery } from "../shared/parts";
 import { usePeople } from "./people";
 import { gb, Servers } from "./servers";
 
@@ -29,7 +27,7 @@ const FIELDS = [
 export function ServerTab() {
   const [data, reload] = useApi<Server>("admin/server");
   const [people] = usePeople();
-  const [saving, setSaving] = useState(false);
+  const [saving, run] = useAction();
   useEvery(data?.backup.working ? 5 : 10, reload);
   if (!data) return null;
   const { memory, disk, running, sizes, full, backup } = data;
@@ -37,10 +35,7 @@ export function ServerTab() {
     const value = Number(text);
     if (value === sizes[kind][field]) return;
     if (!Number.isInteger(value) || value < 1) return failed("Write a whole number, 1 or more.");
-    setSaving(true);
-    void api("admin/sizes", "PUT", { [kind]: { [field]: value } })
-      .then(reload, failed)
-      .finally(() => setSaving(false));
+    void run(() => api("admin/sizes", "PUT", { [kind]: { [field]: value } }).then(reload));
   };
   return (
     <>

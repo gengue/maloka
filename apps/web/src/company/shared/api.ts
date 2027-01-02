@@ -152,7 +152,7 @@ export type RunningApp = {
   owner: string;
   ownerEmail: string;
   gone: boolean;
-  access: Audience;
+  access: Exclude<Audience, "anyone">;
   off: boolean;
   note: string;
   on: boolean;
@@ -284,7 +284,7 @@ export type Person = {
   id: number;
   email: string;
   name: string;
-  role: string;
+  role: "member" | "content" | "admin" | "owner";
   space: boolean;
   disabled: boolean;
   image: string | null;
@@ -363,34 +363,43 @@ export type SignInAt = Partial<
   >
 > & { scopes?: string[] | null };
 export type Hook = { id: number; title: string; usedAt: string };
-export type Connector = {
+type AnyConnector = {
   id: number;
   /** What assistants call it. */
   slug: string;
   groupId: number | null;
   kind: "mcp" | "api" | "cli";
-  /** Added by this person or team space, not by the company. */
-  mine?: boolean;
   title: string;
-  url?: string;
   access: Access;
-  ready: boolean;
-  people: number;
   about: string;
   /** Those with the same one share a sign-in. */
   family: string;
   /** The logo of the service, if there is one. */
   icon: string;
   category?: string;
+};
+/** As the person or the team space that uses it sees it. */
+export type Connector = AnyConnector & {
+  /** Added by this person or team space, not by the company. */
+  mine: boolean;
+  ready: boolean;
   /** Only of a program that an administrator uploaded. */
   command?: string;
-  updatedAt?: string;
-  /** Where its newest version comes from, and why the last look there brought nothing. */
-  source?: string;
-  trouble?: string;
-  /** The program that it is another environment of. */
-  partOf?: number;
 };
+/** As administrators see it: one of the company, with how many people connected. */
+export type CompanyConnector = AnyConnector & { url?: string; people: number } & (
+    | { command?: never }
+    | {
+        /** Only of a program that an administrator uploaded. */
+        command: string;
+        updatedAt: string;
+        /** Where its newest version comes from, and why the last look there brought nothing. */
+        source?: string;
+        trouble?: string;
+        /** The program that it is another environment of. */
+        partOf?: number;
+      }
+  );
 /** What is in the files of a program. */
 export type UploadedProgram = Known & {
   command: string;

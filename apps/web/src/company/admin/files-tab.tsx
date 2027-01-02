@@ -5,7 +5,7 @@ import { Button } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { api, type CompanyFile } from "../shared/api";
 import { address } from "../shared/format";
-import { Empty, failed, Note, pickFiles, Search, useApi } from "../shared/parts";
+import { discards, Empty, Note, pickFiles, Search, useAction, useApi } from "../shared/parts";
 import { CompanyFileView } from "./company-file";
 import { type Branch, treeOf } from "./file-tree";
 
@@ -15,14 +15,14 @@ export function FilesTab() {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState<string>();
   const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   if (!files) return null;
 
   const words = text.trim().toLowerCase();
   const tree = treeOf(files.filter(({ path }) => path.toLowerCase().includes(words)));
 
   const show = (path: string | undefined) => {
-    if (path === shown || (dirty && !confirm("Discard your changes?"))) return;
+    if (path === shown || !discards(dirty)) return;
     setDirty(false);
     setShown(path);
   };
@@ -39,20 +39,16 @@ export function FilesTab() {
       }))
       .filter(({ path }) => !path.split("/").some((part) => part.startsWith(".")));
     const there = new Set(files.map(({ path }) => path));
-    const taken = wanted.filter(({ path }) => there.has(path));
-    const which = taken.length === 1 ? taken[0]!.path : `${taken.length} files`;
-    if (taken.length > 0 && !confirm(`Replace ${which}?`)) return;
-    setBusy(true);
-    try {
+    const [first, ...more] = wanted.filter(({ path }) => there.has(path));
+    const which = more.length > 0 ? `${more.length + 1} files` : first?.path;
+    if (which !== undefined && !confirm(`Replace ${which}?`)) return;
+    await run(async () => {
       for (const [index, { file, path }] of wanted.entries()) {
         // The assistants get them with the last one.
         const more = index < wanted.length - 1 ? "?more" : "";
         await api(`files/${address(path)}${more}`, "PUT", new Blob([file]));
       }
-    } catch (error) {
-      failed(error);
-    }
-    setBusy(false);
+    });
     await reloadFiles();
   };
 

@@ -4,7 +4,6 @@ import type { Act } from "./people";
 
 /** An administrator's switch for someone's screen. */
 export function ScreenSwitch({ person, act }: { person: Person; act: Act }) {
-  if (person.space) return null;
   return (
     <label className="flex cursor-pointer items-center gap-3">
       <Switch

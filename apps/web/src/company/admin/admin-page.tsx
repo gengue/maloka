@@ -30,7 +30,7 @@ const PARTS: Record<string, () => Promise<ComponentType>> = {
   activity: async () => (await import("./activity-tab")).ActivityTab,
 };
 
-const loaded: Record<string, ComponentType> = {};
+const loaded: Record<string, ComponentType | undefined> = {};
 
 /**
  * One part, and then the others, so that they open at once. Not React's `lazy`: with it, a part
@@ -42,19 +42,16 @@ function usePart(id: string) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings code from the server
   useEffect(() => {
     let left = false;
-    const load = async (one: string) => (loaded[one] ??= await PARTS[one]!());
-    void (async () => {
-      try {
-        if (PARTS[id]) await load(id);
+    const load = async (one: string) => (loaded[one] ??= await PARTS[one]?.());
+    void load(id).then(
+      () => {
         if (left) return;
         setCame(id);
-      } catch (error) {
-        if (!left) setError(error);
-        return;
-      }
-      // If one of these fails, it is asked for again when it is opened.
-      await Promise.allSettled(allowed().map(load));
-    })();
+        // If one of these fails, it is asked for again when it is opened.
+        void Promise.allSettled(allowed().map(load));
+      },
+      (error) => left || setError(error),
+    );
     return () => {
       left = true;
     };
