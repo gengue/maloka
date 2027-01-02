@@ -35,12 +35,8 @@ export type Mail = {
 const inWords = ({ from, subject }: MailFilter) =>
   `${from ? `Emails from ${from}` : "Every email"}${subject ? ` with "${subject}"` : ""}`;
 
-export const saveMail = (one: Pick<MailAutomation, "title" | "text" | "mail">, id?: number) =>
-  api(id === undefined ? "mail" : `mail/${id}`, id === undefined ? "POST" : "PUT", {
-    title: one.title,
-    text: one.text,
-    ...one.mail,
-  });
+export const saveMail = (one: Pick<MailAutomation, "title" | "text"> & MailFilter, id?: number) =>
+  id === undefined ? api("mail", "POST", one) : api(`mail/${id}`, "PUT", one);
 
 /** In a tab of its own: what one was writing stays here. */
 function Connect({ connector, label }: { connector: number; label: string }) {

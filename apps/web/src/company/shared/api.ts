@@ -1,5 +1,7 @@
 // The company's part of the server. Everything under /company is ours, the rest is T3 Code's.
 
+import type { ScheduledTaskSchedule } from "@t3tools/contracts/scheduledTask";
+
 export type Group = { id: number; name: string; models: string[]; editor: boolean; power: boolean };
 export type Me = {
   product: string;
@@ -169,18 +171,14 @@ export type RunningApp = {
 };
 export type Offer = { id: string; name: string; input: number | null; output: number | null };
 export type OtherOffer = { id: string; name: string; gives: string[] };
-export type Schedule =
-  | { type: "interval"; everyMs: number }
-  | {
-      type: "fixed_time";
-      timeOfDay: string;
-      /** Other times of the same day. */
-      more?: string[];
-      weekdays?: number[];
-      /** Once a month instead, on this day. 0 is the last one. */
-      monthDay?: number;
-    };
-export type FixedTime = Extract<Schedule, { type: "fixed_time" }>;
+/** T3 Code's own, and with a time of the day also what only our pages know. */
+export type Schedule = FixedTime | Exclude<ScheduledTaskSchedule, { type: "fixed_time" }>;
+export type FixedTime = Extract<ScheduledTaskSchedule, { type: "fixed_time" }> & {
+  /** Other times of the same day. */
+  more?: string[];
+  /** Once a month instead, on this day. 0 is the last one. */
+  monthDay?: number;
+};
 export type Kind = "context" | "skill" | "routine" | "bot";
 export type Attached = { hash: string; size: number };
 export type Content = {

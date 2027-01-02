@@ -53,8 +53,7 @@ export function SkillFiles({
   const create = () => {
     const name = naming?.trim().replace(/^\/+/, "") ?? "";
     setNaming(undefined);
-    if (name === "") return;
-    if (name in attached) return;
+    if (name === "" || name in attached) return;
     if (!(name in files)) onChange((now) => ({ ...now, files: { ...now.files, [name]: "" } }));
     setOpen(name);
   };

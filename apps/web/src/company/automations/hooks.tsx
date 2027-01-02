@@ -1,19 +1,12 @@
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
+import { DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { api, type Hook } from "../shared/api";
 import { when } from "../shared/format";
-import { copy, failed, Labeled, List, Row, Section, useApi } from "../shared/parts";
+import { copy, failed, FormDialog, Labeled, List, Row, Section, useApi } from "../shared/parts";
 
 /** Work that starts when another system calls (a webhook), instead of at a time. */
 export function Hooks() {
@@ -71,73 +64,50 @@ function NewHook({ onClose }: { onClose: () => void }) {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [made, setMade] = useState<{ address: string; secret: string }>();
-  const [busy, setBusy] = useState(false);
   return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogPopup>
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setBusy(true);
-            void api<{ address: string; secret: string }>("hooks", "POST", { title, text })
-              .then(setMade, failed)
-              .then(() => setBusy(false));
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{made ? "Paste these in the other app" : "New webhook"}</DialogTitle>
-          </DialogHeader>
-          <DialogPanel>
-            {made ? (
-              <>
-                <Once label="Address" value={made.address} />
-                <Once label="Secret" value={made.secret} />
-                <p className="text-muted-foreground text-sm">They are shown only now.</p>
-              </>
-            ) : (
-              <>
-                <Labeled label="Name">
-                  <Input
-                    autoFocus
-                    required
-                    maxLength={100}
-                    value={title}
-                    onChange={(event) => setTitle(event.target.value)}
-                  />
-                </Labeled>
-                <Labeled label="What should the assistant do?">
-                  <Textarea
-                    required
-                    rows={5}
-                    maxLength={20_000}
-                    placeholder="Read the new request and draft an answer."
-                    value={text}
-                    onChange={(event) => setText(event.target.value)}
-                  />
-                </Labeled>
-              </>
-            )}
-          </DialogPanel>
-          <DialogFooter>
-            {made ? (
-              <Button type="button" onClick={onClose}>
-                Done
-              </Button>
-            ) : (
-              <>
-                <Button type="button" variant="ghost" onClick={onClose}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={busy}>
-                  Create
-                </Button>
-              </>
-            )}
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+    <FormDialog
+      title="New webhook"
+      submit="Create"
+      onSubmit={async () => setMade(await api("hooks", "POST", { title, text }))}
+      onClose={onClose}
+      step={
+        made ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Paste these in the other app</DialogTitle>
+            </DialogHeader>
+            <DialogPanel>
+              <Once label="Address" value={made.address} />
+              <Once label="Secret" value={made.secret} />
+              <p className="text-muted-foreground text-sm">They are shown only now.</p>
+            </DialogPanel>
+            <DialogFooter>
+              <Button onClick={onClose}>Done</Button>
+            </DialogFooter>
+          </>
+        ) : undefined
+      }
+    >
+      <Labeled label="Name">
+        <Input
+          autoFocus
+          required
+          maxLength={100}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+      </Labeled>
+      <Labeled label="What should the assistant do?">
+        <Textarea
+          required
+          rows={5}
+          maxLength={20_000}
+          placeholder="Read the new request and draft an answer."
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+      </Labeled>
+    </FormDialog>
   );
 }
 

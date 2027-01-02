@@ -14,7 +14,7 @@ import {
   UserIcon,
   UsersIcon,
 } from "lucide-react";
-import { type CSSProperties, type FormEvent, type ReactNode, useState } from "react";
+import { type ComponentProps, type CSSProperties, type ReactNode, useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -39,14 +39,7 @@ import {
 } from "../../components/ui/menu";
 import { cn } from "../../lib/utils";
 import { Connections } from "../account/connections";
-import {
-  api,
-  isUnverified,
-  type Catalog,
-  type Content,
-  type Found,
-  type Item,
-} from "../shared/api";
+import { api, isUnverified, type Catalog, type Found, type Item } from "../shared/api";
 import { me } from "../shared/me";
 import { Avatar, colorOf } from "../shared/avatar";
 import { describe } from "../shared/format";
@@ -68,6 +61,7 @@ import {
   Search,
   Section,
   Tabs,
+  useAction,
   useKept,
   useSome,
 } from "../shared/parts";
@@ -91,6 +85,19 @@ const KINDS = [
 const FEW = 24;
 const OTHER = "Other";
 const topicOf = (item: Item) => item.topic || OTHER;
+/** One alone divides nothing. */
+const topicsOf = (items: Item[]) => {
+  const all = [...new Set(items.map(topicOf))].toSorted(
+    (a, b) => Number(a === OTHER) - Number(b === OTHER) || a.localeCompare(b),
+  );
+  return all.length > 1 ? all : [];
+};
+
+/** What is open over the page, without an address of its own. */
+type Opened =
+  | { kind: "edit"; draft: ComponentProps<typeof ItemEditor>["draft"] }
+  | { kind: "describe" }
+  | { kind: "import" };
 
 /** Everything the company shares, to add to one's own with a click. */
 export function SkillsPage() {
@@ -104,21 +111,21 @@ const has = (item: Item) => item.mine || item.everyone || item.given;
 function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Promise<void> }) {
   const hash = useLocation({ select: (location) => location.hash });
   // One of the things here has an address of its own. A chat links to what it used.
-  const linked = hash.startsWith("item-") ? Number(hash.slice(5)) : undefined;
+  const open = catalog.items.find(({ id }) => hash === `item-${id}`);
   /** The part it was opened from. */
   const [behind, setBehind] = useState<string>();
-  const at = linked === undefined ? hash : behind;
+  const at = hash.startsWith("item-") ? behind : hash;
   const part: Part = [...PARTS, REVIEW].find((one) => one.toLowerCase() === at) ?? "All";
   const navigate = useNavigate();
   const go = (next: Part) =>
     void navigate({ to: "/skills", hash: next === "All" ? "" : next.toLowerCase() });
   const [search, setSearch] = useState("");
-  const [whose, setWhose] = useState("");
+  const [whose, setWhose] = useState<Whose>("");
   const [checked, setChecked] = useState(false);
   const [picked, setPicked] = useState("");
-  const [draft, setDraft] = useState<Content & { id?: number }>();
-  const [describing, setDescribing] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [opened, setOpened] = useState<Opened>();
+  const edit = (draft: Extract<Opened, { kind: "edit" }>["draft"]) =>
+    setOpened({ kind: "edit", draft });
   const chat = useNewChat();
 
   const kinds = KINDS.filter((one) => part === "All" || part === "Added" || part === one.part);
@@ -133,7 +140,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
       (item) =>
         (item.revision > 0 || (item.canPublish && !proposed.has(item.id))) &&
         (part !== "Added" || has(item)) &&
-        WHOSE[whose]!(item) &&
+        WHOSE[whose](item) &&
         (!only || item.verified) &&
         `${item.title} ${item.slug} ${item.description}`.toLowerCase().includes(words),
     )
@@ -144,13 +151,10 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
         a.title.localeCompare(b.title),
     );
   const skills = found.filter((item) => item.kind === "skill");
-  const topics =
-    part === "Skills" && catalog.items.filter((item) => item.kind === "skill").length > FEW
-      ? [...new Set(skills.map(topicOf))].sort(
-          (a, b) => Number(a === OTHER) - Number(b === OTHER) || a.localeCompare(b),
-        )
-      : [];
-  const topic = topics.length > 1 && topics.includes(picked) ? picked : "";
+  const hasTopics =
+    part === "Skills" && catalog.items.filter((item) => item.kind === "skill").length > FEW;
+  const topics = hasTopics ? topicsOf(skills) : [];
+  const topic = topics.includes(picked) ? picked : "";
   const choose = async (item: Item) => {
     const work = item.mine
       ? api(`catalog/${item.id}/mine`, "DELETE").then(() => true)
@@ -161,24 +165,60 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
     if (!has(item) && !(await choose(item))) return;
     await chat(`$bot-${item.slug} ${text}`);
   };
-  const open = catalog.items.find((item) => item.id === linked);
   const look = (item: Item) => {
     setBehind(hash);
     void navigate({ to: "/skills", hash: `item-${item.id}` });
   };
   const close = () => {
-    if (location.hash !== `#item-${linked}`) return; // closed already, while something was saved
+    if (location.hash !== `#${hash}`) return; // closed already, while something was saved
     if (behind === undefined) void navigate({ to: "/skills", hash: "", replace: true });
     else history.back();
   };
   const make = (kind: (typeof KINDS)[number]["kind"]) =>
     kind === "bot" && me.ai
-      ? setDescribing(true)
+      ? setOpened({ kind: "describe" })
       : kind !== "routine"
-        ? setDraft({ ...BLANK, kind })
+        ? edit({ ...BLANK, kind })
         : void navigate({ to: "/automations" });
   // One of one's own is made there, where one also says when it runs.
   const copy = (item: Item) => void navigate({ to: "/automations", hash: `add-${item.id}` });
+
+  const show = (opened: Opened) => {
+    switch (opened.kind) {
+      case "edit":
+        return (
+          <ItemEditor
+            draft={opened.draft}
+            catalog={catalog}
+            onClose={(saved) => {
+              setOpened(undefined);
+              if (saved) void reload();
+            }}
+          />
+        );
+      case "describe":
+        return (
+          <DescribeBot
+            onClose={() => setOpened(undefined)}
+            onDraft={({ starters, ...content }) =>
+              edit({ ...BLANK, kind: "bot", ...content, settings: { starters } })
+            }
+          />
+        );
+      case "import":
+        return (
+          <Import
+            onClose={() => setOpened(undefined)}
+            onPick={({ skipped, ...content }) => {
+              const slug = slugOf(content.slug);
+              const old = catalog.items.find((item) => item.kind === "skill" && item.slug === slug);
+              if (skipped > 0) done(`${skipped} files were left out because they are too large.`);
+              edit({ ...BLANK, ...old, ...content, slug, title: old?.title || content.title });
+            }}
+          />
+        );
+    }
+  };
 
   return (
     <Page
@@ -205,7 +245,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
             <MenuPopup align="end">
               <MenuItem onClick={() => make("bot")}>New bot</MenuItem>
               <MenuItem onClick={() => make("skill")}>New skill</MenuItem>
-              <MenuItem onClick={() => setImporting(true)}>Import a skill</MenuItem>
+              <MenuItem onClick={() => setOpened({ kind: "import" })}>Import a skill</MenuItem>
             </MenuPopup>
           </Menu>
         </>
@@ -219,19 +259,19 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
             <Filter
               whose={whose}
               onWhose={setWhose}
-              {...(mixed ? { checked, onChecked: setChecked } : {})}
+              verified={mixed ? { on: checked, onChange: setChecked } : undefined}
             />
           )}
         </div>
       </div>
       {part === REVIEW ? (
         proposals.length > 0 ? (
-          <Reviews proposals={proposals} onChanged={() => void reload()} onEdit={setDraft} />
+          <Reviews proposals={proposals} onChanged={() => void reload()} onEdit={edit} />
         ) : (
           <Note>Nothing to review.</Note>
         )
       ) : null}
-      {topics.length > 1 ? (
+      {topics.length > 0 ? (
         <div role="group" aria-label="Topics" className="flex flex-wrap gap-1.5">
           {topics.map((one) => (
             <Button
@@ -289,9 +329,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
           item={open}
           open={catalog.open}
           uses={needsOf(open, catalog)}
-          {...(open.kind === "bot"
-            ? { onAsk: (text: string) => void start(open, text).catch(failed) }
-            : {})}
+          onAsk={(text) => void start(open, text).catch(failed)}
           {...(open.revision === 0 || open.everyone || open.given
             ? {}
             : { onChoose: () => (open.kind === "routine" ? copy(open) : void choose(open)) })}
@@ -299,43 +337,11 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
           onChanged={() => void reload()}
           onEdit={(whole) => {
             close();
-            setDraft(whole);
+            edit(whole);
           }}
         />
       ) : null}
-      {draft ? (
-        <ItemEditor
-          draft={draft}
-          catalog={catalog}
-          onClose={(saved) => {
-            setDraft(undefined);
-            if (saved) void reload();
-          }}
-        />
-      ) : null}
-      {describing ? (
-        <DescribeBot
-          onClose={() => setDescribing(false)}
-          onDraft={(written) => {
-            setDescribing(false);
-            const { starters = [], ...content } = written ?? {};
-            setDraft({ ...BLANK, kind: "bot", ...content, settings: { starters } });
-          }}
-        />
-      ) : null}
-      {importing ? (
-        <Import
-          onClose={() => setImporting(false)}
-          onPick={(found) => {
-            setImporting(false);
-            const slug = slugOf(found.slug);
-            const old = catalog.items.find((item) => item.kind === "skill" && item.slug === slug);
-            const { skipped, ...content } = found;
-            if (skipped > 0) done(`${skipped} files were left out because they are too large.`);
-            setDraft({ ...BLANK, ...old, ...content, slug, title: old?.title || found.title });
-          }}
-        />
-      ) : null}
+      {opened ? show(opened) : null}
     </Page>
   );
 }
@@ -440,6 +446,9 @@ function Card({
   const bots = useMyBots();
   const own = bot ? bots.find(({ id }) => id === item.id) : undefined;
   const title = item.title || item.slug;
+  const tint: CSSProperties & { "--tint": string } = {
+    "--tint": colorOf(item.settings.icon, item.slug),
+  };
   return (
     <li
       className={cn(
@@ -451,7 +460,7 @@ function Card({
       {bot ? (
         <div
           className="company-tint flex h-full w-26 shrink-0 items-center justify-center"
-          style={{ "--tint": colorOf(item.settings.icon, item.slug) } as CSSProperties}
+          style={tint}
         >
           <Avatar icon={item.settings.icon} name={item.slug} className="size-18" />
         </div>
@@ -580,16 +589,14 @@ const Round = ({
 function Filter({
   whose,
   onWhose,
-  checked,
-  onChecked,
+  verified,
 }: {
-  whose: string;
-  onWhose: (whose: string) => void;
-  /** Only while some are not verified. */
-  checked?: boolean;
-  onChecked?: (on: boolean) => void;
+  whose: Whose;
+  onWhose: (whose: Whose) => void;
+  /** Whether only those. Asked only while some are not. */
+  verified: { on: boolean; onChange: (on: boolean) => void } | undefined;
 }) {
-  const on = whose !== "" || checked === true;
+  const on = whose !== "" || verified?.on === true;
   return (
     <Menu>
       <MenuTrigger
@@ -611,13 +618,13 @@ function Filter({
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
-        {onChecked ? (
+        {verified ? (
           <>
             <MenuSeparator />
             <MenuCheckboxItem
               variant="switch"
-              checked={checked ?? false}
-              onCheckedChange={onChecked}
+              checked={verified.on}
+              onCheckedChange={verified.onChange}
             >
               Only verified
             </MenuCheckboxItem>
@@ -634,7 +641,8 @@ const FROM = [
   ["teams", "For my teams"],
   ["own", "For specific people"],
 ] as const;
-const WHOSE: Record<string, (item: Item) => boolean> = {
+type Whose = (typeof FROM)[number][0];
+const WHOSE: Record<Whose, (item: Item) => boolean> = {
   "": () => true,
   company: (item) => item.groupId === null && (item.everyone || !item.private),
   teams: (item) => item.groupId !== null || item.teams.length > 0,
@@ -645,13 +653,9 @@ const WHOSE: Record<string, (item: Item) => boolean> = {
 function Import({ onClose, onPick }: { onClose: () => void; onPick: (found: Found) => void }) {
   const [address, setAddress] = useState("");
   const [found, setFound] = useState<Found[]>();
-  const [busy, setBusy] = useState(false);
-  const look = (from: string, body?: Blob) => {
-    setBusy(true);
-    api<Found[]>(`catalog/found${from}`, "POST", body)
-      .then(setFound, failed)
-      .finally(() => setBusy(false));
-  };
+  const [busy, run] = useAction();
+  const look = (from: string, body?: Blob) =>
+    void run(async () => setFound(await api(`catalog/found${from}`, "POST", body)));
   return (
     <Dialog open onOpenChange={(next) => next || onClose()}>
       <DialogPopup>
@@ -661,7 +665,7 @@ function Import({ onClose, onPick }: { onClose: () => void; onPick: (found: Foun
         <DialogPanel>
           <form
             className="flex gap-2"
-            onSubmit={(event: FormEvent) => {
+            onSubmit={(event) => {
               event.preventDefault();
               look(`?from=${encodeURIComponent(address)}`);
             }}
