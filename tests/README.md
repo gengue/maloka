@@ -40,6 +40,7 @@ that setup: `1-basic` needs it fresh, and most others need `5-company` before. T
 | `36-projects` | A project on the server: its goal, folder, repositories and main chat, and what stops when it is archived |
 | `37-projects-web` | Projects, bots and chats in the sidebar, and calling a bot with @, in Chrome |
 | `38-background` | What a person puts behind their chats, and that words can be read on it, in Chrome |
+| `39-bot-connections` | What a bot says it works with, its logos, and connecting what is missing from there, in Chrome |
 | `17-hundred` | Administration with a hundred people, in Chrome. The last, because it leaves them there |
 
 By hand:

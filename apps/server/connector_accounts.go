@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,15 @@ type connecting struct {
 	Connector, User, Account int64
 	State, Verifier          string
 	Until                    time.Time
+	Item                     int64 // of the catalog, if they connect from its page
+}
+
+// back is the page to return to.
+func (c connecting) back(page string) string {
+	if c.Item != 0 {
+		return "/skills#item-" + itoa(c.Item)
+	}
+	return page
 }
 
 // signInOf is a connector that someone may connect or disconnect. The one sign-in for everyone who has it is for an
@@ -52,7 +62,8 @@ func (a *App) signInTo(w http.ResponseWriter, r *http.Request, user db.User, c d
 			}
 		}
 	}
-	way := connecting{c.ID, person(r, user).ID, user.ID, rand.Text(), oauth2.GenerateVerifier(), time.Now().Add(10 * time.Minute)}
+	item, _ := strconv.ParseInt(r.URL.Query().Get("item"), 10, 64) // without one, back to the connections
+	way := connecting{c.ID, person(r, user).ID, user.ID, rand.Text(), oauth2.GenerateVerifier(), time.Now().Add(10 * time.Minute), item}
 	http.SetCookie(w, a.auth.cookie(connectCookie+"_"+way.State, a.sealText(way, connectCookie), 10*time.Minute))
 	http.Redirect(w, r, door.config(a.AppURL).AuthCodeURL(way.State, append(append(door.extra(), door.consent()...), oauth2.S256ChallengeOption(way.Verifier), oauth2.AccessTypeOffline)...), http.StatusFound)
 	return nil
@@ -86,13 +97,14 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 	if err := a.unsealText(saved.Value, connectCookie, &way); err != nil || way.User != user.ID || way.State != r.URL.Query().Get("state") || time.Now().After(way.Until) {
 		return page, "again", nil
 	}
+	page = way.back(page)
 	if way.Account != user.ID {
 		space, _, err := a.space(r.Context(), itoa(way.Account), user, "editor")
 		if err != nil {
 			return page, "", err
 		}
 		r = r.WithContext(context.WithValue(r.Context(), personKey{}, user))
-		user, page = space, "/team#connections"
+		user, page = space, way.back("/team#connections")
 	}
 	c, err := a.q.Connector(r.Context(), way.Connector)
 	if err != nil {
@@ -110,7 +122,7 @@ func (a *App) finishSignIn(w http.ResponseWriter, r *http.Request, user db.User)
 		if !administers(user) {
 			return page, "failed", nil
 		}
-		page = "/admin#integrations"
+		page = way.back("/admin#integrations")
 	}
 	if wrong := r.URL.Query().Get("error"); wrong != "" && wrong != "access_denied" {
 		log.Printf("connector %s: %q %q", c.Slug, wrong, r.URL.Query().Get("error_description"))

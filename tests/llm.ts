@@ -61,10 +61,10 @@ const told = (asked, messages) => (asked.startsWith("KNOWS ") ? `KNOWN ${message
 // Whether a step may be taken without asking the person: not one that says UNSURE.
 const reviewed = (asked) => (asked.startsWith("You decide whether an assistant may") ? (asked.split("\n\nThe step: ")[1].includes("UNSURE") ? "ASK" : "ROUTINE") : undefined);
 
-// A bot made from what someone wants. It also asks for a skill that does not exist.
-function bot(res, { wanted }) {
+// A bot made from what someone wants, with the connections it names. It also asks for a skill and a connection that do not exist.
+function bot(res, { wanted, connections = {} }) {
   if (wanted.includes("BROKEN")) return res.writeHead(500).end();
-  const content = "```json\n" + JSON.stringify({ title: "Tide helper", description: "Tells the tides", body: `Your job: ${wanted}`, starters: ["When is low tide?"], needs: ["tide-table", "nothing"] }) + "\n```";
+  const content = "```json\n" + JSON.stringify({ title: "Tide helper", description: "Tells the tides", body: `Your job: ${wanted}`, starters: ["When is low tide?"], needs: ["tide-table", "nothing"], connections: [...Object.keys(connections).filter((name) => wanted.includes(name)), "nothing"] }) + "\n```";
   res.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
 }
 

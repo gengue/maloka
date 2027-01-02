@@ -39,11 +39,20 @@ import {
 } from "../../components/ui/menu";
 import { cn } from "../../lib/utils";
 import { Connections } from "../account/connections";
-import { api, isUnverified, type Catalog, type Found, type Item, type Whole } from "../shared/api";
+import {
+  api,
+  isUnverified,
+  type Catalog,
+  type Connector,
+  type Found,
+  type Item,
+  type Whole,
+} from "../shared/api";
 import { me } from "../shared/me";
 import { Avatar, colorOf, faceOf, unusedFace } from "../shared/avatar";
 import { describe } from "../shared/format";
 import { Look } from "../shared/look";
+import { connectionsOf, Logos } from "./bot-connections";
 import { DescribeBot } from "./describe-bot";
 import { BLANK, ItemEditor, slugOf } from "./item-editor";
 import { ItemView } from "./item-view";
@@ -109,6 +118,7 @@ export function SkillsPage() {
 const has = (item: Item) => item.mine || item.everyone || item.given;
 
 function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Promise<void> }) {
+  const [connectors] = useKept<Connector[]>("connectors");
   const hash = useLocation({ select: (location) => location.hash });
   // One of the things here has an address of its own. A chat links to what it used.
   const open = catalog.items.find(({ id }) => hash === `item-${id}`);
@@ -174,9 +184,9 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
     if (behind === undefined) void navigate({ to: "/skills", hash: "", replace: true });
     else history.back();
   };
-  const newBot = (content: Partial<Whole>, starters: string[] = []) => {
+  const newBot = (content: Partial<Whole>, settings: Whole["settings"] = {}) => {
     const icon = unusedFace(catalog.items.filter((item) => item.kind === "bot"));
-    edit({ ...BLANK, ...content, kind: "bot", settings: { icon, starters } });
+    edit({ ...BLANK, ...content, kind: "bot", settings: { ...settings, icon } });
   };
   const make = (kind: (typeof KINDS)[number]["kind"]) =>
     kind === "bot" && me.ai
@@ -206,7 +216,9 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
         return (
           <DescribeBot
             onClose={() => setOpened(undefined)}
-            onDraft={({ starters, ...content }) => newBot(content, starters)}
+            onDraft={({ starters, connections = [], ...content }) =>
+              newBot(content, { starters, connections })
+            }
           />
         );
       case "import":
@@ -309,6 +321,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
             <Card
               key={item.id}
               item={item}
+              works={connectionsOf(item, connectors)}
               group={catalog.groups.find((one) => one.id === item.groupId)?.name}
               onOpen={() => look(item)}
               onUse={() =>
@@ -322,6 +335,7 @@ function Marketplace({ catalog, reload }: { catalog: Catalog; reload: () => Prom
       ))}
       {part === "Connections" || ((part === "All" || part === "Added") && whose === "" && !only) ? (
         <Connections
+          key={open?.id} // one can be connected in there
           words={words}
           only={part === "Added" ? "ready" : "all"}
           adds={part === "Connections"}
@@ -436,11 +450,14 @@ const EMPTY = {
 
 function Card({
   item,
+  works,
   group,
   onOpen,
   onUse,
 }: {
   item: Item;
+  /** The connections of a bot. */
+  works: Connector[];
   group: string | undefined;
   onOpen: () => void;
   /** Starts a chat with a bot, or adds the rest. */
@@ -508,6 +525,7 @@ function Card({
         >
           {item.description}
         </p>
+        <Logos of={works} />
         {item.schedule ? (
           <p className="truncate text-muted-foreground text-xs">{describe(item.schedule)}</p>
         ) : null}

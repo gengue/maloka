@@ -45,8 +45,9 @@ type connectorView struct {
 	Ready    bool   `json:"ready"`
 	People   int64  `json:"people"`
 	About    string `json:"about"`
-	Family   string `json:"family"` // those with the same one share a sign-in
-	Icon     string `json:"icon"`   // the logo of the service, if we have it
+	Family   string `json:"family"`         // those with the same one share a sign-in
+	Icon     string `json:"icon"`           // the logo of the service, if we have it
+	Logo     string `json:"logo,omitempty"` // its own, where Icon is that of its family
 	Category string `json:"category,omitempty"`
 	// Only of an uploaded program.
 	Command   string     `json:"command,omitempty"`
@@ -67,7 +68,7 @@ func (a *App) myConnectors(w http.ResponseWriter, r *http.Request, user db.User)
 	}
 	out := []connectorView{}
 	for _, c := range list {
-		out = append(out, connectorView{ID: c.ID, Slug: c.Slug, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Family, c.Title), Category: categoryOf(known, c.Url, c.Family, c.Title), Command: c.Command, PartOf: c.PartOf})
+		out = append(out, connectorView{ID: c.ID, Slug: c.Slug, GroupID: c.GroupID, Kind: c.Kind, Mine: c.OwnerID != nil, Title: c.Title, Access: c.Access, Ready: c.Ready, About: c.About, Family: c.Family, Icon: a.logoFor(c.Url, c.Family, c.Title), Logo: a.logoFor(c.Url, c.Title, c.Family), Category: categoryOf(known, c.Url, c.Family, c.Title), Command: c.Command, PartOf: c.PartOf})
 	}
 	return reply(w, out)
 }

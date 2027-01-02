@@ -8,7 +8,7 @@ A connection lets your assistant use another tool, such as your mail, calendar o
 2. Choose **Connect** next to the tool.
 3. Sign in on the tool's own page within 10 minutes, or paste your key if it asks for one.
 
-Which tools are there depends on what your administrators [set up](../admin/tools.md). Some work without a sign-in. You also find them in the **Marketplace**.
+Which tools are there depends on what your administrators [set up](../admin/tools.md). Some work without a sign-in. You also find them in the **Marketplace**, and on the page of each bot that works with them.
 
 One sign-in can cover several tools. If you allow only some of the permissions, the other tools stay unconnected. Choose **Connect** again to add them.
 

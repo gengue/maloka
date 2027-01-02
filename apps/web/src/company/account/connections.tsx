@@ -2,13 +2,12 @@ import { PlugIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
-import { api, type Connector, currentSpace } from "../shared/api";
+import { api, type Connector } from "../shared/api";
 import { NewConnector } from "../admin/connectors-tab";
 import { Look } from "../shared/look";
+import { Connect, signInAt, useComingBack } from "./connect";
 import {
   Categories,
-  done,
   failed,
   families,
   FEW,
@@ -18,7 +17,7 @@ import {
   Row,
   Search,
   Section,
-  useApi,
+  useKept,
 } from "../shared/parts";
 
 /** Integrations of this account, and the company's that need something from it. */
@@ -34,9 +33,8 @@ export function Connections({
   /** Whether one can add another here. */
   adds?: boolean;
 }) {
-  const [connectors, reload] = useApi<Connector[]>("connectors");
-  /** The one whose key is being written. */
-  const [asking, setAsking] = useState<{ id: number; key: string }>();
+  const [connectors, reload] = useKept<Connector[]>("connectors");
+  useComingBack(connectors?.some((one) => !one.ready) ?? false, reload);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   if (!connectors) return null;
@@ -54,16 +52,6 @@ export function Connections({
       .includes(asked),
   );
   if (shown.length === 0 && !adds) return null;
-  const save = ({ id, key }: { id: number; key: string }) =>
-    api(`connectors/${id}/key`, "PUT", { key }).then(() => {
-      done("Connected");
-      setAsking(undefined);
-      return reload();
-    }, failed);
-  // The browser goes there by itself, so the address says for which team space it is.
-  const space = currentSpace();
-  const signIn = (id: number) =>
-    location.assign(`/company/connectors/${id}/sign-in${space === null ? "" : `?space=${space}`}`);
   return (
     <Section title="Connections" about="The assistant uses them with your permissions.">
       <NotConnected />
@@ -91,32 +79,10 @@ export function Connections({
                           : parts.map((part) => part.title).join(", ")}
                     </span>
                   </span>
-                  {asking?.id === one.id ? (
-                    <form
-                      className="flex flex-1 gap-2"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void save(asking);
-                      }}
-                    >
-                      <Input
-                        autoFocus
-                        required
-                        type="password"
-                        autoComplete="off"
-                        className="flex-1"
-                        aria-label="Your key"
-                        placeholder="Your key"
-                        value={asking.key}
-                        onChange={(event) => setAsking({ id: one.id, key: event.target.value })}
-                      />
-                      <Button type="submit">Save</Button>
-                      <Button type="button" variant="ghost" onClick={() => setAsking(undefined)}>
-                        Cancel
-                      </Button>
-                    </form>
-                  ) : one.access !== "key" && one.access !== "account" ? (
-                    <span className="text-muted-foreground text-xs">Ready to use</span>
+                  {one.access !== "key" && one.access !== "account" ? (
+                    <span className="text-muted-foreground text-xs">
+                      {one.ready ? "Ready to use" : "Ask an administrator to connect it"}
+                    </span>
                   ) : (
                     <>
                       {connected ? (
@@ -134,17 +100,7 @@ export function Connections({
                         </Button>
                       ) : null}
                       {one.ready ? null : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            one.access === "key"
-                              ? setAsking({ id: one.id, key: "" })
-                              : signIn(one.id)
-                          }
-                        >
-                          Connect
-                        </Button>
+                        <Connect one={one} signIn={signInAt(one.id)} onConnected={reload} />
                       )}
                     </>
                   )}

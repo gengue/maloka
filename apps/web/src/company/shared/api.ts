@@ -196,7 +196,8 @@ export type Content = {
   needs: string[];
   schedule: Schedule | null;
   /** Its look, if its author chose one. The rest only a bot has. */
-  settings: { icon?: string; starters?: string[] };
+  /** A bot also says which connections it works with. Some may not be there for who reads it. */
+  settings: { icon?: string; starters?: string[]; connections?: number[] };
 };
 /** Of a bot or a skill, the list has no texts and files: the whole one comes when it is opened. */
 export type Item = Listed | Whole;
@@ -390,6 +391,8 @@ export type Connector = AnyConnector & {
   /** Added by this person or team space, not by the company. */
   mine: boolean;
   ready: boolean;
+  /** Its own, such as that of Gmail, where `icon` is that of its family. */
+  logo?: string;
   /** Only of a program that an administrator uploaded. */
   command?: string;
 };

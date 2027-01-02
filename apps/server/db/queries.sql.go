@@ -6914,6 +6914,36 @@ func (q *Queries) Shared(ctx context.Context, id string) (SharedRow, error) {
 	return i, err
 }
 
+const sharedConnectors = `-- name: SharedConnectors :many
+select id from connectors where id = any($1::bigint[]) and owner_id is null and (group_id is null or group_id = $2::bigint)
+`
+
+type SharedConnectorsParams struct {
+	Ids  []int64 `json:"ids"`
+	Team *int64  `json:"team"`
+}
+
+// Which of these everyone has who gets something of the company or, with a team, of the team.
+func (q *Queries) SharedConnectors(ctx context.Context, arg SharedConnectorsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, sharedConnectors, arg.Ids, arg.Team)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sharedSize = `-- name: SharedSize :one
 select (coalesce((select sum(length(s.content)) from shares s where s.account_id = $1), 0)
   + coalesce((select sum(length(f.content)) from share_files f join shares s on s.id = f.share_id where s.account_id = $1), 0))::bigint

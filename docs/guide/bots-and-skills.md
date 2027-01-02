@@ -17,6 +17,9 @@ Both are in **Marketplace**, at the foot of the sidebar, together with [connecti
 The sidebar has the bots you pinned and those you used or added in the last two weeks, six at most unless you pin more. The others are still yours: **+** next to **Bots** opens the **Marketplace**.
 To pin a bot, use the pin on its card or its **…** menu in the sidebar.
 
+The logos on a bot's card are the [connections](connections.md) it works with. Open the bot to see their names. If one is not connected yet, select **Connect** there: you come back to the bot afterwards.
+Bots made before this, or whose author chose none, show no logos.
+
 To take one out, open it and select **Remove**. Those that say **For everyone** came from your company, and those that say **For the team** from your team: you cannot remove them.
 
 In a [team space](teams.md), what you add is for that space.
@@ -46,10 +49,13 @@ The assistant of a [project](projects.md) does the same there. To choose the bot
 2. For a bot, say what it should do and Maloka writes a first version. **Fill it in myself** skips this.
 3. Check the name, the description and the instructions. In the description, say what it does and when to use it: colleagues read it, and the assistant decides from it.
 4. If it needs examples, reference texts, logos or templates, add them as files, up to 20 MB in all.
-5. For a bot, choose the skills it needs, and write the questions that its new chats suggest, one on each line.
+5. For a bot, choose the skills and the [connections](connections.md) it works with, and write the questions that its new chats suggest, one on each line.
 6. Under **Who can see it?**, choose **Only me**, **Everyone** or one of your teams.
 7. A skill gets an icon by itself: the logo of the service it works with, or a drawing. A bot is one of the [characters](characters.md), and wears what goes with its work. To choose another, select it, next to the name.
 8. Select **Create**, **Publish** or **Submit for review**. Which one you see depends on your choice and your role.
+
+The connections you choose are a note for whoever uses the bot. They neither give it access nor take it away: it works with what each person has connected. People only see those they can use.
+Your own connections can only be chosen in a bot for **Only me**, and those of a team in a bot of that team.
 
 A chat that went well can become a skill too: open its **…** menu and choose **Make a skill**. The company's AI writes it from the chat, also if you had
 that chat with your own subscription (then it is called **Make a skill with company AI**), and you check it before you save it. Until you share it, only you have it.

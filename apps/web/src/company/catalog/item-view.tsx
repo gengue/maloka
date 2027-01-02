@@ -21,6 +21,7 @@ import { Avatar, faceOf } from "../shared/avatar";
 import { Look, Verified } from "../shared/look";
 import { me } from "../shared/me";
 import { AttachedFiles } from "./attached-files";
+import { BotConnections } from "./bot-connections";
 import { ItemPeople, runs } from "./item-people";
 import { failed, List, Row, Section, useApi } from "../shared/parts";
 import { day, describe, when } from "../shared/format";
@@ -115,6 +116,7 @@ export function ItemView({
               </div>
             </Section>
           ) : null}
+          <BotConnections item={item} />
           {uses.length > 0 ? (
             <Section title="Skills it uses">
               <div className="flex flex-wrap gap-1.5">

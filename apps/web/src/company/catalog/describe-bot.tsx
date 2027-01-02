@@ -16,6 +16,7 @@ import { failed, Labeled } from "../shared/parts";
 
 type Draft = Partial<Pick<Content, "title" | "description" | "body" | "needs">> & {
   starters: string[];
+  connections?: number[];
 };
 
 /** The start of a new bot: one says what it should do, and the rest is written for them. */

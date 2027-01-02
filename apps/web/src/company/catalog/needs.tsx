@@ -1,11 +1,11 @@
 import { api, isUnverified, type Catalog, type Item } from "../shared/api";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Toggle } from "../../components/ui/toggle-group";
 import { FEW, Search } from "../shared/parts";
 
 /** Which skills something uses. */
-export function Needs({
+export const Needs = ({
   items,
   value,
   onChange,
@@ -13,39 +13,64 @@ export function Needs({
   items: Item[];
   value: string[];
   onChange: (needs: string[]) => void;
+}) => (
+  <Choices
+    label="Skills"
+    all={items
+      .filter((item) => item.kind === "skill")
+      .map(({ slug, title, description }) => ({
+        id: slug,
+        name: title || slug,
+        about: `${slug} ${description}`,
+      }))}
+    value={value}
+    onChange={onChange}
+  />
+);
+
+/** Some of what there is, to turn on and off. */
+export function Choices<T extends string | number>({
+  label,
+  all,
+  value,
+  onChange,
+}: {
+  label: string;
+  /** What is said about each is only looked through. */
+  all: { id: T; name: string; about: string; look?: ReactNode }[];
+  value: T[];
+  onChange: (value: T[]) => void;
 }) {
   const [text, setText] = useState("");
-  const skills = items.filter((item) => item.kind === "skill");
-  if (skills.length === 0) return null;
-  const many = skills.length > FEW;
+  if (all.length === 0) return null;
+  const many = all.length > FEW;
   const words = text.trim().toLowerCase();
-  const matches = skills
+  const matches = all
     .filter(
-      (skill) =>
-        !value.includes(skill.slug) &&
-        `${skill.title} ${skill.slug} ${skill.description}`.toLowerCase().includes(words),
+      (one) => !value.includes(one.id) && `${one.name} ${one.about}`.toLowerCase().includes(words),
     )
     .slice(0, FEW);
-  // Of many, those it uses and the first that match.
-  const shown = many
-    ? [...skills.filter((skill) => value.includes(skill.slug)), ...matches]
-    : skills;
+  // Of many, those that are on and the first that match.
+  const shown = many ? [...all.filter((one) => value.includes(one.id)), ...matches] : all;
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="font-medium text-sm">Skills</span>
-      {many ? <Search label="Search skills" value={text} onChange={setText} /> : null}
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Skills">
-        {shown.map((skill) => (
+      <span className="font-medium text-sm">{label}</span>
+      {many ? (
+        <Search label={`Search ${label.toLowerCase()}`} value={text} onChange={setText} />
+      ) : null}
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
+        {shown.map(({ id, name, look }) => (
           <Toggle
-            key={skill.slug}
+            key={id}
             size="sm"
             variant="outline"
-            pressed={value.includes(skill.slug)}
+            pressed={value.includes(id)}
             onPressedChange={(on) =>
-              onChange(on ? [...value, skill.slug] : value.filter((slug) => slug !== skill.slug))
+              onChange(on ? [...value, id] : value.filter((one) => one !== id))
             }
           >
-            {skill.title || skill.slug}
+            {look}
+            {name}
           </Toggle>
         ))}
       </div>

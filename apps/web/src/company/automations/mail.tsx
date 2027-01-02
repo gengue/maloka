@@ -2,13 +2,13 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import { EllipsisIcon, MailIcon } from "lucide-react";
-import { useEffect } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Switch } from "../../components/ui/switch";
-import { api, currentSpace } from "../shared/api";
+import { signInAt, useComingBack } from "../account/connect";
+import { api } from "../shared/api";
 import { hueOf } from "../shared/avatar";
 import { failed, Labeled, Row, Tile, useApi, useEvery } from "../shared/parts";
 
@@ -40,18 +40,11 @@ export const saveMail = (one: Pick<MailAutomation, "title" | "text"> & MailFilte
 
 /** In a tab of its own: what one was writing stays here. */
 function Connect({ connector, label }: { connector: number; label: string }) {
-  const space = currentSpace();
   return (
     <Button
       size="sm"
       variant="outline"
-      render={
-        <a
-          href={`/company/connectors/${connector}/sign-in${space === null ? "" : `?space=${space}`}`}
-          target="_blank"
-          rel="noreferrer"
-        />
-      }
+      render={<a href={signInAt(connector)} target="_blank" rel="noreferrer" />}
     >
       {label}
     </Button>
@@ -62,14 +55,7 @@ function Connect({ connector, label }: { connector: number; label: string }) {
 export function useMail() {
   const [mail, reload] = useApi<Mail>("mail");
   useEvery(30, reload);
-  const waits = mail !== undefined && mail.connector !== 0 && !mail.connected;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sign-in is in another tab, and coming back is how the browser tells
-  useEffect(() => {
-    if (!waits) return;
-    const look = () => void reload();
-    addEventListener("focus", look);
-    return () => removeEventListener("focus", look);
-  }, [waits, reload]);
+  useComingBack(mail !== undefined && mail.connector !== 0 && !mail.connected, reload);
   return [mail, reload] as const;
 }
 

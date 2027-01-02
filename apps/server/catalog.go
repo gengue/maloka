@@ -35,14 +35,20 @@ var (
 	iconFormat = regexp.MustCompile(`^(logo:[a-z0-9]{1,60}|glyph:[a-z0-9-]{1,40}|data:image/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+)?$`)
 )
 
-func iconOf(settings json.RawMessage) string {
-	var is struct{ Icon string }
-	json.Unmarshal(settings, &is)
-	return is.Icon
+type itemSettings struct {
+	Icon        string
+	Connections []int64 // what a bot says it works with. Only numbers, because whoever sees it may not have them all
 }
 
+func settingsOf(settings json.RawMessage) (is itemSettings) {
+	json.Unmarshal(settings, &is)
+	return is
+}
+
+func iconOf(settings json.RawMessage) string { return settingsOf(settings).Icon }
+
 func iconOK(kind string, settings json.RawMessage) bool {
-	if len(settings) > 0 && json.Unmarshal(settings, &struct{ Icon string }{}) != nil {
+	if len(settings) > 0 && json.Unmarshal(settings, &itemSettings{}) != nil {
 		return false
 	}
 	if kind == "bot" {
@@ -448,6 +454,11 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User, in p
 		if err := useAttached(ctx, q, in.Attached); err != nil {
 			return err
 		}
+		if !item.Private {
+			if in.Settings, err = sharedConnections(ctx, q, in.Settings, item.GroupID); err != nil {
+				return err
+			}
+		}
 		revision, err := q.Propose(ctx, db.ProposeParams{ItemID: item.ID, Title: in.Title, Description: in.Description, Body: in.Body,
 			Files: encode(orEmpty(in.Files)), Needs: append([]string{}, in.Needs...), Schedule: orNull(in.Schedule), AuthorID: user.ID, Settings: []byte(cmp.Or(string(in.Settings), "{}")),
 			Attached: encode(in.Attached), Base: in.Base})
@@ -528,6 +539,24 @@ func (a *App) checkNeeds(ctx context.Context, needs []string, group *int64, had 
 		}
 	}
 	return nil
+}
+
+// sharedConnections leaves out those that not everyone who gets the item has. They only say what a bot works with, so that stops nobody.
+func sharedConnections(ctx context.Context, q *db.Queries, settings json.RawMessage, group *int64) (json.RawMessage, error) {
+	chosen := settingsOf(settings).Connections
+	if len(chosen) == 0 {
+		return settings, nil
+	}
+	there, err := q.SharedConnectors(ctx, db.SharedConnectorsParams{Ids: chosen, Team: group})
+	if err != nil {
+		return nil, err
+	}
+	all := map[string]json.RawMessage{}
+	if err := json.Unmarshal(settings, &all); err != nil {
+		return nil, err
+	}
+	all["connections"] = encode(slices.DeleteFunc(chosen, func(id int64) bool { return !slices.Contains(there, id) }))
+	return encode(all), nil
 }
 
 func orEmpty(m map[string]string) map[string]string {

@@ -476,6 +476,10 @@ where c.owner_id = $1
   or (c.owner_id is null and (c.group_id is null or c.group_id in (select m.group_id from group_members m where m.user_id = $1)))
 order by c.title;
 
+-- name: SharedConnectors :many
+-- Which of these everyone has who gets something of the company or, with a team, of the team.
+select id from connectors where id = any(sqlc.arg(ids)::bigint[]) and owner_id is null and (group_id is null or group_id = sqlc.narg(team)::bigint);
+
 -- name: Connectors :many
 select c.*, (select count(*) from connections n where n.connector_id = c.id) as people, coalesce(t.command, '')::text as command, coalesce(t.updated_at, 'epoch')::timestamptz as updated_at,
   coalesce(t.source, '')::text as source, coalesce(t.trouble, '')::text as trouble

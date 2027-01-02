@@ -4,13 +4,21 @@ import { flushSync } from "react-dom";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
-import { api, type Catalog, type Content, type Kind, type Whole } from "../shared/api";
+import {
+  api,
+  type Catalog,
+  type Connector,
+  type Content,
+  type Kind,
+  type Whole,
+} from "../shared/api";
 import { PickAvatar } from "../shared/avatar";
 import { describe } from "../shared/format";
 import { PickLook } from "../shared/look";
 import { me } from "../shared/me";
-import { differs, done, FormDialog, Labeled, Question, Tabs } from "../shared/parts";
-import { Needs } from "./needs";
+import { differs, done, FormDialog, Labeled, Question, Tabs, useApi } from "../shared/parts";
+import { Logo } from "./bot-connections";
+import { Choices, Needs } from "./needs";
 import { SkillFiles } from "./skill-files";
 
 export const BLANK: Content = {
@@ -39,7 +47,7 @@ export const slugOf = (name: string) =>
 /** What changes in the instructions. Without an old text, it is added at the end. */
 export type Edit = { old: string; new: string };
 
-const PARTS = ["About", "Instructions", "Skills"] as const;
+const PARTS = ["About", "Instructions", "Skills", "Connections"] as const;
 
 /** What the editor says for each kind. */
 const WORDS: Record<Kind, { title: string; body: string; example: string }> = {
@@ -105,6 +113,14 @@ export function ItemEditor({
       item.revision > 0 &&
       (item.groupId === null || item.groupId === value.groupId),
   );
+  const [connectors] = useApi<Connector[]>(isBot ? "connectors" : undefined, "", true);
+  // One's own are only for a bot of one's own. Of a shared one, everyone who gets it has to have them.
+  const usable = connectors?.filter(
+    (one) =>
+      mine ||
+      draft.private ||
+      (!one.mine && (one.groupId === null || one.groupId === value.groupId)),
+  );
   const slug = value.slug || slugOf(value.title) || unnamed;
   const leads =
     me.content || catalog.groups.some((group) => group.id === value.groupId && group.editor);
@@ -138,7 +154,7 @@ export function ItemEditor({
       // What was chosen for another audience is no longer on the page.
       needs: isNew ? needs.filter((need) => offered.some((item) => item.slug === need)) : needs,
       schedule,
-      settings,
+      settings, // the server leaves out the connections that not everyone who gets it has
       private: mine,
       // Someone else can have changed it meanwhile.
       everyone: isNew || everyone !== wasEveryone ? everyone : undefined,
@@ -210,7 +226,11 @@ export function ItemEditor({
         {isBot ? (
           <Tabs
             value={part}
-            options={PARTS.filter((one) => one !== "Skills" || offered.length > 0)}
+            options={PARTS.filter(
+              (one) =>
+                (one !== "Skills" || offered.length > 0) &&
+                (one !== "Connections" || (usable ?? []).length > 0),
+            )}
             onChange={setPart}
           />
         ) : null}
@@ -299,6 +319,19 @@ export function ItemEditor({
         </Part>
         <Part name="Skills" shown={offered.length > 0 && shows("Skills")}>
           <Needs items={offered} value={value.needs} onChange={(needs) => set({ needs })} />
+        </Part>
+        <Part name="Connections" shown={shows("Connections") && isBot}>
+          <Choices
+            label="Connections"
+            all={(usable ?? []).map((one) => ({
+              id: one.id,
+              name: one.title,
+              about: `${one.family} ${one.about}`,
+              look: <Logo one={one} />,
+            }))}
+            value={value.settings.connections ?? []}
+            onChange={(connections) => set({ settings: { ...value.settings, connections } })}
+          />
         </Part>
         {value.schedule ? (
           <p className="text-muted-foreground text-sm">{describe(value.schedule)}</p>
