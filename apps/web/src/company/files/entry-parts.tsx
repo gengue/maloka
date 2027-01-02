@@ -262,7 +262,6 @@ function More({ entry, acts }: Shown) {
   const thread = useThread(entry.by);
   const mayChange = me.space?.role !== "viewer";
   const mayRemove = mayChange && entry.is !== "published" && !acts.isKept?.(entry.id);
-  if (entry.is === "folder" && !thread && !mayRemove) return null;
   const { shared } = entry;
   const file = entry.is === "file" ? entry.file : undefined;
   const before = file?.before;
