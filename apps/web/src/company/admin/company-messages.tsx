@@ -7,7 +7,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { api, type Prompt } from "../shared/api";
 import { me, refresh } from "../shared/me";
 import { smallLogo } from "../shared/avatar";
-import { done, failed, PickFiles, Section, useUnsaved } from "../shared/parts";
+import { done, failed, PickFiles, Section, useDraft, useUnsaved } from "../shared/parts";
 
 const save = (change: object) => api("admin/settings", "PUT", change).then(() => done("Saved"));
 
@@ -23,9 +23,7 @@ export function CompanyMessages() {
 }
 
 function Prompts() {
-  const [saved, setSaved] = useState(me.prompts ?? []);
-  const [list, setList] = useState(saved);
-  useUnsaved(() => list !== saved);
+  const { value: list, set: setList, dirty, save: keep } = useDraft(me.prompts ?? []);
   const set = (index: number, part: Partial<Prompt>) =>
     setList(list.map((one, at) => (at === index ? { ...one, ...part } : one)));
   return (
@@ -37,10 +35,10 @@ function Prompts() {
         className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void save({ prompts: list }).then(() => {
-            me.prompts = list;
-            setSaved(list);
-          }, failed);
+          void keep(async (prompts) => {
+            await save({ prompts });
+            me.prompts = prompts;
+          });
         }}
       >
         {list.map((prompt, index) => (
@@ -84,11 +82,11 @@ function Prompts() {
           >
             Add prompt
           </Button>
-          {list === saved ? null : (
+          {dirty ? (
             <Button size="sm" type="submit">
               Save
             </Button>
-          )}
+          ) : null}
         </div>
       </form>
     </Section>
@@ -162,10 +160,7 @@ function Identity() {
 }
 
 function Announce() {
-  const [saved, setSaved] = useState(me.announcement.text);
-  const [text, setText] = useState(saved);
-  const [busy, setBusy] = useState(false);
-  useUnsaved(() => text.trim() !== saved);
+  const draft = useDraft(me.announcement.text, (now, saved) => now.trim() === saved);
   return (
     <Section title="Announcement" about="Everyone sees it above a new chat until they close it.">
       <Textarea
@@ -173,26 +168,25 @@ function Announce() {
         maxLength={500}
         aria-label="Announcement"
         placeholder="The office is closed on Friday."
-        value={text}
-        onChange={(event) => setText(event.target.value)}
+        value={draft.value}
+        onChange={(event) => draft.set(event.target.value)}
       />
-      {text.trim() === saved ? null : (
+      {draft.dirty ? (
         <Button
           className="self-end"
           size="sm"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            void save({ announcement: text })
-              .then(refresh)
-              .then(() => setSaved(text.trim()))
-              .catch(failed)
-              .finally(() => setBusy(false));
-          }}
+          disabled={draft.busy}
+          onClick={() =>
+            void draft.save(async (text) => {
+              await save({ announcement: text });
+              me.announcement.text = text.trim();
+              await refresh();
+            })
+          }
         >
-          {text.trim() === "" ? "Remove" : "Announce"}
+          {draft.value.trim() === "" ? "Remove" : "Announce"}
         </Button>
-      )}
+      ) : null}
     </Section>
   );
 }

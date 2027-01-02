@@ -1,5 +1,5 @@
 import { api, type People } from "../shared/api";
-import { failed, useApi } from "../shared/parts";
+import { failed, Question, useApi } from "../shared/parts";
 
 /** Changes something, and says whether that worked. */
 export type Act = (path: string, method: string, body?: unknown) => Promise<boolean>;
@@ -22,3 +22,25 @@ export function usePeople(): [People | undefined, Act, reload: () => Promise<voi
     reload,
   ];
 }
+
+/** Which team, or none of them. */
+export const TeamQuestion = ({
+  label,
+  none = "Everyone",
+  teams,
+  value,
+  onChange,
+}: {
+  label: string;
+  none?: string;
+  teams: { id: number; name: string }[];
+  value: number | null;
+  onChange: (team: number | null) => void;
+}) => (
+  <Question
+    label={label}
+    value={String(value ?? "")}
+    options={[["", none], ...teams.map((team) => [String(team.id), team.name] as const)]}
+    onChange={(id) => onChange(id === "" ? null : Number(id))}
+  />
+);

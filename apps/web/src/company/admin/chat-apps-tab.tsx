@@ -24,7 +24,11 @@ import {
 } from "../shared/parts";
 import { when } from "../shared/format";
 
-const SERVICES = { google: "Google Chat", clickup: "ClickUp", email: "Email" };
+const SERVICES = [
+  ["google", "Google Chat"],
+  ["clickup", "ClickUp"],
+  ["email", "Email"],
+] as const;
 const LOGOS = { google: "logo:googlechat", clickup: "logo:clickup", email: "glyph:mail" };
 /** Instead of a team space: whoever writes gets an answer from their own assistant. */
 const OWN = 0;
@@ -56,7 +60,7 @@ export function ChatAppsTab() {
                 <p className="truncate font-medium">{one.title}</p>
                 <p className="truncate text-muted-foreground text-xs">
                   {[
-                    SERVICES[one.kind],
+                    SERVICES.find(([kind]) => kind === one.kind)?.[1],
                     one.space || "Everyone",
                     one.bot,
                     Date.parse(one.lastAt) > 0
@@ -134,12 +138,12 @@ function NewChatApp({ onClose }: { onClose: () => void }) {
       <Choice
         label="App"
         value={value.kind}
-        options={Object.entries(SERVICES)}
+        options={SERVICES}
         onChange={(kind) => {
           setFile("");
           setOurs(true);
           set({
-            kind: kind as Channel["kind"],
+            kind,
             key: "",
             workspace: "",
             mail: MAIL,

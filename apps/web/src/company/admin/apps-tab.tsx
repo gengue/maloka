@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { api, type Audience, type RunningApp } from "../shared/api";
+import { api, type RunningApp } from "../shared/api";
 import {
   done,
   Empty,
@@ -58,11 +58,10 @@ export function AppsTab() {
   );
 }
 
-const OPENS: Record<Audience, string> = {
+const OPENS: Record<RunningApp["access"], string> = {
   private: "Only its owner opens it",
   people: "Chosen people open it",
   company: "Everyone in the company opens it",
-  anyone: "",
 };
 
 function AppRow({

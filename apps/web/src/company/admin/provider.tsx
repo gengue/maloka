@@ -9,7 +9,7 @@ import { me } from "../shared/me";
 import { FormDialog, Labeled, List, Note, Question, Row, Search, Section } from "../shared/parts";
 
 export type Provider = {
-  kind: string;
+  kind: (typeof KINDS)[number][0];
   url: string;
   /** Whether there is a key. Nobody can read it. */
   key: boolean;
@@ -79,6 +79,8 @@ export function ProviderSection({
   );
 }
 
+type Choosing = { offered: Offer[]; models: string[]; prices: Record<string, Price> };
+
 function ChangeProvider({
   now,
   onClose,
@@ -91,33 +93,28 @@ function ChangeProvider({
   const [kind, setKind] = useState(now.kind);
   const [url, setUrl] = useState(now.url);
   const [key, setKey] = useState("");
-  const [offered, setOffered] = useState<Offer[]>();
-  const [models, setModels] = useState<string[]>([]);
-  const [prices, setPrices] = useState<Record<string, Price>>({});
+  /** The second step: what this provider has. */
+  const [choosing, setChoosing] = useState<Choosing>();
   const [search, setSearch] = useState("");
   const asked = { kind, url: kind === "custom" ? url : "", key };
   const hasKey =
     kind === now.kind && url.trim() === now.url
       ? now.key
       : kind === "openrouter" && now.openRouterKey;
-  const next = async () => {
-    if (kind !== "none" && !offered) {
-      const found = await api<{ offered: Offer[]; chosen: string[] }>(
-        "admin/provider",
-        "POST",
-        asked,
-      );
-      setOffered(found.offered);
-      setModels(found.chosen);
-      setPrices(
-        Object.fromEntries(
-          found.offered.flatMap(({ id, input, output }) =>
-            input === null || output === null ? [] : [[id, { input, output }]],
-          ),
-        ),
-      );
-      return;
-    }
+  const look = async () => {
+    const { offered, chosen } = await api<{ offered: Offer[]; chosen: string[] }>(
+      "admin/provider",
+      "POST",
+      asked,
+    );
+    const prices = Object.fromEntries(
+      offered.flatMap(({ id, input, output }) =>
+        input === null || output === null ? [] : [[id, { input, output }]],
+      ),
+    );
+    setChoosing({ offered, models: chosen, prices });
+  };
+  const save = async (models: string[], prices: Record<string, Price>) => {
     await api("admin/provider", "PUT", {
       ...asked,
       models,
@@ -128,7 +125,8 @@ function ChangeProvider({
     me.ai = kind !== "none";
     await onSaved();
   };
-  if (offered) {
+  if (choosing) {
+    const { offered, models, prices } = choosing;
     const words = search.trim().toLowerCase();
     const shown = offered
       .filter(({ id, name }) => `${name} ${id}`.toLowerCase().includes(words))
@@ -142,8 +140,8 @@ function ChangeProvider({
         disabled={models.length === 0}
         className="max-w-xl"
         instead="Back"
-        onInstead={() => setOffered(undefined)}
-        onSubmit={next}
+        onInstead={() => setChoosing(undefined)}
+        onSubmit={() => save(models, prices)}
         onClose={onClose}
       >
         <div className="flex flex-col gap-3">
@@ -159,7 +157,10 @@ function ChangeProvider({
                     <Checkbox
                       checked={on}
                       onCheckedChange={(yes) =>
-                        setModels(yes ? [...models, id] : models.filter((one) => one !== id))
+                        setChoosing({
+                          ...choosing,
+                          models: yes ? [...models, id] : models.filter((one) => one !== id),
+                        })
                       }
                     />
                     <span className="truncate">{name}</span>
@@ -176,7 +177,9 @@ function ChangeProvider({
                     <PriceFields
                       name={name}
                       price={price ?? FREE}
-                      onChange={(to) => setPrices({ ...prices, [id]: to })}
+                      onChange={(to) =>
+                        setChoosing({ ...choosing, prices: { ...prices, [id]: to } })
+                      }
                     />
                   ) : null}
                 </Row>
@@ -191,7 +194,7 @@ function ChangeProvider({
     <FormDialog
       title="Provider"
       submit={kind === "none" ? "Save" : "Next"}
-      onSubmit={next}
+      onSubmit={kind === "none" ? () => save([], {}) : look}
       onClose={onClose}
     >
       <div className="flex flex-col gap-4">
