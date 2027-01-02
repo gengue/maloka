@@ -505,8 +505,7 @@ func (a *App) addChannel(w http.ResponseWriter, r *http.Request, user db.User) e
 	if err != nil {
 		return err
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		id, err := q.AddChannel(ctx, db.AddChannelParams{Kind: in.Kind, Title: in.Title, SpaceID: of, ItemID: in.ItemID, MembersOnly: in.MembersOnly, Address: address, Secret: []byte{}})
 		if err != nil {
 			return err

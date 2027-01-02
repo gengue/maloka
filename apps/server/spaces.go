@@ -87,8 +87,7 @@ func (a *App) createSpace(w http.ResponseWriter, r *http.Request, user db.User) 
 		return err
 	}
 	var space db.User
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockUser(ctx, user.ID); err != nil {
 			return err
 		}
@@ -193,8 +192,7 @@ func (a *App) setMember(w http.ResponseWriter, r *http.Request, user db.User) er
 	if in.Role != "" && !slices.Contains(ranks, in.Role) {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockUser(ctx, space.ID); err != nil {
 			return err
 		}
@@ -222,8 +220,7 @@ func (a *App) setMember(w http.ResponseWriter, r *http.Request, user db.User) er
 	if err := a.envs.WriteCatalog(ctx, space.ID); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func (a *App) deleteSpace(w http.ResponseWriter, r *http.Request, user db.User) error {

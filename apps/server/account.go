@@ -107,6 +107,5 @@ func (a *App) changeMe(w http.ResponseWriter, r *http.Request, user db.User) err
 			return err
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }

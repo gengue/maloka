@@ -43,8 +43,7 @@ func (a *App) publishProgram(w http.ResponseWriter, r *http.Request, user db.Use
 	}
 	var page db.PublishAppRow
 	var row db.ProgramRow
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) (err error) {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) (err error) {
 		if page, err = q.PublishApp(ctx, in); err != nil {
 			return err
 		}
@@ -237,8 +236,7 @@ func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User
 
 // oneByOne changes which apps are always on.
 func (p *Programs) oneByOne(ctx context.Context, change func(q *db.Queries) error) error {
-	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
-		q := p.q.WithTx(tx)
+	return inTx(ctx, p.pool, func(q *db.Queries) error {
 		if err := q.LockAlwaysOn(ctx); err != nil {
 			return err
 		}

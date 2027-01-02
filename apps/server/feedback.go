@@ -86,8 +86,7 @@ func (a *App) giveFeedback(w http.ResponseWriter, r *http.Request, account db.Us
 	if chosen != "" {
 		state = "waiting"
 	}
-	if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	if err := inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockUser(ctx, user.ID); err != nil { // or many at once would all count the same
 			return err
 		}
@@ -110,8 +109,7 @@ func (a *App) giveFeedback(w http.ResponseWriter, r *http.Request, account db.Us
 		return err
 	}
 	a.sendFeedbackNow()
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // pictureType looks at what it is, not at what it is called. Empty if it is no picture that every browser shows.
@@ -188,8 +186,7 @@ func changed(w http.ResponseWriter, change func() (int64, error)) error {
 	} else if n == 0 {
 		return pgx.ErrNoRows
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // chooseFeedbackApp says which app gets what people write from now on. Empty: none.
@@ -210,8 +207,7 @@ func (a *App) chooseFeedbackApp(w http.ResponseWriter, r *http.Request, actor db
 		}
 		name = row.Title
 	}
-	if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	if err := inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.SetSetting(ctx, db.SetSettingParams{Key: feedbackApp, Value: encode(in.App)}); err != nil || in.App != "" {
 			return err
 		}

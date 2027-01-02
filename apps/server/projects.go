@@ -17,8 +17,6 @@ import (
 
 	"platform/db"
 	"platform/internal/t3"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // A project is one of T3 Code's: a folder inside of the work folder, new or not, with a name and an icon, whose chats work there. Here is
@@ -202,8 +200,7 @@ func (a *App) changeProject(w http.ResponseWriter, r *http.Request, account db.U
 	if err := a.writeGoal(ctx, account.ID, strings.TrimPrefix(project.WorkspaceRoot, workFolder+"/"), now.Goal, now.Repos); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // archiveProject puts a project away with its chats, or brings it back. Its automations stop meanwhile, and only those that
@@ -266,8 +263,7 @@ func (a *App) archiveProject(w http.ResponseWriter, r *http.Request, account db.
 	if len(now.Repos) > 0 {
 		a.projectReposChanged(ctx, account.ID)
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 var changing sync.Map
@@ -312,8 +308,7 @@ func checkProject(goal *string, repos []string) (err error) {
 }
 
 func (a *App) saveProject(ctx context.Context, account int64, id, goal string, repos []string) error {
-	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	return inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.SaveProject(ctx, db.SaveProjectParams{AccountID: account, ID: id, Goal: goal}); err != nil {
 			return err
 		}

@@ -210,8 +210,7 @@ func (a *App) stopChat(w http.ResponseWriter, r *http.Request, account db.User) 
 		log.Println("api:", err)
 		return problem{http.StatusBadGateway, "The assistant did not answer. Try again."}
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // listBots are those that a message can go to.

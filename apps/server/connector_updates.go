@@ -60,8 +60,7 @@ func (a *App) updateTool(w http.ResponseWriter, r *http.Request, user db.User) e
 	if err := a.lookForUpdate(r.Context(), pathID(r)); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func (a *App) watchTools(ctx context.Context) {

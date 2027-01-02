@@ -375,8 +375,7 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) erro
 	publish := in.Publish && can
 	asks := false // for something private to be the company's
 	var saved db.CatalogItem
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		var group int64
 		if in.GroupID != nil {
 			group = *in.GroupID
@@ -592,8 +591,7 @@ func (a *App) markItem(w http.ResponseWriter, r *http.Request, user db.User) err
 	if item.Kind == "context" || item.Private || in.Verified != nil && item.GroupID != nil || in.Everyone != nil && item.Kind == "routine" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		item, err := q.LockItem(ctx, item.ID)
 		if err != nil {
 			return err
@@ -657,8 +655,7 @@ func (a *App) published(w http.ResponseWriter, ctx context.Context, changed bool
 			return problem{http.StatusInternalServerError, "Published, but some environments will only see it when they restart."}
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func orForbidden(err error) error {
@@ -718,8 +715,7 @@ func (a *App) decide(publish bool) handler {
 				return problem{http.StatusBadRequest, "That is too long."}
 			}
 		}
-		err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-			q := a.q.WithTx(tx)
+		err = inTx(ctx, a.pool, func(q *db.Queries) error {
 			open, err := marketOpen(ctx, q)
 			if err != nil {
 				return err
@@ -796,8 +792,7 @@ func (a *App) proposePrivate(w http.ResponseWriter, r *http.Request, user db.Use
 	if err := a.checkNeeds(ctx, now.Needs, nil, nil); err != nil {
 		return err
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		if locked, role, err := lockItem(ctx, q, user, item.ID); err != nil {
 			return err
 		} else if role != "own" || !locked.Private || locked.CurrentRevision == nil || *locked.CurrentRevision != now.ID {
@@ -811,14 +806,12 @@ func (a *App) proposePrivate(w http.ResponseWriter, r *http.Request, user db.Use
 	if err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func (a *App) withdraw(w http.ResponseWriter, r *http.Request, user db.User) error {
 	ctx := r.Context()
-	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err := inTx(ctx, a.pool, func(q *db.Queries) error {
 		open, err := marketOpen(ctx, q)
 		if err != nil {
 			return err
@@ -895,8 +888,7 @@ func (a *App) choose(add bool) handler {
 		if err := a.envs.WriteCatalog(ctx, user.ID); err != nil {
 			return err
 		}
-		w.WriteHeader(http.StatusNoContent)
-		return nil
+		return done(w)
 	}
 }
 
@@ -908,8 +900,7 @@ func (a *App) pin(on bool) handler {
 			if err := a.q.Unpin(ctx, db.UnpinParams{UserID: who.ID, ItemID: pathID(r)}); err != nil {
 				return err
 			}
-			w.WriteHeader(http.StatusNoContent)
-			return nil
+			return done(w)
 		}
 		item, err := a.q.Item(ctx, pathID(r))
 		if err != nil {
@@ -924,8 +915,7 @@ func (a *App) pin(on bool) handler {
 		if err := a.q.Pin(ctx, db.PinParams{UserID: who.ID, ItemID: item.ID}); err != nil {
 			return err
 		}
-		w.WriteHeader(http.StatusNoContent)
-		return nil
+		return done(w)
 	}
 }
 
@@ -965,8 +955,7 @@ func (a *App) copyAutomation(w http.ResponseWriter, r *http.Request, user db.Use
 	if err := a.envs.WriteCatalog(ctx, user.ID); err != nil { // the skills that it needs
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func (a *App) forgetAutomation(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -976,8 +965,7 @@ func (a *App) forgetAutomation(w http.ResponseWriter, r *http.Request, user db.U
 	if err := a.envs.WriteCatalog(r.Context(), user.ID); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // Someone signed in with their own ChatGPT account must not publish the company's data through that account's apps.

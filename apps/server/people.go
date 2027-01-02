@@ -85,8 +85,7 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 	}
 	teams := in.Join != 0 || in.Leave != 0 || in.Lead != nil
 	losesOwner := person.Role == "owner" && (in.Role != nil && *in.Role != "owner" || in.Disabled != nil && *in.Disabled)
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		note := func(action string) error {
 			return q.AddAudit(ctx, db.AddAuditParams{ActorID: &actor.ID, Action: action, Target: person.Email})
 		}
@@ -99,7 +98,7 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 			}
 		}
 		if losesOwner {
-			if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock(2)"); err != nil {
+			if err := q.LockOwners(ctx); err != nil {
 				return err
 			}
 			if others, err := q.OtherActiveOwners(ctx, person.ID); err != nil {
@@ -203,8 +202,7 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 			return err
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // addPeople lets an administrator put people in teams before their first sign-in.
@@ -230,8 +228,7 @@ func (a *App) addPeople(w http.ResponseWriter, r *http.Request, actor db.User) e
 		}
 		in.Emails[i] = email
 	}
-	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err := inTx(r.Context(), a.pool, func(q *db.Queries) error {
 		for _, email := range in.Emails {
 			person, err := q.AddPerson(r.Context(), email)
 			if err != nil {
@@ -254,8 +251,7 @@ func (a *App) addPeople(w http.ResponseWriter, r *http.Request, actor db.User) e
 	if err := a.spread(r.Context()); err != nil { // some of them may have been here already
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // changePeople does the same to many at once: into a team, out of one, or another monthly limit.
@@ -273,8 +269,7 @@ func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
 	ctx := r.Context()
-	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err := inTx(ctx, a.pool, func(q *db.Queries) error {
 		people, err := q.PeopleOnly(ctx, in.IDs)
 		if err != nil {
 			return err
@@ -348,8 +343,7 @@ func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User
 			return err
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func noSuchTeam(err error) error {

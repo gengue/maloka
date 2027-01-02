@@ -52,8 +52,7 @@ func (a *App) addComputer(ctx context.Context, person int64, token, key, name st
 	if key != "" {
 		keyHash = hash(key)
 	}
-	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	return inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.CreateSession(ctx, db.CreateSessionParams{TokenHash: hash(token), UserID: person, ExpiresAt: time.Now().Add(sessionLength)}); err != nil {
 			return err
 		}
@@ -111,13 +110,11 @@ func (a *App) renewComputer(w http.ResponseWriter, r *http.Request) {
 			}
 			if n == 1 {
 				http.SetCookie(w, a.auth.cookie(sessionCookie, has.Value, sessionLength))
-				w.WriteHeader(http.StatusNoContent)
-				return nil
+				return done(w)
 			}
 		}
 		token := rand.Text() + rand.Text()
-		err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-			q := a.q.WithTx(tx)
+		err := inTx(ctx, a.pool, func(q *db.Queries) error {
 			before, err := q.LockComputer(ctx, one.ID)
 			if err != nil {
 				return err
@@ -134,8 +131,7 @@ func (a *App) renewComputer(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		http.SetCookie(w, a.auth.cookie(sessionCookie, token, sessionLength))
-		w.WriteHeader(http.StatusNoContent)
-		return nil
+		return done(w)
 	})
 }
 

@@ -83,6 +83,9 @@ update users set disabled_at = null where id = $1;
 -- Nothing is left of it.
 update users set disabled_at = coalesce(disabled_at, now()), deleted = true where id = $1 and space;
 
+-- name: LockOwners :exec
+select pg_advisory_xact_lock(2);
+
 -- name: OtherActiveOwners :one
 select count(*) from users where role = 'owner' and disabled_at is null and id <> $1;
 

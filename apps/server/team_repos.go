@@ -17,8 +17,6 @@ import (
 	"time"
 
 	"platform/db"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // Repositories that a team works with. Whoever runs it chooses them, and each member's environment has them up to date, with
@@ -186,8 +184,7 @@ func (a *App) addTeamRepos(w http.ResponseWriter, r *http.Request, user db.User)
 			return err
 		}
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockGroup(ctx, id); err != nil {
 			return err
 		}
@@ -239,8 +236,7 @@ func (a *App) markTeamRepo(w http.ResponseWriter, r *http.Request, user db.User)
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockGroup(ctx, id); err != nil {
 			return err
 		}

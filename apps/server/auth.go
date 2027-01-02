@@ -307,6 +307,12 @@ func reply(w http.ResponseWriter, value any) error {
 	return json.NewEncoder(w).Encode(value)
 }
 
+// done is the answer without a body.
+func done(w http.ResponseWriter) error {
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func read(r *http.Request, into any) error {
 	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<20))
 	d.DisallowUnknownFields()

@@ -18,8 +18,6 @@ import (
 	"time"
 
 	"platform/db"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // ModelProxy swaps a person's pass for the real key, checks their limits and writes down the cost.
@@ -547,8 +545,7 @@ func (a *App) hold(ctx context.Context, user int64, m model, request []byte, pro
 	case <-ctx.Done():
 		return 0, ctx.Err()
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockSpending(ctx); err != nil {
 			return err
 		}

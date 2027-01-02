@@ -390,8 +390,7 @@ func (a *App) saveMailHook(w http.ResponseWriter, r *http.Request, account db.Us
 	if changed == 0 {
 		return problem{http.StatusNotFound, "Not found."}
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // turnMailHook changes nothing else: what the page shows of it may be old.
@@ -403,6 +402,5 @@ func (a *App) turnMailHook(w http.ResponseWriter, r *http.Request, account db.Us
 	if err := a.q.PauseMailHook(r.Context(), db.PauseMailHookParams{ID: pathID(r), AccountID: account.ID, AuthorID: person(r, account).ID, Paused: !in.On}); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }

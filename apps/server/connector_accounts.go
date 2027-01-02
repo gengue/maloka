@@ -209,8 +209,7 @@ var errMoved = problem{http.StatusConflict, "This connection just changed. Conne
 // connect keeps the keys of one sign-in, all at once. Where it was refused, a key from before goes: it may be of another account.
 func (a *App) connect(r *http.Request, user db.User, joined []joining, refused []db.Connector) error {
 	whose, who := holder(joined[0].Access, user.ID), person(r, user)
-	err := pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err := inTx(r.Context(), a.pool, func(q *db.Queries) error {
 		for _, one := range joined {
 			// People may connect to it in another way since the sign-in began, and a key from the old place must not reach the new one.
 			if now, err := q.ConnectorSecret(r.Context(), one.ID); errors.Is(err, pgx.ErrNoRows) || (err == nil && !bytes.Equal(now, one.Secret)) {
@@ -257,8 +256,7 @@ func (a *App) giveKey(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if err := a.connect(r, user, []joining{{c, in.Key}}, nil); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func (a *App) disconnect(w http.ResponseWriter, r *http.Request, user db.User) error {

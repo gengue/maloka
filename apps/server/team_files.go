@@ -216,8 +216,7 @@ func (a *App) keepTeamFile(w http.ResponseWriter, r *http.Request, user db.User,
 
 // changeTeamFiles lets one change at a time into a team's files, and only from who is still in the team.
 func (a *App) changeTeamFiles(ctx context.Context, team, account int64, change func(q *db.Queries) error) error {
-	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	return inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockTeamFiles(ctx, team); err != nil {
 			return err
 		}

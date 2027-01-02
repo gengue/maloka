@@ -68,8 +68,7 @@ func (a *App) setNotices(w http.ResponseWriter, r *http.Request, account db.User
 	if err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // quietRule is how work that nobody is waiting for ends in silence. Without a word it cannot: OpenCode then asks for one.

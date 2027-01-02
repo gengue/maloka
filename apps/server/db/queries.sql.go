@@ -3979,6 +3979,15 @@ func (q *Queries) LockNotes(ctx context.Context, groupID *int64) error {
 	return err
 }
 
+const lockOwners = `-- name: LockOwners :exec
+select pg_advisory_xact_lock(2)
+`
+
+func (q *Queries) LockOwners(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockOwners)
+	return err
+}
+
 const lockPrograms = `-- name: LockPrograms :exec
 lock table programs in share row exclusive mode
 `

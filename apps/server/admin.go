@@ -16,8 +16,7 @@ func (a *App) noted(w http.ResponseWriter, r *http.Request, actor db.User, actio
 	if err := a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &actor.ID, Action: action, Target: target}); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func (a *App) setLimit(w http.ResponseWriter, r *http.Request, actor db.User) error {

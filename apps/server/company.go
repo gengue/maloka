@@ -23,8 +23,6 @@ import (
 	"time"
 
 	"platform/db"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // What every conversation starts from: the company's words and files, and who the person is.
@@ -129,8 +127,7 @@ func (a *App) saveCompanyFile(w http.ResponseWriter, r *http.Request, user db.Us
 			}
 		}
 	}
-	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(r.Context(), a.pool, func(q *db.Queries) error {
 		if err := q.LockCompanyFiles(r.Context()); err != nil {
 			return err
 		}

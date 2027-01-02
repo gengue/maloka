@@ -221,6 +221,5 @@ func (a *App) removeHook(w http.ResponseWriter, r *http.Request, user db.User) e
 	if _, err := a.q.RemoveHook(r.Context(), db.RemoveHookParams{ID: pathID(r), AccountID: user.ID}); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }

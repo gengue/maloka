@@ -36,16 +36,14 @@ func (a *App) saveComputerProject(w http.ResponseWriter, r *http.Request, accoun
 	if n == 0 {
 		return problem{http.StatusConflict, "This project is in another place."}
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func (a *App) forgetComputerProject(w http.ResponseWriter, r *http.Request, account db.User) error {
 	if err := a.q.ForgetComputerProject(r.Context(), db.ForgetComputerProjectParams{AccountID: account.ID, ID: r.PathValue("id")}); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // isFolder is whether it is a whole path, of any system, that stays on one line of the rules.

@@ -106,8 +106,7 @@ func (a *App) allowDesktop(w http.ResponseWriter, r *http.Request, user db.User)
 		return problem{http.StatusNotFound, "This link is no longer valid."}
 	}
 	one.user = user.ID
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func (a *App) desktopSession(w http.ResponseWriter, r *http.Request) {

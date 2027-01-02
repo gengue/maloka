@@ -457,8 +457,7 @@ func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User
 	if in.Private && !owned {
 		return problem{http.StatusConflict, "Someone has to own it."}
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		if !in.Private && item.Private && !edits(user) {
 			if open, err := marketOpen(ctx, q); err != nil {
 				return err

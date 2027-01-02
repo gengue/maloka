@@ -206,8 +206,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 		}
 	}
 	if in.OpenMarket != nil {
-		if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-			q := a.q.WithTx(tx)
+		if err := inTx(ctx, a.pool, func(q *db.Queries) error {
 			if err := q.LockMarket(ctx); err != nil { // who publishes now finishes first
 				return err
 			}
@@ -233,8 +232,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			if err := checkModels(known, *in.Models); err != nil {
 				return err
 			}
-			if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-				q := a.q.WithTx(tx)
+			if err := inTx(ctx, a.pool, func(q *db.Queries) error {
 				if p.Kind == custom {
 					if err := savePrices(ctx, q, known, *in.Models, in.Prices); err != nil {
 						return err
@@ -308,8 +306,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			return err
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 // settings are the switches that no other page of the administration shows.

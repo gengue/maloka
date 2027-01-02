@@ -20,7 +20,6 @@ import (
 
 	"platform/db"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
@@ -376,8 +375,7 @@ func (a *App) tokenOf(ctx context.Context, c db.ConnectorsForRow, who *int64, re
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 		defer cancel()
 		key, lost := "", error(nil)
-		err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-			q := a.q.WithTx(tx)
+		err := inTx(ctx, a.pool, func(q *db.Queries) error {
 			sealed, err := q.LockConnection(ctx, db.LockConnectionParams{ConnectorID: c.ID, UserID: who})
 			if err != nil {
 				return err

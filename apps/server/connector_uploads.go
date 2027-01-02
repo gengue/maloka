@@ -114,8 +114,7 @@ func (a *App) addTool(w http.ResponseWriter, r *http.Request, user db.User) erro
 			return err
 		}
 	}
-	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(r.Context(), a.pool, func(q *db.Queries) error {
 		var first *int64
 		for i, place := range places {
 			id, err := a.addPlace(r.Context(), q, db.AddConnectorParams{GroupID: in.GroupID, Title: in.Title, Access: in.Access, Env: in.Env, About: in.About,
@@ -275,8 +274,7 @@ func (a *App) replaceTool(ctx context.Context, c db.Connector, old db.Tool, up u
 	if len(gone)+len(doors)+len(fresh) > 0 && !reconnect {
 		return problem{http.StatusPreconditionRequired, "This version works in other places, or asks for other permissions. People will have to connect again."}
 	}
-	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(ctx, a.pool, func(q *db.Queries) error {
 		for _, part := range gone {
 			if _, err := q.RemoveConnector(ctx, db.RemoveConnectorParams{ID: part.Connector.ID}); err != nil {
 				return err

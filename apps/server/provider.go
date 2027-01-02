@@ -22,8 +22,6 @@ import (
 	"time"
 
 	"platform/db"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // Who answers the models that the company pays for: OpenRouter, a provider directly, any address that speaks as OpenAI does,
@@ -717,8 +715,7 @@ func (a *App) changeProvider(w http.ResponseWriter, r *http.Request, user db.Use
 	if in.Key != "" && !(p.Kind == openRouter && in.Key == a.OpenRouterKey) { // that one stays where it is, and can be changed there
 		save.Key = a.seal(in.Key, aboutProvider)
 	}
-	if err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	if err := inTx(ctx, a.pool, func(q *db.Queries) error {
 		if p.Kind != nobody {
 			if p.Kind == custom {
 				if err := savePrices(ctx, q, list, in.Models, in.Prices); err != nil {
@@ -748,8 +745,7 @@ func (a *App) changeProvider(w http.ResponseWriter, r *http.Request, user db.Use
 	if err := a.programs.providerChanged(ctx); err != nil {
 		log.Println("apps:", err)
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func hasModel(list []model, id string, gives ...string) bool {

@@ -396,8 +396,7 @@ func endNotes(ctx context.Context, q *db.Queries, ids []int64, by *int64) error 
 
 // changeNotes lets one change at a time into a team's notes, or the company's, and only from who is still in the team.
 func (a *App) changeNotes(ctx context.Context, group *int64, account int64, change func(q *db.Queries) error) error {
-	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	return inTx(ctx, a.pool, func(q *db.Queries) error {
 		if err := q.LockNotes(ctx, group); err != nil {
 			return err
 		}

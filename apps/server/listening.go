@@ -511,8 +511,7 @@ func (l *Listening) wake() {
 func (l *Listening) readNow(w http.ResponseWriter, _ *http.Request, _ db.User) error {
 	l.all.Store(true)
 	l.wake()
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return done(w)
 }
 
 func (l *Listening) removed(w http.ResponseWriter, r *http.Request, _ db.User) error {

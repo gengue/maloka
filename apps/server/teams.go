@@ -124,8 +124,7 @@ func (a *App) removeGroup(w http.ResponseWriter, r *http.Request, actor db.User)
 	if err != nil {
 		return err
 	}
-	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		q := a.q.WithTx(tx)
+	err = inTx(r.Context(), a.pool, func(q *db.Queries) error {
 		if err := q.LockGroup(r.Context(), id); err != nil {
 			return err
 		}

@@ -200,8 +200,7 @@ func (a *App) addConnector(own bool) handler {
 				all = append(all, one{mine, door})
 			}
 		}
-		err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-			q := a.q.WithTx(tx)
+		err = inTx(r.Context(), a.pool, func(q *db.Queries) error {
 			for _, one := range all {
 				id, err := q.AddConnector(r.Context(), one.row)
 				if err != nil {
