@@ -1,6 +1,6 @@
 # Characters
 
-Maloka is made by a Colombian. Its bots are animals of Colombia, and one plant. Assistant is the maloka, the house they all live in.
+The bots are animals of Colombia, and one plant. Assistant is the maloka, the house they all live in.
 
 ![The fourteen characters, each with something to wear](../images/characters.webp)
 
