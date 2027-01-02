@@ -102,7 +102,7 @@ const (
 )
 
 // questionRules are for what T3 Code says when a delegated task asks: that the chat asks the person again. They see the question over the box.
-const questionRules = "If you are told that a delegated task or a bot is blocked on a question, answer it only when this chat has the answer. " +
+const questionRules = "If you are told that a delegated task or a bot has a question, answer it only when this chat has the answer. " +
 	"Otherwise leave it open and end your turn without repeating it: the person sees it in this chat and answers it there."
 
 // botsNever keeps a bot from giving its job away.
@@ -205,7 +205,7 @@ func askBots(bots []db.CatalogForRow) map[string]any {
 		"name": "ask_bots", "title": "Ask bots",
 		"description": "Give jobs to the company's bots. Each has its own rules and knowledge that you do not have, so use the bot whenever a request is its job, " +
 			"instead of doing it yourself. Put several jobs in one call: they run at the same time. A bot remembers what you asked it before, so send changes and answers to the same bot. " +
-			"Pass on its answer complete, with its exact wording. If it asks something, ask the person. If a bot is still working, say so and end your turn: its answer arrives as a message.\nBots:" + listed(bots),
+			"Pass on its answer complete, with its exact wording. If its answer asks something, ask the person. If a bot is still working, say so and end your turn: its answer arrives as a message.\nBots:" + listed(bots),
 		"inputSchema": map[string]any{"type": "object", "required": []string{"jobs"}, "additionalProperties": false, "properties": map[string]any{
 			"jobs": map[string]any{"type": "array", "minItems": 1, "maxItems": 6, "items": map[string]any{
 				"type": "object", "required": []string{"bot", "request"}, "additionalProperties": false, "properties": map[string]any{
