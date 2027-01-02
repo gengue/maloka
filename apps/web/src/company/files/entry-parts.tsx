@@ -20,30 +20,31 @@ import { cn } from "../../lib/utils";
 import { useVisibleThreadShells } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useFace } from "../chat/chat-face";
-import type { Maker, Shares, Team } from "../shared/api";
+import type { Maker, Shared, Shares, Team, WorkFile } from "../shared/api";
 import { ASSISTANT, Avatar, Initial } from "../shared/avatar";
 import { me } from "../shared/me";
 import { Ago, copy, Hint, nameOf, Tile } from "../shared/parts";
-import type { Entry } from "./entries";
+import type { Entry, Of } from "./entries";
 import { chatTitle, shareLink } from "./sharing";
 
-/** What can be done with an entry, for its row and its card. */
+/** What can be done with an entry and what is known around it, for its row and its card. */
 export type Acts = {
-  open: (entry: Entry) => void;
-  change: (entry: Entry) => void;
+  needs?: Shares["needs"] | undefined;
+  teams?: Team[] | undefined;
+  open: (entry: Of<"file" | "folder">) => void;
   read: (path: string) => Promise<Blob>;
   download: (path: string) => void;
   /** Not for what everyone in a team has already. */
-  share?: (path: string) => void;
-  /** Goes back to the version before. */
-  undo?: (entry: Entry) => void;
+  share?: (entry: Of<"file" | "published">) => void;
+  /** Goes back to this version. */
+  undo?: (version: number) => void;
   remove: (path: string) => void;
   /** What goes away in another place. */
   isKept?: (path: string) => boolean;
 };
-type Shown = { entry: Entry; acts: Acts; needs: Shares["needs"]; teams: Team[] };
+type Shown = { entry: Entry; acts: Acts };
 
-export function EntryRow({ entry, acts, needs, teams }: Shown) {
+export function EntryRow({ entry, acts }: Shown) {
   return (
     <li className="flex min-h-15 items-center gap-2 pr-2 text-sm">
       <Opens
@@ -57,8 +58,8 @@ export function EntryRow({ entry, acts, needs, teams }: Shown) {
           <Details entry={entry} />
         </span>
       </Opens>
-      <State entry={entry} needs={needs} />
-      <Audience entry={entry} teams={teams} />
+      <Need need={entry.is === "published" ? acts.needs?.[entry.id] : undefined} />
+      <Audience shared={entry.shared} teams={acts.teams} />
       <span className="w-14 shrink-0 text-right text-muted-foreground text-xs tabular-nums">
         {entry.at ? <Ago at={Date.parse(entry.at)} /> : null}
       </span>
@@ -67,7 +68,7 @@ export function EntryRow({ entry, acts, needs, teams }: Shown) {
   );
 }
 
-export function EntryCard({ entry, acts, needs, teams }: Shown) {
+export function EntryCard({ entry, acts }: Shown) {
   return (
     <li className="flex flex-col overflow-hidden rounded-2xl border bg-card text-sm">
       <Opens entry={entry} acts={acts} className="block cursor-pointer">
@@ -78,11 +79,11 @@ export function EntryCard({ entry, acts, needs, teams }: Shown) {
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate font-medium">{entry.title}</span>
-            <Audience entry={entry} teams={teams} short />
+            <Audience shared={entry.shared} teams={acts.teams} short />
           </span>
           <Details entry={entry} dated />
         </span>
-        <State entry={entry} needs={needs} />
+        <Need need={entry.is === "published" ? acts.needs?.[entry.id] : undefined} />
         <More entry={entry} acts={acts} />
       </div>
     </li>
@@ -95,13 +96,8 @@ function Opens({
   acts,
   className,
   children,
-}: {
-  entry: Entry;
-  acts: Acts;
-  className: string;
-  children: ReactNode;
-}) {
-  return entry.shared && !entry.file ? (
+}: Shown & { className: string; children: ReactNode }) {
+  return entry.is === "published" ? (
     <a className={className} href={shareLink(entry.shared.id)} target="_blank" rel="noreferrer">
       {children}
     </a>
@@ -115,11 +111,16 @@ function Opens({
 const SMALL_IMAGE = 1024 * 1024;
 
 /** The picture of a page, an app or an image, or an icon in its place. */
-function Look({ entry, acts, small = false }: { entry: Entry; acts: Acts; small?: boolean }) {
-  const { shared, file, icon, hue, kind } = entry;
-  const image = file && kind === "Image" && file.size <= SMALL_IMAGE ? file : undefined;
+function Look({ entry, acts, small = false }: Shown & { small?: boolean }) {
+  const image =
+    entry.is === "file" && entry.kind === "Image" && entry.file.size <= SMALL_IMAGE
+      ? entry.file
+      : undefined;
   const [place, local] = useImage(image, acts.read);
-  const src = !file && shared?.pictured ? `/shared/${shared.id}/look?v=${shared.version}` : local;
+  const src =
+    entry.is === "published" && entry.shared.pictured
+      ? `/shared/${entry.id}/look?v=${entry.shared.version}`
+      : local;
   const box = small ? "h-10 w-16 rounded-lg" : "aspect-8/5 w-full";
   return (
     <span ref={place} className="block shrink-0">
@@ -132,8 +133,8 @@ function Look({ entry, acts, small = false }: { entry: Entry; acts: Acts; small?
         />
       ) : (
         <Tile
-          icon={icon}
-          hue={hue}
+          icon={entry.icon}
+          hue={entry.hue}
           className={cn(box, small ? "[&_svg]:size-5" : "rounded-none [&_svg]:size-10")}
         />
       )}
@@ -142,7 +143,7 @@ function Look({ entry, acts, small = false }: { entry: Entry; acts: Acts; small?
 }
 
 /** An image of the work folder, which has no address of its own. It is read once its place comes into view. */
-function useImage(file: Entry["file"], read: Acts["read"]) {
+function useImage(file: WorkFile | undefined, read: Acts["read"]) {
   const place = useRef<HTMLSpanElement>(null); // stays when the image takes the place of the icon
   const [src, setSrc] = useState<string>();
   const path = file?.path;
@@ -178,7 +179,12 @@ function useImage(file: Entry["file"], read: Acts["read"]) {
 const Details = ({ entry, dated = false }: { entry: Entry; dated?: boolean }) => (
   <span className="flex h-5 min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
     <span className="shrink-0">{entry.kind}</span>
-    {entry.by ? <By by={entry.by} /> : null}
+    {entry.by ? (
+      <>
+        <span aria-hidden>·</span>
+        {"chat" in entry.by ? <ByChat {...entry.by} /> : <ByPerson name={entry.by.person} />}
+      </>
+    ) : null}
     {dated ? (
       <span className="ml-auto shrink-0 tabular-nums">
         {entry.at ? <Ago at={Date.parse(entry.at)} /> : null}
@@ -187,49 +193,51 @@ const Details = ({ entry, dated = false }: { entry: Entry; dated?: boolean }) =>
   </span>
 );
 
-const useThread = (chat: string | undefined) =>
-  useVisibleThreadShells().find((thread) => thread.id === chat);
+const useThread = (by: Maker | null | undefined) =>
+  useVisibleThreadShells().find(({ id }) => by && "chat" in by && id === by.chat);
 
-/** Who made it: the bot, the chat if it was with no bot, or the person who uploaded it. */
-function By({ by }: { by: Maker }) {
-  const thread = useThread(by.chat);
-  const face = useFace(by.chat ?? "", by.bot ? `$bot-${by.bot}` : (thread?.title ?? ""));
-  const person = by.person === undefined || by.person === (me.name || me.email) ? "You" : by.person;
-  const name =
-    by.chat === undefined
-      ? person
-      : (face.title ?? (thread ? chatTitle(thread.title) : "Assistant"));
+/** The bot that made it, or the chat if it was with no bot. */
+function ByChat({ chat, bot }: Extract<Maker, { chat: string }>) {
+  const thread = useThread({ chat });
+  const face = useFace(chat, bot ? `$bot-${bot}` : (thread?.title ?? ""));
   return (
     <>
-      <span aria-hidden>·</span>
-      {by.chat === undefined ? (
-        <Initial name={by.person ?? me.name} className="size-4 text-3xs" />
-      ) : (
-        <Avatar icon={face.title ? face.icon : ASSISTANT} name={face.name} className="size-4.5" />
-      )}
-      <span className="truncate">{name}</span>
+      <Avatar icon={face.title ? face.icon : ASSISTANT} name={face.name} className="size-4.5" />
+      <span className="truncate">
+        {face.title ?? (thread ? chatTitle(thread.title) : "Assistant")}
+      </span>
     </>
   );
 }
 
-const State = ({ entry, needs }: { entry: Entry; needs: Shares["needs"] }) => {
-  const state = entry.shared && !entry.file ? needs[entry.shared.id] : undefined;
-  if (!state) return null;
-  return state === "off" ? (
-    <Badge variant="secondary">Off</Badge>
-  ) : (
-    <Badge variant="warning">Needs your OK</Badge>
-  );
+/** Who uploaded it. */
+const ByPerson = ({ name }: { name: string }) => (
+  <>
+    <Initial name={name} className="size-4 text-3xs" />
+    <span className="truncate">{name === (me.name || me.email) ? "You" : name}</span>
+  </>
+);
+
+/** What an app waits for, if anything. */
+export const Need = ({ need }: { need: Shares["needs"][string] | undefined }) => {
+  switch (need) {
+    case undefined:
+      return null;
+    case "off":
+      return <Badge variant="secondary">Off</Badge>;
+    case "allow":
+      return <Badge variant="warning">Needs your OK</Badge>;
+  }
 };
 
 /** Who else can open it. Nothing if it is only for whoever is looking. */
 function Audience({
-  entry: { shared },
+  shared,
   teams,
   short = false,
 }: {
-  entry: Entry;
-  teams: Team[];
+  shared: Shared | undefined;
+  teams: Team[] | undefined;
   short?: boolean;
 }) {
   if (!shared || shared.access === "private") return null;
@@ -249,13 +257,15 @@ function Audience({
   );
 }
 
-function More({ entry, acts }: { entry: Entry; acts: Acts }) {
+function More({ entry, acts }: Shown) {
   const navigate = useNavigate();
-  const thread = useThread(entry.by?.chat);
+  const thread = useThread(entry.by);
   const mayChange = me.space?.role !== "viewer";
-  const { shared, file } = entry;
-  const path = file?.path ?? entry.folder;
-  if (!thread && !shared && !file && !mayChange) return null;
+  const mayRemove = mayChange && entry.is !== "published" && !acts.isKept?.(entry.id);
+  if (entry.is === "folder" && !thread && !mayRemove) return null;
+  const { shared } = entry;
+  const file = entry.is === "file" ? entry.file : undefined;
+  const before = file?.before;
   return (
     <Menu>
       <MenuTrigger
@@ -291,22 +301,22 @@ function More({ entry, acts }: { entry: Entry; acts: Acts }) {
             Copy link
           </MenuItem>
         ) : null}
-        {mayChange && entry.before && acts.undo ? (
-          <MenuItem onClick={() => acts.undo?.(entry)}>
+        {mayChange && before ? (
+          <MenuItem onClick={() => acts.undo?.(before)}>
             <Undo2Icon />
             Previous version
           </MenuItem>
         ) : null}
-        {mayChange && ((file && acts.share) || shared) ? (
-          <MenuItem onClick={() => (file ? acts.share?.(file.path) : acts.change(entry))}>
+        {mayChange && entry.is !== "folder" && acts.share ? (
+          <MenuItem onClick={() => acts.share?.(entry)}>
             <Share2Icon />
             {shared?.kind === "app" ? "Share and settings" : "Share"}
           </MenuItem>
         ) : null}
-        {mayChange && path !== undefined && !acts.isKept?.(path) ? (
+        {mayRemove ? (
           <>
             {file ? <MenuSeparator /> : null}
-            <MenuItem variant="destructive" onClick={() => acts.remove(path)}>
+            <MenuItem variant="destructive" onClick={() => acts.remove(entry.id)}>
               <Trash2Icon />
               Delete
             </MenuItem>

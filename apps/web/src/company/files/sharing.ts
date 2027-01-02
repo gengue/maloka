@@ -55,7 +55,7 @@ export async function chatText({ id, environmentId }: Chat): Promise<string> {
     },
   });
   if (!answer.ok) throw new Error("This chat could not be read. Try again.");
-  const { items } = (await answer.json()) as { items: Item[] };
+  const { items }: { items: Item[] } = await answer.json();
   const parts = items.flatMap(({ item }) => {
     const text = item.text?.trim();
     if (!text) return [];

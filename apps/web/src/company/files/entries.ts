@@ -1,10 +1,10 @@
-import { AppWindowIcon, FolderIcon, type LucideIcon, PanelsTopLeftIcon } from "lucide-react";
+import { FolderIcon, type LucideIcon } from "lucide-react";
 
 import type { Library, Maker, Shared, Shares, WorkFile } from "../shared/api";
-import { kindOf } from "./kinds";
+import { kindOf, SHARED } from "./kinds";
 
-/** Something in the library: a page, an app, a file or a folder. */
-export type Entry = {
+type Basics = {
+  /** Of a file or a folder, its path. */
   id: string;
   title: string;
   icon: LucideIcon;
@@ -13,39 +13,49 @@ export type Entry = {
   /** Not there for the oldest, if there are thousands of files. */
   at?: string;
   by: Maker | null | undefined;
-  /** What is behind a link: a page or app, or the copy of a file. */
-  shared?: Shared | undefined;
-  file?: WorkFile;
-  folder?: string;
-  /** The version before this one, of a team's file. */
-  before?: number;
 };
+/** Something in the library. A file can have a copy behind a link, and a page or an app is always behind one. */
+export type Entry = Basics &
+  (
+    | { is: "file"; file: WorkFile; shared: Shared | undefined }
+    | { is: "folder"; shared?: undefined }
+    | { is: "published"; shared: Shared }
+  );
+export type Of<Is extends Entry["is"]> = Extract<Entry, { is: Is }>;
 
 export const nameIn = (path: string) => path.split("/").at(-1) ?? path;
 
 const time = ({ at }: Entry) => (at === undefined ? 0 : Date.parse(at));
-const latest = (entries: Entry[]) => entries.toSorted((a, b) => time(b) - time(a));
+const latest = <T extends Entry>(entries: T[]) => entries.toSorted((a, b) => time(b) - time(a));
 
-export const publishedIn = (shares: Shares | undefined, library: Library | undefined): Entry[] =>
+export const publishedIn = (
+  shares: Shares | undefined,
+  library: Library | undefined,
+): Of<"published">[] =>
   latest(
     (shares?.mine ?? [])
       .filter(({ kind }) => kind === "page" || kind === "app")
-      .map((shared) => ({
-        id: shared.id,
-        title: shared.title,
-        icon: shared.kind === "app" ? AppWindowIcon : PanelsTopLeftIcon,
-        hue: shared.kind === "app" ? 140 : 180,
-        kind: shared.kind === "app" ? "App" : "Page",
-        at: shared.updatedAt,
-        by: library?.published[shared.id],
-        shared,
-      })),
+      .map((shared) => {
+        const [icon, hue, kind] = SHARED[shared.kind];
+        return {
+          is: "published",
+          id: shared.id,
+          title: shared.title,
+          icon,
+          hue,
+          kind,
+          at: shared.updatedAt,
+          by: library?.published[shared.id],
+          shared,
+        };
+      }),
   );
 
-const asEntry = (file: WorkFile, shares: Shares | undefined): Entry => {
+const asEntry = (file: WorkFile, shares: Shares | undefined): Of<"file"> => {
   const [icon, hue, kind] = kindOf(file.path);
   const shared = shares?.mine.find((one) => one.kind === "file" && one.source === file.path);
   return {
+    is: "file",
     id: file.path,
     title: nameIn(file.path),
     icon,
@@ -58,18 +68,18 @@ const asEntry = (file: WorkFile, shares: Shares | undefined): Entry => {
   };
 };
 
-const asFolder = (path: string): Entry => ({
+const asFolder = (path: string): Of<"folder"> => ({
+  is: "folder",
   id: path,
   title: nameIn(path),
   icon: FolderIcon,
   hue: 232,
   kind: "Folder",
   by: null,
-  folder: path,
 });
 
 /** What a folder has. A folder in it is as recent as the last file inside, and whose that one is. The files come newest first. */
-export function inFolder(files: WorkFile[], folder: string, shares: Shares | undefined): Entry[] {
+function inFolder(files: WorkFile[], folder: string, shares: Shares | undefined): Entry[] {
   const start = folder ? `${folder}/` : "";
   const found = new Map<string, Entry>();
   for (const file of files) {
@@ -103,8 +113,8 @@ export function alsoThere(
 }
 
 /** The page or app itself stands for the folder, or the single file, that it was made from. */
-export const withoutSources = (entries: Entry[], published: Entry[]) => {
-  const sources = new Set(published.map(({ shared }) => shared?.source));
+export const withoutSources = (entries: Entry[], published: Of<"published">[]) => {
+  const sources = new Set(published.map(({ shared }) => shared.source));
   // As the server names what is published.
   const source = (name: string) =>
     name
@@ -112,19 +122,27 @@ export const withoutSources = (entries: Entry[], published: Entry[]) => {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
   const folders = new Set(
-    entries.flatMap(({ folder }) => (folder === undefined ? [] : source(folder))),
+    entries.flatMap(({ is, title }) => (is === "folder" ? source(title) : [])),
   );
-  return entries.filter(({ folder, title }) => {
-    if (folder !== undefined) return !sources.has(source(title));
+  return entries.filter(({ is, title }) => {
+    if (is === "folder") return !sources.has(source(title));
     if (kindOf(title)[2] !== "Web page") return true;
     const name = source(title.replace(/\.html?$/i, ""));
     return folders.has(name) || !sources.has(name);
   });
 };
 
-export const matching = (files: WorkFile[], asked: string, shares: Shares | undefined): Entry[] =>
-  files
-    .filter(({ path }) => path.toLowerCase().includes(asked))
-    .map((file) => asEntry(file, shares));
+/** What was asked for in all folders, or what this one has. */
+export const filesIn = (
+  files: WorkFile[],
+  folder: string,
+  asked: string,
+  shares?: Shares,
+): Entry[] =>
+  asked
+    ? files
+        .filter(({ path }) => path.toLowerCase().includes(asked))
+        .map((file) => asEntry(file, shares))
+    : inFolder(files, folder, shares);
 
 export const everything = (published: Entry[], files: Entry[]) => latest([...published, ...files]);

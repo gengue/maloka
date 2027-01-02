@@ -19,3 +19,10 @@ export const typed = (name: string, file: Blob): Blob =>
       hostPreviewMimeTypeFromExtension(/\.[^.]+$/.exec(name)?.[0] ?? "") ??
       (file.type || "application/octet-stream"),
   });
+
+/** What is in a file, from an address that gives it. */
+export async function contentOf(path: string, address: string): Promise<Blob> {
+  const answer = await fetch(address);
+  if (!answer.ok) throw new Error("This file no longer exists.");
+  return typed(path, await answer.blob());
+}

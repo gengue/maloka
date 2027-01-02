@@ -7,7 +7,7 @@ import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { me, WORK_FOLDER } from "../shared/me";
-import { done, failed, Section, Tabs, useUnsaved } from "../shared/parts";
+import { done, failed, Section, Tabs, useDraft } from "../shared/parts";
 import { useNewChat } from "../chat/new-chat";
 import { Notes } from "./notes";
 
@@ -61,16 +61,12 @@ export function Memory() {
   );
   const write = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
   const chat = useNewChat();
-  const [text, setText] = useState<string>();
-  const saved = file.data?.contents ?? "";
-  const shown = text ?? saved;
-  useUnsaved(() => shown !== saved);
+  const draft = useDraft(file.data?.contents ?? "");
   if (environmentId === null || !file.isSuccess) return null;
-  const save = async () => {
-    const result = await write({ environmentId, input: { ...FILE, contents: shown } });
-    if (result._tag === "Failure") return failed("The memory could not be saved. Try again.");
+  const save = async (contents: string) => {
+    const result = await write({ environmentId, input: { ...FILE, contents } });
+    if (result._tag === "Failure") throw new Error("The memory could not be saved. Try again.");
     done("Saved");
-    setText((now) => (now === shown ? undefined : now)); // not what was typed meanwhile
     file.refresh();
   };
   return (
@@ -79,10 +75,10 @@ export function Memory() {
     >
       <Textarea
         aria-label="Memory"
-        rows={Math.min(12, Math.max(3, shown.split("\n").length))}
-        value={shown}
+        rows={Math.min(12, Math.max(3, draft.value.split("\n").length))}
+        value={draft.value}
         placeholder="Nothing yet. It adds notes as you chat."
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => draft.set(event.target.value)}
       />
       <div className="flex justify-end gap-2">
         {me.space ? null : (
@@ -90,11 +86,11 @@ export function Memory() {
             Start a “Get to know me” chat
           </Button>
         )}
-        {shown === saved ? null : (
-          <Button size="sm" onClick={() => void save()}>
+        {draft.dirty ? (
+          <Button size="sm" onClick={() => void draft.save(save)}>
             Save
           </Button>
-        )}
+        ) : null}
       </div>
     </Section>
   );

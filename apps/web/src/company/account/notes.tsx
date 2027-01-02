@@ -7,7 +7,18 @@ import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
 import { api, type SharedNote, type Repo } from "../shared/api";
 import { day } from "../shared/format";
-import { failed, List, Note, Row, Search, useApi, useSome, useUnsaved } from "../shared/parts";
+import {
+  failed,
+  List,
+  Note,
+  Row,
+  Search,
+  useAction,
+  useApi,
+  useDraft,
+  useSome,
+  useUnsaved,
+} from "../shared/parts";
 
 const LONGEST = 600;
 
@@ -15,9 +26,7 @@ const LONGEST = 600;
 export function Notes({ groupId, state }: { groupId: number | null; state?: string }) {
   const [all, reload] = useApi<SharedNote[]>("notes", state);
   const [asked, setAsked] = useState("");
-  const [adding, setAdding] = useState("");
-  const [busy, setBusy] = useState(false);
-  useUnsaved(() => adding !== "");
+  const adding = useDraft("");
   const [repos] = useApi<Repo[]>(groupId === null ? undefined : `teams/${groupId}/repos`);
   // Then there are no new ones: assistants write in that repository instead.
   const kept = repos?.find(({ decisions }) => decisions);
@@ -95,10 +104,7 @@ export function Notes({ groupId, state }: { groupId: number | null; state?: stri
         className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          setBusy(true);
-          void change("notes", "POST", { groupId, text: adding })
-            .then(() => setAdding((now) => (now === adding ? "" : now)), failed)
-            .finally(() => setBusy(false));
+          void adding.save((text) => change("notes", "POST", { groupId, text }));
         }}
       >
         <Input
@@ -106,10 +112,10 @@ export function Notes({ groupId, state }: { groupId: number | null; state?: stri
           maxLength={LONGEST}
           aria-label="New note"
           placeholder="Add a note"
-          value={adding}
-          onChange={(event) => setAdding(event.target.value)}
+          value={adding.value}
+          onChange={(event) => adding.set(event.target.value)}
         />
-        <Button type="submit" variant="outline" disabled={busy}>
+        <Button type="submit" variant="outline" disabled={adding.busy}>
           Add
         </Button>
       </form>
@@ -133,7 +139,7 @@ function Line({
   onKeep: (other: number) => void;
 }) {
   const [text, setText] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   useUnsaved(() => text !== undefined && text !== note.text);
   if (text !== undefined) {
     return (
@@ -153,12 +159,7 @@ function Line({
           <Button
             size="sm"
             disabled={busy || text.trim() === "" || text === note.text}
-            onClick={() => {
-              setBusy(true);
-              void onSave(text)
-                .catch(failed)
-                .finally(() => setBusy(false));
-            }}
+            onClick={() => void run(() => onSave(text))}
           >
             Save
           </Button>

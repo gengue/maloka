@@ -1,7 +1,6 @@
 import { Switch } from "../../components/ui/switch";
 import {
   getThemePreviewStyle,
-  previewColorsOf,
   type ThemeCardDefinition,
 } from "../../components/settings/ThemePreviewCircles";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
@@ -22,7 +21,7 @@ export const ThemeCircles = ({
 }) => (
   <div role="group" aria-label="Theme" className="flex flex-wrap gap-x-2 gap-y-4 pt-1">
     {themes.map((theme) => {
-      const mode = previewColorsOf(theme, appearance) ? appearance : theme.previews[0]!.mode;
+      const preview = theme.previews.find(({ mode }) => mode === appearance) ?? theme.previews[0];
       return (
         <button
           key={theme.id}
@@ -34,7 +33,7 @@ export const ThemeCircles = ({
           <span className="flex size-13 items-center justify-center rounded-full group-focus-visible:ring-2 group-focus-visible:ring-ring/60 group-focus-visible:ring-inset group-aria-pressed:ring-2 group-aria-pressed:ring-primary group-aria-pressed:ring-inset">
             <span
               className="size-11 rounded-full"
-              style={getThemePreviewStyle(previewColorsOf(theme, mode)!, mode)}
+              style={preview && getThemePreviewStyle(preview.colors, preview.mode)}
             />
           </span>
           <span className="max-w-full truncate">{theme.label}</span>

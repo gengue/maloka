@@ -11,7 +11,7 @@ import {
 } from "../../components/ui/dialog";
 import { QRCodeSvg } from "../../components/ui/qr-code";
 import { api } from "../shared/api";
-import { copy, done, failed, List, Row, Section, useApi } from "../shared/parts";
+import { copy, done, failed, List, Row, Section, useAction, useApi } from "../shared/parts";
 
 type Code = { link: string; open: string; until: string };
 
@@ -23,17 +23,13 @@ export function Apps() {
     mail: { title: string; address: string }[];
   }>("apps");
   const [code, setCode] = useState<Code>();
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   if (!apps || (!apps.offered && apps.mail.length === 0)) return null;
-  const connect = () => {
-    setBusy(true);
-    void api<Code>("apps", "POST")
-      .then((next) => {
-        setCode(next);
-        return reload();
-      }, failed)
-      .finally(() => setBusy(false));
-  };
+  const connect = () =>
+    void run(async () => {
+      setCode(await api<Code>("apps", "POST"));
+      await reload();
+    });
   const disconnect = () =>
     confirm("Disconnect every app? Each one needs a new code to come back.") &&
     void api("apps", "DELETE").then(() => {

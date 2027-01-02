@@ -1,45 +1,32 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon, ShapesIcon } from "lucide-react";
+import { ShapesIcon } from "lucide-react";
 import { useState } from "react";
 
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 
 import { Button } from "../../components/ui/button";
-import { Spinner } from "../../components/ui/spinner";
 import { assetEnvironment } from "../../state/assets";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { useMyProjects } from "../chat/my-projects";
-import { api, type Library, type Shares, type Team } from "../shared/api";
+import { api, type Library, type Shared, type Shares, type Team } from "../shared/api";
 import { address } from "../shared/format";
 import { me, WORK_FOLDER } from "../shared/me";
-import {
-  done,
-  Empty,
-  failed,
-  Page,
-  PickFiles,
-  Search,
-  Tabs,
-  useApi,
-  useEvery,
-  useSome,
-} from "../shared/parts";
+import { done, failed, Page, PickFiles, Tabs, useAction, useApi, useEvery } from "../shared/parts";
+import { Browser } from "./browser";
 import {
   alsoThere,
   type Entry,
   everything,
-  inFolder,
-  matching,
+  filesIn,
   nameIn,
   publishedIn,
   withoutSources,
 } from "./entries";
-import { type Acts, EntryCard, EntryRow } from "./entry-parts";
-import { FilePreview } from "./file-preview";
-import { projectFileResource, typed } from "./files";
+import type { Acts } from "./entry-parts";
+import { contentOf, projectFileResource } from "./files";
 import { ChangeShare, SharedList } from "./shared-list";
 import { share } from "./sharing";
 import { TeamFiles } from "./team-files";
@@ -54,10 +41,12 @@ export function LibraryPage() {
   // The files of a team are at #files/<number>.
   const [name, number] = hash.split("/");
   const part: Part = PARTS.find((one) => one.toLowerCase() === name) ?? "All";
-  const team = part === "Files" ? me.groups.find(({ id }) => String(id) === number) : undefined;
-  const go = (next: Part) =>
-    void navigate({ to: "/library", hash: next === "All" ? "" : next.toLowerCase() });
-  const [folder, setFolder] = useState("");
+  const [opened, setOpened] = useState("");
+  const folder = part === "Files" ? opened : "";
+  const go = (next: string, inside = "") => {
+    setOpened(inside);
+    void navigate({ to: "/library", hash: next });
+  };
   const [search, setSearch] = useState("");
   const [shares, reloadShares] = useApi<Shares>("shares");
   const [teams] = useApi<Team[]>("teams");
@@ -68,50 +57,58 @@ export function LibraryPage() {
     inside.refresh();
   };
   useEvery(30, reload);
-  const [changing, setChanging] = useState<Entry["shared"]>();
-  const [shown, setShown] = useState<{ name: string; file: Blob }>();
+  const [changing, setChanging] = useState<Shared>();
   const { read, download } = useWorkFiles();
-  const { busy, upload } = useUpload(part === "Files" ? folder : "", reload);
+  const [busy, upload] = useUpload(folder, reload);
   const folders = new Set(useMyProjects().map(({ workspaceRoot }) => workspaceRoot));
   const mayChange = me.space?.role !== "viewer";
 
-  const files = library?.files ?? [];
-  const asked = search.trim().toLowerCase();
-  const published = publishedIn(shares, library);
-  const kept = published.filter(
-    ({ title, kind }) =>
-      title.toLowerCase().includes(asked) && (part === "All" || `${kind}s` === part),
+  const parts = (
+    <Tabs
+      value={part}
+      options={PARTS}
+      onChange={(next) => go(next === "All" ? "" : next.toLowerCase())}
+    />
   );
-  const named =
-    part === "Apps" || part === "Pages"
-      ? kept
-      : asked
-        ? [...(part === "All" ? kept : []), ...matching(files, asked, shares)]
-        : part === "All"
-          ? everything(kept, withoutSources(inFolder(files, "", shares), published))
-          : inFolder(files, folder, shares);
-  const listed =
-    part === "Files" && !asked && library
-      ? [...named, ...alsoThere(inside.seen, named, shares)]
-      : named;
-  const [some, more] = useSome(listed, `${part} ${folder} ${asked}`);
+  const add = mayChange ? (
+    <PickFiles label={busy ? "Uploading…" : "Upload"} onPick={(picked) => void upload(picked)} />
+  ) : null;
+  if (part === "Shared") {
+    return (
+      <Page title="Library" actions={add}>
+        <div className="flex flex-wrap items-center gap-3">{parts}</div>
+        <SharedList />
+      </Page>
+    );
+  }
+  const groups = part === "Files" ? me.groups : [];
+  const team = groups.find(({ id }) => String(id) === number);
+  const whose =
+    groups.length > 0 ? (
+      <Tabs
+        value={String(team?.id ?? "me")}
+        options={["me", ...groups.map(({ id }) => String(id))]}
+        labels={{ me: "Me", ...Object.fromEntries(groups.map((one) => [one.id, one.name])) }}
+        onChange={(next) => go(next === "me" ? "files" : `files/${next}`)}
+      />
+    ) : null;
+  const tabs = { parts, whose };
+  if (team) return <TeamFiles key={team.id} team={team} tabs={tabs} />;
 
-  const acts: Acts = {
+  const acts: Omit<Acts, "open"> = {
+    needs: shares?.needs,
+    teams,
     read,
-    open: ({ folder: next, file }) => {
-      if (next !== undefined) {
-        setFolder(next);
-        go("Files");
-      } else if (file) {
-        void read(file.path)
-          .then((content) => setShown({ name: nameIn(file.path), file: content }))
-          .catch(failed);
-      }
-    },
-    change: ({ shared }) => setChanging(shared),
     download: (path) => void download(path).catch(failed),
-    share: (path) =>
-      share({ kind: "file", source: path, title: nameIn(path), content: () => read(path) }),
+    share: (entry) =>
+      entry.is === "published"
+        ? setChanging(entry.shared)
+        : share({
+            kind: "file",
+            source: entry.id,
+            title: entry.title,
+            content: () => read(entry.id),
+          }),
     isKept: (path) => folders.has(`${WORK_FOLDER}/${path}`), // a project is archived instead
     remove: (path) => {
       if (!confirm(`Delete ${nameIn(path)}? This cannot be undone.`)) return;
@@ -120,107 +117,37 @@ export function LibraryPage() {
         .then(reload);
     },
   };
-  const props = { acts, needs: shares?.needs ?? {}, teams: teams ?? [] };
-  const add = (
-    <PickFiles label={busy ? "Uploading…" : "Upload"} onPick={(picked) => void upload(picked)} />
-  );
-  const waiting =
-    shares === undefined || (library === undefined && part !== "Apps" && part !== "Pages");
-
-  const parts = (
-    <Tabs
-      value={part}
-      options={PARTS}
-      onChange={(next) => {
-        setFolder("");
-        go(next);
-      }}
-    />
-  );
-  const whose =
-    part === "Files" && me.groups.length > 0 ? (
-      <Tabs
-        value={String(team?.id ?? "me")}
-        options={["me", ...me.groups.map(({ id }) => String(id))]}
-        labels={{ me: "Me", ...Object.fromEntries(me.groups.map((one) => [one.id, one.name])) }}
-        onChange={(next) => {
-          setFolder("");
-          void navigate({ to: "/library", hash: next === "me" ? "files" : `files/${next}` });
-        }}
-      />
-    ) : null;
-  if (team) return <TeamFiles key={team.id} team={team} parts={parts} whose={whose} />;
-
+  const cards = part === "Apps" || part === "Pages";
+  const [title, children] = NOTHING[part];
   return (
-    <Page
-      title={part === "Files" && folder && !asked ? nameIn(folder) : "Library"}
-      actions={
-        <>
-          {part === "Files" && files.length > 0 && !folder && mayChange ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="max-sm:hidden"
-              render={<a href={`/company/export${me.space ? `?space=${me.space.id}` : ""}`} />}
-            >
-              Download all
-            </Button>
-          ) : null}
-          {mayChange ? add : null}
-        </>
-      }
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        {parts}
-        {part === "Shared" ? null : (
-          <div className="flex min-w-48 flex-1">
-            <Search label="Search" value={search} onChange={setSearch} />
-          </div>
-        )}
-      </div>
-      {whose}
-      {part === "Files" && folder && !asked ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="self-start"
-          onClick={() => setFolder(folder.split("/").slice(0, -1).join("/"))}
-        >
-          <ArrowLeftIcon />
-          Back
-        </Button>
-      ) : null}
-      {part === "Shared" ? (
-        <SharedList />
-      ) : listed.length > 0 ? (
-        part === "Apps" || part === "Pages" ? (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {some.map((entry) => (
-              <EntryCard key={entry.id} entry={entry} {...props} />
-            ))}
-          </ul>
-        ) : (
-          <ul className="divide-y rounded-2xl border bg-card">
-            {some.map((entry) => (
-              <EntryRow key={entry.id} entry={entry} {...props} />
-            ))}
-          </ul>
-        )
-      ) : waiting ? null : asked ? (
-        <Empty icon={ShapesIcon} title="Nothing found">
-          Try another word.
-        </Empty>
-      ) : (
-        <Empty
-          icon={ShapesIcon}
-          title={NOTHING[part][0]}
-          actions={mayChange && (part === "All" || part === "Files") ? add : undefined}
-        >
-          {NOTHING[part][1]}
-        </Empty>
-      )}
-      {part === "Shared" ? null : more}
-      {waiting && part !== "Shared" ? <Spinner className="mx-auto my-4 size-5" /> : null}
+    <>
+      <Browser
+        tabs={tabs}
+        actions={
+          <>
+            {part === "Files" && library?.files.length && !folder && mayChange ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="max-sm:hidden"
+                render={<a href={`/company/export${me.space ? `?space=${me.space.id}` : ""}`} />}
+              >
+                Download all
+              </Button>
+            ) : null}
+            {add}
+          </>
+        }
+        folder={folder}
+        onFolder={(next) => go("files", next)}
+        search={search}
+        onSearch={setSearch}
+        listed={listedIn(part, folder, search.trim().toLowerCase(), shares, library, inside.seen)}
+        cards={cards}
+        waiting={shares === undefined || (!cards && library === undefined)}
+        nothing={{ icon: ShapesIcon, title, children, actions: cards ? null : add }}
+        acts={acts}
+      />
       {changing ? (
         <ChangeShare
           shared={changing}
@@ -230,18 +157,41 @@ export function LibraryPage() {
           }}
         />
       ) : null}
-      {shown ? <FilePreview {...shown} onClose={() => setShown(undefined)} /> : null}
-    </Page>
+    </>
   );
 }
 
-const NOTHING: Record<Part, [string, string]> = {
+type Listed = Exclude<Part, "Shared">;
+
+const NOTHING: Record<Listed, [title: string, text: string]> = {
   All: ["Nothing here yet", "What you add and what the assistant makes appears here."],
   Apps: ["No apps yet", "Ask for one when people have to enter or change something."],
   Pages: ["No pages yet", "Ask for a report or a dashboard as a page."],
   Files: ["No files yet", "The assistant can read what you add."],
-  Shared: ["", ""],
 };
+
+/** What a part shows, or what was asked for in it. */
+function listedIn(
+  part: Listed,
+  folder: string,
+  asked: string,
+  shares: Shares | undefined,
+  library: Library | undefined,
+  seen: Parameters<typeof alsoThere>[0],
+): Entry[] {
+  const published = publishedIn(shares, library);
+  const kept = published.filter(({ title }) => title.toLowerCase().includes(asked));
+  const files = filesIn(library?.files ?? [], folder, asked, shares);
+  switch (part) {
+    case "Apps":
+    case "Pages":
+      return kept.filter(({ kind }) => `${kind}s` === part);
+    case "All":
+      return asked ? [...kept, ...files] : everything(kept, withoutSources(files, published));
+    case "Files":
+      return asked || !library ? files : [...files, ...alsoThere(seen, files, shares)];
+  }
+}
 
 /** What T3 Code sees in a folder of the work folder. */
 function useFolder(folder: string | undefined) {
@@ -272,20 +222,15 @@ function useWorkFiles() {
     return resolveAssetUrl(location.origin, result.value.relativeUrl) ?? "";
   };
   return {
-    read: async (path: string) => {
-      const answer = await fetch(await link(path));
-      if (!answer.ok) throw new Error("This file no longer exists.");
-      return typed(path, await answer.blob());
-    },
+    read: async (path: string) => contentOf(path, await link(path)),
     download: async (path: string) => location.assign(await link(path)),
   };
 }
 
 function useUpload(folder: string, reload: () => Promise<void>) {
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   const upload = async (files: File[]) => {
-    setBusy(true);
-    try {
+    await run(async () => {
       for (const file of files) {
         // If the name is taken, the server gives it a number.
         const plain = file.name.replace(/^\.+/, "") || "file";
@@ -293,11 +238,8 @@ function useUpload(folder: string, reload: () => Promise<void>) {
         await api(`work/${address(path)}`, "PUT", new Blob([file]));
       }
       done(files.length === 1 ? "File added" : `${files.length} files added`);
-    } catch (error) {
-      failed(error);
-    }
-    setBusy(false);
+    });
     await reload();
   };
-  return { busy, upload };
+  return [busy, upload] as const;
 }
