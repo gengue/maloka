@@ -143,11 +143,12 @@ check("chats start with the chosen harness, and with the company's without an ac
 check("and with the company's again", (await begin(ana, { harness: "opencode", model: usual })) === 204 && (await startsWith()) === "opencode,opencode,false", await startsWith());
 
 // T3 Code's experiments: on for everyone, who can change them unless an administrator locks them.
-const labs = async () => (await call(bruno, "server.getSettings", {}))?.exit?.value;
-const turn = (patch) => call(bruno, "server.updateSettings", { patch });
-const usually = await labs();
+// What chats start with just changed, so his T3 Code starts again, and a call may reach the one that is going.
+const labs = async () => (await call(bruno, "server.getSettings", {}).catch(() => undefined))?.exit?.value;
+const turn = (patch) => call(bruno, "server.updateSettings", { patch }).catch(() => undefined);
+const usually = await wait(labs);
 check("experiments are on for everyone", usually?.threadGroupsEnabled && usually.backgroundCompactionEnabled && usually.deleteOldToolCalls && !usually.guestSharingEnabled, usually);
-check("and one turns them off for oneself", (await turn({ backgroundCompactionEnabled: false }))?.exit?._tag === "Success" && (await labs()).backgroundCompactionEnabled === false);
+check("and one turns them off for oneself", await wait(async () => (await turn({ backgroundCompactionEnabled: false }))?.exit?._tag === "Success" && (await labs())?.backgroundCompactionEnabled === false));
 const lab = async (who: Person, labs) => (await who.api("admin/settings", "PUT", { labs })).status;
 check("a member decides none for the others, and nobody one that is not there", (await lab(bruno, { deleteOldToolCalls: { on: false, locked: true } })) === 403 && (await lab(ana, { guestSharingEnabled: { on: true, locked: false } })) === 400);
 check("an administrator decides one, and the rest stay", (await lab(ana, { threadGroupsEnabled: { on: false, locked: true } })) === 204 && JSON.stringify((await ana.api("admin/settings")).body.labs) === JSON.stringify({ backgroundCompactionEnabled: { on: true, locked: false }, deleteOldToolCalls: { on: true, locked: false }, threadGroupsEnabled: { on: false, locked: true } }));
