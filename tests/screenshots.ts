@@ -56,6 +56,14 @@ await shot("library", bruno, "/library#pages", says("Before the boat leaves"));
 await shot("marketplace", bruno, "/skills", says("Invoice check"));
 await shot("usage", ana, "/admin#usage", says("Monthly limits"));
 await shot("developers", carla, "/", async (page) => { await page.getByText(/10% off/).first().click(); await says("Both tests pass")(page); await page.getByRole("button", { name: /^Changes/ }).first().click(); for (const file of ["src/price.ts", "test/price.test.ts"]) await page.getByRole("button", { name: `Expand ${file}` }).click(); });
+await shot("new-project", bruno, "/", async (page) => {
+  await page.getByRole("button", { name: "New project" }).first().click();
+  const making = page.getByRole("dialog", { name: "New project" });
+  await making.getByLabel("Name").fill("Spring season");
+  await making.getByLabel("Goal").fill("Every trip of the spring has a price, a guide and a page by 1 February.");
+  await making.getByRole("button", { name: "Folder" }).click();
+  await page.getByRole("button", { name: "Evening tours", exact: true }).last().waitFor();
+}, { x: 352, y: 190, width: 576, height: 610 });
 // What only the documentation shows, made here so that the pictures above stay calm.
 const space = await together();
 await shot("automations", bruno, "/automations", says("Harbor news"), { x: 320, y: 0, width: 960, height: 700 });

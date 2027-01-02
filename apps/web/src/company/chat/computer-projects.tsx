@@ -24,6 +24,7 @@ import { useComposerDraftStore } from "../../composerDraftStore";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Menu, MenuPopup, MenuRadioGroup, MenuTrigger } from "../../components/ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { Spinner } from "../../components/ui/spinner";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -40,7 +41,7 @@ import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { api } from "../shared/api";
 import { offlineSince } from "../shared/format";
 import { me } from "../shared/me";
-import { Dot, failed, FormDialog, Hint } from "../shared/parts";
+import { Dot, failed, Hint } from "../shared/parts";
 import { tellRules } from "./computer";
 import { type Computer, reach, useComputers, useThisName } from "./computers";
 import { useFolder, useHere } from "./devices";
@@ -157,18 +158,31 @@ export function ChooseWhere({
         </Menu>
       ) : null}
       <span className="company-chip min-w-0 max-w-full">
-        <Hint text={folder?.path ?? "Optional. Without one, it gets a new folder."}>
-          <button
-            type="button"
-            className="flex min-w-0 cursor-pointer items-center gap-1.5"
-            aria-label={folder ? `Folder: ${folder.path}` : "Folder"}
-            disabled={going}
-            onClick={() => setChoosing(true)}
+        <Popover open={choosing} onOpenChange={setChoosing}>
+          <Hint text={folder?.path ?? "Optional. Without one, it gets a new folder."}>
+            <PopoverTrigger
+              className="flex min-w-0 cursor-pointer items-center gap-1.5"
+              aria-label={folder ? `Folder: ${folder.path}` : "Folder"}
+              disabled={going}
+            >
+              <FolderIcon className="size-3.5 shrink-0" />
+              <span className="truncate">{folder ? lastOf(folder.path) : "Folder"}</span>
+            </PopoverTrigger>
+          </Hint>
+          <PopoverPopup
+            align="start"
+            width="md"
+            aria-label={where.computer ? `Folder on ${where.computer}` : "Folder in the cloud"}
           >
-            <FolderIcon className="size-3.5 shrink-0" />
-            <span className="truncate">{folder ? lastOf(folder.path) : "Folder"}</span>
-          </button>
-        </Hint>
+            <ChooseFolder
+              {...where}
+              onChoose={(folder) => {
+                onChange({ ...where, folder });
+                setChoosing(false);
+              }}
+            />
+          </PopoverPopup>
+        </Popover>
         {folder ? (
           <button
             type="button"
@@ -179,13 +193,6 @@ export function ChooseWhere({
           </button>
         ) : null}
       </span>
-      {choosing ? (
-        <ChooseFolder
-          {...where}
-          onChoose={(folder) => onChange({ ...where, folder })}
-          onClose={() => setChoosing(false)}
-        />
-      ) : null}
     </>
   );
 }
@@ -194,17 +201,13 @@ export function ChooseWhere({
 function ChooseFolder({
   environmentId,
   computer,
+  folder,
   onChoose,
-  onClose,
-}: {
-  environmentId: EnvironmentId;
-  computer: string | null;
-  onChoose: (folder: Folder) => void;
-  onClose: () => void;
-}) {
+}: Where & { onChoose: (folder: Folder) => void }) {
   // In the cloud, only the work folder is the person's.
   const top = computer === null ? workOf(environmentId) : undefined;
-  const [at, setAt] = useState(top ? `${top}/` : "~/");
+  const start = folder && !folder.isNew ? folder.path : (top ?? "~");
+  const [at, setAt] = useState(`${start}/`);
   const [name, setName] = useState<string>();
   const { data, error, isPending } = useEnvironmentQuery(
     filesystemEnvironment.browse({ environmentId, input: { partialPath: at } }),
@@ -217,84 +220,89 @@ function ChooseFolder({
   const isNew = name !== undefined;
   const isThere =
     isNew && data !== null && data.entries.some((one) => isSame(one.name, folderName(name)));
+  const path = data?.parentPath ?? "";
   return (
-    <FormDialog
-      title={computer === null ? "Folder in the cloud" : `Folder on ${computer}`}
-      submit="Use this folder"
-      disabled={!data || (isNew ? !name.trim() || isThere : taken !== undefined)}
-      onSubmit={async () => {
-        const path = data!.parentPath;
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        event.stopPropagation(); // or React would also send the one of the project
         onChoose({ path: isNew ? inside(path, folderName(name)) : path, isNew });
-        onClose();
       }}
-      onClose={onClose}
     >
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1">
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Up"
+          disabled={!data || path === top}
+          onClick={() => into(`${path.replace(/[\\/]+$/, "")}/..`)}
+        >
+          <CornerLeftUpIcon />
+        </Button>
+        <Hint text={path}>
+          <span className="min-w-0 flex-1 truncate font-medium text-sm">
+            {path === top ? "Files" : lastOf(path) || "…"}
+          </span>
+        </Hint>
+        {isPending ? <Spinner className="size-4" /> : null}
+        <Hint text="New folder">
           <Button
             type="button"
             size="icon-sm"
             variant="ghost"
-            aria-label="Up"
-            disabled={!data || data.parentPath === top}
-            onClick={() => into(`${data!.parentPath.replace(/[\\/]+$/, "")}/..`)}
+            aria-label="New folder"
+            aria-pressed={isNew}
+            disabled={!data}
+            onClick={() => setName(isNew ? undefined : "")}
           >
-            <CornerLeftUpIcon />
+            <FolderPlusIcon />
           </Button>
-          <span className="min-w-0 flex-1 truncate font-medium text-sm">
-            {data?.parentPath ?? "…"}
-          </span>
-          {isPending ? <Spinner className="size-4" /> : null}
-          <Hint text="New folder">
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="New folder"
-              aria-pressed={isNew}
-              disabled={!data}
-              onClick={() => setName(isNew ? undefined : "")}
-            >
-              <FolderPlusIcon />
-            </Button>
-          </Hint>
-        </div>
-        {isNew ? (
-          <Input
-            autoFocus
-            maxLength={60}
-            placeholder="Name of the new folder"
-            aria-label="Name of the new folder"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        ) : null}
-        {isThere ? (
-          <p className="text-muted-foreground text-sm">There is a folder with this name.</p>
-        ) : null}
-        {error ? <p className="text-destructive text-sm">{String(error)}</p> : null}
-        {taken && !isNew ? (
-          <p className="text-muted-foreground text-sm">
-            {taken.id === "work"
-              ? "Chats without a project work here. Choose another."
-              : `${taken.title} is in this folder${taken.archivedAt ? ", archived" : ""}.`}
-          </p>
-        ) : null}
-        <div className="-mx-2 flex h-64 flex-col overflow-y-auto">
-          {folders.map(({ name, fullPath }) => (
-            <button
-              key={fullPath}
-              type="button"
-              className="company-foot"
-              onClick={() => into(fullPath)}
-            >
-              <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">{name}</span>
-            </button>
-          ))}
-        </div>
+        </Hint>
       </div>
-    </FormDialog>
+      {isNew ? (
+        <Input
+          autoFocus
+          maxLength={60}
+          placeholder="Name of the new folder"
+          aria-label="Name of the new folder"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      ) : null}
+      {isThere ? (
+        <p className="text-muted-foreground text-sm">There is a folder with this name.</p>
+      ) : null}
+      {error ? <p className="text-destructive text-sm">{String(error)}</p> : null}
+      {taken && !isNew && path !== top ? (
+        <p className="text-muted-foreground text-sm">
+          {taken.id === "work"
+            ? "Chats without a project work here. Choose another."
+            : `${taken.title} is in this folder${taken.archivedAt ? ", archived" : ""}.`}
+        </p>
+      ) : null}
+      <div className="-mx-2 flex h-40 flex-col overflow-y-auto">
+        {folders.map(({ name, fullPath }) => (
+          <button
+            key={fullPath}
+            type="button"
+            className="company-foot"
+            onClick={() => into(fullPath)}
+          >
+            <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+            <span className="truncate">{name}</span>
+          </button>
+        ))}
+      </div>
+      <Button
+        type="submit"
+        size="sm"
+        disabled={!data || (isNew ? !name.trim() || isThere : taken !== undefined)}
+      >
+        Use this folder
+      </Button>
+    </form>
   );
 }
 

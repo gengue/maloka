@@ -29,8 +29,10 @@ OpenCode, Codex and Claude Code inside. It is not an official T3 Code product.
 - **[Team files](docs/guide/teams.md#files-of-a-team).** What a team adds, every assistant in it can use. A team can add GitLab or GitHub repositories too, which stay up to date.
 - **[Team spaces](docs/guide/teams.md).** One assistant, with its chats and files, for several people.
 - **[Your own computers](docs/guide/devices.md).** With the desktop app the assistant works with the files there. Ask from your phone, and it works
-  on the computer you left on.
+  on the computer you left on. A project can be in a folder there.
 - **Where you already are.** Write from [Google Chat, ClickUp or email](docs/guide/connections.md#write-from-google-chat-clickup-or-email).
+
+<img src="docs/images/project.webp" alt="A project with its main chat: one of its chats has a question and another is working">
 
 <img src="docs/images/marketplace.webp" alt="The Marketplace with bots and skills of the company">
 
@@ -42,7 +44,7 @@ One message can put several bots to work. Assistant gives each its part and brin
 
 ## For developers
 
-The advanced view is T3 Code itself: projects, Git, terminal and diffs, with the company's skills and connections already there. Choose
+The advanced view is T3 Code itself: Git, terminal and diffs, with the company's skills and connections already there. Choose
 between OpenCode, Codex and Claude Code, and use your own Claude or ChatGPT subscription if you have one. Chats can also work on
 [your own servers](docs/guide/devices.md#your-servers), over SSH. Other programs can use assistants and
 models through the [API](docs/develop/api.md).

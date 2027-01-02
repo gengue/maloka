@@ -102,7 +102,7 @@ function State({ repo: { at, problem, connect } }: { repo: Repo }) {
   );
 }
 
-type Found = FoundRepos["found"][number];
+export type Found = FoundRepos["found"][number];
 
 /** Chooses repositories, among those that this person sees or by their address. */
 export function AddRepos({
@@ -111,22 +111,12 @@ export function AddRepos({
   onAdd,
   onClose,
 }: {
-  /** Who is asked which ones there are. */
-  from: "repos" | "projects/repos";
+  from: From;
   there: string[];
   onAdd: (chosen: Found[]) => Promise<unknown>;
   onClose: () => void;
 }) {
-  const [text, setText] = useState("");
   const [chosen, setChosen] = useState<Found[]>([]);
-  const words = useDeferredValue(text.trim());
-  const isAddress = /[.:].*\//.test(words);
-  const [all] = useApi<FoundRepos>(`${from}?find=${isAddress ? "" : encodeURIComponent(words)}`);
-  const found = isAddress ? [{ url: words, name: words }] : (all?.found ?? []);
-  const offered = [
-    ...chosen,
-    ...found.filter(({ url }) => !there.includes(url) && !chosen.some((one) => one.url === url)),
-  ];
   return (
     <FormDialog
       title="Add repositories"
@@ -138,32 +128,62 @@ export function AddRepos({
         onClose();
       }}
     >
-      <div className="flex flex-col gap-3">
-        <Search label="Search or paste an address" value={text} onChange={setText} />
-        {offered.length > 0 ? (
-          <ul className="max-h-72 overflow-y-auto rounded-xl border bg-card p-1">
-            {offered.map((one) => (
-              <li key={one.url}>
-                <label className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-accent">
-                  <Checkbox
-                    checked={chosen.includes(one)}
-                    onCheckedChange={(on) =>
-                      setChosen(on ? [...chosen, one] : chosen.filter((other) => other !== one))
-                    }
-                  />
-                  <span className="min-w-0 truncate">{one.name}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        ) : all?.connected === false ? (
-          <Button type="button" variant="outline" render={<Link to="/you" hash="connections" />}>
-            Connect GitLab or GitHub
-          </Button>
-        ) : all ? (
-          <Note>Nothing found.</Note>
-        ) : null}
-      </div>
+      <FindRepos from={from} there={there} chosen={chosen} onChange={setChosen} />
     </FormDialog>
+  );
+}
+
+/** Who is asked which ones there are. */
+type From = "repos" | "projects/repos";
+
+export function FindRepos<T extends Found>({
+  from,
+  there = [],
+  chosen,
+  onChange,
+}: {
+  from: From;
+  /** Those that are not offered. */
+  there?: string[];
+  chosen: T[];
+  onChange: (chosen: (T | Found)[]) => void;
+}) {
+  const [text, setText] = useState("");
+  const words = useDeferredValue(text.trim());
+  const isAddress = /[.:].*\//.test(words);
+  const [all] = useApi<FoundRepos>(`${from}?find=${isAddress ? "" : encodeURIComponent(words)}`);
+  const found = isAddress ? [{ url: words, name: words }] : (all?.found ?? []);
+  const has = (list: Found[], url: string) => list.some((one) => one.url === url);
+  const offered = [
+    ...chosen.filter(({ url }) => !has(found, url)),
+    ...found.filter(({ url }) => !there.includes(url)),
+  ];
+  return (
+    <div className="flex flex-col gap-3">
+      <Search label="Search or paste an address" value={text} onChange={setText} />
+      {offered.length > 0 ? (
+        <ul className="max-h-72 overflow-y-auto rounded-xl border bg-card p-1">
+          {offered.map((one) => (
+            <li key={one.url}>
+              <label className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-accent">
+                <Checkbox
+                  checked={has(chosen, one.url)}
+                  onCheckedChange={(on) =>
+                    onChange(on ? [...chosen, one] : chosen.filter(({ url }) => url !== one.url))
+                  }
+                />
+                <span className="min-w-0 truncate">{one.name}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      ) : all?.connected === false ? (
+        <Button type="button" variant="outline" render={<Link to="/you" hash="connections" />}>
+          Connect GitLab or GitHub
+        </Button>
+      ) : all ? (
+        <Note>Nothing found.</Note>
+      ) : null}
+    </div>
   );
 }

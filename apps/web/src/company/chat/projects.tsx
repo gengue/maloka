@@ -23,7 +23,11 @@ import { type ReactNode, useState } from "react";
 import { create } from "zustand";
 
 import { ProjectIconGlyph } from "../../components/ProjectFavicon";
-import { ProjectIconPickerDialog } from "../../components/settings/ProjectIconPickerDialog";
+import {
+  initialProjectIconDraft,
+  ProjectIconPicker,
+  projectIconFromDraft,
+} from "../../components/settings/ProjectIconPickerDialog";
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
@@ -33,6 +37,8 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
+import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
+import { Spinner } from "../../components/ui/spinner";
 import { Textarea } from "../../components/ui/textarea";
 import { cn } from "../../lib/utils";
 import { deriveProjectIdentity } from "../../projectIdentity";
@@ -44,7 +50,7 @@ import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { automationsOf } from "../automations/schedule";
-import { AddRepos } from "../files/team-repos";
+import { FindRepos, type Found } from "../files/team-repos";
 import { api, type ProjectMore, type Repo } from "../shared/api";
 import { describe } from "../shared/format";
 import { me } from "../shared/me";
@@ -177,7 +183,8 @@ function New({
       onSubmit={make}
       onClose={close}
     >
-      <ProjectFields value={value} onChange={setValue} hasRepos>
+      <ProjectFields value={value} onChange={setValue} />
+      <div className="mt-4 flex flex-wrap items-center gap-1.5">
         {/* A chat stays where it works. */}
         {chat ? null : (
           <ChooseWhere
@@ -189,7 +196,8 @@ function New({
             }}
           />
         )}
-      </ProjectFields>
+        <Repos repos={value.repos} onChange={(repos) => setValue({ ...value, repos })} />
+      </div>
     </FormDialog>
   );
 }
@@ -246,7 +254,12 @@ function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMor
     >
       <div className="flex flex-col gap-5">
         <fieldset disabled={readOnly} className="contents">
-          <ProjectFields value={value} onChange={setValue} hasRepos={computer === null} />
+          <ProjectFields value={value} onChange={setValue} />
+          {computer ? null : (
+            <Part name="Repositories">
+              <Repos repos={value.repos} onChange={(repos) => setValue({ ...value, repos })} />
+            </Part>
+          )}
         </fieldset>
         {computer ? (
           <>
@@ -293,42 +306,13 @@ function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMor
   );
 }
 
-function ProjectFields({
-  value,
-  onChange,
-  hasRepos,
-  children,
-}: {
-  value: Fields;
-  onChange: (value: Fields) => void;
-  /** Those of a project on a computer are in its folder, and not among these. */
-  hasRepos: boolean;
-  /** Where it goes, while that can be chosen. */
-  children?: ReactNode;
-}) {
-  const [picking, setPicking] = useState<"icon" | "repos">();
+function ProjectFields({ value, onChange }: { value: Fields; onChange: (value: Fields) => void }) {
   const set = (part: Partial<Fields>) => onChange({ ...value, ...part });
-  const { name, icon, goal, repos } = value;
+  const { name, icon, goal } = value;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-end gap-2">
-        <Hint text="Icon">
-          <button
-            type="button"
-            aria-label="Icon"
-            className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border bg-card hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring sm:size-8"
-            onClick={() => setPicking("icon")}
-          >
-            {name.trim() || icon ? (
-              <ProjectMark
-                project={{ title: name.trim() || "?", projectIcon: icon }}
-                className="size-5"
-              />
-            ) : (
-              <FolderIcon className="size-4 text-muted-foreground" />
-            )}
-          </button>
-        </Hint>
+        <ChooseIcon name={name.trim()} icon={icon} onChange={(next) => set({ icon: next })} />
         <Labeled label="Name" className="flex-1">
           <Input
             autoFocus
@@ -348,60 +332,115 @@ function ProjectFields({
           onChange={(event) => set({ goal: event.target.value })}
         />
       </Labeled>
-      {children ? <Part name="Where">{children}</Part> : null}
-      {hasRepos ? (
-        <Part name="Repositories">
-          {repos.map((repo) => (
-            <span key={repo.url} className="company-chip max-w-full">
-              {repo.problem ? (
-                <Hint text={repo.problem}>
-                  <TriangleAlertIcon
-                    role="img"
-                    aria-label={`Not up to date: ${repo.problem}`}
-                    className="size-3.5 shrink-0 text-warning"
-                  />
-                </Hint>
-              ) : (
-                <GitBranchIcon className="size-3.5 shrink-0" />
-              )}
-              <span className="truncate">{repo.name}</span>
-              <button
-                type="button"
-                aria-label={`Remove: ${repo.name}`}
-                onClick={() => set({ repos: repos.filter((one) => one !== repo) })}
-              >
-                <XIcon className="size-3.5" />
-              </button>
-            </span>
-          ))}
-          <AddChip name="Add a repository" onClick={() => setPicking("repos")} />
-        </Part>
-      ) : null}
-      <ProjectIconPickerDialog
-        open={picking === "icon"}
-        current={icon}
-        projectName={name.trim() || "Project"}
-        onOpenChange={(open) => setPicking(open ? "icon" : undefined)}
-        onSelect={(next) => set({ icon: next })}
-      />
-      {picking === "repos" ? (
-        <AddRepos
-          from="projects/repos"
-          there={repos.map(({ url }) => url)}
-          onAdd={async (added) => set({ repos: [...repos, ...added] })}
-          onClose={() => setPicking(undefined)}
-        />
-      ) : null}
     </div>
+  );
+}
+
+/** The button shows at once what is chosen. */
+function ChooseIcon({
+  name,
+  icon,
+  onChange,
+}: Pick<Fields, "name" | "icon"> & { onChange: (icon: ProjectIconOverride) => void }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(() => initialProjectIconDraft(icon, name || "Project"));
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setDraft(initialProjectIconDraft(icon, name || "Project"));
+        setOpen(next);
+      }}
+    >
+      <Hint text="Icon">
+        <PopoverTrigger
+          aria-label="Icon"
+          className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border bg-card hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring sm:size-8"
+        >
+          {name || icon ? (
+            <ProjectMark project={{ title: name || "?", projectIcon: icon }} className="size-5" />
+          ) : (
+            <FolderIcon className="size-4 text-muted-foreground" />
+          )}
+        </PopoverTrigger>
+      </Hint>
+      <PopoverPopup align="start" width="lg" aria-label="Icon">
+        <ProjectIconPicker
+          draft={draft}
+          savedIcon={icon?.kind === "lucide" ? icon.name : null}
+          preview={null}
+          onEnter={() => setOpen(false)}
+          onDraftChange={(next) => {
+            setDraft(next);
+            const chosen = projectIconFromDraft(next);
+            if (chosen) onChange(chosen);
+          }}
+        />
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+/** The repositories of a project in the cloud, or of one that is not made yet. */
+function Repos({
+  repos,
+  onChange,
+}: {
+  repos: Fields["repos"];
+  onChange: (repos: Fields["repos"]) => void;
+}) {
+  return (
+    <>
+      {repos.map((repo) => (
+        <span key={repo.url} className="company-chip max-w-full">
+          {repo.problem ? (
+            <Hint text={repo.problem}>
+              <TriangleAlertIcon
+                role="img"
+                aria-label={`Not up to date: ${repo.problem}`}
+                className="size-3.5 shrink-0 text-warning"
+              />
+            </Hint>
+          ) : (
+            <GitBranchIcon className="size-3.5 shrink-0" />
+          )}
+          <span className="truncate">{repo.name}</span>
+          <button
+            type="button"
+            aria-label={`Remove: ${repo.name}`}
+            onClick={() => onChange(repos.filter((one) => one !== repo))}
+          >
+            <XIcon className="size-3.5" />
+          </button>
+        </span>
+      ))}
+      <Popover>
+        <AddRepo />
+        <PopoverPopup align="start" width="md" aria-label="Repositories">
+          <FindRepos from="projects/repos" chosen={repos} onChange={onChange} />
+        </PopoverPopup>
+      </Popover>
+    </>
   );
 }
 
 /** The repositories in the folder of a project on a computer, as T3 Code finds them there. */
 function Cloned({ project, readOnly }: { project: EnvironmentProject; readOnly: boolean }) {
-  const [isAdding, setAdding] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<Found[]>([]);
+  const [busy, setBusy] = useState(false);
   const clone = useClone(project.environmentId);
   const repos = project.trackedFolders ?? [];
   if (readOnly && repos.length === 0) return null;
+  const add = () => {
+    setBusy(true);
+    setOpen(false);
+    const addresses = chosen.map(({ url }) => url);
+    void clone(project.id, project.workspaceRoot, addresses).finally(() => {
+      setChosen([]);
+      setBusy(false);
+    });
+  };
   return (
     <Part name="Repositories">
       {repos.map(({ path, name }) => (
@@ -410,24 +449,31 @@ function Cloned({ project, readOnly }: { project: EnvironmentProject; readOnly: 
           <span className="truncate">{name}</span>
         </span>
       ))}
-      {readOnly ? null : <AddChip name="Add a repository" onClick={() => setAdding(true)} />}
-      {isAdding ? (
-        <AddRepos
-          from="projects/repos"
-          there={[]}
-          onAdd={(added) =>
-            clone(
-              project.id,
-              project.workspaceRoot,
-              added.map(({ url }) => url),
-            )
-          }
-          onClose={() => setAdding(false)}
-        />
-      ) : null}
+      {readOnly ? null : (
+        <Popover open={open} onOpenChange={(next) => setOpen(next && !busy)}>
+          <AddRepo busy={busy} />
+          <PopoverPopup align="start" width="md" aria-label="Repositories">
+            <div className="flex flex-col gap-3">
+              <FindRepos from="projects/repos" chosen={chosen} onChange={setChosen} />
+              <Button type="button" size="sm" disabled={chosen.length === 0} onClick={add}>
+                Add
+              </Button>
+            </div>
+          </PopoverPopup>
+        </Popover>
+      )}
     </Part>
   );
 }
+
+const AddRepo = ({ busy = false }: { busy?: boolean }) => (
+  <Hint text="Add a repository">
+    <PopoverTrigger aria-label="Add a repository" aria-busy={busy} className="company-chip px-2.5">
+      {busy ? <Spinner className="size-3.5" /> : <PlusIcon className="size-3.5" />}
+      <GitBranchIcon className="size-3.5" />
+    </PopoverTrigger>
+  </Hint>
+);
 
 const Part = ({ name, children }: { name: string; children: ReactNode }) => (
   <div className="flex flex-col gap-1.5">

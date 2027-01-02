@@ -10,17 +10,19 @@ Three things are easy to tell apart:
 
 ## Start one
 
+![New project, with the list to choose its folder](../images/new-project.webp)
+
 1. Next to **Projects** in the sidebar, select **+**. Without projects yet, select **New project**.
 2. Give it a name. The square next to it is its icon: select it to choose another.
 3. Under **Goal**, write what should be true at the end. All the chats of the project know it.
-4. If it is about code, add its **Repositories** from GitLab or GitHub.
+4. If it is about code, select **+** with the branch (**Add a repository**) and choose its repositories from GitLab or GitHub, or paste an address.
 5. Select **Create**.
 
 Its main chat opens, and the assistant starts with the goal.
 
 ## In a folder that you have
 
-A new project gets a folder of its own. To use another one, select **Folder** in **New project**, open the one you want and select **Use this folder**. The button at the top right of the list makes a new one there. In a folder that already has files, the goal waits in the message box and nothing starts until you send it. Each folder can have one project.
+A new project gets a folder of its own. To use another one, select **Folder** in **New project**, open the one you want in the list and select **Use this folder**. The button at the top right of the list makes a new one there. In a folder that already has files, the goal waits in the message box and nothing starts until you send it. Each folder can have one project.
 
 ## On your computer
 
@@ -28,7 +30,7 @@ A project can also be on [a computer of yours](devices.md#your-other-computers),
 
 1. In **New project**, select **Cloud** and then the computer.
 2. The rest is the same. Without choosing a **Folder**, it gets a new one in `Maloka`, in your home folder there.
-3. **Repositories** are copied into the folder of the project, with the access to git that the computer has. If it has none for a repository, the project is made without it and the page says why.
+3. Its repositories are copied into the folder of the project, with the access to git that the computer has. If it has none for a repository, the project is made without it and the page says why.
 
 The laptop sign next to its name in the sidebar says that it is there. It works while that computer is on, with your company's app open. Otherwise it says **Offline**: you can read its chats, but not go on.
 

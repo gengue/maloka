@@ -9,6 +9,7 @@ import chat from "../../../docs/images/chat.webp";
 import developers from "../../../docs/images/developers.webp";
 import library from "../../../docs/images/library.webp";
 import marketplace from "../../../docs/images/marketplace.webp";
+import project from "../../../docs/images/project.webp";
 import usage from "../../../docs/images/usage.webp";
 import Face from "../face.astro";
 
@@ -18,10 +19,11 @@ const description = "An AI assistant for everyone in the company, on your own se
 const prompt = `Set up Maloka on this computer so I can try it. Clone ${github} and follow "Try it" in its README. Ask me for what you need. When it runs, tell me its address and how to sign in.`;
 const preview = await getImage({ src: chat, width: 1200, format: "png" });
 const parts = [
+  { title: "Long work stays together", text: "A project keeps its goal, files and chats. Call any bot to help in it.", image: project, alt: "A project with its main chat: one of its chats has a question and another is working", href: "/docs/guide/projects/" },
   { title: "One message, several bots", text: "Assistant gives each its part and brings the answers back.", image: assistant, alt: "Assistant gave the parts of a team day to three bots: one is done and two are working", href: "/docs/guide/bots-and-skills/" },
   { title: "Ask for a page, send a link", text: "Reports, invitations and small apps, ready to share.", image: library, alt: "The Library with pages that the assistant and its bots made", href: "/docs/guide/files-and-sharing/#pages" },
   { title: "Good work gets shared", text: "Someone makes a bot or a skill. Everyone can use it.", image: marketplace, alt: "The Marketplace with a company's bots and skills", href: "/docs/guide/bots-and-skills/#share" },
-  { title: "Developers get T3 Code", text: "Projects, Git, terminal and diffs, with OpenCode, Codex or Claude Code.", image: developers, alt: "A chat about a code change, with its diff beside it", href: "/docs/guide/start/" },
+  { title: "Developers get T3 Code", text: "Git, terminal and diffs, with OpenCode, Codex or Claude Code.", image: developers, alt: "A chat about a code change, with its diff beside it", href: "/docs/guide/start/" },
   { title: "You decide what it costs", text: "Limits for each person, each team and the whole company.", image: usage, alt: "Spending of each day, person and team", href: "/docs/admin/control/" },
 ];
 ---

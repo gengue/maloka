@@ -176,7 +176,7 @@ try {
   const choosing = app.getByRole("dialog", { name: "Folder on MacBook Air" });
   await making.getByRole("button", { name: "Folder", exact: true }).click();
   for (const name of ["code", "shop"]) await choosing.getByRole("button", { name, exact: true }).click();
-  await choosing.getByText("/home/node/code/shop").waitFor();
+  await choosing.getByText("shop", { exact: true }).waitFor();
   await shot(app, "computers-project-folder");
   await choosing.getByRole("button", { name: "Use this folder" }).click();
   check("it is called like its folder", (await making.getByLabel("Name").inputValue()) === "shop");
@@ -216,19 +216,22 @@ try {
   await making.getByRole("button", { name: "Folder", exact: true }).click();
   for (const name of ["code", "shop"]) await choosing.getByRole("button", { name, exact: true }).click();
   check("a folder has one project", await choosing.getByText("Boat shop is in this folder").waitFor().then(() => choosing.getByRole("button", { name: "Use this folder" }).isDisabled()));
-  await choosing.getByRole("button", { name: "Cancel" }).click();
+  await app.keyboard.press("Escape");
+  check("leaving the list does not close the window", await choosing.waitFor({ state: "detached" }).then(() => making.isVisible()));
   inThere("mkdir -p 'Maloka/Boat trips' && echo mine > 'Maloka/Boat trips/a.txt' && touch 'Maloka/Boat trips (2)'");
   await making.getByLabel("Name").fill("Boat: trips");
   await making.getByLabel("Goal").fill("Plan the trips");
   inThere("git clone -q --bare code/shop tides.git");
   const addRepo = async (dialog: typeof making, address: string) => {
     await dialog.getByRole("button", { name: "Add a repository" }).click();
-    const adding = app.getByRole("dialog", { name: "Add repositories" });
+    const adding = app.getByRole("dialog", { name: "Repositories" });
     await adding.getByLabel("Search or paste an address").fill(address);
     await adding.getByRole("checkbox").first().click();
-    await adding.getByRole("button", { name: "Add", exact: true }).click();
+    return adding;
   };
   await addRepo(making, "file:///home/node/tides.git");
+  await shot(app, "computers-project-repos");
+  await app.keyboard.press("Escape");
   await shot(app, "computers-project-repo");
   await making.getByRole("button", { name: "Create" }).click();
   await side.getByRole("button", { name: /Boat: trips/ }).first().waitFor();
@@ -237,7 +240,7 @@ try {
   check("with its repository, brought by that computer", inThere("cat 'Maloka/Boat trips (3)/tides/README.md'").trim() === "# Shop");
   await app.getByRole("button", { name: "About this project" }).click();
   check("T3 Code finds it there", await about.getByText("tides", { exact: true }).waitFor().then(() => true));
-  await addRepo(about, "file:///home/node/nowhere.git");
+  await (await addRepo(about, "file:///home/node/nowhere.git")).getByRole("button", { name: "Add", exact: true }).click();
   check("one that it cannot bring is said", await app.getByText(/^fatal: .*nowhere/).last().waitFor().then(() => true));
   await shot(app, "computers-project-repo-fails");
   await about.getByRole("button", { name: "Cancel" }).click();
@@ -247,7 +250,7 @@ try {
   await app.getByRole("menuitemradio", { name: /MacBook Air/ }).click();
   await making.getByRole("button", { name: "Folder", exact: true }).click();
   await choosing.getByRole("button", { name: "code", exact: true }).click();
-  await choosing.getByText("/home/node/code").waitFor();
+  await choosing.getByText("code", { exact: true }).waitFor();
   await choosing.getByRole("button", { name: "New folder" }).click();
   await choosing.getByLabel("Name of the new folder").fill("Shop");
   check("a new folder does not take the name of another", await choosing.getByText("There is a folder with this name.").waitFor().then(() => choosing.getByRole("button", { name: "Use this folder" }).isDisabled()));
