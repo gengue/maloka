@@ -109,7 +109,7 @@ func (a *App) giveFeedback(w http.ResponseWriter, r *http.Request, account db.Us
 		return err
 	}
 	a.sendFeedbackNow()
-	return done(w)
+	return done(w, nil)
 }
 
 // pictureType looks at what it is, not at what it is called. Empty if it is no picture that every browser shows.
@@ -186,16 +186,12 @@ func changed(w http.ResponseWriter, change func() (int64, error)) error {
 	} else if n == 0 {
 		return pgx.ErrNoRows
 	}
-	return done(w)
+	return done(w, nil)
 }
 
 // chooseFeedbackApp says which app gets what people write from now on. Empty: none.
-func (a *App) chooseFeedbackApp(w http.ResponseWriter, r *http.Request, actor db.User) error {
+func (a *App) chooseFeedbackApp(w http.ResponseWriter, r *http.Request, actor db.User, in struct{ App string }) error {
 	ctx := r.Context()
-	var in struct{ App string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	name := "nobody else"
 	if in.App != "" {
 		row, err := a.q.Program(ctx, db.ProgramParams{ShareID: &in.App})

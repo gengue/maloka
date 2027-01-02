@@ -38,7 +38,7 @@ func (a *App) computerRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /desktop/link", a.linkComputer)
 	m.HandleFunc("GET /desktop/link/{connection}", a.carry)
 	m.HandleFunc("GET /company/computers", a.signedIn(a.computers))
-	m.HandleFunc("PATCH /company/computers/{id}", a.signedIn(a.changeComputer))
+	m.HandleFunc("PATCH /company/computers/{id}", a.signedIn(body(a.changeComputer)))
 	m.HandleFunc("POST /company/computers/{id}/connect", a.signedIn(a.connectComputer))
 	m.HandleFunc("DELETE /company/computers/{id}", a.signedIn(a.signOutComputer))
 	m.HandleFunc("GET /company/admin/people/{person}/computers", a.admin(a.computers))
@@ -110,7 +110,7 @@ func (a *App) renewComputer(w http.ResponseWriter, r *http.Request) {
 			}
 			if n == 1 {
 				http.SetCookie(w, a.auth.cookie(sessionCookie, has.Value, sessionLength))
-				return done(w)
+				return done(w, nil)
 			}
 		}
 		token := rand.Text() + rand.Text()
@@ -131,7 +131,7 @@ func (a *App) renewComputer(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		http.SetCookie(w, a.auth.cookie(sessionCookie, token, sessionLength))
-		return done(w)
+		return done(w, nil)
 	})
 }
 
@@ -195,14 +195,12 @@ func (a *App) computers(w http.ResponseWriter, r *http.Request, user db.User) er
 	return reply(w, map[string]any{"offered": offered, "list": list})
 }
 
-func (a *App) changeComputer(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct {
-		Name   *string
-		Remote *bool
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
+type changeComputerBody struct {
+	Name   *string
+	Remote *bool
+}
+
+func (a *App) changeComputer(w http.ResponseWriter, r *http.Request, user db.User, in changeComputerBody) error {
 	ctx := r.Context()
 	one, err := a.q.Computer(ctx, db.ComputerParams{ID: pathID(r), UserID: user.ID})
 	if err != nil {

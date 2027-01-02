@@ -112,14 +112,12 @@ func (a *App) shares(w http.ResponseWriter, r *http.Request, user db.User) error
 	return reply(w, map[string]any{"mine": mine, "others": others, "needs": needs})
 }
 
-func (a *App) changeShare(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct {
-		Access string
-		People []string
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
+type changeShareBody struct {
+	Access string
+	People []string
+}
+
+func (a *App) changeShare(w http.ResponseWriter, r *http.Request, user db.User, in changeShareBody) error {
 	people, err := a.sharedWith(r.Context(), in.Access, in.People)
 	if err != nil {
 		return err

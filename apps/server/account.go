@@ -83,11 +83,7 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 		"space": space, "spaces": spaces, "prompts": prompts, "announcement": announcement, "waiting": waiting, "publicLinks": a.PublicLinks, "notices": notices, "screen": screen, "feedbackTo": feedbackTo, "ai": len(models) > 0})
 }
 
-func (a *App) changeMe(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct{ Mode, About *string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) changeMe(w http.ResponseWriter, r *http.Request, user db.User, in struct{ Mode, About *string }) error {
 	if in.Mode != nil {
 		if *in.Mode != "simple" && *in.Mode != "advanced" {
 			return problem{http.StatusBadRequest, "The request is not valid."}
@@ -107,5 +103,5 @@ func (a *App) changeMe(w http.ResponseWriter, r *http.Request, user db.User) err
 			return err
 		}
 	}
-	return done(w)
+	return done(w, nil)
 }

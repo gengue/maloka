@@ -388,10 +388,10 @@ func TestStartingWithEmptyFiles(t *testing.T) {
 	far := &engine{containers: map[string]bool{}, volumes: map[string]string{theirs: "the only ones"}, busy: map[string]bool{}}
 	lost := a.envs.server(2)
 	lost.docker = &docker.Client{HTTP: &http.Client{Transport: far}}
-	ask := func(body string) error {
-		r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+	ask := func(text string) error {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(text))
 		r.SetPathValue("id", itoa(ana.ID))
-		return a.movePerson(httptest.NewRecorder(), r, ana)
+		return body(a.movePerson)(httptest.NewRecorder(), r, ana)
 	}
 	ended := func() (where int64, problem string) {
 		t.Helper()
@@ -471,7 +471,7 @@ func TestStartingWithEmptyFilesAfterAMove(t *testing.T) {
 	a.envs.tidyMoves(ctx)
 	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"empty": true}`))
 	r.SetPathValue("id", itoa(ana.ID))
-	if err := a.movePerson(httptest.NewRecorder(), r, ana); err != nil {
+	if err := body(a.movePerson)(httptest.NewRecorder(), r, ana); err != nil {
 		t.Fatal(err)
 	}
 	for range 100 {

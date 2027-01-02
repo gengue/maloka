@@ -712,16 +712,14 @@ func (a *App) notes(w http.ResponseWriter, r *http.Request, user db.User) error 
 	return reply(w, out)
 }
 
+type writeNoteBody struct {
+	GroupID *int64
+	Text    string
+}
+
 // writeNote adds one by hand or, with an id in the address, corrects one.
-func (a *App) writeNote(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) writeNote(w http.ResponseWriter, r *http.Request, user db.User, in writeNoteBody) error {
 	ctx := r.Context()
-	var in struct {
-		GroupID *int64
-		Text    string
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	text, err := cleanNote(in.Text)
 	if err != nil {
 		return err
@@ -739,10 +737,7 @@ func (a *App) writeNote(w http.ResponseWriter, r *http.Request, user db.User) er
 		return problem{http.StatusConflict, "This team keeps what it decides in its repository."}
 	}
 	id, err := a.saveNote(ctx, user, in.GroupID, text, old, false)
-	if err != nil {
-		return err
-	}
-	return reply(w, id)
+	return answer(w, id, err)
 }
 
 func (a *App) deleteNote(w http.ResponseWriter, r *http.Request, user db.User) error {

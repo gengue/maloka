@@ -188,18 +188,11 @@ func hookText(asked string, body []byte) string {
 
 func (a *App) hooks(w http.ResponseWriter, r *http.Request, user db.User) error {
 	list, err := a.q.Hooks(r.Context(), user.ID)
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }
 
 // addHook shows the address and the secret this once.
-func (a *App) addHook(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct{ Title, Text, Secret string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) addHook(w http.ResponseWriter, r *http.Request, user db.User, in struct{ Title, Text, Secret string }) error {
 	in.Title, in.Text = title(in.Title), strings.TrimSpace(in.Text)
 	if in.Title == "" || in.Text == "" || utf8.RuneCountInString(in.Text) > 20_000 || in.Secret != "" && len(in.Secret) < 16 || len(in.Secret) > 500 {
 		return problem{http.StatusBadRequest, "The request is not valid."}
@@ -218,8 +211,6 @@ func (a *App) addHook(w http.ResponseWriter, r *http.Request, user db.User) erro
 }
 
 func (a *App) removeHook(w http.ResponseWriter, r *http.Request, user db.User) error {
-	if _, err := a.q.RemoveHook(r.Context(), db.RemoveHookParams{ID: pathID(r), AccountID: user.ID}); err != nil {
-		return err
-	}
-	return done(w)
+	_, err := a.q.RemoveHook(r.Context(), db.RemoveHookParams{ID: pathID(r), AccountID: user.ID})
+	return done(w, err)
 }

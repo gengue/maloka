@@ -473,14 +473,12 @@ func (e *Environments) tidyMoves(ctx context.Context) {
 
 // ---- For administrators ----
 
-func (a *App) movePerson(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	var in struct {
-		Server int64
-		Empty  bool // their server is lost and there is no copy: any other server, without files
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
+type movePersonBody struct {
+	Server int64
+	Empty  bool // their server is lost and there is no copy: any other server, without files
+}
+
+func (a *App) movePerson(w http.ResponseWriter, r *http.Request, actor db.User, in movePersonBody) error {
 	person, err := a.q.User(r.Context(), pathID(r))
 	if err != nil {
 		return err

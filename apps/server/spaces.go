@@ -76,12 +76,8 @@ func (a *App) account(needed string, h handler) http.HandlerFunc {
 	})
 }
 
-func (a *App) createSpace(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) createSpace(w http.ResponseWriter, r *http.Request, user db.User, in struct{ Name string }) error {
 	ctx := r.Context()
-	var in struct{ Name string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	name, err := spaceName(in.Name)
 	if err != nil {
 		return err
@@ -217,10 +213,7 @@ func (a *App) setMember(w http.ResponseWriter, r *http.Request, user db.User) er
 		return err
 	}
 	a.envs.PartWith(space.ID, who.ID)
-	if err := a.envs.WriteCatalog(ctx, space.ID); err != nil {
-		return err
-	}
-	return done(w)
+	return done(w, a.envs.WriteCatalog(ctx, space.ID))
 }
 
 func (a *App) deleteSpace(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -269,17 +262,11 @@ func (a *App) deleteRest(ctx context.Context, account int64) error {
 // colleagues is who a space or a file can be shared with.
 func (a *App) colleagues(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	list, err := a.q.Colleagues(r.Context())
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }
 
 // teams are the company's groups, for whoever shares something with one.
 func (a *App) teams(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	list, err := a.q.Teams(r.Context())
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }

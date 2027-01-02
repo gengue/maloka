@@ -34,7 +34,7 @@ const (
 func (a *App) screenRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /company/screen", a.signedIn(a.watchScreen))
 	m.HandleFunc("GET /company/screen/chat/{name}", a.signedIn(a.screenChat))
-	m.HandleFunc("PUT /company/admin/people/{id}/screen", a.admin(a.setScreen))
+	m.HandleFunc("PUT /company/admin/people/{id}/screen", a.admin(body(a.setScreen)))
 }
 
 // imageOf is the image of someone's environment, and whether it comes with a screen.
@@ -103,12 +103,8 @@ func quoted(text string) string {
 }
 
 // setScreen turns someone's screen on or off. Their environment starts again as soon as the assistant has nothing to do.
-func (a *App) setScreen(w http.ResponseWriter, r *http.Request, actor db.User) error {
+func (a *App) setScreen(w http.ResponseWriter, r *http.Request, actor db.User, in struct{ On bool }) error {
 	ctx := r.Context()
-	var in struct{ On bool }
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	person, err := a.q.User(ctx, pathID(r))
 	if err != nil {
 		return err

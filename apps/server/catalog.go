@@ -263,30 +263,25 @@ func (a *App) catalogItem(w http.ResponseWriter, r *http.Request, user db.User) 
 		return err
 	}
 	one, err := a.shown(ctx, rows[0], who, open)
-	if err != nil {
-		return err
-	}
-	return reply(w, one)
+	return answer(w, one, err)
 }
 
-func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User) error {
+type proposal struct {
+	GroupID                              *int64
+	Kind, Slug, Title, Description, Body string
+	Files                                map[string]string
+	Attached                             map[string]keptFile
+	Needs                                []string
+	Schedule, Settings                   json.RawMessage
+	Everyone                             *bool // stays as it is without it
+	Publish                              bool
+	Private                              bool   // only for whoever writes it, until they share it
+	Task                                 string // the automation of theirs that it is made from
+	Base                                 *int64 // the version that it changes, 0 if there was none
+}
+
+func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User, in proposal) error {
 	ctx := r.Context()
-	var in struct {
-		GroupID                              *int64
-		Kind, Slug, Title, Description, Body string
-		Files                                map[string]string
-		Attached                             map[string]keptFile
-		Needs                                []string
-		Schedule, Settings                   json.RawMessage
-		Everyone                             *bool // stays as it is without it
-		Publish                              bool
-		Private                              bool   // only for whoever writes it, until they share it
-		Task                                 string // the automation of theirs that it is made from
-		Base                                 *int64 // the version that it changes, 0 if there was none
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	in.Title, in.Description = strings.Join(strings.Fields(in.Title), " "), strings.Join(strings.Fields(in.Description), " ")
 	in.Body = strings.TrimSpace(in.Body)
 	if in.Kind == "context" {
@@ -570,16 +565,14 @@ func verify(ctx context.Context, q *db.Queries, item db.CatalogItem, revision in
 	return q.SetVerified(ctx, db.SetVerifiedParams{ID: item.ID, Verified: true})
 }
 
+type markItemBody struct {
+	Verified, Everyone *bool
+	Revision           int64 // the one they looked at
+}
+
 // markItem says that a published item is verified, or that everyone has it from now on, without a new version of it.
-func (a *App) markItem(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) markItem(w http.ResponseWriter, r *http.Request, user db.User, in markItemBody) error {
 	ctx := r.Context()
-	var in struct {
-		Verified, Everyone *bool
-		Revision           int64 // the one they looked at
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	item, err := a.q.Item(ctx, pathID(r))
 	if err != nil {
 		return err
@@ -655,7 +648,7 @@ func (a *App) published(w http.ResponseWriter, ctx context.Context, changed bool
 			return problem{http.StatusInternalServerError, "Published, but some environments will only see it when they restart."}
 		}
 	}
-	return done(w)
+	return done(w, nil)
 }
 
 func orForbidden(err error) error {
@@ -776,12 +769,8 @@ func lockItem(ctx context.Context, q *db.Queries, user db.User, id int64) (item 
 }
 
 // proposePrivate asks for something private to be the whole company's, as it is now.
-func (a *App) proposePrivate(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) proposePrivate(w http.ResponseWriter, r *http.Request, user db.User, item db.CatalogItem) error {
 	ctx := r.Context()
-	item, err := a.ownItem(r, user)
-	if err != nil {
-		return err
-	}
 	if !item.Private || item.CurrentRevision == nil || item.Kind == "context" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
@@ -803,10 +792,7 @@ func (a *App) proposePrivate(w http.ResponseWriter, r *http.Request, user db.Use
 		}
 		return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: person(r, user).ID, Action: "propose", ItemID: item.ID})
 	})
-	if err != nil {
-		return err
-	}
-	return done(w)
+	return done(w, err)
 }
 
 func (a *App) withdraw(w http.ResponseWriter, r *http.Request, user db.User) error {
@@ -855,10 +841,7 @@ func (a *App) history(w http.ResponseWriter, r *http.Request, user db.User) erro
 		return orForbidden(err)
 	}
 	list, err := a.q.Revisions(r.Context(), item.ID)
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }
 
 func pathID(r *http.Request) int64 { id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64); return id }
@@ -885,10 +868,7 @@ func (a *App) choose(add bool) handler {
 		if err != nil {
 			return err
 		}
-		if err := a.envs.WriteCatalog(ctx, user.ID); err != nil {
-			return err
-		}
-		return done(w)
+		return done(w, a.envs.WriteCatalog(ctx, user.ID))
 	}
 }
 
@@ -897,10 +877,7 @@ func (a *App) pin(on bool) handler {
 	return func(w http.ResponseWriter, r *http.Request, user db.User) error {
 		ctx, who := r.Context(), person(r, user)
 		if !on {
-			if err := a.q.Unpin(ctx, db.UnpinParams{UserID: who.ID, ItemID: pathID(r)}); err != nil {
-				return err
-			}
-			return done(w)
+			return done(w, a.q.Unpin(ctx, db.UnpinParams{UserID: who.ID, ItemID: pathID(r)}))
 		}
 		item, err := a.q.Item(ctx, pathID(r))
 		if err != nil {
@@ -912,10 +889,7 @@ func (a *App) pin(on bool) handler {
 		if item.Kind != "bot" {
 			return pgx.ErrNoRows
 		}
-		if err := a.q.Pin(ctx, db.PinParams{UserID: who.ID, ItemID: item.ID}); err != nil {
-			return err
-		}
-		return done(w)
+		return done(w, a.q.Pin(ctx, db.PinParams{UserID: who.ID, ItemID: item.ID}))
 	}
 }
 
@@ -924,10 +898,7 @@ const maxTask = 200 // characters in the name that T3 Code gives an automation
 // automations says which of the account's come from the catalog.
 func (a *App) automations(w http.ResponseWriter, r *http.Request, user db.User) error {
 	list, err := a.q.AutomationCopies(r.Context(), user.ID)
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }
 
 // copyAutomation notes that one of the account's now says what this version of the item does.
@@ -952,20 +923,14 @@ func (a *App) copyAutomation(w http.ResponseWriter, r *http.Request, user db.Use
 	} else if n == 0 {
 		return errChanged
 	}
-	if err := a.envs.WriteCatalog(ctx, user.ID); err != nil { // the skills that it needs
-		return err
-	}
-	return done(w)
+	return done(w, a.envs.WriteCatalog(ctx, user.ID)) // the skills that it needs
 }
 
 func (a *App) forgetAutomation(w http.ResponseWriter, r *http.Request, user db.User) error {
 	if err := a.q.ForgetAutomations(r.Context(), db.ForgetAutomationsParams{UserID: user.ID, Tasks: []string{r.PathValue("task")}}); err != nil {
 		return err
 	}
-	if err := a.envs.WriteCatalog(r.Context(), user.ID); err != nil {
-		return err
-	}
-	return done(w)
+	return done(w, a.envs.WriteCatalog(r.Context(), user.ID))
 }
 
 // Someone signed in with their own ChatGPT account must not publish the company's data through that account's apps.

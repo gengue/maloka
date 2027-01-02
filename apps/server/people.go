@@ -53,23 +53,21 @@ func (a *App) people(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	return reply(w, map[string]any{"screens": screens, "people": people, "groups": groups, "limits": limits, "running": running, "images": a.Images, "models": append(append([]string{}, models...), more...)})
 }
 
-func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User) error {
+type changePersonBody struct {
+	Role     *string
+	Disabled *bool
+	Image    *string
+	Size     *string // empty for what their teams give
+	// One team at a time: a list of all of them would undo what someone else changes meanwhile.
+	Join, Leave int64
+	Lead        *struct {
+		ID int64
+		On bool
+	}
+}
+
+func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User, in changePersonBody) error {
 	ctx := r.Context()
-	var in struct {
-		Role     *string
-		Disabled *bool
-		Image    *string
-		Size     *string // empty for what their teams give
-		// One team at a time: a list of all of them would undo what someone else changes meanwhile.
-		Join, Leave int64
-		Lead        *struct {
-			ID int64
-			On bool
-		}
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	person, err := a.q.User(ctx, pathID(r))
 	if err != nil {
 		return err
@@ -202,18 +200,16 @@ func (a *App) changePerson(w http.ResponseWriter, r *http.Request, actor db.User
 			return err
 		}
 	}
-	return done(w)
+	return done(w, nil)
+}
+
+type addPeopleBody struct {
+	Emails  []string
+	GroupID *int64
 }
 
 // addPeople lets an administrator put people in teams before their first sign-in.
-func (a *App) addPeople(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	var in struct {
-		Emails  []string
-		GroupID *int64
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) addPeople(w http.ResponseWriter, r *http.Request, actor db.User, in addPeopleBody) error {
 	if len(in.Emails) == 0 || len(in.Emails) > maxAtOnce {
 		return problem{http.StatusBadRequest, "Add between 1 and 1000 people at a time."}
 	}
@@ -248,23 +244,18 @@ func (a *App) addPeople(w http.ResponseWriter, r *http.Request, actor db.User) e
 	if err != nil {
 		return err
 	}
-	if err := a.spread(r.Context()); err != nil { // some of them may have been here already
-		return err
-	}
-	return done(w)
+	return done(w, a.spread(r.Context())) // some of them may have been here already
+}
+
+type changePeopleBody struct {
+	IDs         []int64
+	Join, Leave int64
+	Limit       *struct{ Usd *float64 } // an empty amount removes it
+	Size        *string
 }
 
 // changePeople does the same to many at once: into a team, out of one, or another monthly limit.
-func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	var in struct {
-		IDs         []int64
-		Join, Leave int64
-		Limit       *struct{ Usd *float64 } // an empty amount removes it
-		Size        *string
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User, in changePeopleBody) error {
 	if len(in.IDs) == 0 || len(in.IDs) > maxAtOnce || in.Limit != nil && in.Limit.Usd != nil && (*in.Limit.Usd < 0 || *in.Limit.Usd > 1e6) || in.Size != nil && !isSize(*in.Size) {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
@@ -343,7 +334,7 @@ func (a *App) changePeople(w http.ResponseWriter, r *http.Request, actor db.User
 			return err
 		}
 	}
-	return done(w)
+	return done(w, nil)
 }
 
 func noSuchTeam(err error) error {

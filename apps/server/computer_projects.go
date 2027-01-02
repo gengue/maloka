@@ -12,11 +12,7 @@ import (
 // A project in a folder of one of the person's computers. The page makes it in T3 Code there, because we have no key to it. Here
 // is only its goal, which goes to the assistant on that computer with its rules: nothing is written in the person's folder.
 
-func (a *App) saveComputerProject(w http.ResponseWriter, r *http.Request, account db.User) error {
-	var in struct{ Goal, Environment, Folder string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) saveComputerProject(w http.ResponseWriter, r *http.Request, account db.User, in struct{ Goal, Environment, Folder string }) error {
 	id := r.PathValue("id")
 	switch {
 	case account.Space:
@@ -36,14 +32,11 @@ func (a *App) saveComputerProject(w http.ResponseWriter, r *http.Request, accoun
 	if n == 0 {
 		return problem{http.StatusConflict, "This project is in another place."}
 	}
-	return done(w)
+	return done(w, nil)
 }
 
 func (a *App) forgetComputerProject(w http.ResponseWriter, r *http.Request, account db.User) error {
-	if err := a.q.ForgetComputerProject(r.Context(), db.ForgetComputerProjectParams{AccountID: account.ID, ID: r.PathValue("id")}); err != nil {
-		return err
-	}
-	return done(w)
+	return done(w, a.q.ForgetComputerProject(r.Context(), db.ForgetComputerProjectParams{AccountID: account.ID, ID: r.PathValue("id")}))
 }
 
 // isFolder is whether it is a whole path, of any system, that stays on one line of the rules.

@@ -197,10 +197,7 @@ func (a *App) changeProject(w http.ResponseWriter, r *http.Request, account db.U
 	if in.Repos != nil {
 		a.projectReposChanged(ctx, account.ID)
 	}
-	if err := a.writeGoal(ctx, account.ID, strings.TrimPrefix(project.WorkspaceRoot, workFolder+"/"), now.Goal, now.Repos); err != nil {
-		return err
-	}
-	return done(w)
+	return done(w, a.writeGoal(ctx, account.ID, strings.TrimPrefix(project.WorkspaceRoot, workFolder+"/"), now.Goal, now.Repos))
 }
 
 // archiveProject puts a project away with its chats, or brings it back. Its automations stop meanwhile, and only those that
@@ -263,7 +260,7 @@ func (a *App) archiveProject(w http.ResponseWriter, r *http.Request, account db.
 	if len(now.Repos) > 0 {
 		a.projectReposChanged(ctx, account.ID)
 	}
-	return done(w)
+	return done(w, nil)
 }
 
 var changing sync.Map

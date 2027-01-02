@@ -13,22 +13,17 @@ const maxAtOnce = 1000
 
 func (a *App) noted(w http.ResponseWriter, r *http.Request, actor db.User, action, target string) error {
 	actor = person(r, actor)
-	if err := a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &actor.ID, Action: action, Target: target}); err != nil {
-		return err
-	}
-	return done(w)
+	return done(w, a.q.AddAudit(r.Context(), db.AddAuditParams{ActorID: &actor.ID, Action: action, Target: target}))
 }
 
-func (a *App) setLimit(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	var in struct {
-		Kind   string
-		RefID  int64
-		Period string
-		Usd    *float64 // null removes it
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
+type setLimitBody struct {
+	Kind   string
+	RefID  int64
+	Period string
+	Usd    *float64 // null removes it
+}
+
+func (a *App) setLimit(w http.ResponseWriter, r *http.Request, actor db.User, in setLimitBody) error {
 	shared := in.Kind == "company" || in.Kind == "person"
 	if !shared && in.Kind != "group" && in.Kind != "user" || shared != (in.RefID == 0) ||
 		!slices.Contains([]string{"day", "week", "month"}, in.Period) || in.Usd != nil && (*in.Usd < 0 || *in.Usd > 1e6) {
@@ -85,8 +80,5 @@ func (a *App) auditLog(w http.ResponseWriter, r *http.Request, _ db.User) error 
 	ask := r.URL.Query()
 	before, _ := strconv.ParseInt(ask.Get("before"), 10, 64)
 	list, err := a.q.Audit(r.Context(), db.AuditParams{Before: before, Words: strings.TrimSpace(ask.Get("words")), About: append([]string{}, ask["about"]...)})
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }

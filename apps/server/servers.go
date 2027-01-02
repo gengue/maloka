@@ -271,13 +271,13 @@ func (a *App) workerRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /company/worker/token", a.workerToken)
 	m.HandleFunc("GET /company/worker/image", a.workerImage)
 	m.HandleFunc("GET /company/admin/servers", a.admin(a.servers))
-	m.HandleFunc("POST /company/admin/servers", a.admin(a.addServer))
-	m.HandleFunc("PATCH /company/admin/servers/{id}", a.admin(a.changeServer))
+	m.HandleFunc("POST /company/admin/servers", a.admin(body(a.addServer)))
+	m.HandleFunc("PATCH /company/admin/servers/{id}", a.admin(body(a.changeServer)))
 	m.HandleFunc("DELETE /company/admin/servers/{id}", a.admin(a.removeServer))
 	m.HandleFunc("POST /company/admin/servers/{id}/command", a.admin(a.serverCommand))
 	m.HandleFunc("POST /company/admin/servers/{id}/empty", a.admin(a.emptyServer))
 	m.HandleFunc("POST /company/admin/servers/{id}/recover", a.admin(a.recoverServer))
-	m.HandleFunc("POST /company/admin/people/{id}/move", a.admin(a.movePerson))
+	m.HandleFunc("POST /company/admin/people/{id}/move", a.admin(body(a.movePerson)))
 	m.HandleFunc("DELETE /company/admin/people/{id}/move", a.admin(a.stayPerson))
 }
 
@@ -640,11 +640,7 @@ func (c *serverChange) check() error {
 	return nil
 }
 
-func (a *App) addServer(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	var in serverChange
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) addServer(w http.ResponseWriter, r *http.Request, actor db.User, in serverChange) error {
 	if err := in.check(); err != nil {
 		return err
 	}
@@ -690,11 +686,7 @@ func (a *App) serverName(ctx context.Context, id int64) (string, error) {
 	return "", problem{http.StatusNotFound, "There is no such server."}
 }
 
-func (a *App) changeServer(w http.ResponseWriter, r *http.Request, actor db.User) error {
-	var in serverChange
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) changeServer(w http.ResponseWriter, r *http.Request, actor db.User, in serverChange) error {
 	if err := in.check(); err != nil {
 		return err
 	}

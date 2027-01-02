@@ -471,7 +471,7 @@ func TestAnAppKeepsItsData(t *testing.T) {
 	exec("insert into programs (id, share_id, manifest, allowed) select 4, 'b', manifest, allowed from programs where id = 1")
 	r := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"disabled": false}`))
 	r.SetPathValue("id", itoa(ana.ID))
-	if err := a.changePerson(httptest.NewRecorder(), r, db.User{ID: bruno.ID, Role: "owner"}); err != nil {
+	if err := body(a.changePerson)(httptest.NewRecorder(), r, db.User{ID: bruno.ID, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := a.q.Programs(ctx)
@@ -505,7 +505,7 @@ func TestAnAppKeepsItsData(t *testing.T) {
 	r = httptest.NewRequest("PATCH", "/", strings.NewReader(`{"disabled": false}`))
 	r.SetPathValue("id", itoa(ana.ID))
 	let := make(chan error)
-	go func() { let <- a.changePerson(httptest.NewRecorder(), r, db.User{ID: bruno.ID, Role: "owner"}) }()
+	go func() { let <- body(a.changePerson)(httptest.NewRecorder(), r, db.User{ID: bruno.ID, Role: "owner"}) }()
 	for waits := false; !waits; time.Sleep(10 * time.Millisecond) {
 		if err := a.pool.QueryRow(ctx, "select exists (select 1 from pg_locks where locktype = 'advisory' and not granted)").Scan(&waits); err != nil {
 			t.Fatal(err)
@@ -609,7 +609,7 @@ func TestDeletingATeamSpace(t *testing.T) {
 	}
 	restore := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"disabled": false}`))
 	restore.SetPathValue("id", itoa(space.ID))
-	if err := a.changePerson(httptest.NewRecorder(), restore, db.User{ID: ana.ID, Role: "owner"}); err == nil {
+	if err := body(a.changePerson)(httptest.NewRecorder(), restore, db.User{ID: ana.ID, Role: "owner"}); err == nil {
 		t.Error("a deleted team space came back")
 	}
 	// Another with the name of the one that was just deleted.

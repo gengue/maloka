@@ -446,16 +446,14 @@ func (l *Listening) open(w http.ResponseWriter, r *http.Request, user db.User) e
 	return reply(w, out)
 }
 
-func (l *Listening) choose(w http.ResponseWriter, r *http.Request, user db.User) error {
+type chooseBody struct {
+	Place    string
+	On       bool
+	Everyone bool // the administrator says that the whole company can join
+}
+
+func (l *Listening) choose(w http.ResponseWriter, r *http.Request, user db.User, in chooseBody) error {
 	ctx := r.Context()
-	var in struct {
-		Place    string
-		On       bool
-		Everyone bool // the administrator says that the whole company can join
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	if !in.On {
 		if n, err := l.q.StopListening(ctx, in.Place); err != nil || n == 0 {
 			return cmp.Or(err, error(problem{http.StatusNotFound, "There is no such group."}))
@@ -511,15 +509,12 @@ func (l *Listening) wake() {
 func (l *Listening) readNow(w http.ResponseWriter, _ *http.Request, _ db.User) error {
 	l.all.Store(true)
 	l.wake()
-	return done(w)
+	return done(w, nil)
 }
 
 func (l *Listening) removed(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	notes, err := l.q.RemovedNotes(r.Context())
-	if err != nil {
-		return err
-	}
-	return reply(w, notes)
+	return answer(w, notes, err)
 }
 
 func (l *Listening) removeNotes(w http.ResponseWriter, r *http.Request, user db.User) error {

@@ -241,11 +241,7 @@ func categoryOf(all []Definition, address string, names ...string) string {
 }
 
 // readConnector turns a file that an administrator chose into the fields of the form.
-func (a *App) readConnector(w http.ResponseWriter, r *http.Request, _ db.User) error {
-	var in struct{ Text string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) readConnector(w http.ResponseWriter, r *http.Request, _ db.User, in struct{ Text string }) error {
 	d, err := readDefinition([]byte(in.Text))
 	if err != nil {
 		return problem{http.StatusBadRequest, "The file is not valid: " + err.Error()}

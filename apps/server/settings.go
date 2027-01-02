@@ -114,24 +114,22 @@ var moreKinds = []string{"image", "embeddings", "rerank"}
 
 var harnessNames = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
 
-func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.User) error {
+type changeSettingsBody struct {
+	Prompts      *[]Prompt
+	Announcement *string
+	Company      *Company
+	Models       *[]string
+	Prices       map[string]customModel // of those that the company's own address adds
+	MoreModels   *[]string
+	Start        *Start
+	OwnComputers *bool              // people use their computers from their others
+	OpenMarket   *bool              // people publish for everyone without a review
+	Labs         map[string]Lab     // those not here stay
+	ModelNames   *map[string]string // what people see instead of the provider's name. Those not here stay
+}
+
+func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.User, in changeSettingsBody) error {
 	ctx := r.Context()
-	var in struct {
-		Prompts      *[]Prompt
-		Announcement *string
-		Company      *Company
-		Models       *[]string
-		Prices       map[string]customModel // of those that the company's own address adds
-		MoreModels   *[]string
-		Start        *Start
-		OwnComputers *bool              // people use their computers from their others
-		OpenMarket   *bool              // people publish for everyone without a review
-		Labs         map[string]Lab     // those not here stay
-		ModelNames   *map[string]string // what people see instead of the provider's name. Those not here stay
-	}
-	if err := read(r, &in); err != nil {
-		return err
-	}
 	if (in.Company != nil || in.Models != nil || in.MoreModels != nil || in.Start != nil || in.ModelNames != nil || in.OpenMarket != nil || in.OwnComputers != nil || in.Labs != nil) && !administers(user) {
 		return problem{http.StatusForbidden, "Only for administrators."}
 	}
@@ -306,7 +304,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request, user db.Use
 			return err
 		}
 	}
-	return done(w)
+	return done(w, nil)
 }
 
 // settings are the switches that no other page of the administration shows.

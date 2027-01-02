@@ -157,11 +157,7 @@ func (a *App) ownProgram(r *http.Request, user db.User) (db.ProgramRow, error) {
 	return row, err
 }
 
-func (a *App) showProgram(w http.ResponseWriter, r *http.Request, user db.User) error {
-	row, err := a.ownProgram(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) showProgram(w http.ResponseWriter, r *http.Request, user db.User, row db.ProgramRow) error {
 	asks, has := manifestOf(row.Program.Manifest), mayHave(row.Program)
 	list, err := a.q.ConnectorsFor(r.Context(), user.ID)
 	if err != nil {
@@ -185,12 +181,8 @@ func (a *App) showProgram(w http.ResponseWriter, r *http.Request, user db.User) 
 }
 
 // changeProgram takes what the person decides: what the app may reach, whether it is on, its version or a copy of its data.
-func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) changeProgram(w http.ResponseWriter, r *http.Request, user db.User, row db.ProgramRow) error {
 	ctx := r.Context()
-	row, err := a.ownProgram(r, user)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Allowed *manifest
 		Off     *bool

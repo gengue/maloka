@@ -30,17 +30,10 @@ const maxKeys = 20
 
 func (a *App) keys(w http.ResponseWriter, r *http.Request, user db.User) error {
 	list, err := a.q.Keys(r.Context(), user.ID)
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }
 
-func (a *App) addKey(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in struct{ Name string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) addKey(w http.ResponseWriter, r *http.Request, user db.User, in struct{ Name string }) error {
 	in.Name = strings.Join(strings.Fields(in.Name), " ")
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > 80 {
 		return problem{http.StatusBadRequest, "The key needs a name."}
@@ -113,11 +106,7 @@ var chatIDs = regexp.MustCompile(`^[0-9a-f-]{36}$`)
 const patience = 60 * time.Second // before the caller is told to come back: many proxies hang up soon after
 
 // sendMessage gives the assistant a message, in a new chat or in one it knows, and waits a while for the answer.
-func (a *App) sendMessage(w http.ResponseWriter, r *http.Request, account db.User) error {
-	var in struct{ Text, Chat, Bot string }
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) sendMessage(w http.ResponseWriter, r *http.Request, account db.User, in struct{ Text, Chat, Bot string }) error {
 	in.Text = strings.TrimSpace(in.Text)
 	if in.Text == "" || len(in.Text) > 200_000 || in.Chat != "" && !chatIDs.MatchString(in.Chat) || in.Bot != "" && in.Chat != "" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
@@ -210,7 +199,7 @@ func (a *App) stopChat(w http.ResponseWriter, r *http.Request, account db.User) 
 		log.Println("api:", err)
 		return problem{http.StatusBadGateway, "The assistant did not answer. Try again."}
 	}
-	return done(w)
+	return done(w, nil)
 }
 
 // listBots are those that a message can go to.
@@ -295,10 +284,7 @@ func (a *App) listWork(w http.ResponseWriter, r *http.Request, account db.User) 
 		return err
 	}
 	files, err := a.workFiles(r.Context(), account.ID)
-	if err != nil {
-		return err
-	}
-	return reply(w, files)
+	return answer(w, files, err)
 }
 
 // workFiles needs the environment to be on.

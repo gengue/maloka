@@ -373,11 +373,7 @@ func botBrief(bot db.CatalogForRow) string {
 
 // ---- Who has a bot or a skill ----
 
-func (a *App) itemPeople(w http.ResponseWriter, r *http.Request, user db.User) error {
-	item, err := a.ownItem(r, user)
-	if err != nil {
-		return err
-	}
+func (a *App) itemPeople(w http.ResponseWriter, r *http.Request, user db.User, item db.CatalogItem) error {
 	people, err := a.q.ItemPeople(r.Context(), item.ID)
 	if err != nil {
 		return err
@@ -385,12 +381,8 @@ func (a *App) itemPeople(w http.ResponseWriter, r *http.Request, user db.User) e
 	return reply(w, map[string]any{"private": item.Private, "people": people})
 }
 
-func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User) error {
+func (a *App) setItemPeople(w http.ResponseWriter, r *http.Request, user db.User, item db.CatalogItem) error {
 	ctx := r.Context()
-	item, err := a.ownItem(r, user)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Private bool
 		People  []db.ItemPeopleRow

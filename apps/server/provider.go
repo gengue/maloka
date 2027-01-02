@@ -745,7 +745,7 @@ func (a *App) changeProvider(w http.ResponseWriter, r *http.Request, user db.Use
 	if err := a.programs.providerChanged(ctx); err != nil {
 		log.Println("apps:", err)
 	}
-	return done(w)
+	return done(w, nil)
 }
 
 func hasModel(list []model, id string, gives ...string) bool {

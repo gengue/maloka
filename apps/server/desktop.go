@@ -106,7 +106,7 @@ func (a *App) allowDesktop(w http.ResponseWriter, r *http.Request, user db.User)
 		return problem{http.StatusNotFound, "This link is no longer valid."}
 	}
 	one.user = user.ID
-	return done(w)
+	return done(w, nil)
 }
 
 func (a *App) desktopSession(w http.ResponseWriter, r *http.Request) {
@@ -267,10 +267,7 @@ func (a *App) offeredInstallers() ([]installer, error) {
 
 func (a *App) installers(w http.ResponseWriter, _ *http.Request, _ db.User) error {
 	list, err := a.offeredInstallers()
-	if err != nil {
-		return err
-	}
-	return reply(w, list)
+	return answer(w, list, err)
 }
 
 func (a *App) installer(w http.ResponseWriter, r *http.Request, _ db.User) error {

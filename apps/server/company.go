@@ -72,10 +72,7 @@ func contextFor(user db.User, members []db.MembersRow, texts []string, files boo
 
 func (a *App) companyFiles(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	files, err := a.q.CompanyFiles(r.Context())
-	if err != nil {
-		return err
-	}
-	return reply(w, files)
+	return answer(w, files, err)
 }
 
 func filePath(r *http.Request) (string, error) {
@@ -369,10 +366,7 @@ func (a *App) learnAgain(user db.User) {
 
 func (a *App) ownUsage(w http.ResponseWriter, r *http.Request, user db.User) error {
 	days, err := a.q.UsageOf(r.Context(), db.UsageOfParams{UserID: user.ID, Days: 30})
-	if err != nil {
-		return err
-	}
-	return reply(w, days)
+	return answer(w, days, err)
 }
 
 // ownRoom says how much space the files take.

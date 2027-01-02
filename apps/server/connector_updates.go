@@ -27,11 +27,7 @@ type source struct {
 }
 
 // sourceTool says where a program updates from, after getting it from there once. Without an address it is only updated by hand.
-func (a *App) sourceTool(w http.ResponseWriter, r *http.Request, user db.User) error {
-	var in source
-	if err := read(r, &in); err != nil {
-		return err
-	}
+func (a *App) sourceTool(w http.ResponseWriter, r *http.Request, user db.User, in source) error {
 	in.Address, in.Key = strings.TrimSpace(in.Address), strings.TrimSpace(in.Key)
 	c, t, err := a.tool(r.Context(), pathID(r))
 	if err != nil {
@@ -57,10 +53,7 @@ func (a *App) sourceTool(w http.ResponseWriter, r *http.Request, user db.User) e
 
 // updateTool looks for a newer version now.
 func (a *App) updateTool(w http.ResponseWriter, r *http.Request, user db.User) error {
-	if err := a.lookForUpdate(r.Context(), pathID(r)); err != nil {
-		return err
-	}
-	return done(w)
+	return done(w, a.lookForUpdate(r.Context(), pathID(r)))
 }
 
 func (a *App) watchTools(ctx context.Context) {

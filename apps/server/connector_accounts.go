@@ -253,10 +253,7 @@ func (a *App) giveKey(w http.ResponseWriter, r *http.Request, user db.User) erro
 	if c.Access != "key" || !validKey(in.Key) {
 		return problem{http.StatusBadRequest, "The key is not valid."}
 	}
-	if err := a.connect(r, user, []joining{{c, in.Key}}, nil); err != nil {
-		return err
-	}
-	return done(w)
+	return done(w, a.connect(r, user, []joining{{c, in.Key}}, nil))
 }
 
 func (a *App) disconnect(w http.ResponseWriter, r *http.Request, user db.User) error {
