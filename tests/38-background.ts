@@ -16,7 +16,7 @@ const chat = await t3.ask("Some words to read. ".repeat(12));
 const environment = (await (await t3.fetch("/.well-known/t3/environment")).json()).environmentId;
 const home = async (page: Page) => { await page.goto(APP); await page.locator("[data-company-home]").waitFor(); };
 const saved = async () => (await ana.api("me")).body.background as string;
-const photos = () => Number(sql("select count(*) from backgrounds where photo is not null"));
+const photos = () => Number(sql("select count(*) from backgrounds b join users u on u.id = b.user_id where b.photo is not null and u.email = 'ana@example.test'"));
 const put = (who: { cookie: string }, content: Buffer) =>
   fetch(`${APP}/company/me/background`, { method: "PUT", headers: { cookie: who.cookie, "content-type": "application/octet-stream" }, body: new Uint8Array(content) });
 const open = (who: { cookie: string }, background: string) =>
@@ -77,9 +77,9 @@ async function contrast(page: Page, words: string) {
     const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode();
     canvas.width = image.width; canvas.height = image.height; pen.drawImage(image, 0, 0);
     const all = pen.getImageData(0, 0, canvas.width, canvas.height).data;
-    let worst = 21;
-    for (let i = 0; i < all.length; i += 4) { const back = light(all[i]!, all[i + 1]!, all[i + 2]!); worst = Math.min(worst, (Math.max(ink, back) + 0.05) / (Math.min(ink, back) + 0.05)); }
-    return { worst: Math.round(worst * 10) / 10, varied: new Set(all).size > 4 };
+    let worst = 21, darkest = 1, brightest = 0;
+    for (let i = 0; i < all.length; i += 4) { const back = light(all[i]!, all[i + 1]!, all[i + 2]!); darkest = Math.min(darkest, back); brightest = Math.max(brightest, back); worst = Math.min(worst, (Math.max(ink, back) + 0.05) / (Math.min(ink, back) + 0.05)); }
+    return { worst: Math.round(worst * 10) / 10, varied: brightest - darkest > 0.005 };
   }, picture);
 }
 const read = (behind: string) => Promise.all(([["day", day], ["night", night]] as const).map(async ([when, page]) => {

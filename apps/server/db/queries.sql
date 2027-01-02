@@ -50,7 +50,7 @@ update users set about = $2 where id = $1;
 -- name: SetBackground :exec
 -- Another one takes the place of a photo, which is not kept. Not for who has left: their data can be gone already.
 insert into backgrounds (user_id, name, photo)
-select u.id, sqlc.arg(name), sqlc.narg(photo) from users u where u.id = sqlc.arg(id) and u.disabled_at is null
+select u.id, sqlc.arg(name), sqlc.narg(photo) from users u where u.id = sqlc.arg(id) and u.disabled_at is null for update
 on conflict (user_id) do update set name = excluded.name, photo = excluded.photo;
 
 -- name: DeleteBackground :exec

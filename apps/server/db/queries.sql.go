@@ -6209,7 +6209,7 @@ func (q *Queries) SetArchived(ctx context.Context, arg SetArchivedParams) error 
 
 const setBackground = `-- name: SetBackground :exec
 insert into backgrounds (user_id, name, photo)
-select u.id, $1, $2 from users u where u.id = $3 and u.disabled_at is null
+select u.id, $1, $2 from users u where u.id = $3 and u.disabled_at is null for update
 on conflict (user_id) do update set name = excluded.name, photo = excluded.photo
 `
 
