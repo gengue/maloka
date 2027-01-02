@@ -6,6 +6,9 @@
   stroke-width: 4.5;
   stroke-linecap: round;
 }
+.company-face {
+  overflow: visible; /* hair and hats reach a little further */
+}
 .company-face .eyes {
   transform-box: fill-box;
   transform-origin: center;

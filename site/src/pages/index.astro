@@ -57,11 +57,11 @@ const parts = [
         </div>
         <div class="stage">
           <div class="crew">
-            <Face shape="bloom" hue={285} eyes="calm" />
-            <Face shape="pebble" hue={72} />
-            <Face shape="house" hue={160} />
-            <Face shape="star" hue={232} />
-            <Face shape="cat" hue={30} eyes="calm" />
+            <Face who="tucan" />
+            <Face who="oso" />
+            <Face who="assistant" />
+            <Face who="colibri" />
+            <Face who="titi" />
           </div>
           <Image src={chat} alt="A chat in which the assistant answers with the season's numbers and a chart" widths={[640, 1200, 2240]} sizes="(max-width: 800px) 190vw, (max-width: 1160px) 94vw, 1120px" loading="eager" fetchpriority="high" />
         </div>
@@ -89,7 +89,7 @@ const parts = [
         </div>
         <p>Paste it into Claude Code, Codex or OpenCode. <a href={`${github}#try-it`}>Do it yourself</a></p>
         <footer>
-          <p>Built around <a href="https://github.com/pingdotgg/t3code">T3 Code</a>. Not an official T3 Code product.</p>
+          <p>Built around <a href="https://github.com/pingdotgg/t3code">T3 Code</a>. Not an official T3 Code product. Made by a Colombian.</p>
           <p><a href={`${github}/releases/latest`}>Desktop app</a> <a href="/docs/">Docs</a> <a href={`${github}/blob/main/LICENSE`}>MIT license</a></p>
         </footer>
       </section>
@@ -139,6 +139,12 @@ const parts = [
   .crew :global(svg) { width: clamp(58px, 9vw, 104px); }
   .crew :global(svg:nth-child(3)) { width: clamp(78px, 12vw, 140px); margin-top: calc(-1 * clamp(20px, 3vw, 36px)); }
   .crew { align-items: flex-end; }
+  .crew :global(svg) { overflow: visible; }
+  .crew :global(.eyes) { transform-box: fill-box; transform-origin: center; animation: blink 6s infinite; }
+  .crew :global(svg:nth-child(even) .eyes) { animation-delay: -2.3s; }
+  .crew :global(svg:nth-child(4) .eyes) { animation-delay: -4.1s; }
+  @keyframes blink { 0%, 96%, 100% { transform: none } 98% { transform: scaleY(0.1) } }
+  @media (prefers-reduced-motion: reduce) { .crew :global(.eyes) { animation: none } }
 
   .parts { max-width: 1160px; margin: auto; padding: 130px 20px; display: grid; gap: 120px; }
   .parts section { display: grid; grid-template-columns: 4fr 7fr; gap: 56px; align-items: center; }

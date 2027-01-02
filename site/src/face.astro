@@ -1,36 +1,21 @@
 ---
-// The faces of the app, from apps/web/src/company/shared/avatar.tsx.
-type Props = { shape: "house" | "pebble" | "star" | "bloom" | "cat"; hue: number; eyes?: "calm" | "happy" };
-const { shape, hue, eyes = "happy" } = Astro.props;
-const y = { house: 53, pebble: 50, star: 52, bloom: 50, cat: 54 }[shape];
-const star = Array.from({ length: 10 }, (_, n) => {
-  const angle = (n * Math.PI) / 5 - Math.PI / 2;
-  const far = n % 2 ? 25 : 36;
-  return `${(50 + far * Math.cos(angle)).toFixed(1)},${(52 + far * Math.sin(angle)).toFixed(1)}`;
-}).join(" ");
+// Assistant, and bots as the app draws them (apps/web/src/company/shared/characters.tsx).
+import colibri from "./crew/colibri.svg?raw";
+import oso from "./crew/oso.svg?raw";
+import titi from "./crew/titi.svg?raw";
+import tucan from "./crew/tucan.svg?raw";
+
+const bots = { colibri, oso, titi, tucan };
+const { who } = Astro.props as { who: "assistant" | keyof typeof bots };
 ---
 
-<svg viewBox="0 0 100 100" aria-hidden="true" style={`--hue: ${hue}`} data-shape={shape}>
-  <g class="body">
-    {shape === "house" && <path d="M50 22C56 22 60 26 63.5 32.5 68 42 74 50 81 59 88 68 85 80 75 80H68V79A18 16 0 0 0 32 79V80H25C15 80 12 68 19 59 26 50 32 42 36.5 32.5 40 26 44 22 50 22Z" />}
-    {shape === "pebble" && <path d="M50 15C74 13 88 30 86 53 84 77 69 87 48 86 26 85 13 71 15 48 17 28 29 17 50 15Z" />}
-    {shape === "star" && <polygon points={star} />}
-    {shape === "bloom" && [0, 1, 2, 3, 4, 5, 6].map((n) => <circle cx={50 + 25 * Math.cos(n * 0.8976)} cy={50 + 25 * Math.sin(n * 0.8976)} r="15" />)}
-    {shape === "bloom" && <circle cx="50" cy="50" r="26" />}
-    {shape === "cat" && <path d="M20 22L38 30Q50 26 62 30L80 22 82 54C82 74 68 84 50 84 32 84 18 74 18 54Z" />}
-  </g>
-  <g class={`eyes ${eyes}`}>
-    {[40, 60].map((x) => eyes === "calm" ? <ellipse cx={x} cy={y} rx="3.6" ry="6" /> : <path d={`M${x - 6} ${y + 3}Q${x} ${y - 7} ${x + 6} ${y + 3}`} />)}
-  </g>
-</svg>
-
-<style>
-  .body { fill: oklch(0.75 0.15 var(--hue)); stroke: oklch(0.75 0.15 var(--hue)); stroke-width: 8; stroke-linejoin: round; }
-  [data-shape="house"] .body { fill: #14523a; stroke: #14523a; }
-  .eyes { fill: #15201a; }
-  .happy { fill: none; stroke: #15201a; stroke-width: 4.5; stroke-linecap: round; }
-  [data-shape="house"] .happy { stroke: #f3ffd9; }
-  .eyes { transform-box: view-box; transform-origin: 50px 52px; animation: blink 6s infinite; animation-delay: calc(var(--hue) * -21ms); }
-  @keyframes blink { 0%, 96%, 100% { transform: none } 98% { transform: scaleY(0.1) } }
-  @media (prefers-reduced-motion: reduce) { .eyes { animation: none } }
-</style>
+{
+  who === "assistant" ? (
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <path fill="#14523a" stroke="#14523a" stroke-width="8" stroke-linejoin="round" d="M50 22C56 22 60 26 63.5 32.5 68 42 74 50 81 59 88 68 85 80 75 80H68V79A18 16 0 0 0 32 79V80H25C15 80 12 68 19 59 26 50 32 42 36.5 32.5 40 26 44 22 50 22Z" />
+      <path class="eyes" fill="none" stroke="#f3ffd9" stroke-width="4.5" stroke-linecap="round" d="M34 56Q40 46 46 56M54 56Q60 46 66 56" />
+    </svg>
+  ) : (
+    <Fragment set:html={bots[who]} />
+  )
+}

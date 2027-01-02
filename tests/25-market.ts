@@ -75,6 +75,36 @@ check("it is published at once, with its icon and not verified", his?.revision >
 await add(bruno, "skill", "Travel report", "Write down the costs of a trip", {});
 await add(bruno, "bot", "Lunch planner", "Finds a place for the whole team", { settings: { icon: "face:oso:coral:hat" } });
 
+// A new bot is an animal that no other is, and wears what goes with its work until someone chooses.
+await bruno.page.reload();
+await bruno.page.getByRole("button", { name: "Create" }).first().click();
+await bruno.page.getByRole("menuitem", { name: "New bot" }).click();
+const byHand = bruno.page.getByRole("button", { name: "Fill it in myself" }); // only where the company has a model to write it
+await byHand.or(editor.getByLabel("Name")).first().waitFor();
+if (await byHand.isVisible()) await byHand.click();
+const looks = editor.getByRole("button", { name: "Change look" });
+const face = async () => (await looks.locator("svg[data-face]").getAttribute("data-face")) ?? "";
+const [first] = (await face()).split(" ");
+check("a new bot is an animal that no other bot is", !["titi", "oso"].includes(first!) && first !== "", first);
+await editor.getByLabel("Name").fill("Contract reader");
+await editor.getByLabel("Description").fill("Finds dates and risks in a contract");
+check("it wears what goes with its work", await face() === `${first} tie`, await face());
+await looks.click();
+await editor.getByRole("button", { name: "Tucán" }).click();
+await editor.getByRole("button", { name: /^Hat/ }).click();
+await shot(bruno.page, "15-choose-face");
+check("or what its author chooses", await face() === "tucan hat", await face());
+await editor.getByRole("button", { name: /^Automatic/ }).click();
+await editor.getByRole("tab", { name: "Instructions" }).or(editor.getByRole("button", { name: "Instructions", exact: true })).first().click();
+await editor.getByLabel("Instructions").fill("Read the contract.");
+await editor.getByRole("button", { name: /^(Publish|Create)$/ }).click();
+await editor.waitFor({ state: "detached" });
+const reader = await item(bruno, "Contract reader");
+check("and it is kept", reader?.settings.icon === "face:tucan:natural:auto", reader?.settings);
+await bruno.page.locator('svg[data-face="tucan tie"]').first().waitFor();
+check("everyone sees a bot with its work", await bruno.page.locator('svg[data-face="titi scarf"]').first().isVisible());
+await shot(bruno.page, "16-bots");
+
 // Now that there are both, the difference shows.
 await bruno.page.reload();
 await bruno.page.getByText("Not verified").first().waitFor();

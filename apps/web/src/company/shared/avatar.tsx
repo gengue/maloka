@@ -245,7 +245,17 @@ export function PickAvatar({
             />
           </div>
           <div role="group" aria-label="Character" className="grid grid-cols-7 gap-1">
-            {Object.entries(ANIMALS).map(([animal, one]) => option({ animal }, one.name))}
+            {Object.entries(ANIMALS).map(([animal, one]) =>
+              option(
+                { animal },
+                one.name,
+                <Avatar
+                  icon={written({ ...face, animal, outfit: "none" })}
+                  name=""
+                  className="size-10"
+                />,
+              ),
+            )}
           </div>
           <div role="group" aria-label="Wears" className="grid grid-cols-7 gap-1 border-t pt-3">
             {option(
