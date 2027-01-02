@@ -1,6 +1,6 @@
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 
-import type { Schedule } from "../shared/api";
+import type { FixedTime, Schedule } from "../shared/api";
 import { when } from "../shared/format";
 
 // T3 Code's schedules know one time and days of the week. An automation with several times is one of T3 Code's for each, and
@@ -10,7 +10,7 @@ import { when } from "../shared/format";
 export type Automation = {
   id: string;
   tasks: [ScheduledTask, ...ScheduledTask[]];
-  schedule: Schedule | ScheduledTask["schedule"];
+  schedule: Schedule;
   /** When it runs next, to show. */
   next: string | undefined;
 };
@@ -19,11 +19,11 @@ export const MOST_TIMES = 8;
 
 const onDay = (day: number) => `[ "$(date +%-d)" = ${day} ]`;
 const LAST = `[ "$(date -d 'tomorrow 12:00' +%-d)" = 1 ]`;
-export const gateOf = ({ monthDay }: { monthDay?: number }) =>
+const gateOf = ({ monthDay }: FixedTime) =>
   monthDay === undefined ? undefined : monthDay === 0 ? LAST : onDay(monthDay);
 
 /** The day of the month that our check is for, 0 for the last one. With days of the week too, it is not ours alone. */
-export function monthDayOf({ gateScript: gate, schedule }: ScheduledTask): number | undefined {
+function monthDayOf({ gateScript: gate, schedule }: ScheduledTask): number | undefined {
   if (schedule.type !== "fixed_time" || schedule.weekdays?.length) return undefined;
   if (gate === LAST) return 0;
   const day = Number(/= (\d+) \]$/.exec(gate ?? "")?.[1]);
@@ -51,38 +51,65 @@ const together = (task: ScheduledTask) =>
       ])
     : task.id;
 
+const timesOf = ({ timeOfDay, more = [] }: FixedTime) =>
+  [...new Set([timeOfDay, ...more].filter(Boolean))].toSorted();
+
+/** What T3 Code is told: a schedule for each of its tasks, and the gate script of all of them. One that is not ours stays. */
+export function partsOf(
+  schedule: Schedule,
+  old: ScheduledTask | undefined,
+): { gateScript: string | null; parts: ScheduledTask["schedule"][] } {
+  const own = old && monthDayOf(old) === undefined ? old.gateScript : undefined;
+  if (schedule.type !== "fixed_time") return { gateScript: own ?? null, parts: [schedule] };
+  const gate = gateOf(schedule);
+  if (gate && own) throw new Error("It has a gate script. Change its days on T3 Code's own page.");
+  const { weekdays } = schedule;
+  return {
+    gateScript: gate ?? own ?? null,
+    parts: timesOf(schedule).map((timeOfDay) => ({
+      type: "fixed_time",
+      timeOfDay,
+      ...(weekdays ? { weekdays } : {}),
+    })),
+  };
+}
+
 export function automationsOf(tasks: readonly ScheduledTask[], zone: string | undefined) {
-  return [...Map.groupBy(tasks, together).values()].map((some): Automation => {
+  return [...Map.groupBy(tasks, together).values()].flatMap((some): Automation[] => {
     const all = some.toSorted((one, other) =>
       one.id.localeCompare(other.id, "en", { numeric: true }),
-    ) as Automation["tasks"];
-    const { id, schedule } = all[0];
-    const monthDay = monthDayOf(all[0]);
+    );
+    const [first, ...others] = all;
+    if (!first) return [];
+    const { id, schedule } = first;
+    const monthDay = monthDayOf(first);
     const times = all
       .flatMap((task) => (task.schedule.type === "fixed_time" ? [task.schedule.timeOfDay] : []))
       .toSorted();
     const next = all
       .flatMap((task) => (task.enabled && task.nextRunAt ? [task.nextRunAt] : []))
       .toSorted()[0];
-    return {
-      id,
-      tasks: all,
-      next:
-        next &&
-        (monthDay !== undefined
-          ? onThatDay(next, monthDay, zone)
-          : // As the times it is shown with, which are the server's.
-            when(next, schedule.type === "fixed_time" ? zone : undefined)),
-      schedule:
-        schedule.type === "fixed_time"
-          ? {
-              ...schedule,
-              timeOfDay: times[0] ?? schedule.timeOfDay,
-              ...(times.length > 1 ? { more: times.slice(1) } : {}),
-              ...(monthDay === undefined ? {} : { monthDay }),
-            }
-          : schedule,
-    };
+    return [
+      {
+        id,
+        tasks: [first, ...others],
+        next:
+          next &&
+          (monthDay !== undefined
+            ? onThatDay(next, monthDay, zone)
+            : // As the times it is shown with, which are the server's.
+              when(next, schedule.type === "fixed_time" ? zone : undefined)),
+        schedule:
+          schedule.type === "fixed_time"
+            ? {
+                ...schedule,
+                timeOfDay: times[0] ?? schedule.timeOfDay,
+                ...(times.length > 1 ? { more: times.slice(1) } : {}),
+                ...(monthDay === undefined ? {} : { monthDay }),
+              }
+            : schedule,
+      },
+    ];
   });
 }
 

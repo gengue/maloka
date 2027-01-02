@@ -25,31 +25,8 @@ import { ItemPeople, runs } from "./item-people";
 import { failed, List, Row, Section, useApi } from "../shared/parts";
 import { day, describe, when } from "../shared/format";
 
-/** What a catalog item says, and its past versions for those who look after it. */
-export function ItemView({
-  item,
-  onClose,
-  onChanged,
-  onEdit,
-  onAsk,
-  onChoose,
-  open = false,
-  uses = [],
-}: {
-  item: Item;
-  onClose: () => void;
-  onChanged: () => void;
-  onEdit?: (whole: Whole) => void;
-  /** Starts a chat with a bot. */
-  onAsk?: (text: string) => void;
-  /** Adds it to one's own, or takes it out. */
-  onChoose?: () => void;
-  /** People publish for everyone without a review. */
-  open?: boolean;
-  /** The names of the skills it works with. */
-  uses?: string[];
-}) {
-  // An automation can be added more than once, and each copy is removed where it runs.
+/** With its texts and files, which the list leaves out. */
+function useWhole(item: Item, onChanged: () => void): Whole | undefined {
   const [came] = useApi<Whole>(
     isWhole(item) ? undefined : `catalog/${item.id}`,
     // Who has it changes without a new version.
@@ -62,7 +39,36 @@ export function ItemView({
     if (came && !same) onChanged();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- only when an answer comes, not when the list changes
   }, [came]);
-  const whole = isWhole(item) ? item : same ? came : undefined;
+  if (isWhole(item)) return item;
+  return same ? came : undefined;
+}
+
+/** What a catalog item says, and its past versions for those who look after it. */
+export function ItemView({
+  item,
+  onClose,
+  onChanged,
+  onEdit,
+  onAsk,
+  onChoose,
+  open,
+  uses,
+}: {
+  item: Item;
+  onClose: () => void;
+  onChanged: () => void;
+  onEdit?: (whole: Whole) => void;
+  /** Starts a chat with a bot. */
+  onAsk?: (text: string) => void;
+  /** Adds it to one's own, or takes it out. */
+  onChoose?: () => void;
+  /** People publish for everyone without a review. */
+  open: boolean;
+  /** The names of the skills it works with. */
+  uses: string[];
+}) {
+  const whole = useWhole(item, onChanged);
+  // An automation can be added more than once, and each copy is removed where it runs.
   const removes = item.mine && item.kind !== "routine";
   const [sharing, setSharing] = useState(false);
   const [versions, setVersions] = useState<Revision[]>();
@@ -87,29 +93,7 @@ export function ItemView({
     <Dialog open onOpenChange={(open) => open || onClose()}>
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
-          <div className="flex gap-4">
-            {item.kind === "bot" ? (
-              <Avatar icon={item.settings.icon} name={item.slug} className="size-14" />
-            ) : (
-              <Look icon={item.icon} name={item.slug} className="size-14" />
-            )}
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5 pr-6">
-              <DialogTitle>
-                <span className="flex items-center gap-1.5">
-                  {item.title || item.slug}
-                  {item.verified ? <Verified className="size-5" /> : null}
-                </span>
-              </DialogTitle>
-              <DialogDescription className="text-base text-foreground">
-                {item.description}
-              </DialogDescription>
-              {item.author ? (
-                <p className="text-muted-foreground text-xs">
-                  {item.author} · {day(item.changedAt)}
-                </p>
-              ) : null}
-            </div>
-          </div>
+          <Heading item={item} />
         </DialogHeader>
         <DialogPanel>
           {item.schedule ? <p className="text-sm">{describe(item.schedule)}</p> : null}
@@ -145,13 +129,17 @@ export function ItemView({
           <Section title="Instructions">
             {whole ? <Long text={whole.body} /> : <Spinner aria-label="Loading" />}
           </Section>
-          {Object.entries(whole?.files ?? {}).map(([name, content]) => (
-            <details key={name} className="rounded-xl border px-4 py-2 text-sm">
-              <summary className="cursor-pointer">{name}</summary>
-              <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{content}</pre>
-            </details>
-          ))}
-          <AttachedFiles attached={whole?.attached ?? {}} />
+          {whole ? (
+            <>
+              {Object.entries(whole.files).map(([name, content]) => (
+                <details key={name} className="rounded-xl border px-4 py-2 text-sm">
+                  <summary className="cursor-pointer">{name}</summary>
+                  <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{content}</pre>
+                </details>
+              ))}
+              <AttachedFiles attached={whole.attached} />
+            </>
+          ) : null}
           {versions?.map((version) => (
             <details key={version.id} className="rounded-xl border px-4 py-2 text-sm">
               <summary className="cursor-pointer">
@@ -170,7 +158,7 @@ export function ItemView({
               )}
             </details>
           ))}
-          {whole ? <Marks item={item} revision={whole.revision} onChanged={onChanged} /> : null}
+          {whole ? <Marks item={item} onChanged={onChanged} /> : null}
         </DialogPanel>
         <DialogFooter>
           {item.canPublish ? (
@@ -226,6 +214,33 @@ export function ItemView({
   );
 }
 
+/** What it is, and who wrote it. */
+const Heading = ({ item }: { item: Item }) => (
+  <div className="flex gap-4">
+    {item.kind === "bot" ? (
+      <Avatar icon={item.settings.icon} name={item.slug} className="size-14" />
+    ) : (
+      <Look icon={item.icon} name={item.slug} className="size-14" />
+    )}
+    <div className="flex min-w-0 flex-1 flex-col gap-1.5 pr-6">
+      <DialogTitle>
+        <span className="flex items-center gap-1.5">
+          {item.title || item.slug}
+          {item.verified ? <Verified className="size-5" /> : null}
+        </span>
+      </DialogTitle>
+      <DialogDescription className="text-base text-foreground">
+        {item.description}
+      </DialogDescription>
+      {item.author ? (
+        <p className="text-muted-foreground text-xs">
+          {item.author} · {day(item.changedAt)}
+        </p>
+      ) : null}
+    </div>
+  </div>
+);
+
 /** The beginning of a text, and the rest when asked. */
 function Long({ text }: { text: string }) {
   const [all, setAll] = useState(false);
@@ -247,21 +262,15 @@ function Long({ text }: { text: string }) {
 }
 
 /** For whoever looks after what the company, or a team, shares. */
-function Marks({
-  item,
-  revision,
-  onChanged,
-}: {
-  item: Item;
-  /** The one they have in front of them. */
-  revision: number;
-  onChanged: () => void;
-}) {
+function Marks({ item, onChanged }: { item: Item; onChanged: () => void }) {
   const company = item.groupId === null;
   const looksAfter = item.groupId === null ? me.content : runs(item.groupId);
   if (!looksAfter || item.private || item.revision === 0) return null;
   const mark = (change: { verified?: boolean; everyone?: boolean }) =>
-    void api(`catalog/${item.id}`, "PATCH", { ...change, revision }).then(onChanged, failed);
+    void api(`catalog/${item.id}`, "PATCH", { ...change, revision: item.revision }).then(
+      onChanged,
+      failed,
+    );
   const option = (label: string, on: boolean, change: (on: boolean) => void) => (
     <Row>
       <label className="flex flex-1 cursor-pointer items-center justify-between gap-3">
