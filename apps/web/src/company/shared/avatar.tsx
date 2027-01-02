@@ -57,7 +57,7 @@ const anyOf = (animals: string[]) => animals[Math.floor(Math.random() * animals.
 
 /** For a new bot: a character that none of these has, or that the fewest have. */
 export function unusedFace(bots: readonly Described[]): string {
-  const used = bots.map((bot) => faceOf(bot).split(":")[1]);
+  const used = bots.map(({ slug, settings }) => faceIn(settings.icon, slug).animal);
   const all = Object.keys(ANIMALS);
   const count = (animal: string) => used.filter((one) => one === animal).length;
   const least = Math.min(...all.map(count));

@@ -488,7 +488,7 @@ export const OUTFITS: Record<string, Outfit> = {
     name: "Headset",
     job: "Support",
     words:
-      "support* helpdesk help desk ticket complaint complain* phone call hotline service incident soporte ayuda queja llamada servicio incidencia incidente atencion solicitud",
+      "support* helpdesk desk ticket complaint complain* phone call hotline service incident soporte queja llamada servicio incidencia incidente atencion solicitud",
     room: ABOVE,
     draw: (animal) => <Headset {...animal} />,
   },
@@ -496,7 +496,7 @@ export const OUTFITS: Record<string, Outfit> = {
     name: "Beret",
     job: "Design and writing",
     words:
-      "design* write writer writing copy copywrit* editor blog translat* language brand* content style proofread* slide presentation disen* escrib* escrit* redact* texto traduc* idioma marca contenido estilo presentacion",
+      "design* write writer writing copy copywrit* editor blog translat* language brand* content style proofread* slide presentation disen* escrib* escrit* redact* redaccion texto traduc* idioma marca contenido estilo presentacion",
     room: ABOVE,
     draw: ({ hat }) =>
       placed(
@@ -521,7 +521,7 @@ export const OUTFITS: Record<string, Outfit> = {
     name: "Tie",
     job: "Legal and finance",
     words:
-      "legal law laws lawyer contract* compliance invoice invoicing tax taxes finance* financial budget* expense account accountant accounting payroll insurance audit* abogad* contrat* ley leyes factura* finanz* financier* impuesto gasto presupuest* nomina seguro conta*",
+      "legal law laws lawyer contract* compliance invoice invoicing bookkeep* tax taxes finance* financial budget* expense account accountant accounting payroll insurance audit* abogad* contrato ley leyes legales factura* finanz* financier* impuesto gasto presupuest* nomina seguro contab* contador*",
     room: BELOW,
     draw: ({ neck }) =>
       placed(
@@ -591,6 +591,30 @@ export const OUTFITS: Record<string, Outfit> = {
         </>,
       ),
   },
+  glasses: {
+    name: "Glasses",
+    job: "Data and research",
+    words:
+      "data database dataset number analy* report* spreadsheet excel chart metric kpi dashboard statistic* sql research* forecast* dato numero informe hoja anali* grafico grafica metrica estadistic* investiga* prevision",
+    draw: ({ side, dark, eyes, ear }) => {
+      const [first, second] = eyes;
+      if (!first) return null;
+      const [x, y, radius] = first;
+      return (
+        <g fill="none" stroke={dark ? "#ff6a3d" : INK} strokeWidth="5.2" strokeLinecap="round">
+          {side ? <path d={`M${x - radius - 4} ${y - 1}L${ear[0] - 2} ${y - 6}`} /> : null}
+          {second ? (
+            <path
+              d={`M${x + radius + 4} ${y - 2}Q50 ${y - 7} ${second[0] - radius - 4} ${y - 2}`}
+            />
+          ) : null}
+          {eyes.map(([at]) => (
+            <circle key={at} cx={at} cy={y} r={radius + 4.5} />
+          ))}
+        </g>
+      );
+    },
+  },
   orchid: {
     name: "Orchid",
     job: "Customers and sales",
@@ -615,35 +639,11 @@ export const OUTFITS: Record<string, Outfit> = {
         </>,
       ),
   },
-  glasses: {
-    name: "Glasses",
-    job: "Data and research",
-    words:
-      "data number analy* report* spreadsheet excel chart metric kpi dashboard statistic* sql research* forecast* dato numero informe hoja anali* grafico grafica metrica estadistic* investiga* prevision",
-    draw: ({ side, dark, eyes, ear }) => {
-      const [first, second] = eyes;
-      if (!first) return null;
-      const [x, y, radius] = first;
-      return (
-        <g fill="none" stroke={dark ? "#ff6a3d" : INK} strokeWidth="5.2" strokeLinecap="round">
-          {side ? <path d={`M${x - radius - 4} ${y - 1}L${ear[0] - 2} ${y - 6}`} /> : null}
-          {second ? (
-            <path
-              d={`M${x + radius + 4} ${y - 2}Q50 ${y - 7} ${second[0] - radius - 4} ${y - 2}`}
-            />
-          ) : null}
-          {eyes.map(([at]) => (
-            <circle key={at} cx={at} cy={y} r={radius + 4.5} />
-          ))}
-        </g>
-      );
-    },
-  },
   hat: {
     name: "Hat",
     job: "Travel and field work",
     words:
-      "travel* trip flight ferry ferries hotel book* itinerar* map route tour event outdoor weather viaj* vuelo reserva* itinerari* mapa ruta excursion* evento clima",
+      "travel* trip flight ferry ferries hotel booking itinerar* map route tour event outdoor weather viaj* vuelo reserva* itinerari* mapa ruta excursion* evento clima",
     room: ABOVE,
     draw: ({ hat }) =>
       placed(
@@ -714,7 +714,9 @@ const KNOWN = Object.entries(OUTFITS).map(([id, { words }]) => {
   const all = words.split(" ");
   return {
     id,
-    whole: new Set(all.flatMap((word) => [word, `${word}s`, `${word}es`])),
+    whole: new Set(
+      all.flatMap((word) => [word, `${word}s`, /[^aeiol]$/.test(word) ? `${word}es` : word]),
+    ),
     begins: all.filter((word) => word.endsWith("*")).map((word) => word.slice(0, -1)),
   };
 });
