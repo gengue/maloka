@@ -36,14 +36,14 @@ import { endChoosing, giveUpChoosing, startChoosing, useChoosing } from "./choos
 import { isInProgram, useComputer } from "./computer";
 import {
   type Computer,
-  type Computers,
+  type Computers as Known,
   lookForComputers,
   named,
   reach,
   useComputers,
   useThisName,
 } from "./computers";
-import { useDeviceName, useDevices, useFolder, useHere, useOtherComputer } from "./devices";
+import { folderOn, useDeviceName, useDevices, useHere, useOtherComputer } from "./devices";
 import { offlineSince } from "../shared/format";
 import { me } from "../shared/me";
 import { Dot, failed, useApi } from "../shared/parts";
@@ -59,19 +59,32 @@ const isPhone =
 type Installer = { name: string; system: string };
 
 /** What a place is called, with its sign. */
-export function usePlace(environment: EnvironmentId | null) {
+export function usePlace(environment: EnvironmentId | null): {
+  kind: keyof typeof WORKS;
+  name: string;
+  icon: LucideIcon;
+} {
   const primary = usePrimaryEnvironmentId();
   const device = useDeviceName(environment);
   const other = useOtherComputer(environment);
   const own = useThisName();
   if (environment === null || environment === primary)
-    return { name: "Cloud", icon: CloudIcon, cloud: true };
-  if (other !== null) return { name: other, icon: LaptopIcon, cloud: false, other: true };
-  if (device !== null) return { name: device, icon: ServerIcon, cloud: false, device: true };
+    return { kind: "cloud", name: "Cloud", icon: CloudIcon };
+  if (other !== null) return { kind: "other", name: other, icon: LaptopIcon };
+  if (device !== null) return { kind: "server", name: device, icon: ServerIcon };
   return isInProgram
-    ? { name: own ?? "This computer", icon: LaptopIcon, cloud: false }
-    : { name: "Another computer", icon: LaptopIcon, cloud: false, other: true };
+    ? { kind: "here", name: own ?? "This computer", icon: LaptopIcon }
+    : { kind: "other", name: "Another computer", icon: LaptopIcon };
 }
+
+const WORKS = {
+  cloud:
+    "The assistant uses a private computer in your company's cloud. It keeps working after you close this page.",
+  other:
+    "The assistant uses the files and programs of this other computer. It stops when it sleeps.",
+  server: "The assistant is the one installed on this server, with its files and programs.",
+  here: "The assistant uses the files and programs of this computer. It stops when the app closes or the computer sleeps.",
+};
 
 /** Explains where this chat works. It stays there: another place needs another chat. */
 export function PlaceHelp({
@@ -83,22 +96,14 @@ export function PlaceHelp({
   trigger: ReactElement<Record<string, unknown>>;
   children: ReactNode;
 }) {
-  const { name, cloud, device, other } = usePlace(environment);
+  const { kind, name } = usePlace(environment);
   return (
     <Popover>
       <PopoverTrigger render={trigger}>{children}</PopoverTrigger>
       <PopoverPopup align="end" className="w-80">
         <div className="flex flex-col gap-2 text-sm">
           <PopoverTitle className="text-base">Works in: {name}</PopoverTitle>
-          <p className="text-muted-foreground">
-            {cloud
-              ? "The assistant uses a private computer in your company's cloud. It keeps working after you close this page."
-              : other
-                ? "The assistant uses the files and programs of this other computer. It stops when it sleeps."
-                : device
-                  ? "The assistant is the one installed on this server, with its files and programs."
-                  : "The assistant uses the files and programs of this computer. It stops when the app closes or the computer sleeps."}
-          </p>
+          <p className="text-muted-foreground">{WORKS[kind]}</p>
           <p className="text-muted-foreground">
             A chat stays where it started. To change the place, start a new chat.
           </p>
@@ -116,9 +121,9 @@ export function PlaceSign({
   environment: EnvironmentId;
   projectId: string | undefined;
 }) {
-  const { name, icon: Icon, cloud } = usePlace(environment);
+  const { kind, name, icon: Icon } = usePlace(environment);
   const project = useProjectOf(projectId ? { environmentId: environment, projectId } : null);
-  if (project && cloud) return null;
+  if (project && kind === "cloud") return null;
   return (
     <PlaceHelp
       environment={environment}
@@ -147,11 +152,10 @@ export function ChoosePlace({
   const projects = useProjects();
   const open = useNewThreadHandler();
   const computers = useComputers();
-  const servers = useDevices();
+  const devices = useDevices();
+  const servers = me.space ? [] : devices;
   const here = useHere();
-  const own = useThisName() ?? "This computer";
-  const folder = useFolder();
-  const going = useChoosing((now) => now.name);
+  const going = useChoosing((now) => now.going?.name ?? null);
   const [asking, setAsking] = useState<"computer" | "app">();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- whoever leaves the page while a computer connects does not go there any more
   useEffect(() => giveUpChoosing, []);
@@ -181,10 +185,11 @@ export function ChoosePlace({
         },
       );
   };
-  const chooseComputer = (one: Computer) => choose(one.name, async () => folder(await reach(one)));
+  const chooseComputer = (one: Computer) =>
+    choose(one.name, async () => folderOn(await reach(one)));
   const chooseServer = (environment: EnvironmentId) =>
-    choose(readEnvironment(environment)?.label ?? "Server", () => folder(environment));
-  const mark = (environment: string) => going === null && environment === chosen;
+    choose(readEnvironment(environment)?.label ?? "Server", () => folderOn(environment));
+  const marked = going === null ? chosen : null;
   return (
     <div role="group" aria-label="Where it works" className="flex max-w-full justify-center">
       <Menu onOpenChange={(isOpen) => isOpen && !me.space && void lookForComputers()}>
@@ -203,66 +208,28 @@ export function ChoosePlace({
           <ChevronDownIcon />
         </MenuTrigger>
         <MenuPopup className="w-75">
-          <MenuRadioGroup value={going === null ? chosen : null}>
-            <Place
-              value={primary}
-              icon={CloudIcon}
-              name="Cloud"
-              isChosen={mark(primary ?? "")}
-              onChoose={() => void choose("Cloud", async () => cloud)}
+          <MenuRadioGroup value={marked}>
+            <Computers
+              chosen={marked}
+              here={mine?.environmentId ?? null}
+              onCloud={() => void choose("Cloud", async () => cloud)}
+              onHere={(_, name) => void choose(name, async () => mine)}
+              onOther={(one) => void chooseComputer(one)}
+              {...(isInProgram && { onNotReady: () => setAsking("app") })}
             />
-            {mine ? (
+            {servers.map(({ environmentId, label, connection }) => (
               <Place
-                value={mine.environmentId}
-                icon={LaptopIcon}
-                name={own}
-                isChosen={mark(mine.environmentId)}
-                onChoose={() => void choose(own, async () => mine)}
+                key={environmentId}
+                value={environmentId}
+                chosen={marked}
+                icon={ServerIcon}
+                name={label}
+                isOff={connection.phase !== "connected"}
+                onChoose={() => void chooseServer(environmentId)}
               >
-                {own === "This computer" ? <Dot on /> : "This computer"}
+                {connection.phase === "connected" ? <Dot on /> : "Offline"}
               </Place>
-            ) : isInProgram ? (
-              <MenuItem className="min-h-10 gap-3 sm:min-h-9" onClick={() => setAsking("app")}>
-                <LaptopIcon />
-                <span className="truncate">{own}</span>
-              </MenuItem>
-            ) : null}
-            {me.space
-              ? null
-              : listed(computers).map((one) => (
-                  <Place
-                    key={one.id}
-                    value={one.environment || String(one.id)}
-                    icon={LaptopIcon}
-                    name={one.name}
-                    isOff={!one.ready || !one.online}
-                    isChosen={one.online && mark(one.environment)}
-                    onChoose={() => void chooseComputer(one)}
-                  >
-                    {!one.ready ? (
-                      `Update ${me.product} there`
-                    ) : one.online ? (
-                      <Dot on />
-                    ) : (
-                      offlineSince(one.usedAt)
-                    )}
-                  </Place>
-                ))}
-            {me.space
-              ? null
-              : servers.map(({ environmentId, label, connection }) => (
-                  <Place
-                    key={environmentId}
-                    value={environmentId}
-                    icon={ServerIcon}
-                    name={label}
-                    isOff={connection.phase !== "connected"}
-                    isChosen={mark(environmentId)}
-                    onChoose={() => void chooseServer(environmentId)}
-                  >
-                    {connection.phase === "connected" ? <Dot on /> : "Offline"}
-                  </Place>
-                ))}
+            ))}
           </MenuRadioGroup>
           {me.space ? null : (
             <>
@@ -302,9 +269,9 @@ export function ChoosePlace({
   );
 }
 
-/** The computers to show: those that can be used, on or not, and those that only miss a newer app. Each once, though signed in twice. */
-export function listed({ offered, list }: Computers): Computer[] {
-  if (!offered) return [];
+/** The computers to show, none in a team space: those that can be used, on or not, and those that only miss a newer app. Each once, though signed in twice. */
+export function listed({ offered, list }: Known): Computer[] {
+  if (!offered || me.space) return [];
   const used = list.filter((one) => one.remote || !one.ready);
   const here = list.find((one) => one.this);
   return used.filter(
@@ -315,21 +282,90 @@ export function listed({ offered, list }: Computers): Computer[] {
   );
 }
 
+/** The company's cloud and the person's computers, to choose one. */
+export function Computers({
+  chosen,
+  here,
+  onCloud,
+  onHere,
+  onOther,
+  onNotReady,
+}: {
+  chosen: string | null;
+  /** The computer in front of the person, if it can be chosen. */
+  here: EnvironmentId | null;
+  onCloud: (environment: EnvironmentId) => void;
+  onHere: (environment: EnvironmentId, name: string) => void;
+  onOther: (computer: Computer) => void;
+  /** Shows the one in front of the person also while it cannot be chosen, to say why. */
+  onNotReady?: () => void;
+}) {
+  const cloud = usePrimaryEnvironmentId();
+  const others = listed(useComputers());
+  const own = useThisName() ?? "This computer";
+  return (
+    <>
+      <Place
+        value={cloud}
+        chosen={chosen}
+        icon={CloudIcon}
+        name="Cloud"
+        onChoose={() => cloud && onCloud(cloud)}
+      />
+      {here ? (
+        <Place
+          value={here}
+          chosen={chosen}
+          icon={LaptopIcon}
+          name={own}
+          onChoose={() => onHere(here, own)}
+        >
+          {own === "This computer" ? <Dot on /> : "This computer"}
+        </Place>
+      ) : onNotReady ? (
+        <MenuItem className="min-h-10 gap-3 sm:min-h-9" onClick={onNotReady}>
+          <LaptopIcon />
+          <span className="truncate">{own}</span>
+        </MenuItem>
+      ) : null}
+      {others.map((one) => (
+        <Place
+          key={one.id}
+          value={one.environment || String(one.id)}
+          chosen={one.online ? chosen : null}
+          icon={LaptopIcon}
+          name={one.name}
+          isOff={!one.ready || !one.online}
+          onChoose={() => onOther(one)}
+        >
+          {!one.ready ? (
+            `Update ${me.product} there`
+          ) : one.online ? (
+            <Dot on />
+          ) : (
+            offlineSince(one.usedAt)
+          )}
+        </Place>
+      ))}
+    </>
+  );
+}
+
 /** One place to choose. What is beside its name says whether it is on. */
-export function Place({
+function Place({
   value,
+  chosen,
   icon: Icon,
   name,
   isOff = false,
-  isChosen,
   onChoose,
   children,
 }: {
   value: string | null;
+  chosen: string | null;
   icon: LucideIcon;
   name: string;
   isOff?: boolean;
-  isChosen: boolean;
   onChoose: () => void;
   children?: ReactNode;
 }) {
@@ -344,7 +380,7 @@ export function Place({
       <span className="flex items-center gap-3">
         <Icon className="text-muted-foreground" />
         <span className="min-w-16 flex-1 truncate">{name}</span>
-        {isChosen ? (
+        {value !== null && value === chosen ? (
           <CheckIcon />
         ) : typeof children === "string" ? (
           <span className="truncate text-muted-foreground text-xs">{children}</span>
@@ -358,23 +394,28 @@ export function Place({
 
 /** Why this computer cannot be chosen now, and what to do about it. */
 function GetComputer() {
-  const { state, problem } = useComputer();
+  const now = useComputer();
   if (me.space)
     return <Why title="Team chats work in the cloud">So the whole team can use them.</Why>;
-  if (state === "starting") return <Why title="Getting this computer ready">One moment.</Why>;
-  if (state === "failed")
-    return (
-      <Why title="This computer did not start">
-        {problem} Close the {me.product} app and open it again.
-      </Why>
-    );
-  if (state === "ready") return <Why title="Connecting to this computer">One moment.</Why>;
-  return (
-    <Why title={`Use the ${me.product} app`}>
-      A web page cannot open the files and programs of your computer. The app can.
-      <Installers />
-    </Why>
-  );
+  switch (now.state) {
+    case "starting":
+      return <Why title="Getting this computer ready">One moment.</Why>;
+    case "ready":
+      return <Why title="Connecting to this computer">One moment.</Why>;
+    case "failed":
+      return (
+        <Why title="This computer did not start">
+          {now.problem} Close the {me.product} app and open it again.
+        </Why>
+      );
+    case "none":
+      return (
+        <Why title={`Use the ${me.product} app`}>
+          A web page cannot open the files and programs of your computer. The app can.
+          <Installers />
+        </Why>
+      );
+  }
 }
 
 function Installers() {

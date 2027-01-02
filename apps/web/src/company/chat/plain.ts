@@ -21,12 +21,11 @@ export function panelFor<T extends { label: string; available: boolean }>(
   actions: readonly T[],
 ): T[] {
   if (!isSimple()) return [...actions];
-  return actions
-    .filter(({ label, available }) => label in PANEL && (available || !OF_CODE.includes(label)))
-    .map((action) => {
-      const label = PANEL[action.label]!;
-      return { ...action, label, ...(label === "Helpers" ? NO_HELPERS : {}) };
-    });
+  return actions.flatMap((action) => {
+    const label = PANEL[action.label];
+    if (!label || (!action.available && OF_CODE.includes(action.label))) return [];
+    return [{ ...action, label, ...(label === "Helpers" && NO_HELPERS) }];
+  });
 }
 
 /** The parts of a chat's details. Those about code only show in a chat that has some. */
@@ -46,7 +45,10 @@ const DETAILS = [
 
 export const detailsFor = <T extends Record<string, boolean>>(visible: T): T =>
   isSimple()
-    ? (Object.fromEntries(Object.keys(visible).map((id) => [id, DETAILS.includes(id)])) as T)
+    ? {
+        ...visible,
+        ...Object.fromEntries(Object.keys(visible).map((id) => [id, DETAILS.includes(id)])),
+      }
     : visible;
 
 /** T3 Code's commands that mean something without knowing about code. */
@@ -101,10 +103,12 @@ const WORDS: [RegExp, string][] = [
 ];
 
 /** What T3 Code's settings say, in words that the simple view uses elsewhere. */
-export const inPlain = <T>(text: T): T =>
-  isSimple() && typeof text === "string"
-    ? (WORDS.reduce<string>((said, [word, plain]) => said.replace(word, plain), text) as T)
+export function inPlain<T>(text: T): T;
+export function inPlain(text: unknown) {
+  return isSimple() && typeof text === "string"
+    ? WORDS.reduce((said, [word, plain]) => said.replace(word, plain), text)
     : text;
+}
 
 /** The assistants that only need a sign-in, or that T3 Code installs by itself. */
 export const READY_ASSISTANTS = ["claudeAgent", "codex", "cursor", "antigravity", "opencode"];

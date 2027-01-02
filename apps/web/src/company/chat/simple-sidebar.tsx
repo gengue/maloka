@@ -1,7 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { resolveOlderSettledScopes } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
@@ -23,14 +22,7 @@ import {
   LaptopIcon,
 } from "lucide-react";
 import { useMessages } from "gt-react";
-import {
-  type MouseEvent,
-  type ReactElement,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type MouseEvent, type ReactElement, type ReactNode, useEffect, useState } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { resolveThreadStatusPill } from "../../components/Sidebar.logic";
@@ -57,8 +49,6 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { registerSettleAndAdvance, settleAndAdvance } from "../../settleAndAdvance";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import { threadEnvironment } from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { api } from "../shared/api";
 import { myAdmin } from "../admin/admin";
 import { editBot } from "../catalog/make-skill";
@@ -73,11 +63,14 @@ import {
   type BriefItem,
   isDone,
   isMain,
+  lastUse,
   mayEdit,
   pinBot,
   useChats,
   useMyBots,
+  wayTo,
 } from "./main-chat";
+import { runCommand, valueOf } from "./computers";
 import { asksFor } from "./inbox";
 import { useComputerOf, useMyProjects, useOpenProject } from "./my-projects";
 import { useNewChat } from "./new-chat";
@@ -91,7 +84,7 @@ import { AccountMenu } from "../account/account-menu";
 import { SettingsParts, useInSettings } from "../account/settings";
 import { SpaceSwitcher } from "../account/space-menu";
 import { Waiting } from "../account/company-menu";
-import { Ago, failed, Heading, Hint, Search, useNow } from "../shared/parts";
+import { Ago, failed, Heading, Hint, Search, useAction, useNow } from "../shared/parts";
 
 const SOME_DONE = 20;
 /** How many chats are in sight, unless more of them work, wait for the person or are pinned. */
@@ -135,7 +128,9 @@ export function SimpleSidebar() {
     <div
       className="flex h-full min-h-0 flex-col"
       onClick={(event) => {
-        if (isMobile && (event.target as HTMLElement).closest("[data-goes]")) setOpenMobile(false);
+        const { target } = event;
+        if (isMobile && target instanceof Element && target.closest("[data-goes]"))
+          setOpenMobile(false);
       }}
     >
       <SidebarHeader className="h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 px-3">
@@ -262,9 +257,8 @@ function Projects({
 }) {
   const [open, setOpen] = useState(false);
   const readOnly = me.space?.role === "viewer";
-  const [away, active] = [true, false].map((isAway) =>
-    projects.filter(({ archivedAt }) => Boolean(archivedAt) === isAway),
-  ) as [EnvironmentProject[], EnvironmentProject[]];
+  const away = projects.filter(({ archivedAt }) => archivedAt);
+  const active = projects.filter(({ archivedAt }) => !archivedAt);
   const create = () => askProject({ kind: "new" });
   if (projects.length === 0) {
     return readOnly ? null : (
@@ -345,12 +339,13 @@ function Project({
   // Nobody can answer on a computer that is off.
   const first = computer?.off ? undefined : waiting[0];
   let state: ReactNode = null;
-  if (!first && chats.some(atWork)) {
+  if (computer?.off) {
+    state = <span className="text-sidebar-muted-foreground text-xs">Offline</span>;
+  } else if (!first && chats.some(atWork)) {
     state = <Spinner aria-label="Working" className="size-3.5" />;
   } else if (!first && isNews && !isOpen) {
     state = <span role="img" aria-label="Finished" className="size-2 rounded-full bg-success" />;
   }
-  if (computer?.off) state = <span className="text-sidebar-muted-foreground text-xs">Offline</span>;
   return (
     <SidebarMenuItem className="group/project relative">
       <SidebarMenuButton
@@ -383,12 +378,7 @@ function Project({
             data-goes
             aria-label={`${waiting.length} waiting for you: ${project.title}`}
             className="absolute top-2 right-1.5 flex h-5 min-w-5 cursor-pointer items-center justify-center rounded-full bg-warning px-1 font-semibold text-white text-xs tabular-nums focus-visible:outline-2 focus-visible:outline-ring"
-            onClick={() =>
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(scopeThreadRef(first.environmentId, first.id)),
-              })
-            }
+            onClick={() => void navigate(wayTo(first))}
           >
             {waiting.length}
           </button>
@@ -431,16 +421,10 @@ function Chats({
     return thread.pinnedAt === null ? "rest" : "pinned";
   };
   const groups = Map.groupBy(chats, placeOf);
-  const [waiting, working, pinned, rest, later] = (
-    ["waiting", "working", "pinned", "rest", "later"] as const
-  ).map((place) => groups.get(place) ?? []) as [
-    EnvironmentThreadShell[],
-    EnvironmentThreadShell[],
-    EnvironmentThreadShell[],
-    EnvironmentThreadShell[],
-    EnvironmentThreadShell[],
-  ];
-  const kept = [...waiting, ...working, ...pinned];
+  const inPlace = (place: ReturnType<typeof placeOf>) => groups.get(place) ?? [];
+  const kept = [...inPlace("waiting"), ...inPlace("working"), ...inPlace("pinned")];
+  const rest = inPlace("rest");
+  const later = inPlace("later");
   const some = Math.max(FEW - kept.length, 2);
   const isHere = ({ id }: EnvironmentThreadShell) => pathname.endsWith(`/${id}`);
   const shown = open ? rest : rest.filter((thread, n) => n < some || isHere(thread));
@@ -479,7 +463,7 @@ function Chats({
           ) : null}
         </SidebarGroup>
       ) : null}
-      {isAll ? <Done threads={groups.get("done") ?? []} all={all} pathname={pathname} /> : null}
+      {isAll ? <Done threads={inPlace("done")} all={all} pathname={pathname} /> : null}
     </>
   );
 }
@@ -493,11 +477,9 @@ function useSettling() {
   useEffect(
     () =>
       registerSettleAndAdvance((thread) => {
-        void settleThread(thread).then((result) => {
-          if (result._tag !== "Failure") return;
-          const error = squashAtomCommandFailure(result);
-          failed(/ is still /.test(String(error)) ? STILL_WORKING : error);
-        });
+        void settleThread(thread)
+          .then(valueOf)
+          .catch((error) => failed(/ is still /.test(String(error)) ? STILL_WORKING : error));
       }),
     [settleThread],
   );
@@ -656,11 +638,7 @@ function Bot({
   const name = bot.title || bot.slug;
   const [menu, setMenu] = useState(false);
   const start = () => void chat(`$bot-${bot.slug} `).catch(failed);
-  const open = () => {
-    if (!thread) return start();
-    const params = buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id));
-    void navigate({ to: "/$environmentId/$threadId", params });
-  };
+  const open = () => (thread ? void navigate(wayTo(thread)) : start());
   return (
     <SidebarMenuItem
       className="group/bot relative"
@@ -787,13 +765,12 @@ function useChatMenu(thread: EnvironmentThreadShell, onStartRename: () => void) 
 }
 
 function Rename({ thread, onEnd }: { thread: EnvironmentThreadShell; onEnd: () => void }) {
-  const update = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
-  const rename = async (title: string) => {
+  const { environmentId, id: threadId } = thread;
+  const rename = (title: string) => {
     onEnd();
     if (title === "" || title === thread.title) return;
-    const input = { threadId: thread.id, title };
-    const result = await update({ environmentId: thread.environmentId, input });
-    if (result._tag === "Failure") failed(squashAtomCommandFailure(result));
+    const input = { threadId, title };
+    void runCommand(threadEnvironment.updateMetadata, { environmentId, input }).catch(failed);
   };
   return (
     <SidebarMenuItem>
@@ -803,7 +780,7 @@ function Rename({ thread, onEnd }: { thread: EnvironmentThreadShell; onEnd: () =
         defaultValue={thread.title}
         maxLength={200}
         onFocus={(event) => event.target.select()}
-        onBlur={(event) => void rename(event.target.value.trim())}
+        onBlur={(event) => rename(event.target.value.trim())}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
           if (event.key === "Escape") onEnd();
@@ -825,20 +802,12 @@ function Main({
 }) {
   const navigate = useNavigate();
   const own = useOwnModel(environmentId);
-  const opening = useRef(false);
+  const [opening, run] = useAction();
   const open = async () => {
-    if (opening.current) return;
-    if (!main && !me.ai && own === null) return void navigate(CONNECT_AI);
-    opening.current = true;
-    try {
-      const id =
-        main?.id ??
-        (await api<{ id: string }>("main", "POST", me.ai ? undefined : { model: own })).id;
-      await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId: id } });
-    } catch (error) {
-      failed(error);
-    }
-    opening.current = false;
+    if (!main && !me.ai && own === null) return navigate(CONNECT_AI);
+    const { id } =
+      main ?? (await api<{ id: string }>("main", "POST", me.ai ? undefined : { model: own }));
+    await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId: id } });
   };
   if (!main && me.space?.role === "viewer") return null;
   const status = main ? resolveThreadStatusPill({ thread: main }) : null;
@@ -847,7 +816,7 @@ function Main({
       data-goes
       isActive={pathname.includes("/main-")}
       className="h-9 gap-2.5"
-      onClick={() => void open()}
+      onClick={() => opening || void run(open)}
     >
       <Avatar icon={ASSISTANT} name="" className="size-6" busy={status?.pulse ?? false} />
       <span className="min-w-0 flex-1 text-left">
@@ -872,7 +841,7 @@ const ofLead = (thread: EnvironmentThreadShell) => isMain(thread.id) || askedByL
 
 function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: string }) {
   const face = useFace(thread.id, thread.title);
-  const { name: place, icon: Place, cloud } = usePlace(thread.environmentId);
+  const { kind, name: place, icon: Place } = usePlace(thread.environmentId);
   const ref = scopeThreadRef(thread.environmentId, thread.id);
   const early = useThreadIntentPrefetch(ref);
   const [renaming, setRenaming] = useState(false);
@@ -892,7 +861,7 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
           isActive={pathname.endsWith(`/${thread.id}`)}
           {...early}
           onContextMenu={open}
-          render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(ref)} />}
+          render={<Link {...wayTo(thread)} />}
         >
           {face.title ? (
             <Avatar
@@ -908,7 +877,9 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
           >
             {chatTitle(thread.title)}
           </span>
-          {cloud ? null : <Place aria-label={`Works in: ${place}`} className="size-3.5" />}
+          {kind === "cloud" ? null : (
+            <Place aria-label={`Works in: ${place}`} className="size-3.5" />
+          )}
           <span className="flex min-w-6 shrink-0 items-center justify-end text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/chat:opacity-0 group-hover/chat:opacity-0 pointer-coarse:mr-6">
             {status ? (
               <span
@@ -948,6 +919,3 @@ function Chat({ thread, pathname }: { thread: EnvironmentThreadShell; pathname: 
 }
 
 const doneAt = (thread: EnvironmentThreadShell) => Date.parse(thread.settledAt ?? thread.createdAt);
-
-const lastUse = (thread: EnvironmentThreadShell) =>
-  Date.parse(thread.latestUserMessageAt ?? thread.createdAt);

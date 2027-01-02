@@ -14,8 +14,8 @@ export const SUBTHREAD = "thread:delegated-task:";
 const KEPT = "company:chat-bots";
 
 /** Which bot each chat was started with. A chat's title loses it, so it is kept on this device. The server knows it too. */
-const useChatBots = create<Record<string, string>>(
-  () => JSON.parse(localStorage.getItem(KEPT) ?? "{}") as Record<string, string>,
+const useChatBots = create<Record<string, string>>(() =>
+  JSON.parse(localStorage.getItem(KEPT) ?? "{}"),
 );
 
 const botIn = (text: string) => /^\s*\$bot-([\w-]+)/.exec(text)?.[1];

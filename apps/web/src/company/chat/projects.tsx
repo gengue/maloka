@@ -1,7 +1,5 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectIconOverride } from "@t3tools/contracts/project";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -42,32 +40,31 @@ import { Spinner } from "../../components/ui/spinner";
 import { Textarea } from "../../components/ui/textarea";
 import { cn } from "../../lib/utils";
 import { deriveProjectIdentity } from "../../projectIdentity";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { automationsOf } from "../automations/schedule";
 import { FindRepos, type Found } from "../files/team-repos";
 import { api, type ProjectMore, type Repo } from "../shared/api";
 import { describe } from "../shared/format";
-import { me } from "../shared/me";
-import { differs, failed, FormDialog, Hint, Labeled, useApi } from "../shared/parts";
+import { me, WORK_FOLDER } from "../shared/me";
+import { differs, failed, FormDialog, Hint, Labeled, useAction, useApi } from "../shared/parts";
 import { ChooseFolder } from "./choose-folder";
 import {
+  archiveThere,
+  bringRepos,
   ChooseWhere,
   isTheirs,
   lastOf,
   leaveInBox,
   saveGoal,
-  useArchiveThere,
-  useClone,
   useMakeThere,
-  workOf,
   type Where,
 } from "./computer-projects";
+import { runCommand } from "./computers";
+import { wayTo } from "./main-chat";
 import { useComputerOf, useMyProjects, useOpenProject, useProjectOf } from "./my-projects";
 import { CONNECT_AI, useOwnModel } from "./own-model";
 
@@ -137,8 +134,6 @@ function New({
   const makeThere = useMakeThere(where.environmentId);
   const model = useOwnModel(where.environmentId);
   const navigate = useNavigate();
-  const update = useAtomCommand(projectEnvironment.update, { reportFailure: false });
-  const move = useMove();
   const make = async () => {
     const { name, icon, goal, repos } = value;
     const addresses = repos.map(({ url }) => url);
@@ -156,7 +151,7 @@ function New({
       goal,
       repos: addresses,
       ...(where.folder && {
-        folder: where.folder.path.slice(workOf(environmentId)!.length + 1),
+        folder: where.folder.path.slice(WORK_FOLDER.length + 1),
         isNew: where.folder.isNew,
       }),
       ...(me.ai ? {} : { model }),
@@ -168,12 +163,10 @@ function New({
     close();
     if (icon) {
       const input = { projectId: ProjectId.make(id), projectIcon: icon };
-      const changed = await update({ environmentId, input });
-      if (changed._tag === "Failure") failed(squashAtomCommandFailure(changed));
+      await runCommand(projectEnvironment.update, { environmentId, input }).catch(failed);
     }
-    const main = scopeThreadRef(environmentId, ThreadId.make(id));
-    if (chat) await move(chat, id);
-    else await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(main) });
+    if (chat) await moveChat(chat, id);
+    else await navigate(wayTo({ environmentId, id: ThreadId.make(id) }));
   };
   return (
     <FormDialog
@@ -224,14 +217,12 @@ function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMor
   const computer = useComputerOf(project);
   const [first] = useState<Fields>({
     name: project.title,
-    icon: project.projectIcon?.kind ? (project.projectIcon as ProjectIconOverride) : null,
+    icon: project.projectIcon?.kind ? project.projectIcon : null,
     goal: more.goal,
     repos: more.repos,
   });
   const [value, setValue] = useState(first);
   const isDirty = differs(value, first);
-  const updateProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
-  const updateChat = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
   const save = async () => {
     const title = value.name.trim();
     // Only what changed: someone else in the team can have changed the rest meanwhile.
@@ -244,12 +235,13 @@ function Edit({ project, more }: { project: EnvironmentProject; more: ProjectMor
       await api(`projects/${project.id}`, "PATCH", { goal, repos });
     if (title !== first.name || differs({ icon: value.icon }, { icon: first.icon })) {
       const input = { projectId: project.id, title, projectIcon: value.icon };
-      const changed = await updateProject({ environmentId, input });
-      if (changed._tag === "Failure") throw squashAtomCommandFailure(changed);
+      await runCommand(projectEnvironment.update, { environmentId, input });
     }
     // Its main chat is called like it where T3 Code lists chats.
-    if (title !== first.name)
-      await updateChat({ environmentId, input: { threadId: ThreadId.make(project.id), title } });
+    if (title !== first.name) {
+      const input = { threadId: ThreadId.make(project.id), title };
+      await runCommand(threadEnvironment.updateMetadata, { environmentId, input }).catch(() => {});
+    }
     close();
   };
   const readOnly = me.space?.role === "viewer" || Boolean(computer?.off);
@@ -402,27 +394,11 @@ function Repos({
   return (
     <>
       {repos.map((repo) => (
-        <span key={repo.url} className="company-chip max-w-full">
-          {repo.problem ? (
-            <Hint text={repo.problem}>
-              <TriangleAlertIcon
-                role="img"
-                aria-label={`Not up to date: ${repo.problem}`}
-                className="size-3.5 shrink-0 text-warning"
-              />
-            </Hint>
-          ) : (
-            <GitBranchIcon className="size-3.5 shrink-0" />
-          )}
-          <span className="truncate">{repo.name}</span>
-          <button
-            type="button"
-            aria-label={`Remove: ${repo.name}`}
-            onClick={() => onChange(repos.filter((one) => one !== repo))}
-          >
-            <XIcon className="size-3.5" />
-          </button>
-        </span>
+        <RepoChip
+          key={repo.url}
+          {...repo}
+          onRemove={() => onChange(repos.filter((one) => one !== repo))}
+        />
       ))}
       <Popover>
         <AddRepo />
@@ -434,30 +410,56 @@ function Repos({
   );
 }
 
+function RepoChip({
+  name,
+  problem,
+  onRemove,
+}: {
+  name: string;
+  problem?: string;
+  onRemove?: () => void;
+}) {
+  return (
+    <span className="company-chip max-w-full">
+      {problem ? (
+        <Hint text={problem}>
+          <TriangleAlertIcon
+            role="img"
+            aria-label={`Not up to date: ${problem}`}
+            className="size-3.5 shrink-0 text-warning"
+          />
+        </Hint>
+      ) : (
+        <GitBranchIcon className="size-3.5 shrink-0" />
+      )}
+      <span className="truncate">{name}</span>
+      {onRemove ? (
+        <button type="button" aria-label={`Remove: ${name}`} onClick={onRemove}>
+          <XIcon className="size-3.5" />
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
 /** The repositories in the folder of a project on a computer, as T3 Code finds them there. */
 function Cloned({ project, readOnly }: { project: EnvironmentProject; readOnly: boolean }) {
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<Found[]>([]);
-  const [busy, setBusy] = useState(false);
-  const clone = useClone(project.environmentId);
+  const [busy, run] = useAction();
   const repos = project.trackedFolders ?? [];
   if (readOnly && repos.length === 0) return null;
-  const add = () => {
-    setBusy(true);
+  const add = async () => {
     setOpen(false);
+    const { id, environmentId, workspaceRoot: folder } = project;
     const addresses = chosen.map(({ url }) => url);
-    void clone(project.id, project.workspaceRoot, addresses).finally(() => {
-      setChosen([]);
-      setBusy(false);
-    });
+    await run(() => bringRepos({ id, environmentId, folder }, addresses));
+    setChosen([]);
   };
   return (
     <Part name="Repositories">
       {repos.map(({ path, name }) => (
-        <span key={path} className="company-chip max-w-full">
-          <GitBranchIcon className="size-3.5 shrink-0" />
-          <span className="truncate">{name}</span>
-        </span>
+        <RepoChip key={path} name={name} />
       ))}
       {readOnly ? null : (
         <Popover open={open} onOpenChange={(next) => setOpen(next && !busy)}>
@@ -465,7 +467,12 @@ function Cloned({ project, readOnly }: { project: EnvironmentProject; readOnly: 
           <PopoverPopup align="start" width="md" aria-label="Repositories">
             <div className="flex flex-col gap-3">
               <FindRepos from="projects/repos" chosen={chosen} onChange={setChosen} />
-              <Button type="button" size="sm" disabled={chosen.length === 0} onClick={add}>
+              <Button
+                type="button"
+                size="sm"
+                disabled={chosen.length === 0}
+                onClick={() => void add()}
+              >
                 Add
               </Button>
             </div>
@@ -492,14 +499,6 @@ const Part = ({ name, children }: { name: string; children: ReactNode }) => (
   </div>
 );
 
-const AddChip = ({ name, onClick }: { name: string; onClick: () => void }) => (
-  <Hint text={name}>
-    <button type="button" aria-label={name} className="company-chip px-2" onClick={onClick}>
-      <PlusIcon className="size-3.5" />
-    </button>
-  </Hint>
-);
-
 /** The automations that work in this project. */
 function Tasks({ project, readOnly }: { project: EnvironmentProject; readOnly: boolean }) {
   const navigate = useNavigate();
@@ -520,13 +519,19 @@ function Tasks({ project, readOnly }: { project: EnvironmentProject; readOnly: b
         </Link>
       ))}
       {readOnly ? null : (
-        <AddChip
-          name="Add an automation"
-          onClick={() => {
-            close();
-            void navigate({ to: "/automations", hash: `in-${project.id}` });
-          }}
-        />
+        <Hint text="Add an automation">
+          <button
+            type="button"
+            aria-label="Add an automation"
+            className="company-chip px-2"
+            onClick={() => {
+              close();
+              void navigate({ to: "/automations", hash: `in-${project.id}` });
+            }}
+          >
+            <PlusIcon className="size-3.5" />
+          </button>
+        </Hint>
       )}
     </>
   );
@@ -535,7 +540,6 @@ function Tasks({ project, readOnly }: { project: EnvironmentProject; readOnly: b
 function Archive({ project }: { project: EnvironmentProject }) {
   const navigate = useNavigate();
   const computer = useComputerOf(project);
-  const setArchived = useSetArchived();
   const lines = [
     { icon: PauseIcon, text: computer ? "Its chats stop" : "What it does by itself stops" },
     {
@@ -566,20 +570,15 @@ function Archive({ project }: { project: EnvironmentProject }) {
   );
 }
 
-function useSetArchived() {
-  const cloud = usePrimaryEnvironmentId();
-  const there = useArchiveThere();
-  return async (project: EnvironmentProject, archived: boolean): Promise<void> => {
-    if (project.environmentId !== cloud) return there(project, archived);
-    await api(`projects/${project.id}/archived`, "PUT", { archived });
-  };
-}
+const setArchived = (project: EnvironmentProject, archived: boolean) =>
+  project.environmentId === readPrimaryEnvironmentId()
+    ? api(`projects/${project.id}/archived`, "PUT", { archived })
+    : archiveThere(project, archived);
 
 /** In place of the box to write, in a chat of a project that was put away. */
 export function PutAway({ project }: { project: EnvironmentProject }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   const computer = useComputerOf(project);
-  const setArchived = useSetArchived();
   return (
     <div className="flex items-center justify-center gap-3 rounded-2xl border bg-card p-3 text-sm">
       <ArchiveIcon className="size-4 text-muted-foreground" />
@@ -589,12 +588,7 @@ export function PutAway({ project }: { project: EnvironmentProject }) {
           size="sm"
           variant="outline"
           disabled={busy || Boolean(computer?.off)}
-          onClick={() => {
-            setBusy(true);
-            void setArchived(project, false)
-              .catch(failed)
-              .finally(() => setBusy(false));
-          }}
+          onClick={() => void run(() => setArchived(project, false))}
         >
           Restore
         </Button>
@@ -606,18 +600,18 @@ export function PutAway({ project }: { project: EnvironmentProject }) {
 const SAVING = /still saving/;
 
 /** Takes a chat to a project, or out of it. T3 Code refuses it for a moment after an answer, while it saves. */
-function useMove() {
-  const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
-  return async ({ environmentId, id: threadId }: EnvironmentThreadShell, to: string) => {
-    const target = { type: "project" as const, projectId: ProjectId.make(to) };
-    for (let tries = 0; ; tries++) {
-      const moved = await move({ environmentId, input: { threadId, target } });
-      if (moved._tag === "Success") return;
-      const error = squashAtomCommandFailure(moved);
-      if (tries === 8 || !SAVING.test(String(error))) return failed(error);
-      await new Promise((next) => setTimeout(next, 1000));
-    }
-  };
+async function moveChat(chat: EnvironmentThreadShell, to: string, tries = 8): Promise<void> {
+  const target = { type: "project", projectId: ProjectId.make(to) } as const;
+  try {
+    await runCommand(projectEnvironment.moveThreadWorkspace, {
+      environmentId: chat.environmentId,
+      input: { threadId: chat.id, target },
+    });
+  } catch (error) {
+    if (tries === 0 || !SAVING.test(String(error))) return failed(error);
+    await new Promise((next) => setTimeout(next, 1000));
+    return moveChat(chat, to, tries - 1);
+  }
 }
 
 function Move({ chat }: { chat: EnvironmentThreadShell }) {
@@ -626,10 +620,9 @@ function Move({ chat }: { chat: EnvironmentThreadShell }) {
   );
   const isInCloud = chat.environmentId === usePrimaryEnvironmentId();
   const now = useProjectOf(chat);
-  const move = useMove();
   const moveTo = (id: string) => {
     close();
-    if (id !== chat.projectId) void move(chat, id);
+    if (id !== chat.projectId) void moveChat(chat, id);
   };
   return (
     <Dialog open onOpenChange={(open) => open || close()}>

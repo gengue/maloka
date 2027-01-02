@@ -5,28 +5,24 @@ import { create } from "zustand";
  * has the chat where it was: what is sent meanwhile waits, and goes to the place that was chosen.
  */
 export const useChoosing = create<{
-  name: string | null;
-  /** The new chat it is for. */
-  draft: string | null;
+  /** The place, and the new chat it is for. */
+  going: { name: string; draft: string | null } | null;
   /** Changes with each choice, and when one comes to nothing. */
   turn: number;
-}>(() => ({ name: null, draft: null, turn: 0 }));
+}>(() => ({ going: null, turn: 0 }));
 
 /** Starts a choice, in place of the one before. */
 export function startChoosing(name: string, draft: string | null): number {
   const turn = useChoosing.getState().turn + 1;
-  useChoosing.setState({ name, draft, turn });
+  useChoosing.setState({ going: { name, draft }, turn });
   return turn;
 }
 
 /** The chat is there now. */
-export const endChoosing = () => useChoosing.setState({ name: null, draft: null });
+export const endChoosing = () => useChoosing.setState({ going: null });
 
 /** The chat stays where it was, and what waited stays in its field. */
-export function giveUpChoosing(): void {
-  const { name, turn } = useChoosing.getState();
-  if (name !== null) useChoosing.setState({ name: null, draft: null, turn: turn + 1 });
-}
+export const giveUpChoosing = () =>
+  useChoosing.setState(({ going, turn }) => (going ? { going: null, turn: turn + 1 } : {}));
 
-export const useIsChoosing = (draft: string) =>
-  useChoosing((now) => now.name !== null && now.draft === draft);
+export const useIsChoosing = (draft: string) => useChoosing(({ going }) => going?.draft === draft);

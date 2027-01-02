@@ -146,7 +146,7 @@ export function Starters({ project }: { project: ScopedProjectRef | null }) {
               )}
               onClick={() => void chat(text).catch(failed)}
             >
-              <Tile icon={icon ?? SparklesIcon} hue={HUES[n % HUES.length]!} />
+              <Tile icon={icon ?? SparklesIcon} hue={HUES[n % HUES.length] ?? 285} />
               <span className={many ? "line-clamp-3 min-w-0 flex-1 leading-snug" : undefined}>
                 {title}
               </span>

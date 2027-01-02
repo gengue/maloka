@@ -11,7 +11,7 @@ import {
 } from "../../components/ui/dialog";
 import { useEnvironments } from "../../state/environments";
 import { me } from "../shared/me";
-import { failed, Tile, useEvery } from "../shared/parts";
+import { Tile, useAction, useEvery } from "../shared/parts";
 import { canServeOthers, serveOthers } from "./computer";
 import {
   allowHere,
@@ -50,15 +50,12 @@ function Mine() {
 }
 
 function Allow({ computer, onAnswer }: { computer: Computer; onAnswer: () => void }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useAction();
   const refuse = () => {
     answer();
     onAnswer();
   };
-  const allow = () => {
-    setBusy(true);
-    void allowHere(computer, true).catch(failed).finally(onAnswer);
-  };
+  const allow = () => void run(() => allowHere(computer, true)).then(onAnswer);
   return (
     <Dialog open disablePointerDismissal onOpenChange={(open) => open || busy || refuse()}>
       <DialogPopup showCloseButton={false} className="max-w-md">

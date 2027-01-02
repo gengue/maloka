@@ -473,18 +473,17 @@ export function arrive(): void {
 export const CHANGED = "company:changed";
 
 export async function api<T = void>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const form = body instanceof FormData; // it says its own type
   const raw = body instanceof Blob;
-  const form = body instanceof FormData;
   const space = currentSpace();
   const response = await fetch(`/company/${path}`, {
     method,
     headers: {
-      ...(space === null ? {} : { "x-space": space }),
-      ...(body === undefined || form // a form says its own type
-        ? {}
-        : { "content-type": raw ? "application/octet-stream" : "application/json" }),
+      ...(space !== null && { "x-space": space }),
+      ...(body !== undefined &&
+        !form && { "content-type": raw ? "application/octet-stream" : "application/json" }),
     },
-    ...(body === undefined ? {} : { body: raw || form ? body : JSON.stringify(body) }),
+    body: body === undefined ? null : raw || form ? body : JSON.stringify(body),
   });
   if (response.status === 401) {
     location.assign("/login");
@@ -495,13 +494,15 @@ export async function api<T = void>(path: string, method = "GET", body?: unknown
   if (response.ok && method !== "GET") dispatchEvent(new Event(CHANGED));
   const text = await response.text();
   if (!response.ok) throw new Refused(reasonIn(text) ?? "Something failed.", response.status);
-  return text === "" ? (undefined as T) : (JSON.parse(text) as T);
+  const answer = text === "" ? undefined : JSON.parse(text);
+  return answer;
 }
 
 /** What the company's server says went wrong. Something between it and the browser can answer with a page instead. */
 function reasonIn(text: string): string | undefined {
   try {
-    return (JSON.parse(text) as { error?: string }).error;
+    const said: { error?: string } = JSON.parse(text);
+    return said.error;
   } catch {
     return undefined;
   }

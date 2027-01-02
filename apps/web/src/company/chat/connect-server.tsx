@@ -22,6 +22,8 @@ import { useConnectDevice } from "./devices";
 
 const FEW_HOSTS = 6;
 
+type Now = { state: "asking" | "connecting" } | { state: "failed"; problem: string };
+
 /** Asks for a server of the person's own, and connects it. */
 export function ConnectServer({
   onClose,
@@ -33,8 +35,8 @@ export function ConnectServer({
   const connect = useConnectDevice();
   const [byLink, setByLink] = useState(!sshBridge);
   const [written, setWritten] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
+  const [now, setNow] = useState<Now>({ state: "asking" });
+  const busy = now.state === "connecting";
   const closed = useRef(false);
   const close = () => {
     closed.current = true;
@@ -43,22 +45,20 @@ export function ConnectServer({
   const change = () => {
     setByLink(!byLink);
     setWritten("");
-    setProblem("");
+    setNow({ state: "asking" });
   };
   const add = async (server: string) => {
     if (busy || server.trim() === "") return;
     setWritten(server);
-    setBusy(true);
-    setProblem("");
+    setNow({ state: "connecting" });
     try {
       const added = await connect(server);
+      setNow({ state: "asking" });
       if (added === undefined || closed.current) return;
       close();
       onAdded?.(added);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
+      setNow({ state: "failed", problem: error instanceof Error ? error.message : String(error) });
     }
   };
   return (
@@ -88,9 +88,9 @@ export function ConnectServer({
               placeholder={byLink ? "Link from T3 Code" : "me@server"}
               onChange={(event) => setWritten(event.target.value)}
             />
-            {problem ? (
+            {now.state === "failed" ? (
               <p role="alert" className="whitespace-pre-wrap break-words text-destructive text-sm">
-                {problem}
+                {now.problem}
               </p>
             ) : busy ? (
               <p role="status" className="text-muted-foreground text-sm">
