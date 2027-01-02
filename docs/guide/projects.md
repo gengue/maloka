@@ -10,8 +10,6 @@ Three things are easy to tell apart:
 
 ## Start one
 
-![New project, with the list to choose its folder](../images/new-project.webp)
-
 1. Next to **Projects** in the sidebar, select **+**. Without projects yet, select **New project**.
 2. Give it a name. The square next to it is its icon: select it to choose another.
 3. Under **Goal**, write what should be true at the end. All the chats of the project know it.
@@ -22,7 +20,18 @@ Its main chat opens, and the assistant starts with the goal.
 
 ## In a folder that you have
 
-A new project gets a folder of its own. To use another one, select **Folder** in **New project**, open the one you want in the list and select **Use this folder**. The button at the top right of the list makes a new one there. In a folder that already has files, the goal waits in the message box and nothing starts until you send it. Each folder can have one project.
+A new project gets a folder of its own. To use another one, select **Folder** in **New project**.
+
+![The folder step of New project: a field to find a folder, the folders and the button to use one](../images/new-project.webp)
+
+- **Find it**: write a part of its name. The button at the bottom says which folder it takes, for example **Use “boat-checks”**.
+- **Look around**: select a folder to open it, or a name over the list to go back to that one.
+- **Paste a path**, such as `~/code/shop`. **Tab** completes what you write, as in a terminal, **Enter** opens the folder and **Backspace** in the empty field goes one up.
+- **New folder** makes one in the folder that is open.
+
+In the cloud you can choose among your own files. The arrow at the top goes back without choosing.
+
+In a folder that already has files, the goal waits in the message box and nothing starts until you send it. Each folder can have one project.
 
 ## On your computer
 

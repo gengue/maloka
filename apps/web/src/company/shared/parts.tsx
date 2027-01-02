@@ -276,6 +276,8 @@ export function FormDialog({
   onSubmit,
   onClose,
   onInstead,
+  step,
+  onBack,
   children,
 }: {
   title: string;
@@ -293,38 +295,50 @@ export function FormDialog({
   /** Nothing can be sent again until it settles. */
   onSubmit: () => Promise<void>;
   onClose: () => void;
+  /** What is in the window instead of the form for now, such as a choice that needs room. Escape goes back. */
+  step?: ReactNode;
+  onBack?: () => void;
   children: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const leave = useLeave(dirty, busy);
   return (
-    <Dialog open onOpenChange={(open) => open || leave(onClose)}>
+    <Dialog
+      open
+      onOpenChange={(open, { reason }) => {
+        if (open) return;
+        if (step && onBack && reason === "escape-key") onBack();
+        else leave(onClose);
+      }}
+    >
       <DialogPopup className={className}>
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            event.stopPropagation(); // one can open from another, and React tells the other too
-            setBusy(true);
-            void onSubmit()
-              .catch(failed)
-              .finally(() => setBusy(false));
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            {about ? <DialogDescription>{about}</DialogDescription> : null}
-          </DialogHeader>
-          <DialogPanel inert={busy}>{children}</DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => leave(onInstead ?? onClose)}>
-              {instead}
-            </Button>
-            <Button type="submit" disabled={busy || disabled}>
-              {busy ? working : submit}
-            </Button>
-          </DialogFooter>
-        </form>
+        {step ?? (
+          <form
+            className="contents"
+            onSubmit={(event) => {
+              event.preventDefault();
+              event.stopPropagation(); // one can open from another, and React tells the other too
+              setBusy(true);
+              void onSubmit()
+                .catch(failed)
+                .finally(() => setBusy(false));
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>{title}</DialogTitle>
+              {about ? <DialogDescription>{about}</DialogDescription> : null}
+            </DialogHeader>
+            <DialogPanel inert={busy}>{children}</DialogPanel>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => leave(onInstead ?? onClose)}>
+                {instead}
+              </Button>
+              <Button type="submit" disabled={busy || disabled}>
+                {busy ? working : submit}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
       </DialogPopup>
     </Dialog>
   );

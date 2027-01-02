@@ -62,8 +62,10 @@ await shot("new-project", bruno, "/", async (page) => {
   await making.getByLabel("Name").fill("Spring season");
   await making.getByLabel("Goal").fill("Every trip of the spring has a price, a guide and a page by 1 February.");
   await making.getByRole("button", { name: "Folder" }).click();
-  await page.getByRole("button", { name: "Evening tours", exact: true }).last().waitFor();
-}, { x: 352, y: 190, width: 576, height: 610 });
+  await page.getByRole("option", { name: "boat-checks" }).waitFor();
+  await page.getByRole("combobox").fill("bo");
+  await page.getByRole("button", { name: "Use “boat-checks”" }).waitFor();
+}, { x: 352, y: 120, width: 576, height: 560 });
 // What only the documentation shows, made here so that the pictures above stay calm.
 const space = await together();
 await shot("automations", bruno, "/automations", says("Harbor news"), { x: 320, y: 0, width: 960, height: 700 });

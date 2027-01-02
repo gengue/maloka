@@ -9,32 +9,20 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { SourceControlRepositoryError } from "@t3tools/contracts/sourceControl";
 import * as Schema from "effect/Schema";
-import {
-  ChevronDownIcon,
-  CloudIcon,
-  CornerLeftUpIcon,
-  FolderIcon,
-  FolderPlusIcon,
-  LaptopIcon,
-  XIcon,
-} from "lucide-react";
+import { ChevronDownIcon, CloudIcon, FolderIcon, LaptopIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
-import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import { Menu, MenuPopup, MenuRadioGroup, MenuTrigger } from "../../components/ui/menu";
-import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { Spinner } from "../../components/ui/spinner";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { newMessageId } from "../../lib/utils";
-import { readProjects, readThreadShells, useProjects } from "../../state/entities";
+import { readProjects, readThreadShells } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { projectEnvironment } from "../../state/projects";
-import { useEnvironmentQuery } from "../../state/query";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
@@ -59,7 +47,7 @@ export type Where = {
   computer: string | null;
   folder?: Folder | undefined;
 };
-type Folder = { path: string; isNew: boolean };
+export type Folder = { path: string; isNew: boolean };
 
 /** Whether the folder has things of the person. There nothing starts until they say so. */
 export const isTheirs = ({ folder }: Where) => folder !== undefined && !folder.isNew;
@@ -68,9 +56,12 @@ export const isTheirs = ({ folder }: Where) => folder !== undefined && !folder.i
 export function ChooseWhere({
   where,
   onChange,
+  onFolder,
 }: {
   where: Where;
   onChange: (where: Where) => void;
+  /** Asks for the step where the folder is chosen. */
+  onFolder: () => void;
 }) {
   const computers = useComputers();
   const cloud = usePrimaryEnvironmentId();
@@ -78,7 +69,6 @@ export function ChooseWhere({
   const own = useThisName() ?? "This computer";
   const ready = useFolder();
   const [going, setGoing] = useState(false);
-  const [choosing, setChoosing] = useState(false);
   const others = me.space ? [] : listed(computers);
   const mine = me.space ? null : here;
   const { folder } = where;
@@ -158,31 +148,18 @@ export function ChooseWhere({
         </Menu>
       ) : null}
       <span className="company-chip min-w-0 max-w-full">
-        <Popover open={choosing} onOpenChange={setChoosing}>
-          <Hint text={folder?.path ?? "Optional. Without one, it gets a new folder."}>
-            <PopoverTrigger
-              className="flex min-w-0 cursor-pointer items-center gap-1.5"
-              aria-label={folder ? `Folder: ${folder.path}` : "Folder"}
-              disabled={going}
-            >
-              <FolderIcon className="size-3.5 shrink-0" />
-              <span className="truncate">{folder ? lastOf(folder.path) : "Folder"}</span>
-            </PopoverTrigger>
-          </Hint>
-          <PopoverPopup
-            align="start"
-            width="md"
-            aria-label={where.computer ? `Folder on ${where.computer}` : "Folder in the cloud"}
+        <Hint text={folder?.path ?? "Optional. Without one, it gets a new folder."}>
+          <button
+            type="button"
+            className="flex min-w-0 cursor-pointer items-center gap-1.5"
+            aria-label={folder ? `Folder: ${folder.path}` : "Folder"}
+            disabled={going}
+            onClick={onFolder}
           >
-            <ChooseFolder
-              {...where}
-              onChoose={(folder) => {
-                onChange({ ...where, folder });
-                setChoosing(false);
-              }}
-            />
-          </PopoverPopup>
-        </Popover>
+            <FolderIcon className="size-3.5 shrink-0" />
+            <span className="truncate">{folder ? lastOf(folder.path) : "Folder"}</span>
+          </button>
+        </Hint>
         {folder ? (
           <button
             type="button"
@@ -197,117 +174,8 @@ export function ChooseWhere({
   );
 }
 
-/** A folder that is there already, which T3 Code lists, or the name of a new one. It is made with the project. */
-function ChooseFolder({
-  environmentId,
-  computer,
-  folder,
-  onChoose,
-}: Where & { onChoose: (folder: Folder) => void }) {
-  // In the cloud, only the work folder is the person's.
-  const top = computer === null ? workOf(environmentId) : undefined;
-  const start = folder && !folder.isNew ? folder.path : (top ?? "~");
-  const [at, setAt] = useState(`${start}/`);
-  const [name, setName] = useState<string>();
-  const { data, error, isPending } = useEnvironmentQuery(
-    filesystemEnvironment.browse({ environmentId, input: { partialPath: at } }),
-  );
-  const taken = useProjects().find(
-    (one) => one.environmentId === environmentId && one.workspaceRoot === data?.parentPath,
-  );
-  const folders = data?.entries.filter(({ name }) => !name.startsWith(".")) ?? [];
-  const into = (path: string) => setAt(`${path.replace(/[\\/]+$/, "")}/`);
-  const isNew = name !== undefined;
-  const isThere =
-    isNew && data !== null && data.entries.some((one) => isSame(one.name, folderName(name)));
-  const path = data?.parentPath ?? "";
-  return (
-    <form
-      className="flex flex-col gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        event.stopPropagation(); // or React would also send the one of the project
-        onChoose({ path: isNew ? inside(path, folderName(name)) : path, isNew });
-      }}
-    >
-      <div className="flex items-center gap-1">
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Up"
-          disabled={!data || path === top}
-          onClick={() => into(`${path.replace(/[\\/]+$/, "")}/..`)}
-        >
-          <CornerLeftUpIcon />
-        </Button>
-        <Hint text={path}>
-          <span className="min-w-0 flex-1 truncate font-medium text-sm">
-            {path === top ? "Files" : lastOf(path) || "…"}
-          </span>
-        </Hint>
-        {isPending ? <Spinner className="size-4" /> : null}
-        <Hint text="New folder">
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label="New folder"
-            aria-pressed={isNew}
-            disabled={!data}
-            onClick={() => setName(isNew ? undefined : "")}
-          >
-            <FolderPlusIcon />
-          </Button>
-        </Hint>
-      </div>
-      {isNew ? (
-        <Input
-          autoFocus
-          maxLength={60}
-          placeholder="Name of the new folder"
-          aria-label="Name of the new folder"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-      ) : null}
-      {isThere ? (
-        <p className="text-muted-foreground text-sm">There is a folder with this name.</p>
-      ) : null}
-      {error ? <p className="text-destructive text-sm">{String(error)}</p> : null}
-      {taken && !isNew && path !== top ? (
-        <p className="text-muted-foreground text-sm">
-          {taken.id === "work"
-            ? "Chats without a project work here. Choose another."
-            : `${taken.title} is in this folder${taken.archivedAt ? ", archived" : ""}.`}
-        </p>
-      ) : null}
-      <div className="-mx-2 flex h-40 flex-col overflow-y-auto">
-        {folders.map(({ name, fullPath }) => (
-          <button
-            key={fullPath}
-            type="button"
-            className="company-foot"
-            onClick={() => into(fullPath)}
-          >
-            <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate">{name}</span>
-          </button>
-        ))}
-      </div>
-      <Button
-        type="submit"
-        size="sm"
-        disabled={!data || (isNew ? !name.trim() || isThere : taken !== undefined)}
-      >
-        Use this folder
-      </Button>
-    </form>
-  );
-}
-
 /** The name of a project as that of a folder, as folderName does in the server. */
-const folderName = (name: string) =>
+export const folderName = (name: string) =>
   name
     .replace(/[^\p{L}\p{M}\p{Nd}\-_.]+/gu, " ")
     .replace(/^[-. ]+/, "")
@@ -315,9 +183,9 @@ const folderName = (name: string) =>
     .replace(/[. ]+$/, "") || "Project";
 
 /** As Windows and macOS see it, where a folder is the same one in capitals. */
-const isSame = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
+export const isSame = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
 
-const inside = (folder: string, name: string) =>
+export const inside = (folder: string, name: string) =>
   `${folder.replace(/[\\/]+$/, "")}${folder.includes("\\") ? "\\" : "/"}${name}`;
 
 /** Where the assistant works there when a chat has no project. */

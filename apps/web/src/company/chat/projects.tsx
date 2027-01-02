@@ -55,6 +55,7 @@ import { api, type ProjectMore, type Repo } from "../shared/api";
 import { describe } from "../shared/format";
 import { me } from "../shared/me";
 import { differs, failed, FormDialog, Hint, Labeled, useApi } from "../shared/parts";
+import { ChooseFolder } from "./choose-folder";
 import {
   ChooseWhere,
   isTheirs,
@@ -131,6 +132,7 @@ function New({
   const [first] = useState<Fields>({ name: "", icon: null, goal: "", repos: [] });
   const [value, setValue] = useState(first);
   const [where, setWhere] = useState<Where>({ environmentId, computer: null });
+  const [isChoosing, setIsChoosing] = useState(false);
   const [newId] = useState(() => `project-${crypto.randomUUID()}`);
   const makeThere = useMakeThere(where.environmentId);
   const model = useOwnModel(where.environmentId);
@@ -182,19 +184,27 @@ function New({
       disabled={!value.name.trim()}
       onSubmit={make}
       onClose={close}
+      onBack={() => setIsChoosing(false)}
+      step={
+        isChoosing ? (
+          <ChooseFolder
+            {...where}
+            onBack={() => setIsChoosing(false)}
+            onChoose={(folder) => {
+              setWhere({ ...where, folder });
+              if (!value.name.trim())
+                setValue({ ...value, name: lastOf(folder.path).slice(0, 80) });
+              setIsChoosing(false);
+            }}
+          />
+        ) : null
+      }
     >
       <ProjectFields value={value} onChange={setValue} />
       <div className="mt-4 flex flex-wrap items-center gap-1.5">
         {/* A chat stays where it works. */}
         {chat ? null : (
-          <ChooseWhere
-            where={where}
-            onChange={(next) => {
-              setWhere(next);
-              if (next.folder && !value.name.trim())
-                setValue({ ...value, name: lastOf(next.folder.path).slice(0, 80) });
-            }}
-          />
+          <ChooseWhere where={where} onChange={setWhere} onFolder={() => setIsChoosing(true)} />
         )}
         <Repos repos={value.repos} onChange={(repos) => setValue({ ...value, repos })} />
       </div>
