@@ -191,8 +191,8 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("DELETE /company/catalog/{id}/mine", a.account("editor", a.choose(false)))
 	m.HandleFunc("PUT /company/catalog/{id}/pin", a.account("viewer", a.pin(true)))
 	m.HandleFunc("DELETE /company/catalog/{id}/pin", a.account("viewer", a.pin(false)))
-	m.HandleFunc("POST /company/revisions/{id}/publish", a.signedIn(a.decide(true)))
-	m.HandleFunc("POST /company/revisions/{id}/reject", a.signedIn(a.decide(false)))
+	m.HandleFunc("POST /company/revisions/{id}/publish", a.signedIn(with(a.toDecide, a.publishRevision)))
+	m.HandleFunc("POST /company/revisions/{id}/reject", a.signedIn(with(a.toDecide, a.rejectRevision)))
 
 	m.HandleFunc("GET /company/admin/people", a.admin(a.people))
 	m.HandleFunc("POST /company/admin/people", a.admin(body(a.addPeople)))

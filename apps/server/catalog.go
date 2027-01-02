@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"path"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -67,8 +68,7 @@ func (a *App) canPublish(ctx context.Context, user db.User, group *int64) (bool,
 	if edits(user) || group == nil {
 		return edits(user), nil
 	}
-	groups, err := a.q.UserGroups(ctx, user.ID)
-	return slices.ContainsFunc(groups, func(g db.UserGroupsRow) bool { return g.ID == *group && g.Editor }), err
+	return a.leads(ctx, user.ID, *group)
 }
 
 // scheduleOK is for the kinds of schedule that T3 Code and our pages know.
@@ -280,17 +280,16 @@ type proposal struct {
 	Base                                 *int64 // the version that it changes, 0 if there was none
 }
 
-func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User, in proposal) error {
-	ctx := r.Context()
+// tidy leaves in it only what its kind has.
+func (in *proposal) tidy() {
 	in.Title, in.Description = strings.Join(strings.Fields(in.Title), " "), strings.Join(strings.Fields(in.Description), " ")
 	in.Body = strings.TrimSpace(in.Body)
 	if in.Kind == "context" {
 		in.Slug, in.Title, in.Description, in.Files, in.Attached, in.Needs, in.Everyone = "context", "", "", nil, nil, nil, new(true)
-	}
-	if in.Private && in.Kind != "context" {
-		in.GroupID, in.Everyone, in.Publish, in.Slug = nil, nil, true, privateSlug(in.Slug)
-	} else {
 		in.Private = false
+	}
+	if in.Private {
+		in.GroupID, in.Everyone, in.Publish, in.Slug = nil, nil, true, privateSlug(in.Slug)
 	}
 	if in.Kind != "routine" {
 		in.Schedule = nil
@@ -298,46 +297,23 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User, in p
 	if in.Attached == nil {
 		in.Attached = map[string]keptFile{}
 	}
-	account := user
-	if in.Task != "" {
-		if in.Kind != "routine" || len(in.Task) > maxTask {
-			return problem{http.StatusBadRequest, "The request is not valid."}
-		}
-		if id := spaceOf(r); id != "" {
-			var err error
-			if account, _, err = a.space(ctx, id, user, "editor"); err != nil {
-				return err
-			}
-		}
-	}
+}
+
+func (in proposal) check() error {
 	size, names := len(in.Body), map[string]bool{}
+	valid := true
 	for name, content := range in.Files {
-		if strings.ContainsRune(content, 0) {
-			return problem{http.StatusBadRequest, "A file name is not valid."}
-		}
+		valid = valid && !strings.ContainsRune(content, 0)
 		names[name] = true
 		size += len(content)
 	}
 	for name := range in.Attached {
-		if names[name] {
-			return problem{http.StatusBadRequest, "A file name is not valid."}
-		}
+		valid = valid && !names[name]
 		names[name] = true
 	}
-	for name := range names {
-		if !fs.ValidPath(name) || name == "." || strings.EqualFold(name, "SKILL.md") || strings.ContainsAny(name, "\\\x00\n\r") {
-			return problem{http.StatusBadRequest, "A file name is not valid."}
-		}
-		// They are written together: none can be a folder of another, and a disk takes only so long a name.
-		wrong := len(name) > 1000 || slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return len(part) > 255 })
-		for folder := path.Dir(name); folder != "." && !wrong; folder = path.Dir(folder) {
-			wrong = names[folder] || strings.EqualFold(folder, "SKILL.md")
-		}
-		if wrong {
-			return problem{http.StatusBadRequest, "A file name is not valid."}
-		}
-	}
 	switch {
+	case !valid || !fitTogether(names):
+		return problem{http.StatusBadRequest, "A file name is not valid."}
 	case !slices.Contains([]string{"context", "skill", "routine", "bot"}, in.Kind), in.Kind != "skill" && in.Kind != "bot" && len(names) > 0, in.Kind == "skill" && len(in.Needs) > 0:
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	case !slugFormat.MatchString(in.Slug) || len(in.Slug) > 60 || in.Kind == "skill" && (strings.HasPrefix(in.Slug, botPrefix) || strings.HasPrefix(in.Slug, toolPrefix)):
@@ -348,9 +324,96 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User, in p
 	case in.Kind == "routine" && !scheduleOK(in.Schedule):
 		return problem{http.StatusBadRequest, "The routine needs a schedule."}
 	}
+	return nil
+}
+
+// fitTogether: they are written together, so none can be a folder of another, and a disk takes only so long a name.
+func fitTogether(names map[string]bool) bool {
+	for name := range names {
+		if !fs.ValidPath(name) || name == "." || strings.EqualFold(name, "SKILL.md") || strings.ContainsAny(name, "\\\x00\n\r") ||
+			len(name) > 1000 || slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return len(part) > 255 }) {
+			return false
+		}
+		for folder := path.Dir(name); folder != "."; folder = path.Dir(folder) {
+			if names[folder] || strings.EqualFold(folder, "SKILL.md") {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// publication is what becomes of a new version.
+type publication int
+
+const (
+	suggested publication = iota // it waits until someone decides
+	current                      // people have it
+	offered                      // the same with something private, which is to be the company's too
+)
+
+// placed finds the item that a version is of, or makes it, and says what becomes of the version.
+func placed(ctx context.Context, q *db.Queries, user db.User, in proposal, leads bool) (item db.CatalogItem, becomes publication, err error) {
+	open, err := marketOpen(ctx, q)
+	if err != nil {
+		return item, suggested, err
+	}
+	// Without a review, whoever writes something new for the whole company publishes it and looks after it.
+	openly := open && in.Publish && !leads && !in.Private && in.GroupID == nil && in.Kind != "context"
+	item, err = q.ItemByPlace(ctx, db.ItemByPlaceParams{Kind: in.Kind, Slug: in.Slug, GroupID: orZero(in.GroupID)})
+	isNew := errors.Is(err, pgx.ErrNoRows)
+	if isNew {
+		item, err = q.CreateItem(ctx, db.CreateItemParams{GroupID: in.GroupID, Kind: in.Kind, Slug: in.Slug, Everyone: orZero(in.Everyone), Private: in.Private})
+	} else if err == nil && openly && !item.Private && item.GroupID == nil {
+		// What waited for a review before they were off is still only theirs.
+		isNew, err = q.OnlyTheirs(ctx, db.OnlyTheirsParams{ItemID: item.ID, AuthorID: user.ID})
+	}
+	switch {
+	case err != nil:
+		return item, suggested, err
+	case isNew && in.Private:
+		return item, current, theirs(ctx, q, user, item, "own")
+	case isNew && openly:
+		return item, current, theirs(ctx, q, user, item, "edit")
+	case isNew && leads && in.Publish:
+		return item, current, nil
+	case isNew:
+		return item, suggested, nil
+	}
+	role, err := q.ItemRole(ctx, db.ItemRoleParams{Item: item.ID, Person: user.ID})
+	if err != nil {
+		return item, suggested, err
+	}
+	switch {
+	case role == "" || in.Private || item.Private && role == "use" || !reflect.DeepEqual(item.GroupID, in.GroupID):
+		return item, suggested, problem{http.StatusConflict, "That name is already in use."}
+	case !in.Publish && !item.Private || !publishes(user, role, item, open):
+		return item, suggested, nil
+	case !in.Publish && role == "own":
+		return item, offered, nil
+	}
+	return item, current, nil
+}
+
+func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User, in proposal) (err error) {
+	ctx := r.Context()
+	in.tidy()
+	account := user
+	if in.Task != "" {
+		if in.Kind != "routine" || len(in.Task) > maxTask {
+			return problem{http.StatusBadRequest, "The request is not valid."}
+		}
+		if id := spaceOf(r); id != "" {
+			if account, _, err = a.space(ctx, id, user, "editor"); err != nil {
+				return err
+			}
+		}
+	}
+	if err := in.check(); err != nil {
+		return err
+	}
 	var had []string
 	if in.Publish {
-		var err error
 		if had, err = a.q.PrivateNeeds(ctx, db.PrivateNeedsParams{Kind: in.Kind, Slug: in.Slug}); err != nil {
 			return err
 		}
@@ -361,63 +424,26 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User, in p
 	if see, err := a.canSee(ctx, user, in.GroupID); err != nil || !see {
 		return orForbidden(err)
 	}
-	can, err := a.canPublish(ctx, user, in.GroupID)
+	leads, err := a.canPublish(ctx, user, in.GroupID)
 	if err != nil {
 		return err
 	}
-	leads := can // decides who gets it without adding it
-	can = can || in.Private
-	publish := in.Publish && can
-	asks := false // for something private to be the company's
-	var saved db.CatalogItem
+	if !leads {
+		in.Everyone = nil // who leads decides who gets it without adding it
+	}
+	var item db.CatalogItem
+	var becomes publication
 	err = inTx(ctx, a.pool, func(q *db.Queries) error {
-		var group int64
-		if in.GroupID != nil {
-			group = *in.GroupID
-		}
-		open, err := marketOpen(ctx, q)
-		if err != nil {
+		if item, becomes, err = placed(ctx, q, user, in, leads); err != nil {
 			return err
-		}
-		// Without a review, whoever writes something new for the whole company publishes it and looks after it.
-		openly := open && in.Publish && !can && in.GroupID == nil && in.Kind != "context"
-		item, err := q.ItemByPlace(ctx, db.ItemByPlaceParams{Kind: in.Kind, Slug: in.Slug, GroupID: group})
-		isNew := err == pgx.ErrNoRows
-		if isNew {
-			item, err = q.CreateItem(ctx, db.CreateItemParams{GroupID: in.GroupID, Kind: in.Kind, Slug: in.Slug, Everyone: leads && in.Everyone != nil && *in.Everyone, Private: in.Private})
-			if err == nil && in.Private {
-				err = theirs(ctx, q, user, item, "own")
-			}
-		} else if err == nil && openly && !item.Private && item.GroupID == nil {
-			// What waited for a review before they were off is still only theirs.
-			isNew, err = q.OnlyTheirs(ctx, db.OnlyTheirsParams{ItemID: item.ID, AuthorID: user.ID})
-		}
-		if err == nil && isNew && openly {
-			publish, err = true, theirs(ctx, q, user, item, "edit")
-		} else if err == nil && !isNew {
-			var role string
-			role, err = q.ItemRole(ctx, db.ItemRoleParams{Item: item.ID, Person: user.ID})
-			if err == nil && (role == "" || in.Private || item.Private && role == "use") {
-				return problem{http.StatusConflict, "That name is already in use."}
-			}
-			publish = (in.Publish || item.Private) && publishes(user, role, item, open)
-			if item.Private {
-				in.Everyone = nil
-			}
-			asks = item.Private && role == "own" && !in.Publish
-		}
-		if err != nil {
-			return err
-		}
-		if (item.GroupID == nil) != (in.GroupID == nil) || item.GroupID != nil && *item.GroupID != *in.GroupID {
-			return problem{http.StatusConflict, "That name is already in use."}
 		}
 		// Whoever decides on suggested instructions sees that they are of an older text.
 		suggests := in.Kind == "context" && !in.Publish
-		if in.Base != nil && revisionOf(item) != *in.Base && !suggests {
+		switch {
+		case in.Base == nil || suggests:
+		case revisionOf(item) != *in.Base:
 			return problem{http.StatusConflict, "Someone changed it meanwhile. Close it and open it again."}
-		}
-		if in.Kind == "context" && in.Base != nil && in.Publish && !publish {
+		case in.Kind == "context" && becomes == suggested:
 			return problem{http.StatusForbidden, "You no longer change these instructions."} // instead of a proposal that looks saved
 		}
 		if err := useAttached(ctx, q, in.Attached); err != nil {
@@ -429,46 +455,41 @@ func (a *App) propose(w http.ResponseWriter, r *http.Request, user db.User, in p
 		if err != nil {
 			return err
 		}
-		saved = item
-		if in.Task != "" {
-			if _, err := q.CopyAutomation(ctx, db.CopyAutomationParams{Account: account.ID, Task: in.Task, Item: item.ID, Revision: revision.ID, Shared: true}); err != nil {
+		return inOrder(
+			step{in.Task != "", func() error {
+				_, err := q.CopyAutomation(ctx, db.CopyAutomationParams{Account: account.ID, Task: in.Task, Item: item.ID, Revision: revision.ID, Shared: true})
 				return err
-			}
-		}
-		if publish {
-			if leads && in.Everyone != nil {
-				if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: *in.Everyone}); err != nil {
-					return err
-				}
-			}
-			if err := setCurrent(ctx, q, user, item, revision.ID); err != nil || !asks {
-				return err
-			}
-			if err := q.ProposeCurrent(ctx, db.ProposeCurrentParams{Item: item.ID, Author: &user.ID}); err != nil {
-				return err
-			}
-		}
-		return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "propose", ItemID: item.ID, Revision: &revision.ID})
+			}},
+			step{becomes == current && in.Everyone != nil && !item.Private, func() error { return q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: *in.Everyone}) }},
+			step{becomes != suggested, func() error { return setCurrent(ctx, q, user, item, revision.ID) }},
+			step{becomes == offered, func() error { return q.ProposeCurrent(ctx, db.ProposeCurrentParams{Item: item.ID, Author: &user.ID}) }},
+			step{becomes != current, func() error {
+				return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "propose", ItemID: item.ID, Revision: &revision.ID})
+			}},
+		)
 	})
 	if err != nil {
 		return err
 	}
-	if in.Kind != "bot" && in.Kind != "context" && (saved.Topic == "" || iconOf(in.Settings) == "" && saved.Icon == "") {
+	if in.Kind != "bot" && in.Kind != "context" && (item.Topic == "" || iconOf(in.Settings) == "" && item.Icon == "") {
 		go func() {
-			if err := a.pickIcon(context.WithoutCancel(ctx), user, saved.ID, in.Title, in.Description); err != nil {
+			if err := a.pickIcon(context.WithoutCancel(ctx), user, item.ID, in.Title, in.Description); err != nil {
 				log.Println("icon:", err)
 			}
 		}()
 	}
-	return a.published(w, ctx, publish)
+	return a.published(w, ctx, becomes != suggested)
 }
 
 // revisionOf is the version that people have, or 0.
-func revisionOf(item db.CatalogItem) int64 {
-	if item.CurrentRevision == nil {
-		return 0
+func revisionOf(item db.CatalogItem) int64 { return orZero(item.CurrentRevision) }
+
+// orZero is what it points to, if anything.
+func orZero[T any](p *T) (value T) {
+	if p != nil {
+		value = *p
 	}
-	return *item.CurrentRevision
+	return value
 }
 
 // theirs gives something new to whoever wrote it.
@@ -482,6 +503,15 @@ func theirs(ctx context.Context, q *db.Queries, user db.User, item db.CatalogIte
 // privateSlug: the end says nothing, so a name already in use does not reveal someone else's.
 func privateSlug(slug string) string {
 	return strings.TrimSuffix(slug[:min(len(slug), 50)], "-") + "-" + strings.ToLower(rand.Text()[:6])
+}
+
+// checkOpens: what is to be the whole company's needs only what everyone can get.
+func (a *App) checkOpens(ctx context.Context, item db.CatalogItem) error {
+	now, err := a.q.Revision(ctx, *item.CurrentRevision)
+	if err != nil {
+		return err
+	}
+	return a.checkNeeds(ctx, now.Needs, nil, nil)
 }
 
 // checkNeeds: whoever gets the item must also be able to get every skill it needs, but for those it had.
@@ -565,6 +595,14 @@ func verify(ctx context.Context, q *db.Queries, item db.CatalogItem, revision in
 	return q.SetVerified(ctx, db.SetVerifiedParams{ID: item.ID, Verified: true})
 }
 
+// unneeded fails if there are items that need something.
+func unneeded(users []string, err error) error {
+	if err == nil && len(users) > 0 {
+		return problem{http.StatusConflict, "Still needed by " + strings.Join(users, ", ") + "."}
+	}
+	return err
+}
+
 type markItemBody struct {
 	Verified, Everyone *bool
 	Revision           int64 // the one they looked at
@@ -592,48 +630,28 @@ func (a *App) markItem(w http.ResponseWriter, r *http.Request, user db.User, in 
 		if item.Private || item.CurrentRevision == nil || *item.CurrentRevision != in.Revision {
 			return errChanged
 		}
-		note := func(action string) error {
-			return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: action, ItemID: item.ID})
+		note := func(asked bool, action string) step {
+			return step{asked, func() error {
+				return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: action, ItemID: item.ID})
+			}}
 		}
+		verifies, unverifies, everyone := orZero(in.Verified), in.Verified != nil && !*in.Verified, item.Everyone
 		if in.Everyone != nil {
-			item.Everyone = *in.Everyone
-			if item.Everyone && item.GroupID == nil {
-				if err := verify(ctx, q, item, in.Revision); err != nil {
-					return err
-				}
-			}
-			if err := q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: *in.Everyone}); err != nil {
-				return err
-			}
-			if err := note(map[bool]string{true: "add for everyone", false: "stop adding for everyone"}[*in.Everyone]); err != nil {
-				return err
-			}
+			everyone = *in.Everyone
 		}
-		switch {
-		case in.Verified == nil:
-			return nil
-		case *in.Verified:
-			if err := verify(ctx, q, item, in.Revision); err != nil {
-				return err
-			}
-			return note("verify")
-		case item.Everyone:
-			return problem{http.StatusConflict, "Everyone has it. Turn that off first."}
-		}
-		if item.Kind == "skill" {
-			if users, err := q.VerifiedWith(ctx, item.Slug); err != nil {
-				return err
-			} else if len(users) > 0 {
-				return problem{http.StatusConflict, "Still needed by " + strings.Join(users, ", ") + "."}
-			}
-		}
-		if err := q.SetVerified(ctx, db.SetVerifiedParams{ID: item.ID}); err != nil {
-			return err
-		}
-		if err := q.LetAuthorEdit(ctx, item.ID); err != nil {
-			return err
-		}
-		return note("unverify")
+		return inOrder(
+			step{orZero(in.Everyone) && item.GroupID == nil, func() error { return verify(ctx, q, item, in.Revision) }},
+			step{in.Everyone != nil, func() error { return q.SetEveryone(ctx, db.SetEveryoneParams{ID: item.ID, Everyone: everyone}) }},
+			note(in.Everyone != nil && everyone, "add for everyone"),
+			note(in.Everyone != nil && !everyone, "stop adding for everyone"),
+			step{verifies, func() error { return verify(ctx, q, item, in.Revision) }},
+			note(verifies, "verify"),
+			step{unverifies && everyone, func() error { return problem{http.StatusConflict, "Everyone has it. Turn that off first."} }},
+			step{unverifies && item.Kind == "skill", func() error { return unneeded(q.VerifiedWith(ctx, item.Slug)) }},
+			step{unverifies, func() error { return q.SetVerified(ctx, db.SetVerifiedParams{ID: item.ID}) }},
+			step{unverifies, func() error { return q.LetAuthorEdit(ctx, item.ID) }},
+			note(unverifies, "unverify"),
+		)
 	})
 	if err != nil {
 		return err
@@ -658,104 +676,125 @@ func orForbidden(err error) error {
 	return problem{http.StatusForbidden, "Not allowed."}
 }
 
-// decide publishes a revision, which is also how to go back to an older one, or rejects it.
-func (a *App) decide(publish bool) handler {
-	return func(w http.ResponseWriter, r *http.Request, user db.User) error {
-		ctx := r.Context()
-		revision, err := a.q.Revision(ctx, pathID(r))
-		if err != nil {
-			return err
-		}
-		item, err := a.q.Item(ctx, revision.ItemID)
-		if err != nil {
-			return err
-		}
-		// Proposed, a private item is to become the company's. Its other revisions are only its own history.
-		opens := item.Private && revision.State == "proposed"
-		can := edits(user)
-		if !opens {
-			can, err = a.mayEdit(ctx, user, item.ID)
-		}
-		if err != nil || !can {
-			return orForbidden(err)
-		}
-		if !publish && revision.State != "proposed" {
-			return problem{http.StatusConflict, "It was already decided."}
-		}
-		if publish {
-			var had []string
-			group := item.GroupID
-			if opens {
-				group = nil
-			} else if item.Private {
-				if had, err = a.q.PrivateNeeds(ctx, db.PrivateNeedsParams{Kind: item.Kind, Slug: item.Slug}); err != nil {
-					return err
-				}
-			}
-			if err := a.checkNeeds(ctx, revision.Needs, group, had); err != nil {
-				return err
-			}
-		}
-		var in struct {
-			Note string // what to change
-			Over *int64 // the version that this one is to take the place of
-		}
-		if !publish || r.ContentLength > 0 {
-			if err := read(r, &in); err != nil {
-				return err
-			}
-			if in.Note = strings.TrimSpace(in.Note); utf8.RuneCountInString(in.Note) > 2000 {
-				return problem{http.StatusBadRequest, "That is too long."}
-			}
-		}
-		err = inTx(ctx, a.pool, func(q *db.Queries) error {
-			open, err := marketOpen(ctx, q)
-			if err != nil {
-				return err
-			}
-			locked, role, err := lockItem(ctx, q, user, item.ID)
-			if err != nil {
-				return err
-			}
-			if !opens && !publishes(user, role, locked, open) {
-				return orForbidden(nil)
-			}
-			again, err := q.Revision(ctx, revision.ID)
-			if err != nil {
-				return err
-			}
-			if locked.Private != item.Private || again.State != revision.State {
-				return errChanged
-			}
-			// Suggested instructions are the whole text: they undo what was written since, unless whoever decides has seen it.
-			if over := cmp.Or(in.Over, again.Base, new(int64)); publish && item.Kind == "context" && *over != revisionOf(locked) {
-				return problem{http.StatusConflict, "The instructions changed after this was suggested. Look at them again."}
-			}
-			if publish && opens {
-				if err := setCurrent(ctx, q, user, item, revision.ID); err != nil {
-					return err
-				}
-				if err := q.DropOlder(ctx, db.DropOlderParams{ItemID: item.ID, ID: revision.ID}); err != nil {
-					return err
-				}
-				if err := verify(ctx, q, item, revision.ID); err != nil {
-					return err
-				}
-				return q.OpenToAll(ctx, item.ID)
-			}
-			if publish {
-				return setCurrent(ctx, q, user, locked, revision.ID)
-			}
-			if err := q.SetRevisionState(ctx, db.SetRevisionStateParams{ID: revision.ID, State: "rejected", Note: in.Note}); err != nil {
-				return err
-			}
-			return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "reject", ItemID: item.ID, Revision: &revision.ID})
-		})
-		if err != nil {
-			return err
-		}
-		return a.published(w, ctx, publish)
+// decision is about a revision of an item.
+type decision struct {
+	revision db.CatalogRevision
+	item     db.CatalogItem
+	// Proposed, a private item is to become the company's. Its other revisions are only its own history.
+	opens bool
+}
+
+// toDecide finds the revision, if this person may decide on it.
+func (a *App) toDecide(r *http.Request, user db.User) (d decision, err error) {
+	if d.revision, err = a.q.Revision(r.Context(), pathID(r)); err != nil {
+		return d, err
 	}
+	if d.item, err = a.q.Item(r.Context(), d.revision.ItemID); err != nil {
+		return d, err
+	}
+	d.opens = d.item.Private && d.revision.State == "proposed"
+	can := edits(user)
+	if !d.opens {
+		can, err = a.mayEdit(r.Context(), user, d.item.ID)
+	}
+	if err != nil || !can {
+		return d, orForbidden(err)
+	}
+	return d, nil
+}
+
+type decideBody struct {
+	Note string // what to change
+	Over *int64 // the version that this one is to take the place of
+}
+
+func readDecision(r *http.Request) (in decideBody, err error) {
+	if err := read(r, &in); err != nil {
+		return in, err
+	}
+	if in.Note = strings.TrimSpace(in.Note); utf8.RuneCountInString(in.Note) > 2000 {
+		return in, problem{http.StatusBadRequest, "That is too long."}
+	}
+	return in, nil
+}
+
+// decide does what was decided, if nothing has changed since it was looked at.
+func (a *App) decide(ctx context.Context, user db.User, d decision, do func(q *db.Queries, item db.CatalogItem) error) error {
+	return inTx(ctx, a.pool, func(q *db.Queries) error {
+		open, err := marketOpen(ctx, q)
+		if err != nil {
+			return err
+		}
+		item, role, err := lockItem(ctx, q, user, d.item.ID)
+		if err != nil {
+			return err
+		}
+		if !d.opens && !publishes(user, role, item, open) {
+			return orForbidden(nil)
+		}
+		again, err := q.Revision(ctx, d.revision.ID)
+		if err != nil {
+			return err
+		}
+		if item.Private != d.item.Private || again.State != d.revision.State {
+			return errChanged
+		}
+		return do(q, item)
+	})
+}
+
+// publishRevision is also how to go back to an older one.
+func (a *App) publishRevision(w http.ResponseWriter, r *http.Request, user db.User, d decision) (err error) {
+	ctx := r.Context()
+	var had []string
+	group := d.item.GroupID
+	if d.opens {
+		group = nil
+	} else if had, err = a.q.PrivateNeeds(ctx, db.PrivateNeedsParams{Kind: d.item.Kind, Slug: d.item.Slug}); err != nil {
+		return err
+	}
+	if err := a.checkNeeds(ctx, d.revision.Needs, group, had); err != nil {
+		return err
+	}
+	var in decideBody
+	if r.ContentLength > 0 {
+		if in, err = readDecision(r); err != nil {
+			return err
+		}
+	}
+	err = a.decide(ctx, user, d, func(q *db.Queries, item db.CatalogItem) error {
+		// Suggested instructions are the whole text: they undo what was written since, unless whoever decides has seen it.
+		if over := cmp.Or(in.Over, d.revision.Base, new(int64)); item.Kind == "context" && *over != revisionOf(item) {
+			return problem{http.StatusConflict, "The instructions changed after this was suggested. Look at them again."}
+		}
+		return inOrder(
+			step{true, func() error { return setCurrent(ctx, q, user, item, d.revision.ID) }},
+			step{d.opens, func() error { return q.DropOlder(ctx, db.DropOlderParams{ItemID: item.ID, ID: d.revision.ID}) }},
+			step{d.opens, func() error { return verify(ctx, q, item, d.revision.ID) }},
+			step{d.opens, func() error { return q.OpenToAll(ctx, item.ID) }},
+		)
+	})
+	if err != nil {
+		return err
+	}
+	return a.published(w, ctx, true)
+}
+
+func (a *App) rejectRevision(w http.ResponseWriter, r *http.Request, user db.User, d decision) error {
+	ctx := r.Context()
+	if d.revision.State != "proposed" {
+		return problem{http.StatusConflict, "It was already decided."}
+	}
+	in, err := readDecision(r)
+	if err != nil {
+		return err
+	}
+	return done(w, a.decide(ctx, user, d, func(q *db.Queries, item db.CatalogItem) error {
+		if err := q.SetRevisionState(ctx, db.SetRevisionStateParams{ID: d.revision.ID, State: "rejected", Note: in.Note}); err != nil {
+			return err
+		}
+		return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "reject", ItemID: item.ID, Revision: &d.revision.ID})
+	}))
 }
 
 var errChanged = problem{http.StatusConflict, "It has just changed. Look at it again."}
@@ -774,17 +813,13 @@ func (a *App) proposePrivate(w http.ResponseWriter, r *http.Request, user db.Use
 	if !item.Private || item.CurrentRevision == nil || item.Kind == "context" {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	now, err := a.q.Revision(ctx, *item.CurrentRevision)
-	if err != nil {
+	if err := a.checkOpens(ctx, item); err != nil {
 		return err
 	}
-	if err := a.checkNeeds(ctx, now.Needs, nil, nil); err != nil {
-		return err
-	}
-	err = inTx(ctx, a.pool, func(q *db.Queries) error {
+	err := inTx(ctx, a.pool, func(q *db.Queries) error {
 		if locked, role, err := lockItem(ctx, q, user, item.ID); err != nil {
 			return err
-		} else if role != "own" || !locked.Private || locked.CurrentRevision == nil || *locked.CurrentRevision != now.ID {
+		} else if role != "own" || !locked.Private || revisionOf(locked) != revisionOf(item) {
 			return errChanged
 		}
 		if err := q.ProposeCurrent(ctx, db.ProposeCurrentParams{Item: item.ID, Author: &user.ID}); err != nil {
@@ -809,22 +844,16 @@ func (a *App) withdraw(w http.ResponseWriter, r *http.Request, user db.User) err
 		if !publishes(user, role, item, open) || item.Private && role != "own" {
 			return orForbidden(nil)
 		}
-		if item.Kind == "skill" {
-			if users, err := q.NeededBy(ctx, item.Slug); err != nil {
-				return err
-			} else if len(users) > 0 {
-				return problem{http.StatusConflict, "Still needed by " + strings.Join(users, ", ") + "."}
-			}
-		}
-		if err := q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "withdraw", ItemID: item.ID}); err != nil {
-			return err
-		}
-		if item.Private {
-			err = q.DeleteItem(ctx, item.ID)
-		} else if err = q.SetCurrent(ctx, db.SetCurrentParams{ID: item.ID}); err == nil && !item.Verified && item.GroupID == nil && edits(user) {
-			err = q.OnlyUse(ctx, item.ID) // or its author would put it back
-		}
-		return err
+		return inOrder(
+			step{item.Kind == "skill", func() error { return unneeded(q.NeededBy(ctx, item.Slug)) }},
+			step{true, func() error {
+				return q.AddItemAudit(ctx, db.AddItemAuditParams{ActorID: user.ID, Action: "withdraw", ItemID: item.ID})
+			}},
+			step{item.Private, func() error { return q.DeleteItem(ctx, item.ID) }},
+			step{!item.Private, func() error { return q.SetCurrent(ctx, db.SetCurrentParams{ID: item.ID}) }},
+			// Or its author would put it back.
+			step{!item.Private && !item.Verified && item.GroupID == nil && edits(user), func() error { return q.OnlyUse(ctx, item.ID) }},
+		)
 	})
 	if err != nil {
 		return err
@@ -846,16 +875,25 @@ func (a *App) history(w http.ResponseWriter, r *http.Request, user db.User) erro
 
 func pathID(r *http.Request) int64 { id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64); return id }
 
+// usable finds an item that this person, or the space, may use.
+func (a *App) usable(ctx context.Context, user db.User, id int64) (db.CatalogItem, error) {
+	item, err := a.q.Item(ctx, id)
+	if err != nil {
+		return item, err
+	}
+	if role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: item.ID, Person: user.ID}); err != nil || role == "" {
+		return item, orForbidden(err)
+	}
+	return item, nil
+}
+
 // choose adds a published item to what the person uses, or takes it away.
 func (a *App) choose(add bool) handler {
 	return func(w http.ResponseWriter, r *http.Request, user db.User) error {
 		ctx := r.Context()
-		item, err := a.q.Item(ctx, pathID(r))
+		item, err := a.usable(ctx, user, pathID(r))
 		if err != nil {
 			return err
-		}
-		if role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: item.ID, Person: user.ID}); err != nil || role == "" {
-			return orForbidden(err)
 		}
 		if add {
 			if item.CurrentRevision == nil || item.Kind == "context" || item.Kind == "routine" {
@@ -879,12 +917,9 @@ func (a *App) pin(on bool) handler {
 		if !on {
 			return done(w, a.q.Unpin(ctx, db.UnpinParams{UserID: who.ID, ItemID: pathID(r)}))
 		}
-		item, err := a.q.Item(ctx, pathID(r))
+		item, err := a.usable(ctx, user, pathID(r))
 		if err != nil {
 			return err
-		}
-		if role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: item.ID, Person: user.ID}); err != nil || role == "" {
-			return orForbidden(err)
 		}
 		if item.Kind != "bot" {
 			return pgx.ErrNoRows
@@ -908,20 +943,15 @@ func (a *App) copyAutomation(w http.ResponseWriter, r *http.Request, user db.Use
 	if err := read(r, &in); err != nil {
 		return err
 	}
-	item, err := a.q.Item(ctx, in.Item)
+	item, err := a.usable(ctx, user, in.Item)
 	if err != nil {
 		return err
-	}
-	if role, err := a.q.ItemRole(ctx, db.ItemRoleParams{Item: item.ID, Person: user.ID}); err != nil || role == "" {
-		return orForbidden(err)
 	}
 	if item.Kind != "routine" || len(task) > maxTask {
 		return problem{http.StatusBadRequest, "The request is not valid."}
 	}
-	if n, err := a.q.CopyAutomation(ctx, db.CopyAutomationParams{Account: user.ID, Task: task, Item: item.ID, Revision: in.Revision}); err != nil {
+	if err := orNone(errChanged)(a.q.CopyAutomation(ctx, db.CopyAutomationParams{Account: user.ID, Task: task, Item: item.ID, Revision: in.Revision})); err != nil {
 		return err
-	} else if n == 0 {
-		return errChanged
 	}
 	return done(w, a.envs.WriteCatalog(ctx, user.ID)) // the skills that it needs
 }

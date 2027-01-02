@@ -152,7 +152,7 @@ func unpack(client *http.Client, req *http.Request, folder string) (map[string][
 	files, left := map[string][]byte{}, int64(4*maxArchive)
 	for archive := tar.NewReader(io.LimitReader(unpacked, left)); ; {
 		h, err := archive.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return files, nil
 		}
 		if err != nil {

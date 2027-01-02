@@ -166,7 +166,7 @@ func (a *App) feedbackImage(w http.ResponseWriter, r *http.Request, _ db.User) e
 }
 
 func (a *App) finishFeedback(w http.ResponseWriter, r *http.Request, _ db.User) error {
-	return changed(w, func() (int64, error) { return a.q.FinishFeedback(r.Context(), pathID(r)) })
+	return done(w, orNone(pgx.ErrNoRows)(a.q.FinishFeedback(r.Context(), pathID(r))))
 }
 
 // sendFeedback sends one that was only kept, or whose tries all failed.
@@ -177,16 +177,17 @@ func (a *App) sendFeedback(w http.ResponseWriter, r *http.Request, _ db.User) er
 		return problem{http.StatusConflict, "Choose first where to send it."}
 	}
 	defer a.sendFeedbackNow()
-	return changed(w, func() (int64, error) { return a.q.SendFeedback(r.Context(), pathID(r)) })
+	return done(w, orNone(pgx.ErrNoRows)(a.q.SendFeedback(r.Context(), pathID(r))))
 }
 
-func changed(w http.ResponseWriter, change func() (int64, error)) error {
-	if n, err := change(); err != nil {
+// orNone makes an error of a change that found nothing to change.
+func orNone(none error) func(rows int64, err error) error {
+	return func(rows int64, err error) error {
+		if err == nil && rows == 0 {
+			return none
+		}
 		return err
-	} else if n == 0 {
-		return pgx.ErrNoRows
 	}
-	return done(w, nil)
 }
 
 // chooseFeedbackApp says which app gets what people write from now on. Empty: none.

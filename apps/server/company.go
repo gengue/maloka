@@ -154,10 +154,7 @@ func (a *App) saveCompanyFile(w http.ResponseWriter, r *http.Request, user db.Us
 		default:
 			n, err = q.ChangeCompanyFile(r.Context(), db.ChangeCompanyFileParams{Path: name, Content: content, Size: size, UpdatedAt: had})
 		}
-		if err == nil && n == 0 {
-			return problem{http.StatusConflict, "Someone changed this file meanwhile."}
-		}
-		return err
+		return orNone(problem{http.StatusConflict, "Someone changed this file meanwhile."})(n, err)
 	})
 	if err != nil {
 		return err

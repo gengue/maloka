@@ -4266,6 +4266,15 @@ func (q *Queries) Main(ctx context.Context, userID int64) (string, error) {
 	return main, err
 }
 
+const makePrivate = `-- name: MakePrivate :exec
+update catalog_items set private = true, verified = false, everyone = false where id = $1
+`
+
+func (q *Queries) MakePrivate(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, makePrivate, id)
+	return err
+}
+
 const mayUse = `-- name: MayUse :one
 select may_use($1, $2)
 `
@@ -6519,20 +6528,6 @@ type SetModeParams struct {
 
 func (q *Queries) SetMode(ctx context.Context, arg SetModeParams) error {
 	_, err := q.db.Exec(ctx, setMode, arg.ID, arg.Mode)
-	return err
-}
-
-const setPrivate = `-- name: SetPrivate :exec
-update catalog_items set private = $2, verified = verified and not $2 where id = $1
-`
-
-type SetPrivateParams struct {
-	ID      int64 `json:"id"`
-	Private bool  `json:"private"`
-}
-
-func (q *Queries) SetPrivate(ctx context.Context, arg SetPrivateParams) error {
-	_, err := q.db.Exec(ctx, setPrivate, arg.ID, arg.Private)
 	return err
 }
 
