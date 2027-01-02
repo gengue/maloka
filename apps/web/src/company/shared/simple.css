@@ -336,6 +336,10 @@ html
         color-mix(in oklab, var(--background) 85%, transparent) 55%,
         transparent
       ),
+      linear-gradient(
+        color-mix(in oklab, var(--background) 80%, transparent) 3.5rem,
+        transparent 6rem
+      ),
       color-mix(in oklab, var(--background) 45%, transparent);
   }
 }

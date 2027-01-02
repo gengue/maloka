@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { me, showBackground, watchMe } from "../shared/me";
+import { me, watchMe } from "../shared/me";
 import { Scene } from "./background-scenes";
 
 export const useBackground = () => useSyncExternalStore(watchMe, () => me.background);
@@ -12,12 +12,13 @@ export const isPhoto = (background: string) => background.startsWith(PHOTO);
 export const Picture = ({ of }: { of: string }) =>
   isPhoto(of) ? (
     <img
+      key={of}
       src={`/company/me/background/${of.slice(PHOTO.length)}`}
       alt=""
       draggable={false}
       className="size-full object-cover"
       // It was changed on another device since this page was opened.
-      onError={() => showBackground("")}
+      onError={(event) => (event.currentTarget.hidden = true)}
     />
   ) : (
     <Scene name={of} />

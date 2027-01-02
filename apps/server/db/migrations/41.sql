@@ -1,7 +1,6 @@
--- What a person has behind their chats: the name of a scene, or "photo:" and the hash of their own picture. Empty: nothing.
-alter table users add background text not null default '';
--- Apart, because users are read all the time.
-create table background_photos (
+-- What a person has behind their chats: a scene by its name, or a photo of their own by "photo:" and its hash. Without a row: nothing.
+create table backgrounds (
   user_id bigint primary key references users on delete cascade,
-  content bytea not null
+  name text not null,
+  photo bytea
 );

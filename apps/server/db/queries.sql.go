@@ -14,7 +14,7 @@ import (
 )
 
 const accountByApps = `-- name: AccountByApps :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, u.background from users u join environments e on e.user_id = u.id where e.apps = $1 and e.apps <> '' and u.disabled_at is null
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted from users u join environments e on e.user_id = u.id where e.apps = $1 and e.apps <> '' and u.disabled_at is null
 `
 
 func (q *Queries) AccountByApps(ctx context.Context, apps string) (User, error) {
@@ -33,7 +33,6 @@ func (q *Queries) AccountByApps(ctx context.Context, apps string) (User, error) 
 		&i.Space,
 		&i.RecordedAt,
 		&i.Deleted,
-		&i.Background,
 	)
 	return i, err
 }
@@ -703,7 +702,7 @@ func (q *Queries) AddUpload(ctx context.Context, arg AddUploadParams) error {
 }
 
 const administrators = `-- name: Administrators :many
-select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted, background from users where role in ('admin', 'owner') and not space and disabled_at is null
+select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted from users where role in ('admin', 'owner') and not space and disabled_at is null
 `
 
 func (q *Queries) Administrators(ctx context.Context) ([]User, error) {
@@ -728,7 +727,6 @@ func (q *Queries) Administrators(ctx context.Context) ([]User, error) {
 			&i.Space,
 			&i.RecordedAt,
 			&i.Deleted,
-			&i.Background,
 		); err != nil {
 			return nil, err
 		}
@@ -898,15 +896,31 @@ func (q *Queries) AutomationCopies(ctx context.Context, userID int64) ([]Automat
 	return items, nil
 }
 
-const backgroundPhoto = `-- name: BackgroundPhoto :one
-select content from background_photos where user_id = $1
+const background = `-- name: Background :one
+select coalesce((select name from backgrounds where user_id = $1), '')::text
 `
 
-func (q *Queries) BackgroundPhoto(ctx context.Context, userID int64) ([]byte, error) {
-	row := q.db.QueryRow(ctx, backgroundPhoto, userID)
-	var content []byte
-	err := row.Scan(&content)
-	return content, err
+func (q *Queries) Background(ctx context.Context, userID int64) (string, error) {
+	row := q.db.QueryRow(ctx, background, userID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const backgroundPhoto = `-- name: BackgroundPhoto :one
+select photo from backgrounds where user_id = $1 and name = $2 and photo is not null
+`
+
+type BackgroundPhotoParams struct {
+	UserID int64  `json:"userId"`
+	Name   string `json:"name"`
+}
+
+func (q *Queries) BackgroundPhoto(ctx context.Context, arg BackgroundPhotoParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, backgroundPhoto, arg.UserID, arg.Name)
+	var photo []byte
+	err := row.Scan(&photo)
+	return photo, err
 }
 
 const botsAsked = `-- name: BotsAsked :many
@@ -2096,7 +2110,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 }
 
 const createSpace = `-- name: CreateSpace :one
-insert into users (email, name, space) values ($1, $2, true) returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted, background
+insert into users (email, name, space) values ($1, $2, true) returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted
 `
 
 type CreateSpaceParams struct {
@@ -2120,7 +2134,6 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (User,
 		&i.Space,
 		&i.RecordedAt,
 		&i.Deleted,
-		&i.Background,
 	)
 	return i, err
 }
@@ -2135,12 +2148,11 @@ func (q *Queries) CutMoves(ctx context.Context) error {
 }
 
 const deleteBackground = `-- name: DeleteBackground :exec
-with gone as (delete from background_photos where user_id = $1)
-update users set background = '' where id = $1
+delete from backgrounds where user_id = $1
 `
 
-func (q *Queries) DeleteBackground(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, deleteBackground, id)
+func (q *Queries) DeleteBackground(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteBackground, userID)
 	return err
 }
 
@@ -3112,7 +3124,7 @@ func (q *Queries) HoldUsage(ctx context.Context, arg HoldUsageParams) (int64, er
 }
 
 const holder = `-- name: Holder :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, u.background, e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, e.generation from environments e join users u on u.id = e.user_id where e.user_id = $1 and u.disabled_at is null
 `
 
 type HolderRow struct {
@@ -3136,7 +3148,6 @@ func (q *Queries) Holder(ctx context.Context, userID int64) (HolderRow, error) {
 		&i.User.Space,
 		&i.User.RecordedAt,
 		&i.User.Deleted,
-		&i.User.Background,
 		&i.Generation,
 	)
 	return i, err
@@ -4646,7 +4657,7 @@ func (q *Queries) Notice(ctx context.Context, arg NoticeParams) (bool, error) {
 }
 
 const notices = `-- name: Notices :many
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, u.background, n.since from notices n join users u on u.id = n.user_id
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, n.since from notices n join users u on u.id = n.user_id
 where n.account_id = $1 and u.disabled_at is null
   and (n.user_id = n.account_id or exists (select 1 from space_members m where m.space_id = n.account_id and m.user_id = n.user_id))
 `
@@ -4679,7 +4690,6 @@ func (q *Queries) Notices(ctx context.Context, accountID int64) ([]NoticesRow, e
 			&i.User.Space,
 			&i.User.RecordedAt,
 			&i.User.Deleted,
-			&i.User.Background,
 			&i.Since,
 		); err != nil {
 			return nil, err
@@ -5002,7 +5012,7 @@ func (q *Queries) PeopleOnly(ctx context.Context, ids []int64) ([]PeopleOnlyRow,
 }
 
 const personByEmail = `-- name: PersonByEmail :one
-select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted, background from users where email = $1 and not space and disabled_at is null
+select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted from users where email = $1 and not space and disabled_at is null
 `
 
 func (q *Queries) PersonByEmail(ctx context.Context, email string) (User, error) {
@@ -5021,7 +5031,6 @@ func (q *Queries) PersonByEmail(ctx context.Context, email string) (User, error)
 		&i.Space,
 		&i.RecordedAt,
 		&i.Deleted,
-		&i.Background,
 	)
 	return i, err
 }
@@ -6118,7 +6127,7 @@ func (q *Queries) Servers(ctx context.Context) ([]ServersRow, error) {
 }
 
 const sessionUser = `-- name: SessionUser :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, u.background, s.expires_at from sessions s join users u on u.id = s.user_id
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, s.expires_at from sessions s join users u on u.id = s.user_id
 where s.token_hash = $1 and s.expires_at > now() and u.disabled_at is null
 `
 
@@ -6143,7 +6152,6 @@ func (q *Queries) SessionUser(ctx context.Context, tokenHash []byte) (SessionUse
 		&i.User.Space,
 		&i.User.RecordedAt,
 		&i.User.Deleted,
-		&i.User.Background,
 		&i.ExpiresAt,
 	)
 	return i, err
@@ -6200,21 +6208,20 @@ func (q *Queries) SetArchived(ctx context.Context, arg SetArchivedParams) error 
 }
 
 const setBackground = `-- name: SetBackground :exec
-with gone as (delete from background_photos where user_id = $2 and $3::bytea is null),
-  kept as (insert into background_photos (user_id, content) select $2, $3::bytea where $3::bytea is not null
-    on conflict (user_id) do update set content = excluded.content)
-update users set background = $1 where id = $2
+insert into backgrounds (user_id, name, photo)
+select u.id, $1, $2 from users u where u.id = $3 and u.disabled_at is null
+on conflict (user_id) do update set name = excluded.name, photo = excluded.photo
 `
 
 type SetBackgroundParams struct {
-	Background string `json:"background"`
-	ID         int64  `json:"id"`
-	Photo      []byte `json:"photo"`
+	Name  string `json:"name"`
+	Photo []byte `json:"photo"`
+	ID    int64  `json:"id"`
 }
 
-// A photo that is no longer in use is not kept.
+// Another one takes the place of a photo, which is not kept. Not for who has left: their data can be gone already.
 func (q *Queries) SetBackground(ctx context.Context, arg SetBackgroundParams) error {
-	_, err := q.db.Exec(ctx, setBackground, arg.Background, arg.ID, arg.Photo)
+	_, err := q.db.Exec(ctx, setBackground, arg.Name, arg.Photo, arg.ID)
 	return err
 }
 
@@ -7024,7 +7031,7 @@ const signIn = `-- name: SignIn :one
 insert into users (email, name, role) values ($1, $2, $3)
 on conflict (email) do update set name = excluded.name,
   role = case when excluded.role = 'owner' or excluded.role = 'admin' and users.role <> 'owner' then excluded.role else users.role end
-returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted, background
+returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted
 `
 
 type SignInParams struct {
@@ -7049,7 +7056,6 @@ func (q *Queries) SignIn(ctx context.Context, arg SignInParams) (User, error) {
 		&i.Space,
 		&i.RecordedAt,
 		&i.Deleted,
-		&i.Background,
 	)
 	return i, err
 }
@@ -7057,7 +7063,7 @@ func (q *Queries) SignIn(ctx context.Context, arg SignInParams) (User, error) {
 const signInAgain = `-- name: SignInAgain :one
 update users set name = $2,
   role = case when $3::text = 'owner' or $3::text = 'admin' and role <> 'owner' then $3::text else role end
-where email = $1 returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted, background
+where email = $1 returning id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted
 `
 
 type SignInAgainParams struct {
@@ -7082,7 +7088,6 @@ func (q *Queries) SignInAgain(ctx context.Context, arg SignInAgainParams) (User,
 		&i.Space,
 		&i.RecordedAt,
 		&i.Deleted,
-		&i.Background,
 	)
 	return i, err
 }
@@ -7108,7 +7113,7 @@ func (q *Queries) SpaceDeleted(ctx context.Context, id int64) error {
 }
 
 const spaceFor = `-- name: SpaceFor :one
-select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, u.background, m.role from users u join space_members m on m.space_id = u.id
+select u.id, u.email, u.name, u.role, u.disabled_at, u.created_at, u.mode, u.about, u.profile, u.space, u.recorded_at, u.deleted, m.role from users u join space_members m on m.space_id = u.id
 where u.id = $1 and m.user_id = $2 and u.space and u.disabled_at is null
 `
 
@@ -7138,7 +7143,6 @@ func (q *Queries) SpaceFor(ctx context.Context, arg SpaceForParams) (SpaceForRow
 		&i.User.Space,
 		&i.User.RecordedAt,
 		&i.User.Deleted,
-		&i.User.Background,
 		&i.Role,
 	)
 	return i, err
@@ -7999,7 +8003,7 @@ func (q *Queries) UseAttachments(ctx context.Context, hashes []string) ([]UseAtt
 }
 
 const user = `-- name: User :one
-select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted, background from users where id = $1
+select id, email, name, role, disabled_at, created_at, mode, about, profile, space, recorded_at, deleted from users where id = $1
 `
 
 func (q *Queries) User(ctx context.Context, id int64) (User, error) {
@@ -8018,7 +8022,6 @@ func (q *Queries) User(ctx context.Context, id int64) (User, error) {
 		&i.Space,
 		&i.RecordedAt,
 		&i.Deleted,
-		&i.Background,
 	)
 	return i, err
 }

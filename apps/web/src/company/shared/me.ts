@@ -26,30 +26,44 @@ export const useAssistant = () =>
   useSyncExternalStore(watchMe, () => (starting ? "starting" : withoutAssistant ? "off" : "on"));
 export const useLimits = () => useSyncExternalStore(watchMe, () => me.limits);
 
-/** On this page only. */
-export function showBackground(background: string) {
+let choice = 0;
+let kept: string | undefined; // what the server has
+let saving: Promise<unknown> = Promise.resolve();
+
+/** One after another, so that the last choice stays. Once it is answered, the page shows what the server has. */
+function keepBackground(send: () => Promise<string>): Promise<unknown> {
+  const mine = ++choice;
+  const saved = saving.then(send).then((background) => {
+    kept = background;
+  });
+  saving = saved
+    .catch(() => {})
+    .then(() => {
+      if (mine === choice) showBackground(kept ?? "");
+    });
+  return saved;
+}
+
+function showBackground(background: string) {
+  kept ??= me.background;
   me.background = background;
   changed();
 }
 
-let saving: Promise<unknown> = Promise.resolve();
-/** Shown at once. They go to the server one after another, so that the last one stays. */
 export function saveBackground(background: string): Promise<unknown> {
-  const before = me.background;
   showBackground(background);
-  const saved = saving.then(() => api("me", "PATCH", { background }));
-  saving = saved.catch(() => {
-    if (me.background === background) showBackground(before);
+  return keepBackground(async () => {
+    await api("me", "PATCH", { background });
+    return background;
   });
-  return saved;
 }
 
-export function savePhoto(photo: Blob): Promise<unknown> {
-  const saved = saving
-    .then(() => api<{ background: string }>("me/background", "PUT", photo))
-    .then((answer) => showBackground(answer.background));
-  saving = saved.catch(() => {});
-  return saved;
+export function savePhoto(made: () => Promise<Blob>): Promise<unknown> {
+  kept ??= me.background;
+  return keepBackground(async () => {
+    const answer = await api<{ background: string }>("me/background", "PUT", await made());
+    return answer.background;
+  });
 }
 
 let asked = 0;

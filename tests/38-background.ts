@@ -16,7 +16,7 @@ const chat = await t3.ask("Some words to read. ".repeat(12));
 const environment = (await (await t3.fetch("/.well-known/t3/environment")).json()).environmentId;
 const home = async (page: Page) => { await page.goto(APP); await page.locator("[data-company-home]").waitFor(); };
 const saved = async () => (await ana.api("me")).body.background as string;
-const photos = () => Number(sql("select count(*) from background_photos"));
+const photos = () => Number(sql("select count(*) from backgrounds where photo is not null"));
 const put = (who: { cookie: string }, content: Buffer) =>
   fetch(`${APP}/company/me/background`, { method: "PUT", headers: { cookie: who.cookie, "content-type": "application/octet-stream" }, body: new Uint8Array(content) });
 const open = (who: { cookie: string }, background: string) =>
@@ -79,7 +79,7 @@ async function contrast(page: Page, words: string) {
     const all = pen.getImageData(0, 0, canvas.width, canvas.height).data;
     let worst = 21;
     for (let i = 0; i < all.length; i += 4) { const back = light(all[i]!, all[i + 1]!, all[i + 2]!); worst = Math.min(worst, (Math.max(ink, back) + 0.05) / (Math.min(ink, back) + 0.05)); }
-    return Math.round(worst * 10) / 10;
+    return { worst: Math.round(worst * 10) / 10, varied: new Set(all).size > 4 };
   }, picture);
 }
 const read = (behind: string) => Promise.all(([["day", day], ["night", night]] as const).map(async ([when, page]) => {
@@ -88,7 +88,7 @@ const read = (behind: string) => Promise.all(([["day", day], ["night", night]] a
   await page.goto(`${APP}/${environment}/${chat.id}`);
   const answer = await contrast(page, ".chat-markdown"), title = await contrast(page, "[data-chat-header] h2, [data-chat-header] [data-thread-title]");
   await shot(page, `${behind}-chat-${when}`);
-  check(`by ${when}, words on a ${behind} can be read`, Math.min(greeting, answer, title) >= 4.5, { greeting, answer, title });
+  check(`by ${when}, words on a ${behind} can be read`, [greeting, answer, title].every(({ worst, varied }) => worst >= 4.5 && (varied || behind !== "photo")), { greeting, answer, title });
 }));
 await read("photo");
 
@@ -100,9 +100,10 @@ await choice("Llanos").click();
 await until(async () => (await saved()) === "llanos", 20, 0.5);
 check("a photo that is no longer used is deleted", photos() === 0 && (await open(ana, photo)).status === 404);
 await read("scene");
-await ana.api("me", "PATCH", { mode: "advanced" });
-await night.goto(APP); await night.locator('.company-background[data-new="true"] svg').waitFor();
-check("the advanced view has it too", true); await shot(night, "advanced");
+await put(ana, squares); await ana.api("me", "PATCH", { mode: "advanced" });
+await night.goto(APP); await night.locator('html[data-mode="advanced"] .company-background[data-new="true"] img').waitFor();
+const top = await contrast(night, "[data-chat-header] h2"); await shot(night, "advanced");
+check("the advanced view has it too, also below the title", top.worst >= 4.5 && top.varied, top);
 await ana.api("me", "PATCH", { mode: "simple", background: "" });
 check("no page broke", wrong.length === 0, wrong);
 await browser.close(); process.exit();

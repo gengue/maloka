@@ -57,17 +57,17 @@ export function ChooseBackground() {
   const [busy, run] = useAction();
   const choose = (background: string) => void saveBackground(background).catch(failed);
   const upload = (file: File | undefined) =>
-    void (file && run(async () => savePhoto(await smallPhoto(file))));
+    void (file && run(() => savePhoto(() => smallPhoto(file))));
   const tile = (name: string, pressed: boolean, onClick: () => void, picture: ReactNode) => (
     <button
       key={name}
       type="button"
       aria-pressed={pressed}
       disabled={busy}
-      className="group flex cursor-pointer flex-col items-center gap-1 text-muted-foreground text-xs outline-none aria-pressed:font-medium aria-pressed:text-foreground"
+      className="group flex cursor-pointer flex-col items-center gap-1 rounded-2xl text-muted-foreground text-xs outline-none focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 aria-pressed:font-medium aria-pressed:text-foreground"
       onClick={onClick}
     >
-      <span className="w-full rounded-2xl p-1 group-focus-visible:ring-2 group-focus-visible:ring-ring/60 group-focus-visible:ring-inset group-aria-pressed:ring-2 group-aria-pressed:ring-primary group-aria-pressed:ring-inset">
+      <span className="w-full rounded-2xl p-1 group-aria-pressed:ring-2 group-aria-pressed:ring-primary group-aria-pressed:ring-inset">
         <span className="company-scene flex aspect-8/5 items-center justify-center overflow-hidden rounded-xl border">
           {picture}
         </span>

@@ -8,8 +8,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
-
 	"platform/db"
 )
 
@@ -73,6 +71,10 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 	if err != nil {
 		return err
 	}
+	background, err := a.q.Background(ctx, user.ID)
+	if err != nil {
+		return err
+	}
 	// Others' spending is not this person's business: for shared limits, only the share used.
 	type limit struct {
 		Kind   string  `json:"kind"`
@@ -88,7 +90,7 @@ func (a *App) me(w http.ResponseWriter, r *http.Request, user db.User) error {
 		used = append(used, limit{l.Kind, l.Period, part})
 	}
 	return reply(w, map[string]any{"product": a.Product, "company": company, "name": user.Name, "email": user.Email, "admin": administers(user), "owner": user.Role == "owner", "content": edits(user),
-		"mode": user.Mode, "about": user.About, "background": user.Background, "profile": user.Profile, "groups": groups, "limits": used,
+		"mode": user.Mode, "about": user.About, "background": background, "profile": user.Profile, "groups": groups, "limits": used,
 		"space": space, "spaces": spaces, "prompts": prompts, "announcement": announcement, "waiting": waiting, "publicLinks": a.PublicLinks, "notices": notices, "screen": screen, "feedbackTo": feedbackTo, "ai": len(models) > 0})
 }
 
@@ -101,14 +103,6 @@ func (a *App) changeMe(w http.ResponseWriter, r *http.Request, user db.User, in 
 			return err
 		}
 	}
-	if in.Background != nil {
-		if *in.Background != "" && !slices.Contains(scenes, *in.Background) {
-			return problem{http.StatusBadRequest, "There is no such background."}
-		}
-		if err := a.q.SetBackground(r.Context(), db.SetBackgroundParams{ID: user.ID, Background: *in.Background}); err != nil {
-			return err
-		}
-	}
 	if in.About != nil {
 		if utf8.RuneCountInString(*in.About) > 10_000 {
 			return problem{http.StatusBadRequest, "That is too long."}
@@ -117,6 +111,14 @@ func (a *App) changeMe(w http.ResponseWriter, r *http.Request, user db.User, in 
 			return err
 		}
 		if err := a.envs.WriteCatalog(r.Context(), user.ID); err != nil {
+			return err
+		}
+	}
+	if in.Background != nil {
+		if *in.Background != "" && !slices.Contains(scenes, *in.Background) {
+			return problem{http.StatusBadRequest, "There is no such background."}
+		}
+		if err := a.q.SetBackground(r.Context(), db.SetBackgroundParams{ID: user.ID, Name: *in.Background}); err != nil {
 			return err
 		}
 	}
@@ -132,23 +134,18 @@ func (a *App) setBackgroundPhoto(w http.ResponseWriter, r *http.Request, user db
 	if pictureType(content) == "" {
 		return problem{http.StatusBadRequest, "That is not a picture."}
 	}
-	background := photoOf(content)
-	if err := a.q.SetBackground(r.Context(), db.SetBackgroundParams{ID: user.ID, Background: background, Photo: content}); err != nil {
+	background := "photo:" + hashOf(content)[:16]
+	if err := a.q.SetBackground(r.Context(), db.SetBackgroundParams{ID: user.ID, Name: background, Photo: content}); err != nil {
 		return err
 	}
 	return reply(w, map[string]string{"background": background})
 }
 
-func photoOf(content []byte) string { return "photo:" + hashOf(content)[:16] }
-
 // backgroundPhoto is only for the person whose it is. Its address has the hash, so the browser can keep it.
 func (a *App) backgroundPhoto(w http.ResponseWriter, r *http.Request, user db.User) error {
-	content, err := a.q.BackgroundPhoto(r.Context(), user.ID)
+	content, err := a.q.BackgroundPhoto(r.Context(), db.BackgroundPhotoParams{UserID: user.ID, Name: "photo:" + r.PathValue("hash")})
 	if err != nil {
 		return err
-	}
-	if photoOf(content) != "photo:"+r.PathValue("hash") {
-		return pgx.ErrNoRows
 	}
 	return showPicture(w, content, "max-age=31536000, immutable")
 }
