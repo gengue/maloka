@@ -271,6 +271,7 @@ const harborRow = page.getByRole("button", { name: /^Harbor\b/ }), pinned = harb
 await button(page, "Menu: Harbor").click({ force: true });
 await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
 check("a bot is pinned in the sidebar", await pinned.waitFor().then(() => true));
+await until(async () => (await harbor()).pinned, 20); // the page shows it before it is sent, and leaving would stop that
 await page.goto(`${APP}/skills#bots`);
 await button(page, "Unpin: Harbor").waitFor();
 check("and is still pinned after a reload, also in the Marketplace", await pinned.isVisible() && (await harbor()).pinned);
