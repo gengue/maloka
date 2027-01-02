@@ -819,7 +819,13 @@ function Main({
       className="h-9 gap-2.5"
       onClick={() => void run(open)}
     >
-      <Avatar icon={ASSISTANT} name="" className="size-6" busy={status?.pulse ?? false} />
+      <Avatar
+        icon={ASSISTANT}
+        name=""
+        className="size-6"
+        busy={status?.pulse ?? false}
+        waits={main !== undefined && asksFor(main) !== undefined}
+      />
       <span className="min-w-0 flex-1 text-left">
         <span className="block truncate font-medium text-sidebar-foreground">Assistant</span>
       </span>

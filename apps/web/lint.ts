@@ -19,7 +19,7 @@ export default {
           "effecttsgo/extends-native-error": "off",
           "effecttsgo/crypto-random-uuid": "off",
           // What our own style sheets have.
-          "shadcn/no-unknown-classes": ["error", { allow: ["company-*", "scene-*", "maloka-logo", "busy", "eyes", "lids", "pupil"] }],
+          "shadcn/no-unknown-classes": ["error", { allow: ["company-*", "scene-*", "maloka-logo", "busy", "eyes", "lids", "pupil", "door"] }],
           // The dark ink on the color of a person, which is the same in every theme, and the corners of a picture.
           "shadcn/no-arbitrary-values": ["error", { allow: ["layout", "transition", "text-[#17181c]", "rounded-[28%]"] }],
           // What people and agents write to get past the types. A union with every case named needs none of it.

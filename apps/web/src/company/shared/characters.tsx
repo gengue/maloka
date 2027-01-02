@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-// The bots' characters: animals of Colombia and one plant, drawn in 100 × 100, and what each can wear to say what it does.
+// The bots' characters: animals of Colombia and a few of its things, drawn in 100 × 100, and what each can wear to say what it does.
 // They copy nobody's own patterns or sacred clothes: docs/guide/characters.md says who they are.
 
 const BODY = "var(--body)";
@@ -12,6 +12,7 @@ const CREAM = "#fff6e3";
 type Spot = [x: number, y: number, size: number, turn: number];
 type Eye = [x: number, y: number, radius: number];
 
+/** Most are animals. */
 type Animal = {
   name: string;
   color: string;
@@ -29,7 +30,7 @@ type Animal = {
   body: ReactNode;
 };
 
-export const ANIMALS: Record<string, Animal> = {
+export const CHARACTERS: Record<string, Animal> = {
   colibri: {
     name: "Colibrí",
     color: "#12a886",
@@ -463,6 +464,209 @@ export const ANIMALS: Record<string, Animal> = {
       </>
     ),
   },
+  mariposa: {
+    name: "Mariposa amarilla",
+    color: "#ffc814",
+    deep: "#ff9410",
+    hat: [50, 15, 0.7, 0],
+    eyes: [
+      [25, 38, 12],
+      [75, 38, 12],
+    ],
+    neck: [50, 64, 0.62, 0],
+    ear: [8, 42],
+    body: (
+      <>
+        <path d="M48 56C34 54 17 60 17 74C17 87 29 94 38 88C45 83 48 70 48 56Z" fill={DEEP} />
+        <path d="M52 56C66 54 83 60 83 74C83 87 71 94 62 88C55 83 52 70 52 56Z" fill={DEEP} />
+        <path d="M48 58C46 34 32 12 15 14C2 16 0 34 6 47C12 60 30 64 48 58Z" fill={BODY} />
+        <path d="M52 58C54 34 68 12 85 14C98 16 100 34 94 47C88 60 70 64 52 58Z" fill={BODY} />
+        <circle cx="31" cy="76" r="4.5" fill="#ffe27a" />
+        <circle cx="69" cy="76" r="4.5" fill="#ffe27a" />
+        <path
+          d="M48 26Q45 13 36 7M52 26Q55 13 64 7"
+          stroke="#8a4b2a"
+          strokeWidth="3.8"
+          fill="none"
+          strokeLinecap="round"
+        />
+        <circle cx="35.5" cy="6.5" r="3.8" fill="#8a4b2a" />
+        <circle cx="64.5" cy="6.5" r="3.8" fill="#8a4b2a" />
+        <rect x="44.5" y="24" width="11" height="58" rx="5.5" fill="#8a4b2a" />
+      </>
+    ),
+  },
+  cocuyo: {
+    name: "Cocuyo",
+    color: "#3a4f9e",
+    deep: "#23305e",
+    dark: true,
+    lid: DEEP,
+    hat: [50, 17, 0.86, 0],
+    eyes: [
+      [36, 40, 11],
+      [64, 40, 11],
+    ],
+    neck: [50, 68, 0.72, 0],
+    ear: [19, 42],
+    body: (
+      <>
+        <path d="M33 56C16 50 4 60 7 73C10 83 26 82 37 68Z" fill="#9fd8e8" />
+        <path d="M67 56C84 50 96 60 93 73C90 83 74 82 63 68Z" fill="#9fd8e8" />
+        <path d="M32 58H68C69 78 62 95 50 95C38 95 31 78 32 58Z" fill="#ffe23d" />
+        <path
+          d="M34.5 73Q50 79 65.5 73M39 84Q50 89 61 84"
+          stroke="#f0a800"
+          strokeWidth="3.2"
+          fill="none"
+        />
+        <path
+          d="M38 16Q34 6 25 6M62 16Q66 6 75 6"
+          stroke="#4a62b8"
+          strokeWidth="3.8"
+          fill="none"
+          strokeLinecap="round"
+        />
+        <path
+          d="M50 11C72 11 82 25 82 41C82 56 69 64 50 64C31 64 18 56 18 41C18 25 28 11 50 11Z"
+          fill={BODY}
+        />
+        <path d="M50 11C61 11 69 14.5 74 20Q50 29 26 20C31 14.5 39 11 50 11Z" fill="#f0522d" />
+        <path
+          d="M45 54Q50 58.75 55 54"
+          fill="none"
+          stroke="#fff6e3"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+      </>
+    ),
+  },
+  chiva: {
+    name: "Chiva",
+    color: "#e5352c",
+    deep: "#9e1d17",
+    hat: [50, 20, 0.9, 0],
+    eyes: [
+      [28, 71, 9],
+      [72, 71, 9],
+    ],
+    neck: [50, 88, 0.72, 0],
+    ear: [12, 66],
+    body: (
+      <>
+        <ellipse cx="29" cy="15" rx="12" ry="9" fill="#d9b27a" />
+        <path d="M40 20C42 8 54 3 62 8C56 9 52 14 52 20Z" fill="#ffd21f" />
+        <circle cx="62" cy="15" r="7" fill="#f0522d" />
+        <circle cx="74" cy="15" r="7" fill="#4aa84a" />
+        <rect x="13" y="19" width="74" height="7" rx="3.5" fill="#1e5fbf" />
+        <path
+          d="M20 82H25A5 5 0 0 1 30 87V91A5 5 0 0 1 25 96H20A5 5 0 0 1 15 91V87ZM75 82H80L85 87V91A5 5 0 0 1 80 96H75A5 5 0 0 1 70 91V87A5 5 0 0 1 75 82Z"
+          fill="#4a4d57"
+        />
+        <path d="M17 24H83L88 52V84Q88 88 84 88H16Q12 88 12 84V52Z" fill={BODY} />
+        <path d="M23 30H48.5V48H19ZM51.5 30H77L81 48H51.5Z" fill="#bfe6f5" />
+        <path d="M28 30H37L31 48H22Z" fill="#fff" opacity=".55" />
+        <path d="M12 52H88V58H12Z" fill="#ffc814" />
+        <path
+          d="M17 52l4 6 4-6z M33 52l4 6 4-6z M46 52l4 6 4-6z M59 52l4 6 4-6z M75 52l4 6 4-6z"
+          fill="#1e5fbf"
+        />
+        <circle cx="28" cy="71" r="12" fill="#ffc814" />
+        <circle cx="72" cy="71" r="12" fill="#ffc814" />
+        <path
+          d="M43 72Q50 78.65 57 72"
+          fill="none"
+          stroke="#fff6e3"
+          strokeWidth="3.6"
+          strokeLinecap="round"
+        />
+        <rect x="9" y="84" width="82" height="6" rx="3" fill="#f2e6cf" />
+      </>
+    ),
+  },
+  esmeralda: {
+    name: "Esmeralda",
+    color: "#1cc283",
+    deep: "#0b8457",
+    hat: [50, 14, 0.86, 0],
+    eyes: [
+      [35, 47, 8.5],
+      [65, 47, 8.5],
+    ],
+    neck: [50, 84, 0.8, 0],
+    ear: [8, 50],
+    body: (
+      <>
+        <path d="M32 9H68L92 33V67L68 91H32L8 67V33Z" fill={BODY} />
+        <g fill="#fff">
+          <path d="M32 9H68L62 25H38Z" opacity=".5" />
+          <path d="M8 33L32 9L38 25L24 39Z" opacity=".32" />
+          <path d="M68 9L92 33L76 39L62 25Z" opacity=".2" />
+          <path d="M38 25H52L24 53V39Z" opacity=".26" />
+        </g>
+        <g fill={DEEP}>
+          <path d="M92 33V67L76 61V39Z" opacity=".4" />
+          <path d="M92 67L68 91L62 75L76 61Z" opacity=".8" />
+          <path d="M68 91H32L38 75H62Z" />
+          <path d="M32 91L8 67L24 61L38 75Z" opacity=".7" />
+        </g>
+        <path
+          d="M44 60Q50 65.7 56 60"
+          fill="none"
+          stroke="#06402c"
+          strokeWidth="3.4"
+          strokeLinecap="round"
+        />
+      </>
+    ),
+  },
+  tinto: {
+    name: "Tinto",
+    color: "#17694a",
+    deep: "#0f4a34",
+    hat: [48, 30, 0.86, 0],
+    eyes: [
+      [32, 59, 9.5],
+      [64, 59, 9.5],
+    ],
+    neck: [48, 92, 0.72, 0],
+    ear: [14, 62],
+    body: (
+      <>
+        <path
+          d="M40 24Q34 17 40 11T40 3M58 24Q52 17 58 11T58 3"
+          fill="none"
+          stroke="#b9a58f"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M78 45H84C100 45 100 73 82 74H75"
+          fill="none"
+          stroke={BODY}
+          strokeWidth="7"
+          strokeLinecap="round"
+        />
+        <path d="M14 35H82V74Q82 95 62 95H34Q14 95 14 74Z" fill="#fdf3dc" />
+        <path
+          d="M14 74V80Q17 95 34 95H62Q79 95 82 80V74Q80 87 62 87H34Q16 87 14 74Z"
+          fill="#e6d5b2"
+        />
+        <ellipse cx="48" cy="35" rx="35" ry="9" fill={BODY} />
+        <ellipse cx="48" cy="35" rx="29" ry="6" fill="#3a1d10" />
+        <circle cx="24" cy="74" r="4.5" fill="#f58b7a" />
+        <circle cx="72" cy="74" r="4.5" fill="#f58b7a" />
+        <path
+          d="M41.5 71Q48 77.175 54.5 71"
+          fill="none"
+          stroke="#17181c"
+          strokeWidth="3.6"
+          strokeLinecap="round"
+        />
+      </>
+    ),
+  },
 };
 
 const placed = ([x, y, size, turn]: Spot, what: ReactNode) => (
@@ -735,6 +939,70 @@ export function outfitFor(name: string, about = ""): string {
   return best;
 }
 
+/** They look around at work, and are half closed while they wait for an answer. */
+const Eyes = ({ at, waits, lid }: { at: Animal["eyes"]; waits: boolean; lid: string }) => (
+  <g className="eyes">
+    {at.map(([x, y, radius]) => (
+      <g key={x}>
+        <circle cx={x} cy={y} r={radius} fill={CREAM} />
+        <circle className="pupil" cx={x + radius * 0.16} cy={y} r={radius * 0.56} fill={INK} />
+        {waits ? (
+          <path
+            d={`M${x - radius - 0.6} ${y}A${radius + 0.6} ${radius + 0.6} 0 0 1 ${x + radius + 0.6} ${y}Z`}
+            fill={lid}
+          />
+        ) : null}
+      </g>
+    ))}
+  </g>
+);
+
+const STRAW = "#f0b93e";
+const THATCH = "#d6932a";
+
+/** Assistant: the house where the others live. There is light in its door while it works. */
+export const Maloka = ({ waits }: { waits: boolean }) => (
+  <>
+    <path d="M16 66H84V88Q84 93 79 93H21Q16 93 16 88Z" fill="#b5713a" />
+    <path d="M22 70V92M30 70V92M70 70V92M78 70V92" stroke="#8a5126" strokeWidth="2.6" />
+    <path d="M37 93V80A13 13 0 0 1 63 80V93Z" fill="#5a3312" />
+    <g className="door">
+      <path d="M37 93V80A13 13 0 0 1 63 80V93Z" fill="#ffc933" />
+      <path d="M43 93V83A7 7 0 0 1 57 83V93Z" fill="#fff1b8" />
+    </g>
+    <path
+      d="M50 9C57 9 60 13 66 17C82 27 93 44 97 62C98 68 94 73 88 72Q83 78 76 73Q70 79 63 73Q57 79 50 73Q43 79 37 73Q30 79 24 73Q17 78 12 72C6 73 2 68 3 62C7 44 18 27 34 17C40 13 43 9 50 9Z"
+      fill={STRAW}
+    />
+    <path
+      d="M50 9C57 9 60 13 66 17C71 20 75.5 24 79.5 28.5Q74 34 67 29.5Q59 36 50 30Q41 36 33 29.5Q26 34 20.5 28.5C24.5 24 29 20 34 17C40 13 43 9 50 9Z"
+      fill={THATCH}
+    />
+    <path d="M41 10Q50 1 59 10L57 15Q50 18 43 15Z" fill="#17694a" />
+    <path
+      d="M14 52L10 62M24 58L22 66M86 52L90 62M76 58L78 66"
+      stroke={THATCH}
+      strokeWidth="3"
+      strokeLinecap="round"
+    />
+    <Eyes
+      at={[
+        [38, 48, 9.5],
+        [62, 48, 9.5],
+      ]}
+      waits={waits}
+      lid={THATCH}
+    />
+    <path
+      d="M44 60Q50 65.7 56 60"
+      fill="none"
+      stroke="#5a3312"
+      strokeWidth="3.4"
+      strokeLinecap="round"
+    />
+  </>
+);
+
 /** One of them. Its colors are --body and --deep. */
 export function Character({
   animal,
@@ -750,20 +1018,7 @@ export function Character({
   return (
     <g transform={outfit === "headset" && animal.side ? undefined : wears?.room}>
       {animal.body}
-      <g className="eyes">
-        {animal.eyes.map(([x, y, radius]) => (
-          <g key={x}>
-            <circle cx={x} cy={y} r={radius} fill={CREAM} />
-            <circle className="pupil" cx={x + radius * 0.16} cy={y} r={radius * 0.56} fill={INK} />
-            {waits ? (
-              <path
-                d={`M${x - radius - 0.6} ${y}A${radius + 0.6} ${radius + 0.6} 0 0 1 ${x + radius + 0.6} ${y}Z`}
-                fill={animal.lid ?? (animal.dark ? "#6b4a3c" : DEEP)}
-              />
-            ) : null}
-          </g>
-        ))}
-      </g>
+      <Eyes at={animal.eyes} waits={waits} lid={animal.lid ?? (animal.dark ? "#6b4a3c" : DEEP)} />
       {wears?.draw(animal)}
     </g>
   );

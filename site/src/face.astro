@@ -1,21 +1,13 @@
 ---
-// Assistant, and bots as the app draws them (apps/web/src/company/shared/characters.tsx).
+// Assistant and some bots, as the app draws them (apps/web/src/company/shared/characters.tsx).
+import assistant from "./crew/assistant.svg?raw";
 import colibri from "./crew/colibri.svg?raw";
 import oso from "./crew/oso.svg?raw";
 import titi from "./crew/titi.svg?raw";
 import tucan from "./crew/tucan.svg?raw";
 
-const bots = { colibri, oso, titi, tucan };
-const { who } = Astro.props as { who: "assistant" | keyof typeof bots };
+const all = { assistant, colibri, oso, titi, tucan };
+const { who } = Astro.props as { who: keyof typeof all };
 ---
 
-{
-  who === "assistant" ? (
-    <svg viewBox="0 0 100 100" aria-hidden="true">
-      <path fill="#14523a" stroke="#14523a" stroke-width="8" stroke-linejoin="round" d="M50 22C56 22 60 26 63.5 32.5 68 42 74 50 81 59 88 68 85 80 75 80H68V79A18 16 0 0 0 32 79V80H25C15 80 12 68 19 59 26 50 32 42 36.5 32.5 40 26 44 22 50 22Z" />
-      <path class="eyes" fill="none" stroke="#f3ffd9" stroke-width="4.5" stroke-linecap="round" d="M34 56Q40 46 46 56M54 56Q60 46 66 56" />
-    </svg>
-  ) : (
-    <Fragment set:html={bots[who]} />
-  )
-}
+<Fragment set:html={all[who]} />

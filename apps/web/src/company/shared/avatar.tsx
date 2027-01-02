@@ -1,16 +1,13 @@
 import { PencilIcon, ShuffleIcon, UploadIcon, WandSparklesIcon } from "lucide-react";
-import { type CSSProperties, type ReactNode, useId, useState } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
-import { ANIMALS, Character, outfitFor, OUTFITS } from "./characters";
+import { CHARACTERS, Character, Maloka, outfitFor, OUTFITS } from "./characters";
 import { failed, Hint, PickFiles } from "./parts";
 
-/** The assistant's own face, a round house. Its color is that of the theme. */
+/** The assistant's own face: the maloka, which no bot can have. */
 export const ASSISTANT = "assistant";
-const LIGHT = "color-mix(in oklab, var(--primary) 78%, white)";
-const HOUSE =
-  "M50 22C56 22 60 26 63.5 32.5 68 42 74 50 81 59 88 68 85 80 75 80H68V79A18 16 0 0 0 32 79V80H25C15 80 12 68 19 59 26 50 32 42 36.5 32.5 40 26 44 22 50 22Z";
 
 const COLORS: Record<string, number | null> = {
   coral: 30,
@@ -32,8 +29,8 @@ const written = ({ animal, color, outfit }: Face) => `face:${animal}:${color}:${
 /** What a bot has. Without one that exists, everyone sees the same for its name. */
 function faceIn(icon: string | undefined, name: string): Face {
   const [, animal = "", color = "", outfit = ""] = (icon ?? "").split(":");
-  if (Object.hasOwn(ANIMALS, animal)) return { animal, color, outfit };
-  const all = Object.keys(ANIMALS);
+  if (Object.hasOwn(CHARACTERS, animal)) return { animal, color, outfit };
+  const all = Object.keys(CHARACTERS);
   return { animal: all[numberOf(name) % all.length] ?? FIRST, color: "natural", outfit: AUTO };
 }
 
@@ -58,7 +55,7 @@ const anyOf = (animals: string[]) => animals[Math.floor(Math.random() * animals.
 /** For a new bot: a character that none of these has, or that the fewest have. */
 export function unusedFace(bots: readonly Described[]): string {
   const used = bots.map(({ slug, settings }) => faceIn(settings.icon, slug).animal);
-  const all = Object.keys(ANIMALS);
+  const all = Object.keys(CHARACTERS);
   const count = (animal: string) => used.filter((one) => one === animal).length;
   const least = Math.min(...all.map(count));
   const free = all.filter((animal) => count(animal) === least);
@@ -83,7 +80,7 @@ const paint = (color: string, light: number, strength: number) =>
 const colorsOf = ({ animal, color }: Face): [body: string, deep: string] =>
   Object.hasOwn(COLORS, color)
     ? [paint(color, 0.74, 0.14), paint(color, 0.6, 0.15)]
-    : [ANIMALS[animal]?.color ?? "", ANIMALS[animal]?.deep ?? ""];
+    : [CHARACTERS[animal]?.color ?? "", CHARACTERS[animal]?.deep ?? ""];
 
 /** The color that goes with a face, for what is around it. */
 export const colorOf = (icon: string) =>
@@ -127,9 +124,20 @@ export function Avatar({
   if (icon?.startsWith("data:")) {
     return <img src={icon} alt="" className={cn(box, "rounded-[28%] object-cover")} />;
   }
-  if (icon === ASSISTANT) return <House className={cn(box, busy && "busy")} />;
+  if (icon === ASSISTANT) {
+    return (
+      <svg
+        aria-hidden
+        viewBox="0 0 100 100"
+        data-face={ASSISTANT}
+        className={cn(box, "company-face", busy && "busy")}
+      >
+        <Maloka waits={waits} />
+      </svg>
+    );
+  }
   const face = faceIn(icon, name);
-  const animal = ANIMALS[face.animal];
+  const animal = CHARACTERS[face.animal];
   const [body, deep] = colorsOf(face);
   const outfit = face.outfit === AUTO ? outfitFor(name) : face.outfit;
   const style: CSSProperties & Record<"--body" | "--deep", string> = {
@@ -145,32 +153,6 @@ export function Avatar({
       style={style}
     >
       {animal ? <Character animal={animal} outfit={bare ? "none" : outfit} waits={waits} /> : null}
-    </svg>
-  );
-}
-
-function House({ className }: { className: string }) {
-  const id = useId();
-  return (
-    <svg aria-hidden viewBox="4 4 92 92" className={cn("company-face theme", className)}>
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="100" gradientUnits="userSpaceOnUse">
-          <stop offset="0.2" stopColor={LIGHT} />
-          <stop offset="1" stopColor="var(--primary)" />
-        </linearGradient>
-      </defs>
-      <path
-        d={HOUSE}
-        fill={`url(#${id})`}
-        stroke={`url(#${id})`}
-        strokeWidth="12"
-        strokeLinejoin="round"
-      />
-      <g className="eyes">
-        {[40, 60].map((x) => (
-          <path key={x} d={`M${x - 6} 56Q${x} 46 ${x + 6} 56`} />
-        ))}
-      </g>
     </svg>
   );
 }
@@ -231,7 +213,7 @@ export function PickAvatar({
               size="sm"
               variant="outline"
               onClick={() => {
-                const others = Object.keys(ANIMALS).filter((animal) => animal !== face.animal);
+                const others = Object.keys(CHARACTERS).filter((animal) => animal !== face.animal);
                 onChange(written({ ...face, animal: anyOf(others) }));
               }}
             >
@@ -248,7 +230,7 @@ export function PickAvatar({
             />
           </div>
           <div role="group" aria-label="Character" className="grid grid-cols-7 gap-1">
-            {Object.entries(ANIMALS).map(([animal, one]) =>
+            {Object.entries(CHARACTERS).map(([animal, one]) =>
               option(
                 { animal },
                 one.name,

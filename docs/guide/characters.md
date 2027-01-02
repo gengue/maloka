@@ -1,8 +1,8 @@
 # Characters
 
-The bots are animals of Colombia, and one plant. Assistant is the maloka, the house they all live in.
+Assistant is the maloka, the house where the others live. The bots are animals of Colombia, and a few of its things.
 
-![The fourteen characters, each with something to wear](../images/characters.webp)
+![Assistant and the nineteen characters, some with something to wear](../images/characters.webp)
 
 | Character | Who it is |
 | --- | --- |
@@ -20,6 +20,11 @@ The bots are animals of Colombia, and one plant. Assistant is the maloka, the ho
 | **Iguana** | The green iguana |
 | **Ballena jorobada** | The humpback whale, which comes to the Pacific coast to have its young |
 | **Frailejón** | A plant of the páramo, which takes water from the fog |
+| **Mariposa amarilla** | The yellow butterfly of the Caribbean coast. Its eyes are on its wings |
+| **Cocuyo** | A beetle that shines at night |
+| **Chiva** | The painted bus of the countryside, with the load on the roof |
+| **Esmeralda** | An emerald |
+| **Tinto** | A black coffee, in an enamel mug |
 
 ## What they wear
 
@@ -37,7 +42,7 @@ It says what a bot does. Maloka chooses it from the name and the description, an
 | **Scarf** | People |
 | **Orchid** | Customers and sales |
 
-A bot looks around while it works, and half closes its eyes when it waits for your answer.
+Assistant and the bots look around while they work, and half close their eyes when they wait for your answer. In the maloka, the light in the door also comes and goes while Assistant works.
 
 ## With respect
 

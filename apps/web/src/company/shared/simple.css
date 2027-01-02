@@ -1,11 +1,4 @@
 /* Our own parts, in both views. */
-/* The assistant has the color of the theme, which can be dark. */
-.company-face.theme .eyes {
-  fill: none;
-  stroke: var(--primary-foreground);
-  stroke-width: 4.5;
-  stroke-linecap: round;
-}
 .company-face {
   overflow: visible; /* hair and hats reach a little further */
 }
@@ -204,6 +197,9 @@ html[data-mode="simple"]
   .company-face.busy .pupil {
     animation: company-look 3.2s ease-in-out infinite;
   }
+  .company-face.busy .door {
+    animation: company-door 1.4s ease-in-out infinite;
+  }
   .company-crew > :nth-child(2n) .eyes {
     animation-delay: -1.7s;
   }
@@ -233,6 +229,11 @@ html[data-mode="simple"]
 @keyframes company-bob {
   50% {
     transform: translateY(-6%);
+  }
+}
+@keyframes company-door {
+  50% {
+    opacity: 0.35;
   }
 }
 @keyframes company-look {
