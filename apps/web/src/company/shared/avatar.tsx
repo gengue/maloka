@@ -26,12 +26,18 @@ const AUTO = "auto";
 const FIRST = "tucan";
 const written = ({ animal, color, outfit }: Face) => `face:${animal}:${color}:${outfit}`;
 
+/** Only the first ones, so that a bot without a face keeps the same when there are more. */
+const CHOSEN_FROM = Object.keys(CHARACTERS).slice(0, 14);
+
 /** What a bot has. Without one that exists, everyone sees the same for its name. */
 function faceIn(icon: string | undefined, name: string): Face {
   const [, animal = "", color = "", outfit = ""] = (icon ?? "").split(":");
   if (Object.hasOwn(CHARACTERS, animal)) return { animal, color, outfit };
-  const all = Object.keys(CHARACTERS);
-  return { animal: all[numberOf(name) % all.length] ?? FIRST, color: "natural", outfit: AUTO };
+  return {
+    animal: CHOSEN_FROM[numberOf(name) % CHOSEN_FROM.length] ?? FIRST,
+    color: "natural",
+    outfit: AUTO,
+  };
 }
 
 type Described = {
@@ -54,7 +60,9 @@ const anyOf = (animals: string[]) => animals[Math.floor(Math.random() * animals.
 
 /** For a new bot: a character that none of these has, or that the fewest have. */
 export function unusedFace(bots: readonly Described[]): string {
-  const used = bots.map(({ slug, settings }) => faceIn(settings.icon, slug).animal);
+  const used = bots
+    .filter(({ settings }) => !settings.icon?.startsWith("data:"))
+    .map(({ slug, settings }) => faceIn(settings.icon, slug).animal);
   const all = Object.keys(CHARACTERS);
   const count = (animal: string) => used.filter((one) => one === animal).length;
   const least = Math.min(...all.map(count));

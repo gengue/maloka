@@ -801,6 +801,7 @@ function Main({
   pathname: string;
   environmentId: EnvironmentId;
 }) {
+  const m = useMessages();
   const navigate = useNavigate();
   const own = useOwnModel(environmentId);
   const [, run] = useAction();
@@ -829,7 +830,13 @@ function Main({
       <span className="min-w-0 flex-1 text-left">
         <span className="block truncate font-medium text-sidebar-foreground">Assistant</span>
       </span>
-      {status ? <span className={`size-1.5 rounded-full ${status.dotClass}`} /> : null}
+      {status ? (
+        <span
+          role="img"
+          aria-label={m(status.label)}
+          className={`size-1.5 rounded-full ${status.dotClass}`}
+        />
+      ) : null}
     </SidebarMenuButton>
   );
   return (

@@ -960,7 +960,7 @@ const Eyes = ({ at, waits, lid }: { at: Animal["eyes"]; waits: boolean; lid: str
 const STRAW = "#f0b93e";
 const THATCH = "#d6932a";
 
-/** Assistant: the house where the others live. There is light in its door while it works. */
+/** Assistant: the house where the others live. The light in its door comes and goes while it works. */
 export const Maloka = ({ waits }: { waits: boolean }) => (
   <>
     <path d="M16 66H84V88Q84 93 79 93H21Q16 93 16 88Z" fill="#b5713a" />

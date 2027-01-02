@@ -42,7 +42,7 @@ It says what a bot does. Maloka chooses it from the name and the description, an
 | **Scarf** | People |
 | **Orchid** | Customers and sales |
 
-Assistant and the bots look around while they work, and half close their eyes when they wait for your answer. In the maloka, the light in the door also comes and goes while Assistant works.
+In the sidebar, Assistant and the bots look around while they work, and half close their eyes when they wait for your answer. In the maloka, the light in the door also comes and goes while Assistant works.
 
 ## With respect
 
