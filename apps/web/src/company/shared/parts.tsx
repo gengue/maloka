@@ -237,7 +237,6 @@ export function Labeled({
   );
 }
 
-/** A dialog that asks for something and sends it. What fails is shown, and it stays open with what was written. */
 /** Whether a form says something else than at first. */
 export const differs = (now: object, first: object) =>
   now !== first && JSON.stringify(now) !== JSON.stringify(first);
@@ -264,6 +263,53 @@ export function useLeave(dirty: boolean, busy: boolean) {
   };
 }
 
+/** Does something once at a time and shows what fails. Its answer says whether it worked. */
+export function useAction(): [
+  busy: boolean,
+  run: (work: () => Promise<unknown>) => Promise<boolean>,
+] {
+  const [busy, setBusy] = useState(false);
+  const run = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await work();
+      return true;
+    } catch (error) {
+      failed(error);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return [busy, run];
+}
+
+/** What is typed over something saved. What is typed while it is being saved stays. */
+export function useDraft<T>(
+  saved: T,
+  same: (now: T, saved: T) => boolean = (now, saved) => now === saved,
+) {
+  const [typed, setTyped] = useState<{ value: T }>();
+  const [busy, run] = useAction();
+  const value = typed ? typed.value : saved;
+  const dirty = !same(value, saved);
+  useUnsaved(() => dirty);
+  return {
+    value,
+    dirty,
+    busy,
+    set: (next: T) => setTyped({ value: next }),
+    reset: () => setTyped(undefined),
+    /** `work` also brings what is saved up to date, or the old one shows for a moment. */
+    save: (work: (value: T) => Promise<unknown>) =>
+      run(async () => {
+        await work(value);
+        setTyped((now) => (now === typed ? undefined : now));
+      }),
+  };
+}
+
+/** A dialog that asks for something and sends it. What fails is shown, and it stays open with what was written. */
 export function FormDialog({
   title,
   about,
@@ -287,8 +333,8 @@ export function FormDialog({
   working?: string;
   disabled?: boolean;
   className?: string;
-  /** What the other button says, and does if that is not closing it. */
-  instead?: string;
+  /** What the other button says, and does if that is not closing it. Without one if it is null. */
+  instead?: string | null;
   onInstead?: () => void;
   /** Something was typed, so closing it asks first. */
   dirty?: boolean;
@@ -330,9 +376,11 @@ export function FormDialog({
             </DialogHeader>
             <DialogPanel inert={busy}>{children}</DialogPanel>
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => leave(onInstead ?? onClose)}>
-                {instead}
-              </Button>
+              {instead === null ? null : (
+                <Button type="button" variant="ghost" onClick={() => leave(onInstead ?? onClose)}>
+                  {instead}
+                </Button>
+              )}
               <Button type="submit" disabled={busy || disabled}>
                 {busy ? working : submit}
               </Button>
@@ -370,19 +418,21 @@ export function Tabs<T extends string>({
   );
 }
 
-export function Choice({
+type Choosing<T extends string> = {
+  label: string;
+  value: T;
+  options: readonly (readonly [value: T, label: string, disabled?: boolean])[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+};
+
+export function Choice<T extends string>({
   label,
   value,
   options,
   onChange,
   disabled = false,
-}: {
-  label: string;
-  value: string;
-  options: readonly (readonly [value: string, label: string, disabled?: boolean])[];
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}) {
+}: Choosing<T>) {
   return (
     <Select
       disabled={disabled}
@@ -404,7 +454,7 @@ export function Choice({
 }
 
 /** A choice with its label above it. */
-export const Question = (props: Parameters<typeof Choice>[0]) => (
+export const Question = <T extends string>(props: Choosing<T>) => (
   <div className="flex flex-col gap-1.5 text-sm">
     <span className="font-medium">{props.label}</span>
     <Choice {...props} />
