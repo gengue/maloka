@@ -32,11 +32,13 @@ const go = (signIn: string) =>
 export function Connect({
   one,
   signIn,
+  label = "Connect",
   onConnected,
 }: {
   one: Connector;
   /** Its address. */
   signIn: string;
+  label?: string;
   /** With a key. Who signs in leaves the page. */
   onConnected: () => unknown;
 }) {
@@ -50,7 +52,7 @@ export function Connect({
         variant="outline"
         onClick={() => (one.access === "key" ? setKey("") : go(signIn))}
       >
-        Connect
+        {label}
       </Button>
     );
   }

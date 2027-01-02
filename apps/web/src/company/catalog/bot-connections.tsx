@@ -31,23 +31,24 @@ export const Logo = ({ one, className }: { one: Connector; className?: string })
 const distinct = (all: Connector[]) =>
   all.filter((one, at) => !one.logo || all.findIndex((other) => other.logo === one.logo) === at);
 
-export const Logos = ({ of: all }: { of: Connector[] }) =>
-  all.length > 0 ? (
+export function Logos({ of: all }: { of: Connector[] }) {
+  const logos = distinct(all);
+  if (logos.length === 0) return null;
+  return (
     <span
       role="img"
       aria-label={`Works with ${names(all)}`}
       className="mt-1.5 flex items-center gap-1"
     >
-      {distinct(all)
-        .slice(0, SOME)
-        .map((one) => (
-          <Logo key={one.id} one={one} />
-        ))}
-      {distinct(all).length > SOME ? (
-        <span className="text-muted-foreground text-xs">+{distinct(all).length - SOME}</span>
+      {logos.slice(0, SOME).map((one) => (
+        <Logo key={one.id} one={one} />
+      ))}
+      {logos.length > SOME ? (
+        <span className="text-muted-foreground text-xs">+{logos.length - SOME}</span>
       ) : null}
     </span>
-  ) : null;
+  );
+}
 
 /** The same with their names, and a way to connect those that do not work yet. */
 export function BotConnections({
@@ -111,6 +112,7 @@ function Missing({
           ? `/company/connectors/${one.id}/sign-in?${new URLSearchParams(back)}`
           : signInAt(one.id, back)
       }
+      {...(shared ? { label: "Connect for everyone" } : {})}
       onConnected={onConnected}
     />
   );

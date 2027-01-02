@@ -25,12 +25,15 @@ type connecting struct {
 	Item                     int64 // of the catalog, if they connect from its page
 }
 
-// back is the page to return to.
+// back is the page to return to. It says the team space, because the desktop app signs in with the browser, which may be in another.
 func (c connecting) back(page string) string {
-	if c.Item != 0 {
-		return "/skills#item-" + itoa(c.Item)
+	switch {
+	case c.Item == 0:
+		return page
+	case c.Account != c.User:
+		return "/skills?space=" + itoa(c.Account) + "#item-" + itoa(c.Item)
 	}
-	return page
+	return "/skills#item-" + itoa(c.Item)
 }
 
 // signInOf is a connector that someone may connect or disconnect. The one sign-in for everyone who has it is for an
@@ -77,7 +80,11 @@ func (a *App) connected(w http.ResponseWriter, r *http.Request, user db.User) er
 		wrong = "failed"
 	}
 	if wrong != "" {
-		page = strings.Replace(page, "#", "?connect="+wrong+"#", 1)
+		mark := "?"
+		if strings.Contains(page, "?") {
+			mark = "&"
+		}
+		page = strings.Replace(page, "#", mark+"connect="+wrong+"#", 1)
 	}
 	http.Redirect(w, r, page, http.StatusFound)
 	return nil

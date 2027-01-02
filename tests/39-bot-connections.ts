@@ -98,7 +98,7 @@ check("with nothing left to do for it", await connect(his).count() === 1 && awai
 await row(his, "Notion").getByRole("button", { name: "Connect" }).click();
 await dialog(his).getByLabel("Your key").fill("for-notion");
 await dialog(his).getByRole("button", { name: "Save" }).click();
-await connect(his).waitFor({ state: "detached" });
+await dialog(his).getByLabel("Your key").waitFor({ state: "detached" });
 check("a key is written right there", (await bruno.api("connectors")).body.find((c) => c.id === notion).ready && his.url() === sheet);
 await shot(his, "5-connected");
 sql(`delete from connections where connector_id = ${calendar}`);
@@ -134,7 +134,7 @@ check("of many, a card shows some", await works(his, "Ticket sorter").innerText(
 await his.getByRole("button", { name: "Ticket sorter", exact: true }).click();
 check("nobody is offered a sign-in that is not theirs to give", await seen(row(his, "Jira").getByText("Ask an administrator")) && await row(his, "Jira").getByRole("button").count() === 0);
 await hers.goto(`${APP}/skills#item-${sorter.id}`); await hers.reload();
-await row(hers, "Jira").getByRole("button", { name: "Connect" }).click();
+await row(hers, "Jira").getByRole("button", { name: "Connect for everyone" }).click();
 await hers.getByRole("link", { name: "Authorize" }).click();
 await row(hers, "Jira").waitFor();
 check("an administrator gives it from there", hers.url().endsWith(`/skills#item-${sorter.id}`) && await row(hers, "Jira").getByRole("button").count() === 0 && (await bruno.api("connectors")).body.find((c) => c.id === jira).ready);
@@ -145,6 +145,9 @@ await bruno.api(`spaces/${space}/members`, "PUT", { email: "carla@example.test",
 await his.goto(`${APP}/skills?space=${space}#item-${helper.id}`);
 await row(his, "Notion").waitFor({ timeout: 60_000 });
 check("a team space has not what one connected for oneself", await connect(his).count() === 2);
+await row(his, "Gmail").getByRole("button", { name: "Connect" }).click();
+await his.goto((await authorize.getAttribute("href"))!.replace(/code=[^&]*/, "error=server_error"));
+check("one that fails there is told there", await seen(dialog(his).getByRole("alert")) && await connect(his).count() === 2);
 await row(his, "Gmail").getByRole("button", { name: "Connect" }).click();
 await authorize.click();
 await row(his, "Notion").waitFor();
