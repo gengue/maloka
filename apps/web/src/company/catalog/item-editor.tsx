@@ -218,6 +218,7 @@ export function ItemEditor({
           {isBot ? (
             <PickAvatar
               icon={value.settings.icon}
+              slug={value.slug || value.title}
               name={value.title || value.slug}
               about={value.description}
               onChange={(icon) => set({ settings: { ...value.settings, icon } })}

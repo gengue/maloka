@@ -450,8 +450,9 @@ function Card({
   const bots = useMyBots();
   const own = bot ? bots.find(({ id }) => id === item.id) : undefined;
   const title = item.title || item.slug;
+  const face = bot ? faceOf(item) : "";
   const tint: CSSProperties & { "--tint": string } = {
-    "--tint": bot ? colorOf(faceOf(item)) : "",
+    "--tint": bot ? colorOf(face) : "",
   };
   return (
     <li
@@ -466,7 +467,7 @@ function Card({
           className="company-tint flex h-full w-26 shrink-0 items-center justify-center"
           style={tint}
         >
-          <Avatar icon={faceOf(item)} name={item.slug} className="size-18" />
+          <Avatar icon={face} name={item.slug} className="size-18" />
         </div>
       ) : (
         <Look

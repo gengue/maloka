@@ -178,12 +178,15 @@ function House({ className }: { className: string }) {
 /** Chooses a character, what it wears and its color, or a picture. */
 export function PickAvatar({
   icon,
+  slug,
   name,
   about,
   onChange,
   children,
 }: {
   icon?: string | undefined;
+  /** Decides the face if there is none. */
+  slug: string;
   name: string;
   /** What it does, which decides what it wears until someone chooses. */
   about: string;
@@ -192,7 +195,7 @@ export function PickAvatar({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const face = faceIn(icon, name);
+  const face = faceIn(icon, slug);
   const fitting = outfitFor(name, about);
   const worn = (one: Face) => written(one.outfit === AUTO ? { ...one, outfit: fitting } : one);
   const chosen = !icon?.startsWith("data:");
@@ -260,7 +263,7 @@ export function PickAvatar({
           <div role="group" aria-label="Wears" className="grid grid-cols-7 gap-1 border-t pt-3">
             {option(
               { outfit: AUTO },
-              "Automatic, by what it does",
+              `Automatic, by what it does: ${(OUTFITS[fitting]?.name ?? "Nothing").toLowerCase()}`,
               <WandSparklesIcon className="size-5 text-muted-foreground" />,
             )}
             {option({ outfit: "none" }, "Nothing")}

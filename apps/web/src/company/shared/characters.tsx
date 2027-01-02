@@ -473,7 +473,7 @@ type Outfit = {
   name: string;
   /** What it is for, as the picker says it. */
   job: string;
-  /** How words about that job begin, in English and Spanish, without accents. Short ones are whole words. */
+  /** Words about that job, one or several of them, in English and Spanish without accents. With * it is how they begin. */
   words: string;
   /** Makes room for it: above, below or to a side. */
   room?: string;
@@ -482,108 +482,21 @@ type Outfit = {
 const ABOVE = "translate(8 16) scale(.84)";
 const BELOW = "translate(5 0) scale(.9)";
 
+/** If the words of two count the same, the first one wins: "Travel support" is support. */
 export const OUTFITS: Record<string, Outfit> = {
-  hat: {
-    name: "Hat",
-    job: "Travel and field work",
-    words:
-      "travel trip flight ferry hotel booking itinerar map route tour event outdoor weather viaj vuelo reserva itinerario mapa ruta excursion evento clima",
-    room: ABOVE,
-    draw: ({ hat }) =>
-      placed(
-        hat,
-        <>
-          <path
-            d="M-24 1C-23 -18 -19 -27 -11 -28Q-5 -29 0 -24Q5 -29 11 -28C19 -27 23 -18 24 1Z"
-            fill="#fdf0cb"
-          />
-          <path d="M-22.6 -12C-10 -7 10 -7 22.6 -12L24 1Q0 7 -24 1Z" fill="#241a14" />
-          <path d="M-23.4 -6.5Q0 -1.5 23.4 -6.5" fill="none" stroke="#fdf0cb" strokeWidth="2.6" />
-          <path
-            d="M-50 -7C-38 2 -24 -1 0 -1C24 -1 38 2 50 -7C47 8 26 12 0 12C-26 12 -47 8 -50 -7Z"
-            fill="#fdf0cb"
-          />
-          <path
-            d="M-50 -7C-47 8 -26 12 0 12C26 12 47 8 50 -7C47 3 26 7.5 0 7.5C-26 7.5 -47 3 -50 -7Z"
-            fill="#241a14"
-          />
-        </>,
-      ),
-  },
-  glasses: {
-    name: "Glasses",
-    job: "Data and research",
-    words:
-      "data number analy report spreadsheet excel chart metric kpi dashboard statistic sql research forecast datos dato numero informe hoja anali grafic metrica estadistic investiga prevision",
-    draw: ({ side, dark, eyes, ear }) => {
-      const [first, second] = eyes;
-      if (!first) return null;
-      const [x, y, radius] = first;
-      return (
-        <g fill="none" stroke={dark ? "#ff6a3d" : INK} strokeWidth="5.2" strokeLinecap="round">
-          {side ? <path d={`M${x - radius - 4} ${y - 1}L${ear[0] - 2} ${y - 6}`} /> : null}
-          {second ? (
-            <path
-              d={`M${x + radius + 4} ${y - 2}Q50 ${y - 7} ${second[0] - radius - 4} ${y - 2}`}
-            />
-          ) : null}
-          {eyes.map(([at]) => (
-            <circle key={at} cx={at} cy={y} r={radius + 4.5} />
-          ))}
-        </g>
-      );
-    },
-  },
-  tie: {
-    name: "Tie",
-    job: "Legal and finance",
-    words:
-      "legal law contract compliance invoice tax finance budget expense accounting payroll insurance audit contrato ley factura finanz impuesto gasto presupuesto nomina seguro auditor contab",
-    room: BELOW,
-    draw: ({ neck }) =>
-      placed(
-        neck,
-        <>
-          <path
-            d="M-27 -13L0 -4L27 -13L23 7L0 -2L-23 7Z"
-            fill="#fff"
-            stroke="#c9ced8"
-            strokeWidth="1.5"
-          />
-          <path d="M-7 -6H7L5 4L11 24L0 33L-11 24L-5 4Z" fill="#c4213a" />
-          <path d="M-7 -6H7L5 4H-5Z" fill="#8f1226" />
-        </>,
-      ),
-  },
   headset: {
     name: "Headset",
     job: "Support",
     words:
-      "support helpdesk desk ticket complaint phone call service incident request soporte ayuda queja llamada incidencia atencion solicitud",
+      "support* helpdesk help desk ticket complaint complain* phone call hotline service incident soporte ayuda queja llamada servicio incidencia incidente atencion solicitud",
     room: ABOVE,
     draw: (animal) => <Headset {...animal} />,
-  },
-  helmet: {
-    name: "Helmet",
-    job: "Operations and software",
-    words:
-      "code develop software server deploy devops infrastructure bug engineer build security monitor website site operation maintenance logistic supplier repair safety codigo desarroll servidor despliegue infraestructura error seguridad mantenimiento logistica proveedor operacion",
-    room: ABOVE,
-    draw: ({ hat }) =>
-      placed(
-        hat,
-        <>
-          <path d="M-31 3C-32 -18 -18 -31 0 -31C18 -31 32 -18 31 3Z" fill="#ffd02b" />
-          <path d="M-7 -33H7L9 3H-9Z" fill="#f0a800" />
-          <path d="M-41 2H41Q43 10 36 10H-36Q-43 10 -41 2Z" fill="#f0a800" />
-        </>,
-      ),
   },
   beret: {
     name: "Beret",
     job: "Design and writing",
     words:
-      "design write writing writer text copy blog translat language image brand content style proofread slide idea diseno escrib redact texto traduc idioma imagen marca contenido estilo",
+      "design* write writer writing copy copywrit* editor blog translat* language brand* content style proofread* slide presentation disen* escrib* escrit* redact* texto traduc* idioma marca contenido estilo presentacion",
     room: ABOVE,
     draw: ({ hat }) =>
       placed(
@@ -604,20 +517,24 @@ export const OUTFITS: Record<string, Outfit> = {
         </>,
       ),
   },
-  cap: {
-    name: "Graduation cap",
-    job: "Training and knowledge",
+  tie: {
+    name: "Tie",
+    job: "Legal and finance",
     words:
-      "train course learn teach lesson handbook guide manual wiki knowledge policy policies curso aprend ensen formacion guia manual conocimiento politica",
-    room: ABOVE,
-    draw: ({ hat }) =>
+      "legal law laws lawyer contract* compliance invoice invoicing tax taxes finance* financial budget* expense account accountant accounting payroll insurance audit* abogad* contrat* ley leyes factura* finanz* financier* impuesto gasto presupuest* nomina seguro conta*",
+    room: BELOW,
+    draw: ({ neck }) =>
       placed(
-        hat,
+        neck,
         <>
-          <path d="M-23 -10H23V6Q0 14 -23 6Z" fill="#1d2a5c" />
-          <path d="M0 -32L46 -15L0 2L-46 -15Z" fill="#33489c" />
-          <path d="M0 -15L38 -12V4" fill="none" stroke="#ffc122" strokeWidth="4" />
-          <path d="M33 2H43L45 15H31Z" fill="#ffc122" />
+          <path
+            d="M-27 -13L0 -4L27 -13L23 7L0 -2L-23 7Z"
+            fill="#fff"
+            stroke="#c9ced8"
+            strokeWidth="1.5"
+          />
+          <path d="M-7 -6H7L5 4L11 24L0 33L-11 24L-5 4Z" fill="#c4213a" />
+          <path d="M-7 -6H7L5 4H-5Z" fill="#8f1226" />
         </>,
       ),
   },
@@ -625,7 +542,7 @@ export const OUTFITS: Record<string, Outfit> = {
     name: "Scarf",
     job: "People",
     words:
-      "people welcome colleague team hiring recruit candidate employee onboard culture interview equipo persona bienvenida candidato contratacion empleado cultura entrevista",
+      "people welcome* colleague team hiring hire recruit* candidate employee onboard* culture interview* holiday vacation equipo persona bienvenida coleg* candidat* contratacion* emplead* cultura entrevista* recursos vacacion*",
     room: BELOW,
     draw: ({ neck }) =>
       placed(
@@ -641,11 +558,44 @@ export const OUTFITS: Record<string, Outfit> = {
         </>,
       ),
   },
+  cap: {
+    name: "Graduation cap",
+    job: "Training and knowledge",
+    words:
+      "train training trainer course learn* teach* lesson handbook guide manual wiki knowledge policy policies curso aprend* ensen* formacion* capacitacion* guia conocimiento politica",
+    room: ABOVE,
+    draw: ({ hat }) =>
+      placed(
+        hat,
+        <>
+          <path d="M-23 -10H23V6Q0 14 -23 6Z" fill="#1d2a5c" />
+          <path d="M0 -32L46 -15L0 2L-46 -15Z" fill="#33489c" />
+          <path d="M0 -15L38 -12V4" fill="none" stroke="#ffc122" strokeWidth="4" />
+          <path d="M33 2H43L45 15H31Z" fill="#ffc122" />
+        </>,
+      ),
+  },
+  helmet: {
+    name: "Helmet",
+    job: "Operations and software",
+    words:
+      "code coder coding develop* programmer software server deploy* devops infrastructure bug engineer* build* security monitor* website site operation maintenance logistics supplier repair* safety codigo desarroll* programador* servidor* desplieg* infraestructura seguridad mantenimiento logistica proveedor* operacion*",
+    room: ABOVE,
+    draw: ({ hat }) =>
+      placed(
+        hat,
+        <>
+          <path d="M-31 3C-32 -18 -18 -31 0 -31C18 -31 32 -18 31 3Z" fill="#ffd02b" />
+          <path d="M-7 -33H7L9 3H-9Z" fill="#f0a800" />
+          <path d="M-41 2H41Q43 10 36 10H-36Q-43 10 -41 2Z" fill="#f0a800" />
+        </>,
+      ),
+  },
   orchid: {
     name: "Orchid",
     job: "Customers and sales",
     words:
-      "customer client sales marketing campaign offer partner newsletter social cliente venta campana oferta socio",
+      "customer client sale sales seller marketing campaign offer partner newsletter social cliente venta vendedor* campana oferta socio",
     room: "translate(5 9) scale(.9)",
     draw: ({ side, hat: [x, y, size] }) =>
       placed(
@@ -662,6 +612,57 @@ export const OUTFITS: Record<string, Outfit> = {
           </g>
           <path d="M-9 0Q0 -7 9 0Q11 14 0 18Q-11 14 -9 0Z" fill="#7d1d9e" />
           <circle cx="0" cy="3" r="4.5" fill="#ffc122" />
+        </>,
+      ),
+  },
+  glasses: {
+    name: "Glasses",
+    job: "Data and research",
+    words:
+      "data number analy* report* spreadsheet excel chart metric kpi dashboard statistic* sql research* forecast* dato numero informe hoja anali* grafico grafica metrica estadistic* investiga* prevision",
+    draw: ({ side, dark, eyes, ear }) => {
+      const [first, second] = eyes;
+      if (!first) return null;
+      const [x, y, radius] = first;
+      return (
+        <g fill="none" stroke={dark ? "#ff6a3d" : INK} strokeWidth="5.2" strokeLinecap="round">
+          {side ? <path d={`M${x - radius - 4} ${y - 1}L${ear[0] - 2} ${y - 6}`} /> : null}
+          {second ? (
+            <path
+              d={`M${x + radius + 4} ${y - 2}Q50 ${y - 7} ${second[0] - radius - 4} ${y - 2}`}
+            />
+          ) : null}
+          {eyes.map(([at]) => (
+            <circle key={at} cx={at} cy={y} r={radius + 4.5} />
+          ))}
+        </g>
+      );
+    },
+  },
+  hat: {
+    name: "Hat",
+    job: "Travel and field work",
+    words:
+      "travel* trip flight ferry ferries hotel book* itinerar* map route tour event outdoor weather viaj* vuelo reserva* itinerari* mapa ruta excursion* evento clima",
+    room: ABOVE,
+    draw: ({ hat }) =>
+      placed(
+        hat,
+        <>
+          <path
+            d="M-24 1C-23 -18 -19 -27 -11 -28Q-5 -29 0 -24Q5 -29 11 -28C19 -27 23 -18 24 1Z"
+            fill="#fdf0cb"
+          />
+          <path d="M-22.6 -12C-10 -7 10 -7 22.6 -12L24 1Q0 7 -24 1Z" fill="#241a14" />
+          <path d="M-23.4 -6.5Q0 -1.5 23.4 -6.5" fill="none" stroke="#fdf0cb" strokeWidth="2.6" />
+          <path
+            d="M-50 -7C-38 2 -24 -1 0 -1C24 -1 38 2 50 -7C47 8 26 12 0 12C-26 12 -47 8 -50 -7Z"
+            fill="#fdf0cb"
+          />
+          <path
+            d="M-50 -7C-47 8 -26 12 0 12C26 12 47 8 50 -7C47 3 26 7.5 0 7.5C-26 7.5 -47 3 -50 -7Z"
+            fill="#241a14"
+          />
         </>,
       ),
   },
@@ -709,21 +710,24 @@ const wordsOf = (text: string) =>
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
+const KNOWN = Object.entries(OUTFITS).map(([id, { words }]) => {
+  const all = words.split(" ");
+  return {
+    id,
+    whole: new Set(all.flatMap((word) => [word, `${word}s`, `${word}es`])),
+    begins: all.filter((word) => word.endsWith("*")).map((word) => word.slice(0, -1)),
+  };
+});
+
 /** What goes with a job, by the words that describe it. Its name counts more. Nothing, if they say nothing known. */
 export function outfitFor(name: string, about = ""): string {
-  const words: [word: string, counts: number][] = [
-    ...wordsOf(name).map((word): [string, number] => [word, 3]),
-    ...wordsOf(about).map((word): [string, number] => [word, 1]),
-  ];
+  const named = wordsOf(name);
+  const described = wordsOf(about);
   let best = "none";
   let most = 0;
-  for (const [id, outfit] of Object.entries(OUTFITS)) {
-    const begins = outfit.words.split(" ");
-    let score = 0;
-    for (const [word, counts] of words) {
-      if (begins.some((one) => word === one || (one.length > 3 && word.startsWith(one))))
-        score += counts;
-    }
+  for (const { id, whole, begins } of KNOWN) {
+    const fits = (word: string) => whole.has(word) || begins.some((one) => word.startsWith(one));
+    const score = named.filter(fits).length * 3 + described.filter(fits).length;
     if (score > most) [best, most] = [id, score];
   }
   return best;
@@ -740,7 +744,7 @@ export function Character({
   /** For an answer, with its eyes half closed. */
   waits: boolean;
 }) {
-  const wears = OUTFITS[outfit];
+  const wears = Object.hasOwn(OUTFITS, outfit) ? OUTFITS[outfit] : undefined;
   return (
     <g transform={outfit === "headset" && animal.side ? undefined : wears?.room}>
       {animal.body}

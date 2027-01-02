@@ -78,7 +78,7 @@ function Crew() {
       <button
         type="button"
         aria-label={`Ask ${bot.title}`}
-        className="cursor-pointer rounded-full transition-transform hover:-translate-y-1.5 focus-visible:outline-2 focus-visible:outline-ring"
+        className="cursor-pointer rounded-full transition-transform motion-safe:hover:-translate-y-1.5 focus-visible:outline-2 focus-visible:outline-ring"
         onClick={() => void chat(`$bot-${bot.slug} `).catch(failed)}
       >
         <Avatar icon={faceOf(bot)} name={bot.slug} className="size-11 sm:size-13" />

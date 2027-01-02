@@ -23,7 +23,7 @@ export function BotPopover({ bot, children }: { bot: BriefItem; children: ReactE
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-label={`About ${bot.title}`}
-        className="cursor-pointer rounded-full transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring"
+        className="cursor-pointer rounded-full transition-transform motion-safe:hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring"
       >
         {children}
       </PopoverTrigger>
