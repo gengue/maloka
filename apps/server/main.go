@@ -155,7 +155,7 @@ func main() {
 	}
 	t3.Transport.DialContext = app.envs.dial
 	go app.reached.watch(ctx)
-	app.programs = &Programs{App: app, all: map[int64]*environment{}}
+	app.programs = &Programs{App: app}
 	app.backups = &Backups{App: app, now: make(chan struct{}, 1)}
 	app.listening = &Listening{App: app, now: make(chan struct{}, 1)}
 	if err := app.envs.tidyServer(ctx, app.envs.own); err != nil {

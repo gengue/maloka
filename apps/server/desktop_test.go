@@ -90,7 +90,7 @@ func TestComputer(t *testing.T) {
 	if works == 401 {
 		t.Error("the pass does not work")
 	}
-	catalog := a.envs.shared(id, "catalog")
+	catalog := a.envs.catalog(id)
 	os.MkdirAll(filepath.Join(catalog, "t3/programs"), 0o755)
 	os.WriteFile(filepath.Join(catalog, "t3/programs/kept.md"), []byte("sh /catalog/publish\nhttps://shop.example.com/catalog/shoes docs/catalog/x"), 0o600)
 	rules := "Read:\n/catalog/APPS.md, https://shop.example.com/catalog/shoes"

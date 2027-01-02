@@ -39,7 +39,7 @@ func TestMemory(t *testing.T) {
 }
 
 func TestTheLongestUnusedGoesFirst(t *testing.T) {
-	e := &Environments{all: map[int64]*environment{}}
+	e := &Environments{}
 	for id, idle := range map[int64]time.Duration{1: 5 * time.Minute, 2: time.Hour, 3: time.Second, 4: 2 * time.Hour} {
 		e.of(id).last = time.Now().Add(-idle)
 	}

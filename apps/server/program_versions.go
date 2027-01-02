@@ -35,7 +35,7 @@ func eachFile(raw []byte, do func(name string, mode fs.FileMode, content io.Read
 		if limited.N <= 0 {
 			return errors.New("The app is larger than 200 MB.")
 		}
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
@@ -121,53 +121,20 @@ func (p *Programs) use(ctx context.Context, id, account int64, version int32, op
 		if err := p.finish(ctx, row); err != nil {
 			return err
 		}
-		kept, had, err := p.keepFirst(ctx, row, version, m, "before-update")
+		before, err := p.keepFirst(ctx, row, version, m, "before-update")
 		if err != nil {
 			return err
 		}
-		wrong := p.run(ctx, row, version, m, true)
-		if wrong == nil {
-			err = p.oneByOne(ctx, func(q *db.Queries) error {
-				if n, err := q.OpenPageVersion(ctx, db.OpenPageVersionParams{ID: row.Program.ShareID, AccountID: account, Version: version}); err != nil || n == 0 {
-					return errors.Join(err, errors.New("the version is gone"))
-				}
-				if err := q.SetManifest(ctx, db.SetManifestParams{ID: id, Manifest: encode(m)}); err != nil {
-					return err
-				}
-				if !mayHave(row.Program).AlwaysOn {
-					if err := p.fitAlwaysOn(ctx, q, func(r db.ProgramsRow) bool { return r.Program.ID == id }); err != nil {
-						return err
-					}
-				}
-				if opened == nil {
-					return nil
-				}
-				return opened(ctx, q)
-			})
-		}
-		if wrong != nil || err != nil {
-			// The new version may have used up the time there was.
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-			defer cancel()
-			said, _ := p.logs(ctx, row)
-			back := p.stop(ctx, id)
-			if back == nil && kept && row.Version > 0 {
-				if back = p.choose(id, "before-update"); back == nil {
-					back = p.putBack(ctx, row)
-				}
-			} else if back == nil && (kept || !had) { // never what was there and has no copy
-				back = p.empty(ctx, id)
-			}
-			if back != nil {
-				log.Printf("app %d: its data did not come back: %v", id, back)
-			}
-			if wrong == nil {
+		if err = p.run(ctx, row, version, m, true); err != nil {
+			said := p.undo(ctx, row, before)
+			if _, known := errors.AsType[problem](err); known {
 				return err
 			}
-			if known, ok := wrong.(problem); ok {
-				return known
-			}
-			return problem{http.StatusUnprocessableEntity, strings.TrimSpace("The app did not start. " + wrong.Error() + "\n" + said)}
+			return problem{http.StatusUnprocessableEntity, strings.TrimSpace("The app did not start. " + err.Error() + "\n" + said)}
+		}
+		if err = p.oneByOne(ctx, func(q *db.Queries) error { return p.open(ctx, q, row, version, m, opened) }); err != nil {
+			p.undo(ctx, row, before)
+			return err
 		}
 		env := p.of(id)
 		env.ready, env.started, env.failed, env.tries = true, time.Now(), time.Time{}, 0
@@ -181,4 +148,47 @@ func (p *Programs) use(ctx context.Context, id, account int64, version int32, op
 		}
 		return nil
 	})
+}
+
+// open writes down that a version is the one in use.
+func (p *Programs) open(ctx context.Context, q *db.Queries, row db.ProgramRow, version int32, m manifest, opened func(ctx context.Context, q *db.Queries) error) error {
+	id := row.Program.ID
+	if n, err := q.OpenPageVersion(ctx, db.OpenPageVersionParams{ID: row.Program.ShareID, AccountID: row.AccountID, Version: version}); err != nil || n == 0 {
+		return errors.Join(err, errors.New("the version is gone"))
+	}
+	if err := q.SetManifest(ctx, db.SetManifestParams{ID: id, Manifest: encode(m)}); err != nil {
+		return err
+	}
+	if !mayHave(row.Program).AlwaysOn {
+		if err := p.fitAlwaysOn(ctx, q, func(r db.ProgramsRow) bool { return r.Program.ID == id }); err != nil {
+			return err
+		}
+	}
+	if opened == nil {
+		return nil
+	}
+	return opened(ctx, q)
+}
+
+// undo brings back the earlier version and its data after another one did not work, and gives what that one wrote.
+func (p *Programs) undo(ctx context.Context, row db.ProgramRow, before dataBefore) string {
+	// The new version may have used up the time there was.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	id := row.Program.ID
+	said, _ := p.logs(ctx, row)
+	err := p.stop(ctx, id)
+	switch {
+	case err != nil, before == uncopied: // never what was there and has no copy
+	case before == copied && row.Version > 0:
+		if err = p.choose(id, "before-update"); err == nil {
+			err = p.putBack(ctx, row)
+		}
+	default:
+		err = p.empty(ctx, id)
+	}
+	if err != nil {
+		log.Printf("app %d: its data did not come back: %v", id, err)
+	}
+	return said
 }

@@ -208,7 +208,7 @@ func (e *Environments) WriteCatalog(ctx context.Context, id int64) (err error) {
 	}
 	files["t3/policy.json"] = encode(e.policy(provider, first(provider.named(models)), start, experiments))
 
-	root := e.shared(id, "catalog")
+	root := e.catalog(id)
 	keep := maps.Clone(files)
 	for name := range programs {
 		keep[name] = nil

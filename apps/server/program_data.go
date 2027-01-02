@@ -72,34 +72,41 @@ func (p *Programs) keep(ctx context.Context, id int64, name string) (bool, error
 	return true, os.Rename(to+".new", to)
 }
 
+// dataBefore is what there was before something changes the data of a program.
+type dataBefore int
+
+const (
+	noVolume dataBefore = iota
+	uncopied            // there is a volume, and nothing in it that could be copied
+	copied
+)
+
 // keepFirst writes that copy before something changes the data. The data can be there without a container, as after a
-// backup was restored: then it makes one of this version to read it with. It also says whether there was a volume at all.
-func (p *Programs) keepFirst(ctx context.Context, row db.ProgramRow, version int32, m manifest, name string) (kept, had bool, err error) {
+// backup was restored: then it makes one of this version to read it with.
+func (p *Programs) keepFirst(ctx context.Context, row db.ProgramRow, version int32, m manifest, name string) (dataBefore, error) {
 	id := row.Program.ID
-	if had, err = p.envs.own.volumeExists(ctx, p.volume(id)); err != nil || !had {
-		return false, false, err
+	if there, err := p.envs.own.volumeExists(ctx, p.volume(id)); err != nil || !there {
+		return noVolume, err
 	}
-	if kept, err = p.keep(ctx, id, name); err != nil || kept {
-		return kept, true, err
+	if kept, err := p.keep(ctx, id, name); err != nil || kept {
+		return copied, err
 	}
-	if err = p.create(ctx, row, version, m); err != nil {
-		return false, true, err
+	if err := p.create(ctx, row, version, m); err != nil {
+		return uncopied, err
 	}
-	if kept, err = p.keep(ctx, id, name); err == nil && !kept {
-		// Only a container that is still there says that there is nothing to copy.
-		err = p.envs.own.docker.Do(ctx, "GET", "/containers/"+p.name(id)+"/json", nil, nil)
+	if kept, err := p.keep(ctx, id, name); err != nil || kept {
+		return copied, err
 	}
-	return kept, true, err
+	// Only a container that is still there says that there is nothing to copy.
+	return uncopied, p.envs.own.docker.Do(ctx, "GET", "/containers/"+p.name(id)+"/json", nil, nil)
 }
 
 // empty leaves a program that is off without data, and without its container.
 func (p *Programs) empty(ctx context.Context, id int64) error {
-	for _, thing := range []string{"/containers/" + p.name(id), "/volumes/" + p.volume(id)} {
-		if err := p.envs.own.docker.Do(ctx, "DELETE", thing, nil, nil); err != nil && !docker.Missing(err) {
-			return err
-		}
+	if err := p.envs.own.docker.Remove(ctx, "/containers/"+p.name(id)); err != nil {
+		return err
 	}
-	return nil
+	return p.envs.own.removeVolume(ctx, p.volume(id))
 }
 
 // choose takes one of the copies, whatever happens to its name from now on.
@@ -188,7 +195,7 @@ func (p *Programs) restore(ctx context.Context, id, account int64, name string) 
 			if err := os.Remove(p.folder(id, "copies", replaced+".tar.gz")); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
-			if _, _, err := p.keepFirst(ctx, row, row.Version, manifestOf(row.Program.Manifest), replaced); err != nil {
+			if _, err := p.keepFirst(ctx, row, row.Version, manifestOf(row.Program.Manifest), replaced); err != nil {
 				return err
 			}
 		}

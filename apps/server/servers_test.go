@@ -190,7 +190,7 @@ func checkServers(t *testing.T, a *App, ana, bruno *tester) {
 		ID      int64
 		Command string
 	}
-	if status, out := ana.do(t, "POST", "/company/admin/servers", serverChange{Name: "Large"}); status != 200 || json.Unmarshal([]byte(out), &made) != nil {
+	if status, out := ana.do(t, "POST", "/company/admin/servers", serverChange{Name: "Large"}); status != 200 || json.Unmarshal(out, &made) != nil {
 		t.Fatal(status, out)
 	}
 	id := made.ID

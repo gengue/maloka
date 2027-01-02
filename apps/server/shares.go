@@ -98,15 +98,15 @@ func (a *App) shares(w http.ResponseWriter, r *http.Request, user db.User) error
 	}
 	// Which apps need something from their owner.
 	needs := map[string]string{}
-	if own, err := a.q.ProgramsOf(r.Context(), user.ID); err != nil {
+	own, err := a.q.ProgramsOf(r.Context(), user.ID)
+	if err != nil {
 		return err
-	} else {
-		for _, p := range own {
-			if p.Off {
-				needs[p.ShareID] = "off"
-			} else if manifestOf(p.Manifest).missing(mayHave(p)) {
-				needs[p.ShareID] = "allow"
-			}
+	}
+	for _, p := range own {
+		if p.Off {
+			needs[p.ShareID] = "off"
+		} else if manifestOf(p.Manifest).missing(mayHave(p)) {
+			needs[p.ShareID] = "allow"
 		}
 	}
 	return reply(w, map[string]any{"mine": mine, "others": others, "needs": needs})

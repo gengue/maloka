@@ -139,10 +139,7 @@ func (s *Server) now(ctx context.Context) serverState {
 // receives gives a folder to a server that is not ours. One that is not connected gets it when it is.
 func (s *Server) receives(ctx context.Context, dir, folder string) error {
 	far, ok := s.shelf.(remoteShelf)
-	if !ok {
-		return nil
-	}
-	if s.linked() == nil {
+	if !ok || s.linked() == nil {
 		return nil
 	}
 	return far.send(ctx, dir, folder)
@@ -458,12 +455,14 @@ func (e *Environments) sendImages(ctx context.Context, s *Server, names ...strin
 	return nil
 }
 
+// leave takes away a network that we joined. Its container is gone already.
+func (s *Server) leave(ctx context.Context, network string) error {
+	s.docker.Do(ctx, "POST", "/networks/"+network+"/disconnect", map[string]any{"Container": s.self(), "Force": true}, nil)
+	return s.docker.Remove(ctx, "/networks/"+network)
+}
+
 func (s *Server) hasImage(ctx context.Context, name string) (bool, error) {
-	err := s.docker.Do(ctx, "GET", "/images/"+name+"/json", nil, nil)
-	if docker.Missing(err) {
-		return false, nil
-	}
-	return err == nil, err
+	return s.docker.Exists(ctx, "/images/"+name+"/json")
 }
 
 func (e *Environments) sendCompany(ctx context.Context, s *Server) error {
@@ -530,8 +529,8 @@ func (e *Environments) livesThere(ctx context.Context, id int64) bool {
 // ---- Connecting one ----
 
 func (a *App) joinScript(w http.ResponseWriter, r *http.Request) {
-	var own struct{ Config struct{ Image string } }
-	if err := a.envs.own.docker.Do(r.Context(), "GET", "/containers/"+a.envs.own.self()+"/json", nil, &own); err != nil {
+	own, err := a.envs.own.docker.Inspect(r.Context(), a.envs.own.self())
+	if err != nil {
 		http.Error(w, "Try again.", http.StatusInternalServerError)
 		log.Println("worker:", err)
 		return
@@ -556,8 +555,7 @@ func (a *App) workerImage(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.workerOf(w, r); !ok {
 		return
 	}
-	var own struct{ Config struct{ Image string } }
-	err := a.envs.own.docker.Do(r.Context(), "GET", "/containers/"+a.envs.own.self()+"/json", nil, &own)
+	own, err := a.envs.own.docker.Inspect(r.Context(), a.envs.own.self())
 	if err == nil {
 		var image io.ReadCloser
 		if image, err = a.envs.own.docker.Open(r.Context(), "GET", "/images/"+own.Config.Image+"/get", nil); err == nil {

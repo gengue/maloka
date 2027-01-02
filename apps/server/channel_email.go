@@ -212,11 +212,10 @@ func (a *App) lookAtAll(ctx context.Context) {
 }
 
 func (a *App) lookAt(ctx context.Context, c db.Channel) error {
-	s, err := a.service(c)
+	b, err := a.mailbox(c)
 	if err != nil {
 		return err
 	}
-	b := s.(*mailbox)
 	in, err := b.in(ctx)
 	if err != nil {
 		return err

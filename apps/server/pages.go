@@ -114,7 +114,7 @@ func pageFiles(raw []byte) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	for archive := tar.NewReader(bytes.NewReader(raw)); ; {
 		h, err := archive.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
